@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"sort"
 	"strings"
@@ -31,19 +32,26 @@ type RepoFacts struct {
 	RepositoryPaths []string `json:"repositoryPaths,omitempty"`
 	Target          string   `json:"target,omitempty"`
 	TargetHead      string   `json:"targetHead,omitempty"`
+	// CheckExecutables lists executable names on the space's PATH after environment setup.
+	// Nil means the space could not provide a complete inventory. An empty list is a complete report.
+	CheckExecutables []string `json:"checkExecutables"`
 	// Files holds the start of a few telling files (README, package.json, go.mod, …), by path.
 	Files map[string]string `json:"files,omitempty"`
 }
 
 // Limits on what a space may send about a repository.
 const (
-	RepositoryPathsMaxBytes = 3 << 20
-	factsTreeMax            = 300
-	factsFilesMax           = 12
-	factsFileMax            = 6000 // runes per file
+	RepositoryPathsMaxBytes  = 3 << 20
+	CheckExecutablesMaxBytes = 128 << 10
+	factsTreeMax             = 300
+	factsFilesMax            = 12
+	factsFileMax             = 6000 // runes per file
 )
 
 func (f *RepoFacts) trim() {
+	if raw, err := json.Marshal(f.CheckExecutables); err != nil || len(raw) > CheckExecutablesMaxBytes {
+		f.CheckExecutables = nil
+	}
 	if len(f.Tree) > factsTreeMax {
 		f.Tree = f.Tree[:factsTreeMax]
 	}

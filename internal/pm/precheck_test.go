@@ -4,6 +4,7 @@ package pm
 // cadora: T-624 C5
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -104,6 +105,64 @@ func TestPrecheckPassesGoodChecks(t *testing.T) {
 	runs, _ := st.Runs(tasks[0].ID)
 	if len(runs) > 1 {
 		t.Fatalf("precheck made extra runs: %+v", runs)
+	}
+}
+
+func TestPrecheckUsesVerificationSpaceExecutableInventory(t *testing.T) {
+	for _, tc := range []struct {
+		name, command, executables, missing string
+		confirm                             bool
+	}{
+		{"missing python on draft confirmation", "python script.py", `["sh","go"]`, "python", true},
+		{"missing custom tool", "ci-lint script.py", `["sh","python"]`, "ci-lint", false},
+		{"available python", "python script.py", `["sh","python"]`, "", false},
+		{"unknown inventory", "python script.py", `null`, "", false},
+		{"modified PATH", `PATH="$PWD/bin:$PATH" python script.py`, `["sh"]`, "", false},
+		{"explicit repo executable", "./python", `["sh"]`, "", false},
+		{"shell builtin", "printf '%s\\n' ready", `["sh"]`, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st, sp := opsSetup(t)
+			var facts store.RepoFacts
+			// Use the space report's wire format so the same test can exercise an older server.
+			if err := json.Unmarshal([]byte(`{"target":"main","repositoryPaths":["python","script.py"],"checkExecutables":`+tc.executables+`}`), &facts); err != nil {
+				t.Fatal(err)
+			}
+			if err := st.SaveCheck(sp, "demo", []store.CheckItem{{Key: "read", OK: true}}, nil, &facts); err != nil {
+				t.Fatal(err)
+			}
+			tl := toolset(st, "demo", "")
+			tl.conv = "pm:demo"
+			args := map[string]any{"summary": "补命令行检查", "tasks": []map[string]any{{
+				"title": "检查脚本可用", "criteria": []string{"当运行检查时，应通过"},
+				"checks": []map[string]any{{"criterion": 1, "run": tc.command}},
+			}}}
+			var res map[string]any
+			if tc.confirm {
+				draft := call(t, tl, "propose_tasks", args)
+				if draft["error"] != nil {
+					t.Fatalf("propose: %v", draft)
+				}
+				res = call(t, tl, "confirm_draft", map[string]any{})
+			} else {
+				res = call(t, tl, "create_tasks", args)
+			}
+			if tc.missing == "" {
+				if n := taskCount(t, st); n != 1 || res["error"] != nil {
+					t.Fatalf("wanted one queued task, got %d: %v", n, res)
+				}
+				return
+			}
+			msg, _ := res["error"].(string)
+			for _, want := range []string{tc.command, "退出码：127", tc.missing + ": not found", "验收空间上找不到这个命令"} {
+				if !strings.Contains(msg, want) {
+					t.Errorf("refusal should mention %q, got: %v", want, res)
+				}
+			}
+			if n := taskCount(t, st); n != 0 {
+				t.Fatalf("task with missing tool entered queue: %d tasks", n)
+			}
+		})
 	}
 }
 

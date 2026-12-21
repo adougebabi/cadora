@@ -2,6 +2,7 @@ package space
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -106,6 +107,57 @@ func toolItem(ctx context.Context, key, name string, args ...string) store.Check
 		return store.CheckItem{Key: key, Detail: onboard.LastLines(string(out), err)}
 	}
 	return store.CheckItem{Key: key, OK: true}
+}
+
+// checkExecutables inventories the same PATH inherited by verification without invoking any tools.
+// Relative PATH entries depend on the check's working directory, so they make absence uncertain.
+func checkExecutables(parent context.Context, searchPath string) []string {
+	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
+	defer cancel()
+	if searchPath == "" {
+		return nil
+	}
+	names := map[string]bool{}
+	for _, dir := range strings.Split(searchPath, string(os.PathListSeparator)) {
+		if ctx.Err() != nil || !filepath.IsAbs(dir) {
+			return nil
+		}
+		entries, err := os.ReadDir(dir)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return nil
+		}
+		for _, entry := range entries {
+			if ctx.Err() != nil {
+				return nil
+			}
+			name := entry.Name()
+			if names[name] || entry.IsDir() {
+				continue
+			}
+			info, err := os.Stat(filepath.Join(dir, name))
+			if os.IsNotExist(err) {
+				continue
+			}
+			if err != nil {
+				return nil
+			}
+			if info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0 {
+				names[name] = true
+			}
+		}
+	}
+	out := make([]string, 0, len(names))
+	for name := range names {
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	if raw, err := json.Marshal(out); err != nil || len(raw) > store.CheckExecutablesMaxBytes || ctx.Err() != nil {
+		return nil
+	}
+	return out
 }
 
 // packageManagerItem: pnpm, yarn or bun on the PATH. pnpm and yarn come with Node's corepack, which can put

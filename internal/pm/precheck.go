@@ -1,6 +1,7 @@
 package pm
 
 import (
+	"context"
 	"fmt"
 	"path"
 	"regexp"
@@ -31,8 +32,8 @@ type precheckFailure struct {
 
 // precheckEnv is what the precheck knows about where the checks will run.
 type precheckEnv struct {
-	repo    *store.TargetPaths // nil: no current inventory, paths are not checked
-	missing map[string]string  // tool → why the spaces do not have it
+	repo  *store.TargetPaths // nil: no current inventory, paths are not checked
+	tools []store.VerificationToolReport
 }
 
 // precheckTasks looks at the run commands of the tasks about to be created. It returns nil when they all
@@ -43,12 +44,19 @@ func (t *tools) precheckTasks(batch []store.NewTask) []precheckFailure {
 	}) {
 		return nil
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), precheckTimeout)
+	defer cancel()
 	done := make(chan []precheckFailure, 1)
 	go func() {
-		env := t.precheckEnv()
+		repo, _ := t.st.TargetRepositoryPaths(t.projectID)
+		tools, _ := t.st.VerificationToolReports(ctx, t.projectID)
+		env := precheckEnv{repo: repo, tools: tools}
 		var out []precheckFailure
 		for _, nt := range batch {
 			for _, c := range nt.Checks {
+				if ctx.Err() != nil {
+					return
+				}
 				if f := precheckCommand(env, c.Run, nt.Areas); f != nil {
 					f.Task, f.Check = nt.Title, c.ID
 					out = append(out, *f)
@@ -59,52 +67,44 @@ func (t *tools) precheckTasks(batch []store.NewTask) []precheckFailure {
 	}()
 	select {
 	case out := <-done:
-		return out
-	case <-time.After(precheckTimeout):
-		return nil
+		if ctx.Err() == nil {
+			return out
+		}
+	case <-ctx.Done():
 	}
+	return nil
 }
 
-func (t *tools) precheckEnv() precheckEnv {
-	var env precheckEnv
-	env.repo, _ = t.st.TargetRepositoryPaths(t.projectID)
-	checks, err := t.st.ProjectChecks(t.projectID)
-	if err != nil {
-		return env
+var literalTool = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.+-]*$`)
+
+// sh can resolve builtins without consulting PATH. Include common extensions used by sh implementations.
+var shellBuiltins = strings.Fields(`
+	alias bg bind break builtin caller cd command compgen complete compopt continue declare dirs disown
+	echo enable eval exec exit export false fc fg getopts hash help history jobs kill let local logout
+	mapfile popd printf pushd pwd read readarray readonly return set shift shopt source suspend test time times
+	trap true type typeset ulimit umask unalias unset wait
+`)
+
+func missingTool(reports []store.VerificationToolReport, name string) *precheckFailure {
+	if len(reports) == 0 || !literalTool.MatchString(name) || slices.Contains(shellBuiltins, name) {
+		return nil
 	}
-	pkg := ""
-	if f, err := t.st.RepoFacts(t.projectID); err == nil && f != nil {
-		pkg = f.PackageManager
-	}
-	// Which tools each item of a space's environment check speaks for.
-	toolsOf := map[string][]string{"go": {"go", "gofmt"}, "node": {"node", "npm", "npx"}}
-	if pkg == "pnpm" || pkg == "yarn" || pkg == "bun" {
-		toolsOf["pm"] = []string{pkg}
-	}
-	seen, ok, why := map[string]bool{}, map[string]bool{}, map[string]string{}
-	for _, c := range checks {
-		if c.Pending {
-			continue
-		}
-		for _, it := range c.Items {
-			for _, tool := range toolsOf[it.Key] {
-				seen[tool] = true
-				if it.OK {
-					ok[tool] = true
-				} else if why[tool] == "" {
-					why[tool] = fmt.Sprintf("空间 %s 的环境检查：%s", c.SpaceName, strings.TrimSpace(it.Detail))
-				}
+	var evidence []string
+	for _, report := range reports {
+		if report.Executables != nil {
+			if slices.Contains(report.Executables, name) {
+				return nil
 			}
+		} else if !slices.ContainsFunc(report.Items, func(item store.CheckItem) bool {
+			// Older reports only establish absence when they explicitly name the missing tool.
+			return !item.OK && strings.Contains(item.Detail, "这台机器上没有 "+name+" 命令")
+		}) {
+			return nil
 		}
+		evidence = append(evidence, fmt.Sprintf("%s（%s）", report.Space, time.UnixMilli(report.At).Format("01-02 15:04")))
 	}
-	env.missing = map[string]string{}
-	for tool := range seen {
-		// Missing only when every space that looked says so: verification may run on any of them.
-		if !ok[tool] {
-			env.missing[tool] = why[tool]
-		}
-	}
-	return env
+	return &precheckFailure{ExitCode: 127, Output: "sh: 1: " + name + ": not found",
+		Reason: fmt.Sprintf("命令要用 %s，但验收空间上找不到这个命令。依据：%s 上报的工具检查", name, strings.Join(evidence, "、"))}
 }
 
 // shellKeywords start constructs whose control flow the precheck does not follow.
@@ -116,17 +116,22 @@ var writers = []string{"mkdir", "touch", "tee", "cp", "mv", "ln", "rm", "git", "
 // precheckCommand returns why command certainly fails as written, or nil. areas are the paths the task is
 // expected to change: a path there may be created by the task itself.
 func precheckCommand(env precheckEnv, command string, areas []string) *precheckFailure {
-	command = strings.TrimSpace(command)
-	if command == "" {
+	if strings.TrimSpace(command) == "" {
 		return nil
 	}
 	segs := splitCommand(command)
-	for _, s := range segs {
-		if slices.Contains(shellKeywords, programOf(s.text)) {
+	lastList := 0
+	// A fallback can handle failures anywhere in the preceding AND/OR list.
+	for i, s := range segs {
+		if s.op == "||" || slices.Contains(shellKeywords, programOf(s.text)) {
 			return nil
+		}
+		if s.op == ";" || s.op == "\n" || s.op == "&" {
+			lastList = i
 		}
 	}
 	cwd, known := "", true // the directory the next segment runs in, relative to the repository root
+	toolLookupKnown := !strings.Contains(command, "PATH") && !strings.Contains(command, "#") && !strings.Contains(command, "()")
 	var stack []string
 	var created []string
 	for i, s := range segs {
@@ -148,14 +153,29 @@ func precheckCommand(env precheckEnv, command string, areas []string) *precheckF
 		// (only the last command's status counts), not before || (which handles it), not after || (which
 		// runs only sometimes), and not in the background.
 		certain := !strings.HasPrefix(text, "!") && s.op != "||" && s.op != "|" && next != "||" && next != "|" && next != "&"
-		program := programOf(text)
-		if certain && known {
+		name := programOf(text)
+		program := name
+		if strings.Contains(name, "/") {
+			program = path.Base(name)
+		}
+		if certain && i >= lastList && toolLookupKnown {
+			if f := missingTool(env.tools, name); f != nil {
+				f.Command = command
+				return f
+			}
+		}
+		if certain && i >= lastList && known {
 			if f := precheckSegment(env, text, program, cwd, created, areas); f != nil {
 				f.Command = command
 				return f
 			}
 		}
 		switch {
+		case program == "." || program == "source" || program == "eval":
+			toolLookupKnown = false
+			known = false
+		case program == "alias":
+			toolLookupKnown = false
 		case program == "cd":
 			if dir, ok := cdTarget(text); ok && known {
 				cwd = path.Clean(path.Join(cwd, dir))
@@ -183,14 +203,7 @@ func precheckCommand(env precheckEnv, command string, areas []string) *precheckF
 }
 
 func precheckSegment(env precheckEnv, text, program, cwd string, created, areas []string) *precheckFailure {
-	if program == "" {
-		return nil
-	}
-	if why, ok := env.missing[program]; ok {
-		return &precheckFailure{ExitCode: 127, Output: "sh: 1: " + program + ": not found",
-			Reason: fmt.Sprintf("命令要用 %s，但做验收的空间上没有这个命令（%s）", program, why)}
-	}
-	if env.repo == nil || slices.Contains(writers, program) {
+	if program == "" || env.repo == nil || slices.Contains(writers, program) || strings.Contains(text, " #") {
 		return nil
 	}
 	for _, p := range store.CheckCommandPaths(outputRedirect.ReplaceAllString(text, " ")) {
@@ -271,17 +284,26 @@ func cdTarget(text string) (string, bool) {
 	return dir, true
 }
 
+var leadingCommandWord = regexp.MustCompile(`^(?:'[^']*'|"[^"]*"|\\[^\n]|[^\s'";&|<>()\\])+`)
+var shellAssignment = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*=`)
+
 // programOf is the command a segment starts, skipping variable assignments and `!`.
 func programOf(text string) string {
-	for _, w := range strings.Fields(strings.TrimLeft(strings.TrimSpace(text), "(")) {
-		if w == "!" || (strings.Contains(w, "=") && !strings.HasPrefix(w, "-")) {
+	text = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(text), "("))
+	for text != "" {
+		w := leadingCommandWord.FindString(text)
+		if w == "" {
+			return ""
+		}
+		text = strings.TrimSpace(text[len(w):])
+		if w == "!" || shellAssignment.MatchString(w) {
 			continue
 		}
 		w = strings.Trim(w, `"'`)
 		if strings.ContainsAny(w, "$`") {
 			return ""
 		}
-		return path.Base(w)
+		return w
 	}
 	return ""
 }
@@ -360,6 +382,6 @@ func precheckError(fails []precheckFailure) string {
 		fmt.Fprintf(&b, "\n- 「%s」的检查 %s：%s\n  命令：%s\n  退出码：%d\n  错误输出：%s", f.Task, f.Check, f.Reason, f.Command, f.ExitCode, f.Output)
 	}
 	b.WriteString("\n（预检没有真的执行命令，退出码和错误输出是按 sh 在验收环境里的行为推算的。）" +
-		"\n改成仓库里真实存在的路径、或撤掉这条检查交给验收 bot 判断后重新建。确认命令没问题（比如这次任务本身就会新建这个目录）时，把理由填进 precheck_ok 再建一次，预检就跳过。")
+		"\n修正仓库路径、在验收空间补装缺少的工具，或撤掉这条检查交给验收 bot 判断后重新建。确认命令没问题（比如这次任务本身就会新建这个目录）时，把理由填进 precheck_ok 再建一次，预检就跳过。")
 	return b.String()
 }

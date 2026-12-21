@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"path"
 	"regexp"
@@ -190,4 +191,46 @@ func (s *Store) TargetRepositoryPaths(projectID string) (*TargetPaths, error) {
 		best = &TargetPaths{Branch: facts.Target, Head: facts.TargetHead, Space: name, At: at, Paths: facts.RepositoryPaths}
 	}
 	return best, nil
+}
+
+// VerificationToolReport is the tool availability observed on one space that can run verification.
+type VerificationToolReport struct {
+	Space       string
+	At          int64
+	Executables []string
+	Items       []CheckItem // older spaces only report individual environment checks
+}
+
+// VerificationToolReports returns fresh reports only when every eligible space has checked in.
+func (s *Store) VerificationToolReports(ctx context.Context, projectID string) ([]VerificationToolReport, error) {
+	p, err := s.Project(projectID)
+	if err != nil {
+		return nil, err
+	}
+	ids := p.Settings.VerifySpaces
+	if len(ids) == 0 {
+		ids = projectSpaces(s.db, p.ID, p.Settings)
+	}
+	cutoff := s.now() - CheckRefresh.Milliseconds()
+	var reports []VerificationToolReport
+	for _, id := range ids {
+		var report VerificationToolReport
+		var executables, items string
+		err := s.db.QueryRowContext(ctx, `SELECT spaces.name, c.at,
+			COALESCE(CASE WHEN json_valid(c.facts) THEN json_extract(c.facts, '$.checkExecutables') END, 'null'),
+			c.result
+			FROM project_checks c JOIN spaces ON spaces.id=c.space_id
+			WHERE c.project_id=? AND c.space_id=? AND c.stale=0 AND c.at>?`,
+			p.ID, id, cutoff).Scan(&report.Space, &report.At, &executables, &items)
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		decodeJSON(executables, &report.Executables)
+		decodeJSON(items, &report.Items)
+		reports = append(reports, report)
+	}
+	return reports, nil
 }
