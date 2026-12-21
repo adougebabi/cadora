@@ -36,7 +36,7 @@ export function ModalDialog({
   title,
   description,
   size = 'md',
-  role,
+  role = 'dialog',
   showCloseButton = true,
   initialFocus,
   footer,

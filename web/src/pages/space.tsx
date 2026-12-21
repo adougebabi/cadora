@@ -27,6 +27,7 @@ function SpaceUsagePlaceholder() {
 
 export default function SpacesPage() {
   const { t } = useTranslation()
+  const [joinOpen, setJoinOpen] = useState(false)
   const desktop = useIsDesktop('(min-width: 769px)')
   // Polled every 3 s so slot counts fall back within seconds of a run ending (same source as the sidebar).
   const spaces = useSlotSnapshot()
@@ -92,10 +93,14 @@ export default function SpacesPage() {
                   <Lightbulb className="mt-1 size-4 shrink-0 text-warning-ink" aria-hidden />
                   <span>系统定期为空间体检，统计磁盘资源与工作目录用量。</span>
                 </p>
+                <Action variant="ghost" size="compact" onClick={() => setJoinOpen(true)}>
+                  {t('spaces.join')}
+                </Action>
                 <ModalDialog
+                  open={joinOpen}
+                  onOpenChange={setJoinOpen}
                   title={t('spaces.join')}
                   size="md"
-                  trigger={<Action variant="ghost" size="compact">{t('spaces.join')}</Action>}
                 >
                   <JoinCommand />
                 </ModalDialog>
