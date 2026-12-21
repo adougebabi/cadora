@@ -22,10 +22,15 @@ export function PlanCard({ m, task, version, onTaskClick }: {
   const historical = latest != null && latest.version > version
   const current = latest?.version === version ? latest : undefined
   const plan = current?.plan
-  const waiting = !!plan && task.state === 'awaiting_approval' && detail.data?.state === 'awaiting_approval'
+  const state = detail.data?.state ?? task.state
   const created = !!current?.tasks?.length
+  const returned = !!current?.feedback?.trim()
+  const pendingApproval = !historical && !created && !returned && state === 'awaiting_approval'
+  const waiting = !!plan && pendingApproval && task.state === 'awaiting_approval'
   const risks = plan?.risks?.map(({ risk }) => risk.trim()).filter(Boolean) ?? []
-  const criteria = [...new Set(plan?.tasks?.flatMap(item => item.criteria ?? []).map(text => text.trim()).filter(Boolean))]
+  const planCriteria = [...new Set(plan?.tasks?.flatMap(item => item.criteria ?? []).map(text => text.trim()).filter(Boolean))]
+  const criteria = planCriteria.length || !current ? planCriteria
+    : (detail.data?.criteria ?? task.criteria ?? []).map(({ text }) => text.trim()).filter(Boolean)
   const count = plan?.tasks?.length
   const summary = plan?.summary?.trim() || m.detail?.trim()
   const taskRoute = { to: '/p/$pid/task/$tid', params: { pid: task.projectId, tid: task.id } } as const
@@ -35,9 +40,9 @@ export function PlanCard({ m, task, version, onTaskClick }: {
       : detail.isError ? '方案详情暂时无法读取。' : '任务详情未提供此版本的方案。'
   const status = historical ? '历史方案'
     : created ? '已确认并创建任务'
-      : current?.feedback?.trim() ? '已退回修改'
-        : task.state === 'awaiting_approval' ? '待确认'
-          : t(`taskState.${task.state}`, { defaultValue: '任务未提供方案处理状态' })
+      : returned ? '已退回修改'
+        : pendingApproval ? '待确认'
+          : t(`taskState.${state}`, { defaultValue: '任务未提供方案处理状态' })
   const documentLabel = historical ? '查看最新方案'
     : current ? '查看完整方案文档' : '查看方案任务'
 
@@ -48,9 +53,9 @@ export function PlanCard({ m, task, version, onTaskClick }: {
           <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
             <SourceTaskRef id={task.id} task={task} onClick={onTaskClick} />
             <Pill tone="neutral" className="tabular-nums">v{version}</Pill>
-            {waiting ? <Pill tone="warning" icon={Hourglass}>待确认</Pill> : (
-              <Pill tone={created ? 'success' : 'neutral'} icon={created ? CircleCheck : FileText}>{status}</Pill>
-            )}
+            <Pill tone={created ? 'success' : pendingApproval ? 'warning' : 'neutral'} icon={created ? CircleCheck : pendingApproval ? Hourglass : FileText}>
+              {status}
+            </Pill>
           </div>
           <Link
             {...taskRoute}
