@@ -1139,7 +1139,9 @@ function GeneralResult({ m, planTitle, onTaskClick }: { m: ResultCardMessage; pl
     <ChatCard busy={act.isPending}>
       <ChatCardText>
         <ChatCardMeta>
-          <TaskRef id={m.taskId} title={planTitle} onClick={onTaskClick} />
+          <TaskRefChip dot="bg-primary">
+            <TaskRef id={m.taskId} title={planTitle} onClick={onTaskClick} />
+          </TaskRefChip>
           {m.phase !== 'result' && <Pill tone="neutral">{m.phase === 'ack' ? t('chat.phaseAck') : t('chat.phaseProgress')}</Pill>}
           {m.outcome === 'pass' && (m.unverified ?? 0) > 0 && (
             <Pill tone="warning">
@@ -1167,40 +1169,38 @@ function GeneralResult({ m, planTitle, onTaskClick }: { m: ResultCardMessage; pl
           </p>
         )}
       </ChatCardText>
-      {(evidence.length > 0 || (actions.length > 0 && !done)) && (
+      {evidence.length > 0 && (
         <ChatCardInset>
-          {evidence.length > 0 && (
-            <div className="flex min-w-0 items-start gap-1.5 overflow-x-auto no-scrollbar">
-              {evidence.map((e) =>
-                e.kind === 'screenshot' ? (
-                  <button
-                    key={e.label}
-                    type="button"
-                    onClick={() => onTaskClick?.(m.taskId)}
-                    aria-label={e.label}
-                    className="flex shrink-0 flex-col gap-1 rounded-lg bg-muted p-1.5 text-start outline-none hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring active:bg-accent"
-                  >
-                    {e.artifactId ? (
-                      <img
-                        src={api.artifactUrl(e.artifactId)}
-                        alt=""
-                        loading="lazy"
-                        className={cn('rounded-[4px] bg-background object-cover', Number(e.viewport) > 600 ? 'h-24 w-40 object-left-top' : 'h-24 w-14 object-top')}
-                      />
-                    ) : (
-                      <ScreenshotThumb variant={m.outcome === 'fail' ? 'fail' : 'impl'} className="h-24 w-14 rounded-[4px] border-0" />
-                    )}
-                    <span className="max-w-40 truncate px-0.5 text-[11px] text-muted-foreground">{e.label}</span>
-                  </button>
-                ) : (
-                  <button key={e.label} type="button" onClick={() => onTaskClick?.(m.taskId)} className={cn(cardRowClass, 'w-auto shrink-0 text-xs')}>
-                    {e.kind === 'checks' ? <FileCheck2 className="size-3.5 shrink-0" aria-hidden /> : <Link2 className="size-3.5 shrink-0" aria-hidden />}
-                    <span className="whitespace-nowrap">{e.label}</span>
-                  </button>
-                ),
-              )}
-            </div>
-          )}
+          <div className="flex min-w-0 items-start gap-1.5 overflow-x-auto no-scrollbar">
+            {evidence.map((e) =>
+              e.kind === 'screenshot' ? (
+                <button
+                  key={e.label}
+                  type="button"
+                  onClick={() => onTaskClick?.(m.taskId)}
+                  aria-label={e.label}
+                  className="flex shrink-0 flex-col gap-1 rounded-lg bg-muted p-1.5 text-start outline-none hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring active:bg-accent"
+                >
+                  {e.artifactId ? (
+                    <img
+                      src={api.artifactUrl(e.artifactId)}
+                      alt=""
+                      loading="lazy"
+                      className={cn('rounded-sm bg-background object-cover', Number(e.viewport) > 600 ? 'h-24 w-40 object-left-top' : 'h-24 w-14 object-top')}
+                    />
+                  ) : (
+                    <ScreenshotThumb variant={m.outcome === 'fail' ? 'fail' : 'impl'} className="h-24 w-14 rounded-sm border-0" />
+                  )}
+                  <span className="max-w-40 truncate px-0.5 text-(length:--ui-text-3) text-muted-foreground">{e.label}</span>
+                </button>
+              ) : (
+                <button key={e.label} type="button" onClick={() => onTaskClick?.(m.taskId)} className={cn(cardRowClass, 'w-auto shrink-0 text-xs')}>
+                  {e.kind === 'checks' ? <FileCheck2 className="size-3.5 shrink-0" aria-hidden /> : <Link2 className="size-3.5 shrink-0" aria-hidden />}
+                  <span className="whitespace-nowrap">{e.label}</span>
+                </button>
+              ),
+            )}
+          </div>
           {actions.length > 0 && !done && (
             <ChatCardActions
               primary={primary && describeAction(primary)}
@@ -1209,6 +1209,14 @@ function GeneralResult({ m, planTitle, onTaskClick }: { m: ResultCardMessage; pl
             />
           )}
         </ChatCardInset>
+      )}
+      {evidence.length === 0 && actions.length > 0 && !done && (
+        <ChatCardActions
+          className="border-t pt-(--ui-space-12)"
+          primary={primary && describeAction(primary)}
+          others={actions.filter(action => action !== primary && action !== danger).map(describeAction)}
+          danger={danger && describeAction(danger)}
+        />
       )}
     </ChatCard>
   )

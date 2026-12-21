@@ -2,7 +2,7 @@ import { useQuotaResetAction, type ResetTarget } from '@/lib/use-quota-reset-act
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { Button } from '@/components/ui/button'
+import { Action } from '@/components/patterns'
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { TaskChip } from '@/components/chat/thinking'
 import { useResetQuota, useSpaces } from '@/lib/queries'
@@ -21,15 +21,12 @@ import { formatBeijingDateTime, formatBeijingFullDateTime, formatBeijingTime, re
 
 type Engine = Space['engines'][number]
 
-export function ResetButton({ standardAction, ...target }: ResetTarget & { standardAction?: boolean }) {
+export function ResetButton({ standardAction: _standardAction, ...target }: ResetTarget & { standardAction?: boolean }) {
   const { busy, onClick, children } = useQuotaResetAction(target)
-  if (standardAction) {
-    return <Button type="button" variant="primary" size="md" loading={busy} onClick={onClick}>{children}</Button>
-  }
   return (
-    <Button type="button" size="touch" disabled={busy} onClick={onClick}>
-      {busy ? '提交中…' : children}
-    </Button>
+    <Action type="button" variant="secondary" size="responsive" busy={busy} onClick={onClick}>
+      {children}
+    </Action>
   )
 }
 
@@ -114,15 +111,15 @@ function PopoverOverrideButton({ spaceId, name, instanceId, localPause }: { spac
     }
   }
   return (
-    <Button
+    <Action
       type="button"
-      variant="primary"
-      size="md"
-      loading={action.isPending}
+      variant="secondary"
+      size="responsive"
+      busy={action.isPending}
       onClick={submit}
     >
       {localPause ? '解除本地暂停' : '解除限制'}
-    </Button>
+    </Action>
   )
 }
 
@@ -258,7 +255,7 @@ export function BoardEngineLimitNotice({
           data-testid="board-limit-trigger"
           data-board-limit-trigger=""
           title={triggerText}
-          render={<Button variant="ghost" size="responsive" className="min-w-0 shrink" />}
+          render={<Action variant="ghost" size="responsive" className="min-w-0 shrink" />}
         >
           <span className="truncate text-warning-ink tabular-nums">{triggerText}</span>
           <ChevronDown
@@ -283,7 +280,7 @@ export function BoardEngineLimitNotice({
               </div>
               <PopoverClose
                 aria-label="收起受限详情"
-                render={<Button variant="ghost" size="sm" iconOnly />}
+                render={<Action variant="ghost" size="compact" iconOnly aria-label="收起受限详情" />}
               >
                 <X className="size-4" aria-hidden />
               </PopoverClose>
@@ -330,9 +327,9 @@ export function QuotaActions({ task }: { task: Pick<Task, 'quotaTarget'> }) {
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2">
       <TaskResetButton target={target} />
-      {isApiEngineName(target.name) && <Button variant="ghost" size="responsive" nativeButton={false} render={<Link to="/settings" search={{ section: 'engines' }} />}>
+      {isApiEngineName(target.name) && <Action variant="ghost" size="responsive" nativeButton={false} render={<Link to="/settings" search={{ section: 'engines' }} />}>
         <Settings aria-hidden />去设置
-      </Button>}
+      </Action>}
     </div>
   )
 }
