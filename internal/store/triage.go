@@ -3,7 +3,6 @@ package store
 import (
 	"database/sql"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -28,23 +27,6 @@ const TriageStale = 30 * time.Minute
 const flagTriage = "pm_triage"
 
 func triagedFlag(count int) string { return fmt.Sprintf("triaged:%d", count) }
-
-func hasFlag(t *model.Task, f string) bool { return slices.Contains(t.Flags, f) }
-
-func addFlags(tx *sql.Tx, taskID string, flags ...string) error {
-	for _, f := range flags {
-		if _, err := tx.Exec(`UPDATE tasks SET flags=json_insert(flags,'$[#]',?) WHERE id=?
-			AND NOT EXISTS(SELECT 1 FROM json_each(tasks.flags) WHERE value=?)`, f, taskID, f); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func removeFlag(tx *sql.Tx, taskID, f string) error {
-	_, err := tx.Exec(`UPDATE tasks SET flags=COALESCE((SELECT json_group_array(value) FROM json_each(tasks.flags) WHERE value<>?),'[]') WHERE id=?`, f, taskID)
-	return err
-}
 
 // repeatedFails are the criteria that failed in the previous verification and fail again now.
 func repeatedFails(before, now []model.Criterion) []string {
