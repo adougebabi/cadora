@@ -62,10 +62,29 @@ func (a *Agent) ReportPending() {
 	}
 }
 
-func (a *Agent) reportTurn(ctx context.Context, projectID string, r *store.Report) error {
+// reportTurn tells him about one or more task outcomes in one turn and (at most) one reply: outcomes that
+// piled up while PM was busy are told together instead of one model turn each.
+func (a *Agent) reportTurn(ctx context.Context, projectID string, reps ...*store.Report) error {
+	if len(reps) == 0 {
+		return nil
+	}
+	r := reps[0]
 	note, err := a.reportNote(r)
 	if err != nil {
 		return err
+	}
+	if len(reps) > 1 {
+		var b strings.Builder
+		fmt.Fprintf(&b, "下面 %d 条系统通知是同一段时间里攒下的任务结果。合成一条回复告诉他：先说最要紧的（卡住、要他拍板的），做完的一句带过；都是他不关心的琐碎结果就只回复 SKIP。\n\n", len(reps))
+		b.WriteString("### 1\n" + note)
+		for i, x := range reps[1:] {
+			n, err := a.reportNote(x)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(&b, "\n\n### %d\n%s", i+2, n)
+		}
+		note = b.String()
 	}
 	pmBot := a.pmBot(projectID)
 	a.setPM(pmBot, "working", "回报 "+r.TaskID)
