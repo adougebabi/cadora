@@ -7,7 +7,8 @@ import { toast } from 'sonner'
 import { ArrowLeft, Brain, Check, Download, File, FolderOpen, History, Layers, Plus, RefreshCw, X } from 'lucide-react'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { ListSkeleton, Pill, Section, TimeAgo } from '@/components/common'
-import { Action, ActionRow, Badge, Card, Control, EmptyState, Field, Inset, ListRow, Segmented, Text } from '@/components/patterns'
+import { Action, ActionRow, Badge, Card, Control, EmptyState, Field, Inset, ListRow, Text } from '@/components/patterns'
+import { Chip as ChipGroup } from '@/components/ui/chip'
 import { RuleText, TaskLink } from '@/components/knowledge/shared'
 import { archived, category, groups, isRule, meta, shortPath } from '@/components/knowledge/rules'
 import { RuleGroups } from '@/components/knowledge/rule-groups'
@@ -289,7 +290,7 @@ function WriteSheet({ projectId, doc, open, onOpenChange }: { doc?: KnowledgeDoc
             <SheetTitle className="text-[17px] font-semibold">{doc ? '编辑规则' : '新增规则'}</SheetTitle>
             <SheetDescription className="text-[13px]">你写的直接生效：团队会提交到仓库的 .cadora/{path}</SheetDescription>
           </div>
-          {!doc && <Segmented<KnowledgeGroup> label="类型" value={kind} onChange={setKind} options={writeKinds}/>}
+          {!doc && <ChipGroup<KnowledgeGroup> label="类型" value={kind} onChange={setKind} items={writeKinds} />}
           <div>
             {!doc && kind !== 'direction' && (
               <Field id="kn-name" label="文件名" error={name && !slugOk ? '只能用小写字母、数字和横线' : undefined}>

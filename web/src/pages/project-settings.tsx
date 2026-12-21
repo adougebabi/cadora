@@ -4,6 +4,7 @@ import type { ProjectSettingsTab } from '@/router'
 import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { PageContainer } from '@/components/layout/page-container'
+import { ChipButton } from '@/components/ui/chip'
 import { AvatarDialog } from '@/components/bot/avatar-builder'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -434,20 +435,19 @@ function BranchForm({ project, onDone }: { project: Project; onDone: () => void 
         ) : (
           <div className="flex flex-wrap gap-2">
             {branches.data.branches.map((b) => (
-              <button
+              <ChipButton
                 key={b}
-                type="button"
-                aria-pressed={b === v}
-                onClick={() => {
+                pressed={b === v}
+                onPressedChange={() => {
                   change(b)
                   if (error) setError(branchError(b, t))
                   input.current?.focus()
                 }}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border bg-card px-2.5 font-mono text-[13px] hover:bg-accent aria-pressed:border-primary-border aria-pressed:font-medium aria-pressed:text-primary-ink"
+                className="font-mono"
               >
                 {b}
                 {b === project.targetBranch && <span className="font-sans text-muted-foreground">· {t('repo.current')}</span>}
-              </button>
+              </ChipButton>
             ))}
           </div>
         )}

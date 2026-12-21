@@ -113,7 +113,7 @@ function BuiltinEngines() {
           }
           return (
             <>
-              <Card as="div" width="wide" padded={false}>
+              <Card as="div" width="full" padded={false}>
                 <ul className="divide-y">{primary.map(row)}</ul>
               </Card>
               <MoreEngines entries={extra.map(engine => `${engine.label} · ${engineSpaces(engine.spaces)}`)}>
@@ -143,7 +143,7 @@ function ApiEngines() {
             <Action size="responsive" onClick={retry}>重试</Action>
           </div>
         )}
-        empty={<Card as="div" width="wide">还没有 API 引擎，添加后即可在派工时选择</Card>}
+        empty={<Card as="div" width="full">还没有 API 引擎，添加后即可在派工时选择</Card>}
       >
         {list => {
           const entries = list.map(item => {
@@ -188,7 +188,7 @@ function CustomEngines({ examples }: { examples: readonly CustomEngine[] }) {
       action={<Action size="responsive" onClick={add}><Plus data-icon="inline-start" />添加自定义引擎</Action>}>
       <QueryView query={engines} isEmpty={list => !list.some(engine => engine.custom)}
         empty={
-          <Card as="div" width="wide" direction="row" density="compact">
+          <Card as="div" width="full" direction="row" density="compact">
             <p>还没有自定义引擎，添加 CLI 命令后即可为 Bot 选择</p>
             <Action variant="ghost" size="responsive" onClick={add}>配置第一条命令</Action>
           </Card>
@@ -198,7 +198,7 @@ function CustomEngines({ examples }: { examples: readonly CustomEngine[] }) {
           const extra = custom.slice(visibleInstances)
           const row = (engine: typeof custom[number]) => (
             <li key={engine.key}>
-              <Card width="wide">
+              <Card width="full">
                 <div className="flex flex-wrap items-center justify-between gap-(--ui-space-8)">
                   <h3 className="font-semibold text-foreground">{engine.label}</h3>
                   <Action variant="ghost" size="responsive" onClick={() => edit(engine.custom)}>编辑</Action>
@@ -239,7 +239,7 @@ function InstanceRow({ item, edit, reports, status, spaceNames }: {
   const [confirm, setConfirm] = useState(false)
   return (
     <li>
-      <Card width="wide" className="gap-(--ui-space-8)!">
+      <Card width="full" density="compact">
         <SwitchField
           id={`api-engine-enabled-${item.id}`}
           label={<span className="flex flex-wrap items-center gap-(--ui-space-8)">

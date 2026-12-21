@@ -52,7 +52,7 @@ export default function SettingsPage() {
           <TabsList label="全局设置" items={tabs} value={section} />
         </div>
       </div>
-      <TabsContent key={section} value={section} className={`${settingsWidth} pt-(--ui-space-12) pb-(--ui-space-20) sm:pb-(--ui-space-24) [&_[data-pattern-card=wide]]:[max-inline-size:none]!`}>
+      <TabsContent key={section} value={section} className={`${settingsWidth} pt-(--ui-space-12) pb-(--ui-space-20) sm:pb-(--ui-space-24)`}>
         <Content />
       </TabsContent>
     </TabsRoot>

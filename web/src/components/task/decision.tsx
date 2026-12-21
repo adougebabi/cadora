@@ -5,7 +5,8 @@ import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { AlertTriangle, Check, ChevronDown, CircleCheck, Plus, Trash2 } from 'lucide-react'
-import { Action, Badge, Chip, Control, Field, Segmented } from '@/components/patterns'
+import { Action, Badge, Chip, Control, Field } from '@/components/patterns'
+import { Chip as ChipGroup } from '@/components/ui/chip'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { InlineMarkdown } from '@/components/chat/markdown'
 import { TimeAgo } from '@/components/common'
@@ -177,8 +178,8 @@ export function ShotCompare({ verification }: { verification: Verification }) {
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-base font-semibold">改动截图</h2>
         {widths.length > 1 && (
-          <Segmented label="截图宽度" value={String(current)} onChange={setWidth}
-            options={widths.map(w => ({ value: String(w), label: String(w) }))} />
+          <ChipGroup label="截图宽度" value={String(current)} onChange={setWidth}
+            items={widths.map(w => ({ value: String(w), label: String(w) }))} />
         )}
       </div>
       <div className="space-y-3">
