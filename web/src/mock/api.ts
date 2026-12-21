@@ -647,12 +647,11 @@ export const api = {
     if (!task) throw new ApiError(404, 'NOT_FOUND', `找不到任务 ${taskId}`)
     if (task.kind === 'plan') {
       const plan = task.plan
-      const feedback = text.trim()
-      if (!feedback) throw new ApiError(400, 'INVALID', '请填写要带回方案的内容')
+      if (!text.trim()) throw new ApiError(400, 'INVALID', '请填写要带回方案的内容')
       if (!plan || task.state !== 'awaiting_approval' || plan.feedback) {
         throw new ApiError(409, 'CONFLICT', '这版方案已处理，请查看最新状态')
       }
-      plan.feedback = feedback
+      plan.feedback = text
       setTask(task, 'ready')
       push({
         id: nextId('g'), conversationId: `group:${task.projectId}`, author: 'pm', at: Date.now(), kind: 'dispatch',

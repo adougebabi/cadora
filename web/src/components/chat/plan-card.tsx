@@ -7,7 +7,7 @@ import { Action, Control, Field, Text } from '@/components/patterns'
 import { useFeedback, useTask } from '@/lib/queries'
 import type { ResultCardMessage, Task, TechPlan } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { ChatCardBody, ChatCardMeta, ChatCardText, ChatCardTitle, ReportCard, SourceTaskRef } from './card'
+import { ChatCard, ChatCardBody, ChatCardMeta, ChatCardText, ChatCardTitle, SourceTaskRef } from './card'
 import { InlineMarkdown } from './markdown'
 
 function PlanQuestions({ taskId, questions, waiting, answer }: {
@@ -23,30 +23,29 @@ function PlanQuestions({ taskId, questions, waiting, answer }: {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const text = draft.trim()
-    if (!waiting || !text || feedback.isPending) return
-    feedback.mutate({ taskId, text })
+    if (!waiting || !draft.trim() || feedback.isPending) return
+    feedback.mutate({ taskId, text: draft })
   }
 
   return (
-    <section aria-labelledby={headingId} className="grid min-w-0 gap-(--ui-space-12)">
+    <section aria-labelledby={headingId} className="grid min-w-0 gap-(--ui-space-12) pt-(--ui-space-4)">
       <h3 id={headingId} className="font-medium text-(--ui-ink-1)">{answer ? '已回答的问题' : '待拍板问题'}</h3>
       <ol className="grid min-w-0 list-decimal gap-(--ui-space-12) ps-(--ui-space-20) [overflow-wrap:anywhere]">
         {questions.map(({ question, options }, index) => (
           <li key={index}>
             <p className="font-medium text-(--ui-ink-1)">{question}</p>
             {!!options?.length && (
-              <ul className="mt-(--ui-space-4) grid list-disc gap-(--ui-space-4) ps-(--ui-space-16)">
+              <ul className="mt-(--ui-space-4) grid list-disc gap-(--ui-space-4) ps-(--ui-space-16) @lg:flex @lg:flex-wrap @lg:gap-x-(--ui-space-24)">
                 {options.map(({ label, detail, recommended }, optionIndex) => (
-                  <li key={optionIndex}>
+                  <li key={optionIndex} className="min-w-0">
                     {label}
                     {recommended && (
-                      <span className="ms-(--ui-space-8) inline-flex items-center gap-(--ui-space-4) whitespace-nowrap align-middle font-medium text-(length:--ui-text-3) text-(--ui-ink-1)">
+                      <span className="ms-(--ui-space-8) inline-flex items-center gap-(--ui-space-4) whitespace-nowrap align-middle font-medium text-(length:--ui-text-3)">
                         <Check className="size-(--ui-space-12) shrink-0" aria-hidden />
                         推荐
                       </span>
                     )}
-                    {detail && <p>{detail}</p>}
+                    {detail && <p className="text-(length:--ui-text-3)">{detail}</p>}
                   </li>
                 ))}
               </ul>
@@ -61,6 +60,10 @@ function PlanQuestions({ taskId, questions, waiting, answer }: {
             已提交的回答
           </h4>
           <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{answer}</p>
+          <p className="flex items-center gap-(--ui-space-4) text-(length:--ui-text-3)">
+            <Hourglass className="size-(--ui-space-16) shrink-0" aria-hidden />
+            重写已派发，等待新版方案
+          </p>
         </div>
       ) : waiting && (
         <form onSubmit={submit} className="grid min-w-0 gap-(--ui-space-8)">
@@ -76,7 +79,7 @@ function PlanQuestions({ taskId, questions, waiting, answer }: {
           >
             <Control
               kind="textarea"
-              className="min-h-[calc(var(--ui-control-h-touch)+var(--ui-space-12))]"
+              className="box-border w-full min-h-(--ui-control-h-touch)"
               rows={2}
               value={draft}
               readOnly={feedback.isPending}
@@ -86,7 +89,7 @@ function PlanQuestions({ taskId, questions, waiting, answer }: {
               }}
             />
           </Field>
-          <Action type="submit" size="compact" className="justify-self-end" busy={feedback.isPending} disabled={!draft.trim()}>
+          <Action type="submit" variant="secondary" size="compact" className="justify-self-end" busy={feedback.isPending} disabled={!draft.trim()}>
             按这个重写
           </Action>
         </form>
@@ -110,7 +113,7 @@ export function PlanCard({ m, task, version, onTaskClick }: {
   const plan = current?.plan
   const state = detail.data?.state ?? task.state
   const created = !!current?.tasks?.length
-  const feedback = current?.feedback?.trim()
+  const feedback = current?.feedback?.trim() ? current.feedback : undefined
   const questions = plan?.questions ?? []
   const answer = questions.length ? feedback : undefined
   const returned = !!feedback
@@ -129,29 +132,34 @@ export function PlanCard({ m, task, version, onTaskClick }: {
       : detail.isError ? '方案详情暂时无法读取。' : '任务详情未提供此版本的方案。'
   const status = historical ? '历史方案'
     : created ? '已确认并创建任务'
-      : returned ? (answer ? '已交回重写' : '已退回修改')
+      : returned ? (answer ? '重写已派发' : '已退回修改')
         : pendingApproval ? '待确认'
           : t(`taskState.${state}`, { defaultValue: '任务未提供方案处理状态' })
   const documentLabel = historical ? '查看最新方案'
     : current ? '查看完整方案文档' : '查看方案任务'
 
   return (
-    <ReportCard>
+    <ChatCard className="w-full gap-(--ui-space-12)">
       <ChatCardText>
-        <ChatCardMeta className="min-w-0 justify-between">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+        <ChatCardMeta className="min-w-0 justify-between gap-x-(--ui-space-4) text-(--ui-ink-2)">
+          <div className="flex min-w-0 flex-wrap items-center gap-(--ui-space-4)">
             <SourceTaskRef id={task.id} task={task} onClick={onTaskClick} />
-            <Pill tone="neutral" className="tabular-nums">v{version}</Pill>
-            <Pill tone={created ? 'success' : pendingApproval ? 'warning' : 'neutral'} icon={created ? CircleCheck : pendingApproval ? Hourglass : FileText}>
+            <Pill tone="neutral" className="tabular-nums text-(--ui-ink-2)">v{version}</Pill>
+            <Pill
+              tone={created ? 'success' : pendingApproval ? 'warning' : 'neutral'}
+              icon={created ? CircleCheck : pendingApproval || answer ? Hourglass : FileText}
+              className={cn(!created && !pendingApproval && 'text-(--ui-ink-2)')}
+            >
               {status}
             </Pill>
           </div>
           <Link
             {...taskRoute}
             hash={latest ? 'technical-plan' : undefined}
-            className="ms-auto inline-flex min-h-(--ui-control-h-compact) max-w-full items-center gap-1 rounded-sm hover:text-(--ui-ink-1) hover:underline focus-visible:outline-2 focus-visible:outline-(--ui-focus) [@media(max-width:768px),(pointer:coarse)]:min-h-(--ui-control-h-touch)"
+            aria-label={documentLabel}
+            className="ms-auto inline-flex min-h-(--ui-control-h-compact) max-w-full items-center gap-(--ui-space-4) rounded-(--ui-radius-control) hover:text-(--ui-ink-1) hover:underline focus-visible:outline-(length:--ui-focus-width) focus-visible:outline-(--ui-focus) [@media(max-width:768px),(pointer:coarse)]:min-h-(--ui-control-h-touch)"
           >
-            {documentLabel} <ChevronRight className="size-3.5 shrink-0" aria-hidden />
+            {current ? '方案文档' : documentLabel} <ChevronRight className="size-(--ui-space-16) shrink-0" aria-hidden />
           </Link>
         </ChatCardMeta>
         <ChatCardTitle>{task.title?.trim() || '技术方案未提供标题'}</ChatCardTitle>
@@ -163,7 +171,7 @@ export function PlanCard({ m, task, version, onTaskClick }: {
             </div>
             <div data-plan-point="risk" className={cn(risks.length > 0 && 'flex min-w-0 items-start gap-(--ui-space-4) text-(--ui-warning-ink)')}>
               <dt className={cn('font-medium', risks.length ? 'flex shrink-0 items-center gap-(--ui-space-4)' : 'inline text-(--ui-ink-1)')}>
-                {risks.length > 0 && <TriangleAlert className="size-4 shrink-0 text-(--ui-warning)" aria-hidden />}
+                {risks.length > 0 && <TriangleAlert className="size-(--ui-space-16) shrink-0 text-(--ui-warning)" aria-hidden />}
                 风险提示：
               </dt>
               <dd className={risks.length ? 'min-w-0' : 'inline'}>
@@ -186,7 +194,7 @@ export function PlanCard({ m, task, version, onTaskClick }: {
       )}
       {waiting && (
         <footer data-plan-actions="" className="flex min-w-0 flex-wrap items-center gap-(--ui-space-8)">
-          <Text kind="meta">{count ? `确认后自动创建 ${count} 个开发任务` : count === 0 ? '本版方案未列出可创建的开发任务。' : '方案未附任务清单，无法显示拆解数量。'}</Text>
+          <Text kind="meta" className="text-(--ui-ink-2)">{count ? `确认后自动创建 ${count} 个开发任务` : count === 0 ? '本版方案未列出可创建的开发任务。' : '方案未附任务清单，无法显示拆解数量。'}</Text>
           <div className="ms-auto flex max-w-full flex-wrap justify-end gap-(--ui-space-8)">
             <Action variant="secondary" size="compact" render={<Link {...taskRoute} hash="plan-feedback" />} nativeButton={false} role="link">
               退回修改
@@ -197,6 +205,6 @@ export function PlanCard({ m, task, version, onTaskClick }: {
           </div>
         </footer>
       )}
-    </ReportCard>
+    </ChatCard>
   )
 }

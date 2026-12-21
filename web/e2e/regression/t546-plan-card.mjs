@@ -21,8 +21,8 @@ try {
       const cardBox = el.getBoundingClientRect()
       const boxes = []
       for (const d of el.querySelectorAll('*')) {
-        // Buttons in the action area are filled by design; anything else filled and block-sized is a nested box.
-        if (d.closest('[data-plan-actions] a, [data-plan-actions] button')) continue
+        // Filled action buttons are controls; any other filled block counts as a nested box.
+        if (d.closest('a[data-pattern-action], button[data-pattern-action]')) continue
         const s = getComputedStyle(d)
         if (transparent(s.backgroundColor) || s.backgroundColor === cardBg) continue
         const r = d.getBoundingClientRect()
