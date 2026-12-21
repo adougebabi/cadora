@@ -2,6 +2,7 @@ package space
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -88,5 +89,19 @@ func TestHeavyStepsAreLimited(t *testing.T) {
 	hold()
 	if n.heavy != 0 {
 		t.Fatalf("heavy count leaked: %d", n.heavy)
+	}
+}
+
+func TestPhasesAddUp(t *testing.T) {
+	p := newPhases()
+	time.Sleep(5 * time.Millisecond)
+	p.mark("setup")
+	p.mark("checks")
+	p.mark("setup")
+	if len(p.order) != 2 || p.order[0] != "setup" || p.ms["setup"] < 5 {
+		t.Fatalf("phases = %v %v", p.order, p.ms)
+	}
+	if s := p.String(); !strings.HasPrefix(s, "setup ") || !strings.Contains(s, "checks ") {
+		t.Fatalf("String = %q", s)
 	}
 }
