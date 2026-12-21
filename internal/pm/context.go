@@ -401,6 +401,9 @@ func knowledgeBrief(k *store.Knowledge) string {
 		if d.EnforcedBy != "" {
 			tags = append(tags, "系统已保证")
 		}
+		if d.Pack != "" {
+			tags = append(tags, "栈包 "+d.Pack+"，项目可用同名规则覆盖")
+		}
 		tag := ""
 		if len(tags) > 0 {
 			tag = "（" + strings.Join(tags, "，") + "）"

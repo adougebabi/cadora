@@ -164,7 +164,7 @@ func (s *Store) Knowledge(projectID string) (*Knowledge, error) {
 	var raw string
 	err := s.db.QueryRow("SELECT sha, files, at FROM knowledge_snapshots WHERE project_id=?", projectID).Scan(&k.SHA, &raw, &k.At)
 	if errors.Is(err, sql.ErrNoRows) {
-		k.Base = &knowledge.Base{Docs: []knowledge.Doc{}, Issues: []knowledge.Issue{}}
+		k.Base = (&knowledge.Base{Docs: []knowledge.Doc{}, Issues: []knowledge.Issue{}}).WithPacks(projectPacks(s.db, projectID))
 		return &k, nil
 	}
 	if err != nil {
@@ -181,11 +181,17 @@ func (s *Store) Knowledge(projectID string) (*Knowledge, error) {
 	if err != nil {
 		return nil, err
 	}
-	k.Base = base
+	// The stack packs the project uses come with its own rules (knowledge/packs.go).
+	k.Base = base.WithPacks(projectPacks(s.db, projectID))
 	return &k, nil
 }
 
 func knowledgeTx(tx *sql.Tx, projectID string) *knowledge.Base {
+	return knowledgeFilesTx(tx, projectID).WithPacks(projectPacks(tx, projectID))
+}
+
+// knowledgeFilesTx is the project's own knowledge files at the last snapshot, without the stack packs.
+func knowledgeFilesTx(tx *sql.Tx, projectID string) *knowledge.Base {
 	var raw string
 	if tx.QueryRow("SELECT files FROM knowledge_snapshots WHERE project_id=?", projectID).Scan(&raw) != nil {
 		return &knowledge.Base{}
@@ -602,6 +608,9 @@ func (s *Store) KnowledgeView(projectID string) (*KnowledgeView, error) {
 		return nil, err
 	}
 	for _, d := range k.Base.Docs {
+		if d.Pack != "" {
+			continue // a stack pack's rule is not a file of the project
+		}
 		doc := KnowledgeDoc{ID: d.ID, Group: docGroup(d), Title: d.Title, Path: d.Path, Status: d.Status, Summary: knowledge.Describe(d, 80), Paths: orEmpty(d.Paths), Body: d.Body,
 			Category: docCategory(d.Path, d.Category), Section: docSection(d.Path), Tags: d.Tags, Roles: d.Roles, EnforcedBy: d.EnforcedBy}
 		if len(d.Tasks) > 0 {

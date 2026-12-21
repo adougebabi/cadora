@@ -19,6 +19,7 @@ import (
 	"cadora/internal/brand"
 	"cadora/internal/engine"
 	"cadora/internal/flow"
+	"cadora/internal/knowledge"
 	"cadora/internal/model"
 )
 
@@ -49,7 +50,10 @@ type RunSpec struct {
 	Keep []model.Criterion `json:"keep,omitempty"`
 	// Knowledge is which knowledge files the brief carried (server-side record for the rule checkup).
 	Knowledge *KnowledgeUse `json:"knowledge,omitempty"`
-	Merge     MergeSpec     `json:"merge"`
+	// Packs (verify runs) are the stack packs the project uses: verification runs the checks of their rules
+	// too (space/rulechecks.go).
+	Packs []knowledge.PackUse `json:"packs,omitempty"`
+	Merge MergeSpec           `json:"merge"`
 	// Checks are the task's own checks (verify runs); the project recipe is read from the target branch.
 	Checks []model.Check `json:"checks,omitempty"`
 	// Criteria (verify runs) are the acceptance criteria no check covers, for the AI verify bot to judge with
@@ -1264,6 +1268,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				decodeJSON(c.checks, &sp.Checks)
 			}
 			if c.kind == "verify" {
+				sp.Packs = projectPacks(tx, c.projectID)
 				for _, cr := range criteria {
 					if cr.Keep {
 						sp.Keep = append(sp.Keep, cr)
