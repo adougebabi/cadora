@@ -72,3 +72,27 @@ func TestStaleTriageGoesToHim(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The store has one database connection: reading the pending reports must not query again while it reads
+// its rows. A task in triage that came from his message used to hang the PM patrol (and the server) here.
+func TestPendingReportsWithTriagedTaskDoesNotHang(t *testing.T) {
+	s, _, sp, _ := spaceSetup(t)
+	s.AssignSpace("demo", sp)
+	task, _ := s.CreateTask("demo", store.NewTask{Title: "按钮", Bot: "demo-dev-1", Criteria: []model.Criterion{{Text: "当打开设置页时，应有保存按钮"}}})
+	if err := s.SetTaskOrigin("demo", []string{task.ID}, "pm:demo", "m1"); err != nil {
+		t.Fatal(err)
+	}
+	failTwice(t, s, sp, task.ID)
+	done := make(chan []store.Report, 1)
+	go func() { reps, _ := s.PendingReports(); done <- reps }()
+	select {
+	case reps := <-done:
+		for _, r := range reps {
+			if r.TaskID == task.ID && r.Key == "parked" {
+				t.Fatalf("a task in triage was reported as stopped: %+v", reps)
+			}
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("PendingReports hung on a task in triage")
+	}
+}
