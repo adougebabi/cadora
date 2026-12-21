@@ -1,21 +1,50 @@
 // cadora: T-644 C1 C2 C3
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { chromium, expect } from '@playwright/test'
 
-const base = (process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
+// With no preview URL, serve the mock build through Playwright like the layout tests.
+const preview = process.argv[2] || process.env.BASE_URL_PREVIEW
+const base = (preview || 'http://cadora.test').replace(/\/$/, '')
 const screenshotDir = process.env.PLAN_CARD_SCREENSHOT_DIR
 const browser = await chromium.launch()
 
+async function expectInMessageArea(locator) {
+  await expect.poll(() => locator.evaluate(element => {
+    const box = element.getBoundingClientRect()
+    const scroller = element.closest('#group-chat-scroll').getBoundingClientRect()
+    return box.top >= scroller.top && box.bottom <= scroller.bottom
+  })).toBe(true)
+}
+
 try {
   for (const width of [375, 1280]) {
-    const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: width === 375 })
+    const height = width === 375 ? 900 : 960
+    const page = await browser.newPage({ viewport: { width, height }, hasTouch: width === 375, serviceWorkers: 'block' })
     try {
+      if (!preview) {
+        await page.route(`${base}/**`, route => {
+          const { pathname } = new URL(route.request().url())
+          const file = pathname === '/' ? 'index.html' : pathname.slice(1)
+          return route.fulfill({ path: fileURLToPath(new URL(`../../dist/${file}`, import.meta.url)) })
+        })
+      }
       await page.goto(`${base}/#/p/cadora/group`)
-      const card = page.locator('[data-message-id="cad-plan-ready"] article')
+      const message = page.locator('[data-message-id="cad-plan-ready"]')
+      const card = message.locator('article')
       const section = card.getByRole('region', { name: '待拍板问题', exact: true })
       await expect(section).toBeVisible({ timeout: 15_000 })
-      await expect(card).toBeInViewport({ ratio: 0.99 })
+      await message.evaluate(el => {
+        const scroller = el.closest('#group-chat-scroll')
+        scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'instant' })
+      })
+      await expectInMessageArea(card)
+      for (const label of ['T-60', '待确认', '方案文档']) {
+        const headerItem = card.getByText(label, { exact: true })
+        await expect(headerItem).toBeVisible()
+        await expectInMessageArea(headerItem)
+      }
       const questions = section.locator('ol > li')
       await expect(questions).toHaveCount(2)
       for (const [index, [question, recommendation, alternative]] of [
@@ -33,6 +62,10 @@ try {
         await expect(recommended.locator('svg.lucide-check')).toBeVisible()
         await expect(other).toBeVisible()
         await expect(other.getByText('推荐', { exact: true })).toHaveCount(0)
+        const recommendedBox = await recommended.boundingBox()
+        const otherBox = await other.boundingBox()
+        assert.ok(recommendedBox.y + recommendedBox.height <= otherBox.y,
+          `${width}px: 每个候选项应单独占一行`)
       }
 
       const noQuestions = page.locator('[data-message-id="cad-plan-archive"] article')
@@ -53,14 +86,12 @@ try {
       await expect(section.getByRole('button', { name: '按这个重写' })).toHaveCount(0)
       await expect(noQuestions.locator('[data-plan-actions]').getByRole('link', { name: '退回修改' })).toBeVisible()
       await expect(rewrite).toBeDisabled()
-      if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `plan-card-${width}.png`) })
+      if (screenshotDir) {
+        await page.screenshot({ path: join(screenshotDir, `plan-card-${width}.png`), timeout: 15_000 })
+      }
 
       const answer = '1. 每页 30 条。\n  2. 保留摘录并标注来源已删除。'
-      // Use Chromium's editing command so the textarea receives its native input event.
-      await input.evaluate((textarea, value) => {
-        textarea.focus()
-        document.execCommand('insertText', false, value)
-      }, answer)
+      await input.fill(answer, { timeout: 5_000 })
       await expect(input).toHaveValue(answer)
       await expect(rewrite).toBeEnabled()
       const bounds = await rewrite.boundingBox()
@@ -85,14 +116,16 @@ try {
       }), `${width}px: 方案卡及输入框应完整留在消息列内`)
       const composer = page.locator('.group-chat-composer')
       const composerInput = composer.getByRole('textbox')
-      await expect(composerInput).toBeInViewport({ ratio: 1 })
+      const composerInputBounds = await composerInput.boundingBox()
+      assert.ok(composerInputBounds && composerInputBounds.y >= 0 && composerInputBounds.y + composerInputBounds.height <= height,
+        `${width}px: 底部聊天输入框应完整可见`)
       assert.ok(bounds.y + bounds.height <= (await composer.boundingBox()).y, `${width}px: 方案卡操作与底部输入框重叠`)
-      await rewrite.evaluate(button => {
-        const { x, y, width, height } = button.getBoundingClientRect()
-        const target = document.elementFromPoint(x + width / 2, y + height / 2)
-        if (!target || !button.contains(target)) throw new Error('重写按钮没有可点击的命中区域')
-        button.click()
-      })
+      const x = bounds.x + bounds.width / 2
+      const y = bounds.y + bounds.height / 2
+      assert.ok(await rewrite.evaluate((element, { x, y }) => element.contains(document.elementFromPoint(x, y)), { x, y }),
+        `${width}px: 重写按钮应可点击`)
+      if (width === 375) await rewrite.tap({ timeout: 5_000 })
+      else await rewrite.click({ timeout: 5_000 })
 
       const receipt = card.getByRole('status').filter({ hasText: '已提交的回答' })
       await expect(receipt).toBeVisible()
@@ -100,10 +133,11 @@ try {
       assert.equal(await receipt.getByText('每页 30 条。', { exact: false }).textContent(), answer)
       await expect(card.getByRole('textbox')).toHaveCount(0)
       await expect(page.getByText('方案 v3', { exact: true })).toBeVisible()
-      await expect(receipt).toBeInViewport({ ratio: 1 })
+      await expectInMessageArea(receipt)
       if (screenshotDir) {
-        await card.evaluate(el => el.closest('[data-message-id]').scrollIntoView({ block: 'nearest', behavior: 'instant' }))
-        await page.screenshot({ path: join(screenshotDir, `plan-card-submitted-${width}.png`) })
+        await message.evaluate(el => el.scrollIntoView({ block: 'nearest', behavior: 'instant' }))
+        await expectInMessageArea(card)
+        await page.screenshot({ path: join(screenshotDir, `plan-card-submitted-${width}.png`), timeout: 15_000 })
       }
     } finally {
       await page.close()

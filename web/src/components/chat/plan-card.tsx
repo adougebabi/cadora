@@ -25,7 +25,7 @@ function PlanQuestions({ questions, answer, children }: {
           <li key={index}>
             <p className="font-medium text-(--ui-ink-1)">{question}</p>
             {!!options?.length && (
-              <ul className="mt-(--ui-space-4) grid list-disc gap-(--ui-space-4) ps-(--ui-space-16) @lg:flex @lg:flex-wrap @lg:gap-x-(--ui-space-24)">
+              <ul className="mt-(--ui-space-4) grid min-w-0 grid-cols-1 list-disc gap-(--ui-space-4) ps-(--ui-space-16)">
                 {options.map(({ label, detail, recommended }, optionIndex) => (
                   <li key={optionIndex} className="min-w-0">
                     {label}
@@ -44,7 +44,7 @@ function PlanQuestions({ questions, answer, children }: {
         ))}
       </ol>
       {answer ? (
-        <div role="status" className="grid min-w-0 gap-(--ui-space-4)">
+        <div role="status" className="grid min-w-0 gap-(--ui-space-4) rounded-(--ui-radius-control) bg-(--ui-surface-3) p-(--ui-space-12)">
           <h4 className="flex items-center gap-(--ui-space-4) font-medium text-(--ui-ink-1)">
             <CircleCheck className="size-(--ui-space-16) shrink-0" aria-hidden />
             已提交的回答
@@ -117,7 +117,7 @@ export function PlanCard({ m, task, version, onTaskClick }: {
   }
 
   return (
-    <ChatCard className="w-full gap-(--ui-space-12)">
+    <ChatCard className="w-full scroll-my-(--ui-space-8) gap-(--ui-space-12) max-md:gap-(--ui-space-8) max-md:px-(--ui-space-16) max-md:py-(--ui-space-12)">
       <ChatCardText>
         <ChatCardMeta className="min-w-0 justify-between gap-x-(--ui-space-4) text-(--ui-ink-2)">
           <div className="flex min-w-0 flex-wrap items-center gap-(--ui-space-4)">
@@ -142,7 +142,7 @@ export function PlanCard({ m, task, version, onTaskClick }: {
         </ChatCardMeta>
         <ChatCardTitle>{task.title?.trim() || '技术方案未提供标题'}</ChatCardTitle>
         <ChatCardBody>
-          <dl className="grid gap-(--ui-space-8)">
+          <dl className="grid gap-(--ui-space-4) md:gap-(--ui-space-8)">
             <div data-plan-point="change">
               <dt className="inline font-medium text-(--ui-ink-1)">核心改动：</dt>
               <dd className="inline"><InlineMarkdown text={summary || '本版方案未提供改动摘要。'} /></dd>
