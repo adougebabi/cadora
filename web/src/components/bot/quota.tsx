@@ -5,7 +5,7 @@ import { TokenUsageCard } from '@/components/ui/token-usage-card'
 import { useTranslation } from 'react-i18next'
 import { Check, ChevronDown, RotateCw, TriangleAlert } from 'lucide-react'
 import { EngineLimit, ResetButton } from '@/components/engine-limit'
-import { Button } from '@/components/ui/button'
+import { Action } from '@/components/patterns'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Pill, QueryView, TimeAgo } from '@/components/common'
 import { useSpaces, useBotQuota } from '@/lib/queries'
@@ -39,7 +39,7 @@ function QuotaError({ error, onRetry }: { error: unknown; onRetry: () => void })
     <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
       <TriangleAlert className="size-4 shrink-0 text-warning-ink" aria-hidden />
       <span className="min-w-0 flex-1 wrap-anywhere">{error instanceof Error && error.message ? error.message : t('quota.loadFailed')}</span>
-      <Button variant="secondary" size="sm" onClick={onRetry}><RotateCw />{t('quota.retry')}</Button>
+      <Action variant="secondary" size="compact" onClick={onRetry}><RotateCw />{t('quota.retry')}</Action>
     </div>
   )
 }
