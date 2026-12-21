@@ -196,6 +196,23 @@
   html {
     color-scheme: light;
     background-color: var(--ui-surface-1);
+    interpolate-size: allow-keywords;
+  }
+
+  details::details-content {
+    block-size: 0;
+    overflow: clip;
+    transition: block-size 280ms cubic-bezier(0.32, 0.72, 0, 1), content-visibility 280ms allow-discrete;
+  }
+
+  details[open]::details-content {
+    block-size: auto;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    details::details-content {
+      transition: none;
+    }
   }
 
   html.dark {
