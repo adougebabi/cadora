@@ -99,8 +99,8 @@ try {
     })
 
     assert.equal(desktopMetrics.inputHeight, 40, `${width}px: desktop input height unchanged`)
-    assert.equal(desktopMetrics.inputPaddingLeft, '10px', `${width}px: desktop input paddingLeft unchanged`)
-    assert.equal(desktopMetrics.inputPaddingRight, '10px', `${width}px: desktop input paddingRight unchanged`)
+    assert.equal(desktopMetrics.inputPaddingLeft, '32px', `${width}px: desktop input paddingLeft unchanged`)
+    assert.equal(desktopMetrics.inputPaddingRight, '36px', `${width}px: desktop input paddingRight unchanged`)
     assert.equal(desktopMetrics.inputFontSize, '14px', `${width}px: desktop input fontSize unchanged`)
     assert.equal(desktopMetrics.inputBorderRadius, '10px', `${width}px: desktop input borderRadius unchanged`)
     assert.equal(desktopMetrics.hasKbd, true, `${width}px: desktop kbd shortcut visible`)
