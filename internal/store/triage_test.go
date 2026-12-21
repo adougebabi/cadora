@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -94,5 +95,26 @@ func TestPendingReportsWithTriagedTaskDoesNotHang(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("PendingReports hung on a task in triage")
+	}
+}
+
+// The dev bot disputes a criterion it could not meet: the first failure of that criterion goes to PM's
+// triage at once, with the dispute, instead of another dev round.
+func TestDisputedCriterionGoesToPM(t *testing.T) {
+	s, _, sp, _ := spaceSetup(t)
+	s.AssignSpace("demo", sp)
+	task, _ := s.CreateTask("demo", store.NewTask{Title: "按钮", Bot: "demo-dev-1", Criteria: []model.Criterion{{Text: "当打开设置页时，应保存按钮宽 120px"}}})
+	dev, _ := s.NextRun(sp)
+	if dev == nil || !strings.Contains(dev.Brief, store.DisputeMark) {
+		t.Fatalf("the brief does not say how to dispute a criterion: %+v", dev)
+	}
+	s.FinishRun(sp, dev.RunID, store.RunResult{Outcome: "succeeded", Commits: 1, FilesChanged: 1, HeadSHA: "abc1234",
+		Summary: "按钮做好了。\n标准异议 C1：中文字体下 120px 放不下「保存草稿」四个字"})
+	ver, _ := s.NextRun(sp)
+	s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "succeeded",
+		Checks: []flow.CheckResult{{ID: "ai-C1", Status: "fail", Summary: "按钮宽 132px", Criteria: []string{"C1"}, AI: true}}})
+	got, _ := s.Task(task.ID)
+	if got.State != "parked" || !s.InTriage(task.ID) || !strings.Contains(got.LastReport, "放不下") {
+		t.Fatalf("dispute not triaged: %s %q", got.State, got.LastReport)
 	}
 }

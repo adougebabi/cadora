@@ -300,7 +300,7 @@ func TestRepairDoesNotBlockOthers(t *testing.T) {
 }
 
 // A conflict that keeps coming back is handed back MaxConflictRepairs (3) times, then stops: no more
-// background retries, and PM gets a decision card with the files and the count (C3). Retrying gives the
+// background retries; PM triages it first, then he gets a decision card with the files and the count (C3). Retrying gives the
 // merge queue another full round.
 func TestConflictCapAsksPerson(t *testing.T) {
 	if store.MaxConflictRepairs != 3 {
@@ -325,6 +325,16 @@ func TestConflictCapAsksPerson(t *testing.T) {
 	}
 	if r, _ := s.NextRun(sp); r != nil {
 		t.Fatalf("nothing is retried in the background: %+v", r)
+	}
+	// PM gets it first (triage.go); it did nothing, so he gets the card.
+	if !s.InTriage(a.ID) {
+		t.Fatal("the conflict cap did not go to PM first")
+	}
+	if ds, _ := s.Decisions("open"); len(ds) != 0 {
+		t.Fatalf("he was asked before PM: %+v", ds)
+	}
+	if err := s.FinishTriage(a.ID); err != nil {
+		t.Fatal(err)
 	}
 	ds, _ := s.Decisions("open")
 	if len(ds) != 1 || ds[0].Kind != "merge_conflict_cap" {

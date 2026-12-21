@@ -733,7 +733,7 @@ func requeueStep(tx *sql.Tx, now int64, t *model.Task) error {
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if runTaskStates[lastKind] != "" && !hasFlag(t, flagTriage) {
+		if runTaskStates[lastKind] != "" && !(hasFlag(t, flagTriage) && triageKind(t) == "") {
 			// A task PM triages is retried from development: PM's note is for the dev bot (triage.go).
 			kind, bot = lastKind, lastBot
 		}
