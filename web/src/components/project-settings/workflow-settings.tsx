@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronDown, Minus, Plus, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
-import { Action, Card, Chip, Control, Field, SwitchField } from '@/components/patterns'
+import { Action, Card, Chip, Control, Field, SelectionCardGroup, SwitchField } from '@/components/patterns'
 import { Chip as ChipGroup } from '@/components/ui/chip'
 import { useDocsCheck, useSaveSettings, useSpaces, useSpend } from '@/lib/queries'
 import type { DesignMode, Project, ProjectSettings, Space } from '@/lib/types'
@@ -181,19 +181,14 @@ function DesignModeField({ projectId, value, onChange }: { projectId: string; va
   return (
     <div className="space-y-2">
       <p>{t('settings.designMode')}</p>
-      <ChipGroup<DesignMode>
+      <SelectionCardGroup<DesignMode>
         label={t('settings.designMode')}
         value={value}
         onChange={onChange}
-        flow="wrap"
-        items={DESIGN_MODES.map(({ value, labelKey, hintKey }) => ({
+        options={DESIGN_MODES.map(({ value, labelKey, hintKey }) => ({
           value,
-          label: (
-            <span className="block text-left">
-              <span className="block">{t(labelKey)}</span>
-              <span className="block font-normal text-xs text-muted-foreground">{t(hintKey)}</span>
-            </span>
-          ),
+          title: t(labelKey),
+          description: t(hintKey),
         }))}
       />
       {needPreview && (

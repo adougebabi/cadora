@@ -1,0 +1,92 @@
+@layer components {
+  [data-slot="switch"].stretch-switch {
+    --track-w: 46px;
+    --track-h: 26px;
+    --pad: 3px;
+    --knob: 20px;
+    --stretch: 6px;
+    position: relative;
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    inline-size: var(--track-w);
+    block-size: var(--track-h);
+    border-radius: var(--ui-radius-pill);
+    border: 1px solid color-mix(in oklch, var(--ui-ink-1) 8%, transparent);
+    background-color: var(--ui-surface-4);
+    cursor: pointer;
+    outline: none;
+    touch-action: pan-y;
+    user-select: none;
+    transition: background-color 200ms ease, border-color 200ms ease;
+  }
+
+  [data-slot="switch"].stretch-switch[data-size="sm"] {
+    --track-w: 38px;
+    --track-h: 22px;
+    --pad: 3px;
+    --knob: 16px;
+    --stretch: 5px;
+  }
+
+  [data-slot="switch"].stretch-switch::after {
+    content: "";
+    position: absolute;
+    inset: -8px -12px;
+  }
+
+  [data-slot="switch"].stretch-switch[data-checked] {
+    border-color: transparent;
+    background-color: var(--ui-primary);
+  }
+
+  [data-slot="switch"].stretch-switch:focus-visible {
+    outline: var(--ui-focus-width) solid var(--ui-focus);
+    outline-offset: var(--ui-focus-width);
+  }
+
+  [data-slot="switch"].stretch-switch[data-disabled] {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+
+  [data-slot="switch"].stretch-switch [data-slot="switch-thumb"] {
+    position: absolute;
+    inset-block-start: calc(var(--pad) - 1px);
+    inset-inline-start: calc(var(--pad) - 1px);
+    inline-size: var(--knob);
+    block-size: var(--knob);
+    border-radius: var(--ui-radius-pill);
+    background-color: var(--ui-white);
+    box-shadow: 0 1px 3px color-mix(in oklch, var(--ui-scrim) 18%, transparent), 0 1px 1px color-mix(in oklch, var(--ui-scrim) 10%, transparent);
+    pointer-events: none;
+    transform: translate3d(0, 0, 0);
+    transition:
+      transform 240ms cubic-bezier(0.34, 1.45, 0.64, 1),
+      inline-size 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  /* Unchecked + pressed: left edge stays pinned, stretches right */
+  [data-slot="switch"].stretch-switch[data-pressed="true"]:not([data-checked]) [data-slot="switch-thumb"] {
+    inline-size: calc(var(--knob) + var(--stretch));
+  }
+
+  /* Checked: slide to right edge */
+  [data-slot="switch"].stretch-switch[data-checked] [data-slot="switch-thumb"] {
+    transform: translate3d(calc(var(--track-w) - var(--knob) - var(--pad) * 2), 0, 0);
+  }
+
+  /* Checked + pressed: right edge stays pinned, stretches left */
+  [data-slot="switch"].stretch-switch[data-checked][data-pressed="true"] [data-slot="switch-thumb"] {
+    inline-size: calc(var(--knob) + var(--stretch));
+    transform: translate3d(calc(var(--track-w) - var(--knob) - var(--pad) * 2 - var(--stretch)), 0, 0);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-slot="switch"].stretch-switch,
+    [data-slot="switch"].stretch-switch [data-slot="switch-thumb"] {
+      transition-duration: 1ms;
+      transition-timing-function: linear;
+    }
+  }
+}

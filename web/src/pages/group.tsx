@@ -24,7 +24,8 @@ import { ChatDropZone } from '@/components/chat/images'
 import { useBots, useTeam, useKnowledge, useMarkRead, useMessages, useProject, useTasks } from '@/lib/queries'
 import { groupDispatches, messageTasks } from '@/components/chat/group-message'
 import KnowledgePanel from './knowledge'
-import { rememberGroupView, useUi, type GroupView } from '@/store/ui'
+import { applyTheme, rememberGroupView, useUi, type GroupView } from '@/store/ui'
+import { toggleThemeWithCircle } from '@/lib/theme-transition'
 import { displayState } from '@/lib/queue'
 
 export default function GroupPage() {
@@ -128,7 +129,14 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
   )
   const menu = <>
     <DropdownMenuItem onClick={() => openMembers(pid)}><UsersRound />{t('group.members')}</DropdownMenuItem>
-    {desktop && <DropdownMenuItem onClick={() => setTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark')}><Moon className="dark:hidden" /><Sun className="hidden dark:block" />切换主题</DropdownMenuItem>}
+    {desktop && <DropdownMenuItem onClick={(e) => {
+      const nextDark = !document.documentElement.classList.contains('dark')
+      const next = nextDark ? 'dark' : 'light'
+      toggleThemeWithCircle(() => {
+        setTheme(next)
+        applyTheme(next)
+      }, e.currentTarget, nextDark)
+    }}><Moon className="dark:hidden" /><Sun className="hidden dark:block" />切换主题</DropdownMenuItem>}
     <DropdownMenuItem onClick={() => navigate({ to: '/p/$pid/settings', params: { pid } })}><Settings />{t('group.settings')}</DropdownMenuItem>
   </>
   const onlineBots = bots.data?.filter(b => b.status !== 'offline')

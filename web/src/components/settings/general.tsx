@@ -1,5 +1,5 @@
 import { Chip } from '@/components/ui/chip'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { useSystemReducedMotion } from '@/components/bot/use-portrait-motion'
 import { Portrait } from '@/components/bot/avatar'
@@ -7,7 +7,8 @@ import { memberAvatarMood, moods, presets, roleIndex, useBotLook, type AvatarMoo
 import { Button } from '@/components/ui/button'
 import { Card, Control, SwitchField } from '@/components/patterns'
 import { useAllBots } from '@/lib/queries'
-import { useUi, type Theme } from '@/store/ui'
+import { applyTheme, useUi, type Theme } from '@/store/ui'
+import { toggleThemeWithCircle } from '@/lib/theme-transition'
 
 const avatarStateLabels: Partial<Record<AvatarMood, string>> = { stuck: '受阻', offline: '休眠' }
 
@@ -73,6 +74,19 @@ function AvatarPreferences() {
 export function GeneralSettings() {
   const theme = useUi(s => s.theme)
   const setTheme = useUi(s => s.setTheme)
+  const themeOrigin = useRef<HTMLDivElement>(null)
+  const changeTheme = (next: Theme) => {
+    const nextDark = next === 'dark' || (next === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+    const wasDark = document.documentElement.classList.contains('dark')
+    if (nextDark === wasDark) {
+      setTheme(next)
+      return
+    }
+    toggleThemeWithCircle(() => {
+      setTheme(next)
+      applyTheme(next)
+    }, themeOrigin.current, nextDark)
+  }
   const reduced = useUi(s => s.reduceAvatarMotion)
   const setReduced = useUi(s => s.setReduceAvatarMotion)
   const system = useSystemReducedMotion()
@@ -86,16 +100,18 @@ export function GeneralSettings() {
             <p className="font-medium text-foreground">界面主题</p>
             <p className="text-xs text-muted-foreground">即时应用到整个 Cadora</p>
           </div>
-          <Chip<Theme>
-            label="界面主题"
-            value={theme}
-            onChange={setTheme}
-            items={[
-              { value: 'system', label: '跟随系统' },
-              { value: 'light', label: '浅色' },
-              { value: 'dark', label: '深色' },
-            ]}
-          />
+          <div ref={themeOrigin}>
+            <Chip<Theme>
+              label="界面主题"
+              value={theme}
+              onChange={changeTheme}
+              items={[
+                { value: 'system', label: '跟随系统' },
+                { value: 'light', label: '浅色' },
+                { value: 'dark', label: '深色' },
+              ]}
+            />
+          </div>
         </div>
       </Card>
 
