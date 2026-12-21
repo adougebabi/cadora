@@ -104,16 +104,18 @@ export default function NewProjectPage() {
           ) : (
             <div className="flex flex-wrap gap-2">
               {list.map((sp) => {
-                const on = chosen.includes(sp.id)
+                const online = sp.state === 'online'
+                const on = online && chosen.includes(sp.id)
                 return (
                   <Chip
                     key={sp.id}
                     pressed={on}
+                    disabled={!online}
                     onPressedChange={(pressed) => setPicked(pressed ? [...chosen, sp.id] : chosen.filter((x) => x !== sp.id))}
                   >
                     <Server className="size-4" />
                     {sp.name}
-                    {sp.state !== 'online' && <span className="text-xs">（{t(`spaceState.${sp.state}`)}）</span>}
+                    {!online && <span className="text-xs">（{t(`spaceState.${sp.state}`)}）</span>}
                   </Chip>
                 )
               })}
@@ -125,6 +127,7 @@ export default function NewProjectPage() {
           <Text kind="title" render={<h2 />} id="np-merge">{t('onboard.merge')}</Text>
           <div className="space-y-2">
             <ChipGroup<'pr' | 'direct'>
+              fill
               label={t('onboard.merge')}
               value={mergeMode}
               onChange={setMergeMode}

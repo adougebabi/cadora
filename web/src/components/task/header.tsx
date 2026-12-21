@@ -118,7 +118,7 @@ export function TaskToolbar({ projectName, task, pid, latest, decide }: { projec
         title={`取消任务 ${task.id}`}
         footer={
           <>
-            <Action variant="ghost" size="responsive" disabled={act.isPending} onClick={() => setDialog(null)}>保留任务</Action>
+            <Action variant="secondary" size="responsive" disabled={act.isPending} onClick={() => setDialog(null)}>保留任务</Action>
             <Action variant="destructive" size="responsive" busy={act.isPending} type="submit" form={`cancel-${task.id}`}>确认取消</Action>
           </>
         }
@@ -129,7 +129,7 @@ export function TaskToolbar({ projectName, task, pid, latest, decide }: { projec
           </Field>
         </form>
       </FormOverlay>
-      <FormOverlay open={dialog === 'assign'} onOpenChange={open => !open && setDialog(null)} title={`${task.id} · 重新指派`}>
+      <FormOverlay open={dialog === 'assign'} onOpenChange={open => !open && setDialog(null)} title={`${task.id} · 重新指派`} description="选择接手此任务的成员，切换后立即生效">
         <Assignee task={task} pid={pid} onAssigned={() => setDialog(null)} />
       </FormOverlay>
     </>

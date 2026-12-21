@@ -4,7 +4,7 @@
     background-image: linear-gradient(
       90deg,
       var(--ui-surface-3) 0%,
-      var(--ui-surface-2) 45%,
+      var(--ui-surface-4) 45%,
       var(--ui-surface-3) 90%
     );
     background-size: 200vw 100%;

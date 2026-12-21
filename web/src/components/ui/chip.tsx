@@ -30,13 +30,14 @@ type Selection<T extends string> =
   | { mode: 'filter'; selected: readonly T[]; onChange: (selected: T[]) => void }
 
 export function Chip<T extends string>({
-  label, items, className, 'data-testid': testId, flow = 'scroll', ...selection
+  label, items, className, 'data-testid': testId, flow = 'scroll', fill, ...selection
 }: Selection<T> & {
   label: string
   items: readonly ChipItem<T>[]
   className?: string
   'data-testid'?: string
   flow?: 'scroll' | 'wrap'
+  fill?: boolean
 }) {
   const multiple = selection.mode === 'filter'
   return (
@@ -49,7 +50,7 @@ export function Chip<T extends string>({
       className={cn('flex min-w-0 max-w-full items-center gap-(--ui-space-8)',
         flow === 'wrap' ? 'flex-wrap' : 'no-scrollbar flex-nowrap overflow-x-auto overscroll-x-contain', className)}>
       {items.map(({ label: text, dataAttributes, ...item }) => (
-        <ChipButton {...item} {...dataAttributes} key={item.value} fill={multiple}>{text}</ChipButton>
+        <ChipButton {...item} {...dataAttributes} key={item.value} fill={fill ?? multiple}>{text}</ChipButton>
       ))}
     </ToggleGroup>
   )
