@@ -323,7 +323,7 @@ function RepoSection({ project }: { project: Project }) {
     requestAnimationFrame(() => editBtn.current?.focus())
   }
   return (
-    <Card width="wide" className="max-w-none!">
+    <Card width="full">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <p className="flex min-w-0 flex-1 items-center gap-2">
           <Box className="hidden size-4 shrink-0 text-muted-foreground sm:block" aria-hidden />

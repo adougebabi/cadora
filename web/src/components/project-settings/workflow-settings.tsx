@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { ChevronDown, Minus, Plus, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { Action, Card, Chip, Control, Field, Segmented, SwitchField } from '@/components/patterns'
+import { Chip as ChipGroup } from '@/components/ui/chip'
 import { useDocsCheck, useSaveSettings, useSpaces, useSpend } from '@/lib/queries'
 import type { DesignMode, Project, ProjectSettings, Space } from '@/lib/types'
 
@@ -26,12 +27,12 @@ export function WorkflowSettings({ project }: { project: Project }) {
 
   return (
     <div className="grid gap-4">
-      <Card width="wide" className="max-w-none!" heading={<h2>工作流与自动化</h2>}>
+      <Card width="full" heading={<h2>工作流与自动化</h2>}>
         <div className="grid gap-3">
           <PolicyRow label="推进方式">
-            <Segmented label="推进方式" value={s.autoMerge ? 'auto' : 'approval'} className="max-[540px]:w-full max-[540px]:[&>button]:flex-1 [&>button[aria-checked=true]]:border-primary-border! [&>button[aria-checked=true]]:bg-primary! [&>button[aria-checked=true]]:text-primary-foreground!"
+            <ChipGroup label="推进方式" value={s.autoMerge ? 'auto' : 'approval'}
               onChange={value => set({ autoMerge: value === 'auto' })}
-              options={[
+              items={[
                 { value: 'approval', label: '确认后合并' },
                 { value: 'auto', label: '自动合并' },
                 { value: 'manual', label: '仅人工', disabled: true },
@@ -49,7 +50,7 @@ export function WorkflowSettings({ project }: { project: Project }) {
         </div>
       </Card>
 
-      <Card width="wide" className="max-w-none!" heading={<h2>限额与阈值</h2>}>
+      <Card width="full" heading={<h2>限额与阈值</h2>}>
         <div className="grid gap-x-8 gap-y-3 lg:grid-cols-2">
           <PolicyRow label={t('settings.reworkCap')}>
             <Stepper label={t('settings.reworkCap')} value={s.reworkCap} onChange={v => set({ reworkCap: v })} />
