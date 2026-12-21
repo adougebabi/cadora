@@ -19,6 +19,13 @@
   [data-pattern-card="compact"] { max-inline-size: var(--ui-card-w-compact); }
   [data-pattern-card="standard"] { max-inline-size: var(--ui-card-w-standard); }
   [data-pattern-card="wide"] { max-inline-size: var(--ui-card-w-wide); }
+  [data-pattern-card][data-padded="false"] { padding: 0; }
+  [data-pattern-card][data-density="compact"] { gap: var(--ui-space-8); }
+  [data-pattern-card][data-direction="row"] {
+    flex-flow: row wrap;
+    align-items: center;
+    justify-content: space-between;
+  }
 
   [data-pattern-card] + [data-pattern-card] {
     margin-block-start: var(--ui-space-20);

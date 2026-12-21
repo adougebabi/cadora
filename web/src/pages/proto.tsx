@@ -7,7 +7,9 @@ import { Action } from '@/components/patterns'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { BubbleImages } from '@/components/chat/images'
-import { EmptyState, PageHeader, Pill, QueryView, Segmented } from '@/components/common'
+import { Chip } from '@/components/ui/chip'
+import { PageContainer } from '@/components/layout/page-container'
+import { EmptyState, PageHeader, Pill, QueryView } from '@/components/common'
 import { CodeDesignCard, FeedbackSheet, isCodeDesign } from '@/components/design/card'
 import { usePrototype, usePrototypeInfo, useTask, useTaskAction } from '@/lib/queries'
 import { previewPages, previewSrc } from '@/lib/preview'
@@ -46,7 +48,7 @@ export default function ProtoPage() {
           actions={
             p.siteUrl ? (
               <div className="hidden lg:block">
-                <Segmented label={t('proto.width')} value={codeWidth} onChange={setCodeWidth} options={[{ value: '375', label: '375px' }, { value: 'full', label: t('proto.fullWidth') }]} />
+                <Chip label={t('proto.width')} value={codeWidth} onChange={setCodeWidth} items={[{ value: '375', label: '375px' }, { value: 'full', label: t('proto.fullWidth') }]} />
               </div>
             ) : undefined
           }
@@ -93,7 +95,7 @@ export default function ProtoPage() {
             </div>
           </>
         )}
-        <div className="mx-auto max-w-3xl px-3 py-4 lg:px-6">
+        <PageContainer variant="form">
           {p.siteUrl && <p className="pb-3 text-[13px] text-muted-foreground">{t('design.clickHint')}</p>}
           <CodeDesignCard
             taskId={tid ?? p.taskId}
@@ -110,7 +112,7 @@ export default function ProtoPage() {
             variant="task"
             onActionDone={() => router.history.back()}
           />
-        </div>
+        </PageContainer>
       </div>
     )
   }
@@ -128,7 +130,7 @@ export default function ProtoPage() {
         subtitle={task.data ? `${task.data.id} · ${task.data.title}` : undefined}
         actions={
           <div className="hidden lg:block">
-            <Segmented label={t('proto.width')} value={width} onChange={setWidth} options={[{ value: '375', label: '375px' }, { value: 'full', label: t('proto.fullWidth') }]} />
+            <Chip label={t('proto.width')} value={width} onChange={setWidth} items={[{ value: '375', label: '375px' }, { value: 'full', label: t('proto.fullWidth') }]} />
           </div>
         }
       />
