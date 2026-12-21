@@ -120,3 +120,29 @@ func skipUntouched(checks []model.Check, changed []string) (run []model.Check, s
 	}
 	return run, skipped
 }
+
+// phases times the steps of a verification (5c): each mark closes the phase that started at the previous one.
+type phases struct {
+	last  time.Time
+	order []string
+	ms    map[string]int64
+}
+
+func newPhases() *phases { return &phases{last: time.Now(), ms: map[string]int64{}} }
+
+func (p *phases) mark(name string) {
+	now := time.Now()
+	if _, seen := p.ms[name]; !seen {
+		p.order = append(p.order, name)
+	}
+	p.ms[name] += now.Sub(p.last).Milliseconds()
+	p.last = now
+}
+
+func (p *phases) String() string {
+	parts := make([]string, 0, len(p.order))
+	for _, n := range p.order {
+		parts = append(parts, fmt.Sprintf("%s %.1fs", n, float64(p.ms[n])/1000))
+	}
+	return strings.Join(parts, "、")
+}
