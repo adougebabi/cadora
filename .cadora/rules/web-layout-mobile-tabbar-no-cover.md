@@ -5,7 +5,7 @@ paths: ["web/src/components/layout/"]
 assert: >-
   375px 视口下：一级页（工作台、收件箱、设置）滚到底时，最后一个内容元素的 bottom ≤ 底部悬浮导航的 top；
   二级页（PM 直连、项目群聊、看板、空间、项目设置、任务详情）不渲染底部悬浮导航
-check: todo
+check: node --test --test-name-pattern=web-layout-mobile-tabbar-no-cover web/e2e/layout-invariants.test.mjs
 ---
 # 手机底部导航不压内容
 

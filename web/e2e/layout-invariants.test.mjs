@@ -1,0 +1,329 @@
+// Verifies adaptive layout invariants (no horizontal overflow, single vertical scroller, mobile tabbar clearance)
+// across standard viewports (375, 768, 1024, 1280, 1440).
+// Build with VITE_DATA=mock in web, then run: node --test web/e2e/layout-invariants.test.mjs
+import assert from 'node:assert/strict'
+import { after, before, test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { chromium, expect } from '@playwright/test'
+
+const preview = process.env.BASE_URL_PREVIEW
+const base = preview ?? 'http://cadora.test'
+
+const VIEWPORTS = [375, 768, 1024, 1280, 1440]
+const ROUTES = [
+  { path: '/', ready: 'main header h1' },
+  { path: '/#/inbox', ready: '.inbox-filters' },
+  { path: '/#/settings', ready: '[role="tabpanel"]' },
+  { path: '/#/spaces', ready: '[aria-label="空间概况"]' },
+  { path: '/#/p/cadora/group', ready: '[data-message-id]' },
+  { path: '/#/p/cadora/pm', ready: '[data-message-id]' },
+  { path: '/#/p/mist-tide/group?tab=board', ready: '.board-card-list' },
+  { path: '/#/p/mist-tide/task/T-91021', ready: 'main header h1' },
+  { path: '/#/p/cadora/settings', ready: '[role="tabpanel"]' },
+]
+
+const PRIMARY_ROUTES = ['/', '/#/inbox', '/#/settings']
+const SECONDARY_ROUTES = [
+  '/#/p/cadora/pm',
+  '/#/p/cadora/group',
+  '/#/spaces',
+  '/#/p/cadora/settings',
+  '/#/p/mist-tide/task/T-91021',
+]
+
+let browser
+before(async () => { browser = await chromium.launch() })
+after(async () => { await browser?.close() })
+
+async function newPage(width, height = 900) {
+  const page = await browser.newPage({
+    viewport: { width, height },
+    hasTouch: width <= 768,
+    serviceWorkers: 'block',
+  })
+  if (!preview) {
+    await page.route(`${base}/**`, route => {
+      const { pathname } = new URL(route.request().url())
+      const file = pathname === '/' ? 'index.html' : pathname.slice(1)
+      return route.fulfill({ path: fileURLToPath(new URL(`../dist/${file}`, import.meta.url)) })
+    })
+  }
+  return page
+}
+
+async function gotoReady(page, route) {
+  await page.goto(new URL(route.path, base).href)
+  const main = page.getByRole('main')
+  await expect(main).toBeVisible()
+  await expect(page.locator(route.ready).first()).toBeVisible()
+}
+
+test('web-layout-no-horizontal-overflow across 5 standard viewports', async () => {
+  for (const width of VIEWPORTS) {
+    const page = await newPage(width)
+    try {
+      for (const route of ROUTES) {
+        await gotoReady(page, route)
+        const overflow = await page.evaluate(() => {
+          const doc = document.scrollingElement || document.documentElement
+          const main = document.querySelector('main')
+          return {
+            docOverflow: doc.scrollWidth - doc.clientWidth,
+            mainOverflow: main ? main.scrollWidth - main.clientWidth : 0,
+          }
+        })
+        assert.ok(
+          overflow.docOverflow <= 0 && overflow.mainOverflow <= 0,
+          `${width}px ${route.path}: horizontal overflow detected (doc=${overflow.docOverflow}, main=${overflow.mainOverflow})`,
+        )
+      }
+    } finally {
+      await page.close()
+    }
+  }
+})
+
+test('web-layout-single-vertical-scroller across 5 standard viewports', async () => {
+  for (const width of VIEWPORTS) {
+    const page = await newPage(width)
+    try {
+      for (const route of ROUTES) {
+        await gotoReady(page, route)
+        const scrollers = await page.evaluate(() => {
+          const list = []
+          for (const el of document.querySelectorAll('*')) {
+            if (el === document.documentElement || el === document.body) continue
+            const style = getComputedStyle(el)
+            if (style.overflowY !== 'auto' && style.overflowY !== 'scroll') continue
+            if (el.scrollHeight <= el.clientHeight + 1) continue
+            // Whitelisted scrollers: chat log, dialogs/sheets, sidebar scroll area, code blocks.
+            if (
+              el.closest('[role="log"], [role="dialog"], [data-slot="sheet-content"], .rail-side-scroll, pre') ||
+              el.matches('[role="log"], .group-chat-scroll, .chat-column-scroll, .rail-side-scroll') ||
+              el.querySelector('[role="log"]')
+            ) {
+              continue
+            }
+            list.push({ tag: el.tagName, cls: String(el.className).slice(0, 60), diff: el.scrollHeight - el.clientHeight })
+          }
+          const doc = document.scrollingElement || document.documentElement
+          if (doc.scrollHeight > doc.clientHeight + 1) {
+            list.push({ tag: 'DOCUMENT', cls: '', diff: doc.scrollHeight - doc.clientHeight })
+          }
+          return list
+        })
+        assert.ok(
+          scrollers.length <= 1,
+          `${width}px ${route.path}: expected <= 1 vertical scroller, got ${scrollers.length}: ${JSON.stringify(scrollers)}`,
+        )
+      }
+    } finally {
+      await page.close()
+    }
+  }
+})
+
+test('web-layout-mobile-tabbar-no-cover at 375px', async () => {
+  const page = await newPage(375, 844)
+  try {
+    for (const path of PRIMARY_ROUTES) {
+      const route = ROUTES.find(r => r.path === path)
+      await gotoReady(page, route)
+      const tabBar = page.locator('.tab-bar')
+      await expect(tabBar, `${path} should render mobile tabbar`).toBeVisible()
+      const clearance = await page.evaluate(() => {
+        const main = document.querySelector('main')
+        const bar = document.querySelector('.tab-bar')
+        if (!main || !bar) return null
+        main.scrollTop = main.scrollHeight
+        const mainRect = main.getBoundingClientRect()
+        const barRect = bar.getBoundingClientRect()
+        if (mainRect.bottom <= barRect.top + 1) {
+          return { maxBottom: mainRect.bottom, barTop: barRect.top }
+        }
+        const children = [...main.querySelectorAll('section, article, li, [data-pattern-card], footer, button, a')]
+          .filter(el => {
+            const r = el.getBoundingClientRect()
+            return r.width > 0 && r.height > 0 && !bar.contains(el)
+          })
+        const maxBottom = children.reduce((max, el) => Math.max(max, el.getBoundingClientRect().bottom), 0)
+        return { maxBottom, barTop: barRect.top }
+      })
+      assert.ok(
+        clearance && clearance.maxBottom <= clearance.barTop + 1,
+        `${path}: content bottom (${clearance?.maxBottom}) covered by mobile tabbar top (${clearance?.barTop})`,
+      )
+    }
+
+    for (const path of SECONDARY_ROUTES) {
+      const route = ROUTES.find(r => r.path === path)
+      await gotoReady(page, route)
+      await expect(page.locator('.tab-bar'), `${path} should not render mobile tabbar`).toHaveCount(0)
+    }
+  } finally {
+    await page.close()
+  }
+})
+
+test('web-layout-scroll-rows-single-line across 5 standard viewports', async () => {
+  for (const width of VIEWPORTS) {
+    const page = await newPage(width)
+    try {
+      for (const route of ROUTES) {
+        await gotoReady(page, route)
+        const issues = await page.evaluate(() => {
+          const errs = []
+          for (const el of document.querySelectorAll('[role="tablist"], [data-ui-chips]')) {
+            const style = getComputedStyle(el)
+            if (style.display === 'none' || style.visibility === 'hidden') continue
+            if (el.matches('[data-ui-chips]') && style.flexWrap === 'wrap') continue
+            const rect = el.getBoundingClientRect()
+            if (rect.width === 0 || rect.height === 0) continue
+            const children = [...el.querySelectorAll(':scope > [role="tab"], :scope > [data-ui-chip]')].filter(c => {
+              const r = c.getBoundingClientRect()
+              return r.width > 0 && r.height > 0
+            })
+            if (children.length > 1) {
+              const tops = children.map(c => c.offsetTop)
+              const minTop = Math.min(...tops)
+              const maxTop = Math.max(...tops)
+              if (maxTop - minTop > 2) {
+                errs.push({ type: 'wrapped', cls: String(el.className).slice(0, 60), minTop, maxTop })
+              }
+            }
+            if (el.offsetHeight - el.clientHeight > 0) {
+              errs.push({ type: 'scrollbar-visible', cls: String(el.className).slice(0, 60), diff: el.offsetHeight - el.clientHeight })
+            }
+          }
+          return errs
+        })
+        assert.equal(
+          issues.length,
+          0,
+          `${width}px ${route.path}: scroll row issues: ${JSON.stringify(issues)}`,
+        )
+      }
+    } finally {
+      await page.close()
+    }
+  }
+})
+
+test('web-component-one-primary-button across routes', async () => {
+  const forbidden = new Set(['确定', '提交', '是', '否'])
+  const page = await newPage(1280, 900)
+  try {
+    for (const route of ROUTES) {
+      await gotoReady(page, route)
+      const issues = await page.evaluate((badLabels) => {
+        const errs = []
+        const containers = document.querySelectorAll('[data-pattern-card]:not([data-pattern-card="wide"]), [data-pattern-action-group], [role="toolbar"], [role="dialog"], [data-slot="sheet-content"], .inbox-card')
+        for (const box of containers) {
+          const primaries = [...box.querySelectorAll('[data-button-variant="primary"], [data-pattern-action="primary"]')]
+            .filter(el => {
+              const r = el.getBoundingClientRect()
+              return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'
+            })
+          if (primaries.length > 1) {
+            errs.push({ type: 'multi-primary', count: primaries.length, cls: String(box.className).slice(0, 40) })
+          }
+        }
+        for (const btn of document.querySelectorAll('button, [role="button"]')) {
+          const text = (btn.textContent || '').trim()
+          if (badLabels.includes(text)) {
+            errs.push({ type: 'vague-label', text })
+          }
+        }
+        return errs
+      }, Array.from(forbidden))
+      assert.equal(issues.length, 0, `${route.path}: primary-button issues: ${JSON.stringify(issues)}`)
+    }
+  } finally {
+    await page.close()
+  }
+})
+
+test('web-component-state-not-color-only across routes', async () => {
+  const page = await newPage(1280, 900)
+  try {
+    for (const route of ROUTES) {
+      await gotoReady(page, route)
+      const issues = await page.evaluate(() => {
+        const errs = []
+        for (const el of document.querySelectorAll('[data-board-status], [data-pattern-label="pill"], .inbox-status')) {
+          const r = el.getBoundingClientRect()
+          if (r.width === 0 || r.height === 0) continue
+          const label = (el.getAttribute('aria-label') || el.textContent || '').trim()
+          if (!label) {
+            errs.push({ cls: String(el.className).slice(0, 40), tag: el.tagName })
+          }
+        }
+        return errs
+      })
+      assert.equal(issues.length, 0, `${route.path}: color-only state elements: ${JSON.stringify(issues)}`)
+    }
+  } finally {
+    await page.close()
+  }
+})
+
+test('web-token-contrast in light and dark themes', async () => {
+  const page = await newPage(1280, 900)
+  try {
+    await gotoReady(page, ROUTES[0])
+    for (const dark of [false, true]) {
+      await page.evaluate((isDark) => {
+        document.documentElement.classList.toggle('dark', isDark)
+      }, dark)
+      const failures = await page.evaluate(() => {
+        const pairs = [
+          ['--ui-ink-1', '--ui-surface-1'],
+          ['--ui-ink-2', '--ui-surface-1'],
+          ['--ui-ink-1', '--ui-surface-2'],
+          ['--ui-ink-2', '--ui-surface-2'],
+          ['--ui-on-primary', '--ui-primary'],
+          ['--ui-success-ink', '--ui-pill-success-bg'],
+          ['--ui-warning-ink', '--ui-pill-warning-bg'],
+          ['--ui-danger-ink', '--ui-danger-soft'],
+        ]
+        const canvas = document.createElement('canvas')
+        canvas.width = 1
+        canvas.height = 1
+        const ctx = canvas.getContext('2d')
+        const toRgb = (cssColor) => {
+          ctx.clearRect(0, 0, 1, 1)
+          ctx.fillStyle = cssColor
+          ctx.fillRect(0, 0, 1, 1)
+          const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data
+          return [r, g, b]
+        }
+        const luminance = ([r, g, b]) => {
+          const [lr, lg, lb] = [r, g, b].map(v => {
+            const s = v / 255
+            return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+          })
+          return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb
+        }
+        const contrast = (fg, bg) => {
+          const l1 = luminance(fg)
+          const l2 = luminance(bg)
+          return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
+        }
+        const cs = getComputedStyle(document.documentElement)
+        const errs = []
+        for (const [fgVar, bgVar] of pairs) {
+          const fgVal = cs.getPropertyValue(fgVar).trim()
+          const bgVal = cs.getPropertyValue(bgVar).trim()
+          const ratio = contrast(toRgb(fgVal), toRgb(bgVal))
+          if (ratio < 4.5) {
+            errs.push({ fgVar, bgVar, ratio: Math.round(ratio * 100) / 100 })
+          }
+        }
+        return errs
+      })
+      assert.equal(failures.length, 0, `${dark ? 'dark' : 'light'} theme contrast < 4.5: ${JSON.stringify(failures)}`)
+    }
+  } finally {
+    await page.close()
+  }
+})

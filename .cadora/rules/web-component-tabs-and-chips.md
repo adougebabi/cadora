@@ -5,7 +5,7 @@ paths: ["web/src/"]
 assert: >-
   切换同一层视图的控件是 [role=tablist]，选中项用底部下划线指示且选中项没有填充底色；筛选控件是 button[aria-pressed]；
   新增代码不使用 Segmented / ToggleGroup 或带灰色底的分段容器做视图切换或筛选
-check: todo
+check: node web/scripts/check-web-rules.mjs --rule=tabs-and-chips {target}
 origin: [T-583]
 ---
 # 切视图用下划线 Tabs，筛数据用 Chip

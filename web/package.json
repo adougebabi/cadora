@@ -15,6 +15,9 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
+    "check:tokens": "node scripts/check-ui-tokens.mjs",
+    "check:rules": "node scripts/check-web-rules.mjs",
+    "test:e2e:layout": "node --test e2e/page-header-consistency.test.mjs e2e/layout-invariants.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

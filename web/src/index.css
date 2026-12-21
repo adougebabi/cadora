@@ -162,6 +162,7 @@
 @media (prefers-reduced-motion: reduce) {
   :root { --interaction-duration: 0ms; }
 }
+@layer components {
 /* Keep disabled controls available to pointer hover (U-38, C-09). */
 :is(button, [role=button], [role=tab], [role=option], [role^=menuitem]):is(:disabled, [aria-disabled=true], [data-disabled]):not([data-button-variant]) {
   cursor: not-allowed;
@@ -253,15 +254,6 @@
   border-color: transparent;
   background: transparent;
   padding-inline: 0;
-}
-
-[data-core-card] [data-pattern-action-group] {
-  flex-flow: row wrap;
-  justify-content: flex-end;
-}
-
-[data-core-card] [data-pattern-action-group] > [data-pattern-action="primary"] {
-  order: 0;
 }
 
 /* Keep drop slots and cards on the same list gap. */
@@ -821,4 +813,5 @@ main:has(> .settings-page) { overscroll-behavior-y: contain; }
 
 @media (prefers-reduced-motion: reduce) {
   .quote-flash::after { animation: none; }
+}
 }

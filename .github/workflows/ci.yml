@@ -61,6 +61,8 @@ jobs:
         working-directory: web
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: pnpm/action-setup@v4
         with:
           package_json_file: web/package.json
@@ -70,8 +72,12 @@ jobs:
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
       - name: Colours only from tokens (rule web-token-color-only-tokens)
-        run: node scripts/check-ui-tokens.mjs
+        run: pnpm check:tokens
+      - if: github.event_name == 'pull_request'
+        name: Web static rules (numeric tokens, constraints, tabs/chips)
+        run: node scripts/check-web-rules.mjs "origin/${{ github.base_ref }}"
       - run: pnpm build
       - run: pnpm build
         env:
