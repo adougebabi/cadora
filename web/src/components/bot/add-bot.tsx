@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { ActionRow, Control, Field, FormOverlay } from '@/components/patterns'
 import { Chip } from '@/components/ui/chip'
 import { useAddBot, useTeam, useEngines, useSpaces } from '@/lib/queries'
-import { Select, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
+import { Combobox } from '@/components/ui/combobox'
 import { unavailable } from '@/lib/types'
 import type { BotEngineBinding, EngineChoice, Role } from '@/lib/types'
 
@@ -36,26 +36,24 @@ export function EngineBindingSelect({ choices, current, change, disabled }: {
   change: (binding: BotEngineBinding) => void
   disabled?: boolean
 }) {
-  const value = current ? bindingValue(current) : null
+  const value = current ? bindingValue(current) : ''
   return (
-    <Select value={value} disabled={disabled || !choices.length} onValueChange={key => {
-      const binding = choices.find(item => bindingValue(item) === key)
-      if (binding) change(binding)
-    }}>
-      <Control kind="select" aria-label="空间与引擎">
-        <SelectValue placeholder={choices.length ? '选择空间与引擎' : '没有可选的空间与引擎'}>
-          {current && `${current.spaceName} · ${current.engineName}`}
-        </SelectValue>
-      </Control>
-      <SelectContent alignItemWithTrigger={false} side="top">
-        {choices.map(binding => (
-          <SelectItem key={bindingValue(binding)} value={bindingValue(binding)} className="min-h-11 text-[15px]">
-            {binding.spaceName} · {binding.engineName}
-            {!binding.available && <span className="ml-2 text-xs text-muted-foreground">受限</span>}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+    <Combobox
+      aria-label="空间与引擎"
+      side="top"
+      value={value}
+      disabled={disabled || !choices.length}
+      placeholder={choices.length ? '选择空间与引擎' : '没有可选的空间与引擎'}
+      options={choices.map(binding => ({
+        value: bindingValue(binding),
+        label: `${binding.spaceName} · ${binding.engineName}${binding.available ? '' : '（受限）'}`,
+        keywords: `${binding.spaceName} ${binding.engineName} ${binding.engineKey}`,
+      }))}
+      onChange={key => {
+        const binding = choices.find(item => bindingValue(item) === key)
+        if (binding) change(binding)
+      }}
+    />
   )
 }
 

@@ -17,6 +17,7 @@ export function Combobox({
   searchPlaceholder = '搜索选项…',
   emptyText = '无匹配项',
   disabled = false,
+  side = 'bottom',
   className,
   'aria-label': ariaLabel,
   id,
@@ -28,6 +29,7 @@ export function Combobox({
   searchPlaceholder?: string
   emptyText?: string
   disabled?: boolean
+  side?: 'top' | 'bottom'
   className?: string
   'aria-label'?: string
   id?: string
@@ -84,14 +86,14 @@ export function Combobox({
         aria-haspopup="listbox"
         aria-expanded={open}
         className={cn(
-          'flex h-(--ui-control-h) w-full min-w-0 items-center justify-between gap-2 rounded-(--ui-radius-control) border border-(--ui-border-card) bg-(--ui-surface-2) px-3 text-start text-(length:--ui-text-2) text-(--ui-ink-1) transition-colors outline-none focus-visible:border-(--ui-focus) focus-visible:outline-2 focus-visible:outline-(--ui-focus) disabled:cursor-not-allowed disabled:opacity-50',
+          'flex h-(--field-control-height,var(--ui-control-h)) w-full min-w-0 items-center justify-between gap-2 rounded-(--ui-radius-control) border border-(--ui-border-control) bg-(--ui-surface-2) px-3 text-start text-(length:--ui-text-2) text-(--ui-ink-1) transition-colors outline-none select-none focus-visible:border-(--ui-focus) focus-visible:outline-2 focus-visible:outline-(--ui-focus) disabled:cursor-not-allowed disabled:opacity-50',
           className,
         )}
       >
         <span className="min-w-0 truncate">{selectedLabel}</span>
         <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-[max(var(--anchor-width),14rem)] max-w-(--available-width) p-0">
+      <PopoverContent align="start" side={side} className="w-[max(var(--anchor-width),14rem)] max-w-(--available-width) p-0">
         <div className="flex items-center gap-2 border-b px-2.5 py-2">
           <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
           <input
