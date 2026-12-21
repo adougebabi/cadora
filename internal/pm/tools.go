@@ -185,7 +185,7 @@ func (t *tools) defs() []provider.Tool {
 			"note":       map[string]any{"type": "string", "description": "cancel 时填写用户说明的取消原因，retry、resume 时填写给下一次运行的补充要求"},
 			"hotspot_ok": map[string]any{"type": "string", "description": "这个任务在复盘后等他确认、工具拒绝了，而他在对话里已经明确说继续时，填他的原话"},
 		}, "id", "action")),
-		fn("review_prototype", "看完一份等他确认的原型后，把你的判断记下来：页面上会显示成「PM 的看法」，他点「按 PM 意见打回」就直接用这些意见打回，不用你再转述。只记录，不改任何东西；看完原型都要记一次", obj(map[string]any{
+		fn("review_prototype", "看完一份等他确认的原型后，把你的判断记下来：页面上会显示成「PM 的看法」，他点「按 PM 意见打回」就直接用这些意见打回，不用你再转述。看完原型都要记一次。原型还没给他看（系统先交给你把关）时，判 back 会直接按你的 notes 打回给设计 bot、他不用看这一版；判 pass 才发给他", obj(map[string]any{
 			"id":      map[string]any{"type": "string", "description": "原型所属的任务编号"},
 			"verdict": map[string]any{"type": "string", "enum": []string{"pass", "back"}, "description": "pass 建议通过，back 建议打回"},
 			"summary": map[string]any{"type": "string", "description": "一句话：建议和最主要的原因，比如「建议打回：暗色下图标对比度太低，缺 768 截图」"},
@@ -883,7 +883,13 @@ func (t *tools) run(name, args string) (string, string) {
 		if err != nil {
 			return fail(err)
 		}
-		return jsonText(map[string]any{"id": id, "verdict": r.Verdict, "notes": len(r.Notes)}), ""
+		out := map[string]any{"id": id, "verdict": r.Verdict, "notes": len(r.Notes)}
+		if r.SentBack {
+			out["sentBack"] = true
+			out["note"] = "这版他还没看到，已按你的意见直接打回给设计 bot 出下一版"
+			return jsonText(out), "按我的意见把 " + id + " 的原型打回去改了"
+		}
+		return jsonText(out), ""
 	case "send_back":
 		var in struct {
 			ID     string
