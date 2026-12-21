@@ -93,7 +93,9 @@ func TestOrchestrationAsksForWipCapOnPileUp(t *testing.T) {
 
 // A not-started task whose bot ran out of quota, that only a bigger bot could take, waits for the
 // person's answer; handing it over moves it now.
-func TestOrchestrationAsksBeforeABiggerBotTakesOver(t *testing.T) {
+// Work not started whose bot is out of quota goes to another bot, a bigger one too, without a card (his
+// decision of 2026-12-21: "还未开工的，优先安排其他 bot；已经开工的就等待").
+func TestBiggerBotTakesOverWorkNotStarted(t *testing.T) {
 	s, now, sp, ids := patrolSetup(t, true, 2)
 	s.Hello(sp, "dev", Detected{OS: "linux", CPUs: 4, MemoryM: 8192, Engines: []string{"claude", "codex", "script"}}, nil)
 	big, err := s.AddBot("demo", "dev", "Codex-L", "codex")
@@ -112,34 +114,10 @@ func TestOrchestrationAsksBeforeABiggerBotTakesOver(t *testing.T) {
 	if err := s.Sweep(); err != nil {
 		t.Fatal(err)
 	}
-	cards := openDecisionsOfKind(t, s, decisionStandIn)
-	if len(cards) != 2 {
-		t.Fatalf("one card per waiting task: %v", cards)
+	if cards := openDecisionsOfKind(t, s, decisionStandIn); len(cards) != 0 {
+		t.Fatalf("asked him: %v", cards)
 	}
-	if got, _ := s.Task(ids[1]); got.BotID != "demo-dev-1" {
-		t.Fatalf("waits for the answer: %s", got.BotID)
-	}
-	var target, q string
-	for _, id := range cards {
-		var task string
-		s.db.QueryRow("SELECT task_id, question FROM decisions WHERE id=?", id).Scan(&task, &q)
-		if task == ids[1] {
-			target = id
-			if !strings.Contains(q, "Codex-L") || !strings.Contains(q, "成本更高") {
-				t.Fatalf("question = %q", q)
-			}
-		}
-	}
-	s.Sweep()
-	var n int
-	s.db.QueryRow("SELECT COUNT(*) FROM decisions WHERE kind=?", decisionStandIn).Scan(&n)
-	if n != 2 {
-		t.Fatalf("asked once per task: %d", n)
-	}
-	if _, err := s.Decide(target, OrchOptStandIn); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := s.Task(ids[1]); got.BotID != big.ID || got.State != "ready" {
-		t.Fatalf("handed over: bot=%s state=%s", got.BotID, got.State)
+	if got, _ := s.Task(ids[1]); got.BotID != big.ID {
+		t.Fatalf("not handed over to the bigger bot: %s", got.BotID)
 	}
 }

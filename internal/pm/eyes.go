@@ -163,3 +163,42 @@ func (t *tools) viewImages(args string) (string, string) {
 	}
 	return jsonText(map[string]any{"shown": shown, "missing": missing}), ""
 }
+
+// viewEvidence shows a dev task's latest verification: each criterion's verdict, and its screenshots as
+// pictures, so PM can sign the merge from what it saw (store/merge_signoff.go).
+func (t *tools) viewEvidence(args string) (string, string) {
+	fail := func(err error) (string, string) { return jsonText(map[string]string{"error": err.Error()}), "" }
+	var in struct {
+		TaskID string `json:"task_id"`
+	}
+	json.Unmarshal([]byte(args), &in)
+	task, err := t.st.Task(strings.ToUpper(strings.TrimSpace(in.TaskID)))
+	if err != nil || task.ProjectID != t.projectID {
+		return fail(fmt.Errorf("没有任务 %s", in.TaskID))
+	}
+	type crit struct{ ID, Text, Status, Proof string }
+	var crits []crit
+	for _, c := range task.Criteria {
+		crits = append(crits, crit{c.ID, c.Text, c.Status, c.Proof})
+	}
+	shown := 0
+	var labels []string
+	for _, e := range t.st.TaskEvidence(task.ID) {
+		labels = append(labels, e.Label)
+		if t.vision {
+			if ct, data, err := t.st.ArtifactData(e.ArtifactID); err == nil && t.look(task.ID+" 验收截图「"+e.Label+"」", ct, data) {
+				shown++
+			}
+		}
+	}
+	out := map[string]any{"task": task.ID, "title": task.Title, "state": task.State, "summary": task.Summary, "criteria": crits, "screenshots": labels}
+	switch {
+	case !t.vision:
+		out["vision"] = "当前模型看不了图：只能根据标准的结论判断，拿不准就不要签字"
+	case shown == 0:
+		out["vision"] = "这次验收没有截图，只能根据标准的结论判断"
+	default:
+		out["vision"] = fmt.Sprintf("%d 张截图紧跟在后面，逐条对照验收标准和他说过的要求", shown)
+	}
+	return jsonText(out), ""
+}

@@ -342,6 +342,8 @@ func (s *Store) SaveSettings(projectID string, patch json.RawMessage) (*model.Pr
 		return nil, fail(400, "INVALID", "reworkCap and humanWipCap must be 1 to 10")
 	case next.Cleanup.RetainFailedDays != nil && *next.Cleanup.RetainFailedDays < 0:
 		return nil, fail(400, "INVALID", "cleanup.retainFailedDays cannot be negative")
+	case next.MergeApprover != "" && next.MergeApprover != "pm" && next.MergeApprover != "me":
+		return nil, fail(400, "INVALID", "mergeApprover must be pm or me")
 	case next.DailyBudget < 0:
 		return nil, fail(400, "INVALID", "dailyBudget cannot be negative")
 	case next.DecisionTimeoutHours < -1 || next.DecisionTimeoutHours > 72:
@@ -731,7 +733,8 @@ func requeueStep(tx *sql.Tx, now int64, t *model.Task) error {
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if runTaskStates[lastKind] != "" {
+		if runTaskStates[lastKind] != "" && !hasFlag(t, flagTriage) {
+			// A task PM triages is retried from development: PM's note is for the dev bot (triage.go).
 			kind, bot = lastKind, lastBot
 		}
 		if kind == "integrate" {
