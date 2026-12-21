@@ -377,6 +377,16 @@ func (s *Store) RevisePlan(id, feedback string) (*model.Task, error) {
 
 // RevisePlanWithAnswers saves the card answers and queues a rewrite in the same transaction.
 func (s *Store) RevisePlanWithAnswers(id string, version int, feedback string, answers []PlanCardAnswer) (*model.Task, error) {
+	return s.revisePlan(id, version, feedback, answers, false)
+}
+
+// RefinePlanWithAnswers hands the answers given so far to the plan bot to refine the plan: like
+// RevisePlanWithAnswers, but at least one question of the version must be answered once saved.
+func (s *Store) RefinePlanWithAnswers(id string, version int, feedback string, answers []PlanCardAnswer) (*model.Task, error) {
+	return s.revisePlan(id, version, feedback, answers, true)
+}
+
+func (s *Store) revisePlan(id string, version int, feedback string, answers []PlanCardAnswer, refine bool) (*model.Task, error) {
 	err := s.write([]string{TopicTasks, TopicMessages}, func(tx *sql.Tx) error {
 		var bot, project string
 		if err := tx.QueryRow("SELECT bot_id, project_id FROM tasks WHERE id=?", id).Scan(&bot, &project); err != nil {
@@ -398,6 +408,17 @@ func (s *Store) RevisePlanWithAnswers(id string, version int, feedback string, a
 		if err := savePlanCardAnswers(tx, id, v, answers); err != nil {
 			return err
 		}
+		note := fmt.Sprintf("%s 我把方案 v%d 退回修改。", id, v.Version)
+		if refine {
+			n, err := planCardAnswerCount(tx, id, v.Version)
+			if err != nil {
+				return err
+			}
+			if n == 0 {
+				return fail(400, "INVALID", "还没有答复，先回答至少一个问题再交给方案 bot 完善")
+			}
+			note = fmt.Sprintf("%s 我回答了方案 v%d 的 %d / %d 个问题，请按答复完善方案。", id, v.Version, n, len(v.Plan.Questions))
+		}
 		if strings.TrimSpace(feedback) != "" {
 			if _, err := tx.Exec("INSERT INTO plan_answers(task_id,version,text) VALUES(?,?,?)", id, v.Version, feedback); err != nil {
 				return err
@@ -416,7 +437,7 @@ func (s *Store) RevisePlanWithAnswers(id string, version int, feedback string, a
 			return err
 		}
 		_, err = insertMessage(tx, now, "group:"+project, "user", "text", map[string]any{
-			"taskId": id, "to": bot, "text": fmt.Sprintf("%s 我把方案 v%d 退回修改。", id, v.Version),
+			"taskId": id, "to": bot, "text": note,
 		})
 		return err
 	})

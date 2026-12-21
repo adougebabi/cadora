@@ -221,13 +221,48 @@ func waitingPlan(tx *sql.Tx, id string, version int) (*model.PlanVersion, error)
 		return nil, err
 	}
 	v := latestPlan(tx, id)
-	if kind != "plan" || state != "awaiting_approval" || v == nil {
+	if kind != "plan" || v == nil {
 		return nil, fail(409, "CONFLICT", "%s has no plan waiting for approval", id)
+	}
+	if version != 0 && version < v.Version {
+		return nil, fail(409, "CONFLICT", "这是旧版 v%d，当前是方案 v%d（%s），请刷新后在当前版本上填写", version, v.Version, planStateText(state))
+	}
+	if state != "awaiting_approval" {
+		if state == "ready" || state == "designing" {
+			return nil, fail(409, "CONFLICT", "方案 v%d 已交给方案 bot 完善（%s），不会重复派发，新版写好后会通知你", v.Version, planStateText(state))
+		}
+		return nil, fail(409, "CONFLICT", "方案 v%d 当前不在待确认状态（%s），不能再提交答复", v.Version, planStateText(state))
 	}
 	if v.Version != version {
 		return nil, fail(409, "CONFLICT", "方案已有新版本，请刷新后填写")
 	}
 	return v, nil
+}
+
+// planStateText says what a plan task is doing, for conflict messages.
+func planStateText(state string) string {
+	switch state {
+	case "awaiting_approval":
+		return "等待你确认"
+	case "ready":
+		return "排队等方案 bot 写新版"
+	case "designing":
+		return "方案 bot 正在写新版"
+	case "parked":
+		return "已搁置"
+	case "done":
+		return "已确认开工"
+	case "canceled":
+		return "已取消"
+	}
+	return state
+}
+
+// planCardAnswerCount counts the answers typed under the questions of a version.
+func planCardAnswerCount(tx *sql.Tx, taskID string, version int) (n int, err error) {
+	err = tx.QueryRow("SELECT COUNT(DISTINCT question) FROM plan_answers WHERE task_id=? AND version=? AND question>0 AND message_id IS NULL AND trim(text)<>''",
+		taskID, version).Scan(&n)
+	return n, err
 }
 
 // planAnswers lists every stored answer of a task with the question text it answered, oldest first.

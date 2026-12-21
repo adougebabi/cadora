@@ -673,8 +673,19 @@ export const api = {
     const task = taskById(taskId)
     if (!task) throw new ApiError(404, 'NOT_FOUND', `找不到任务 ${taskId}`)
     if (task.kind === 'plan') {
-      if (!task.plan || task.state !== 'awaiting_approval' || (plan && plan.planVersion !== task.plan.version)) {
+      if (!task.plan) throw new ApiError(409, 'CONFLICT', `${taskId} 还没有方案`)
+      const current = task.plan.version
+      if (plan && plan.planVersion < current) throw new ApiError(409, 'CONFLICT', `这是旧版 v${plan.planVersion}，当前是方案 v${current}，请刷新后在当前版本上填写`)
+      if (task.state === 'ready' || task.state === 'designing') throw new ApiError(409, 'CONFLICT', `方案 v${current} 已交给方案 bot 完善（${task.state === 'designing' ? '方案 bot 正在写新版' : '排队等方案 bot 写新版'}），不会重复派发，新版写好后会通知你`)
+      if (task.state !== 'awaiting_approval' || (plan && plan.planVersion !== current)) {
         throw new ApiError(409, 'CONFLICT', '方案已有新版本，请刷新后填写')
+      }
+      if (plan?.refine) {
+        const draft = structuredClone(task.plan)
+        saveMockPlanAnswers(draft, plan)
+        if (!draft.answers?.some(a => a.version === current && a.question > 0 && !a.messageId && a.text.trim())) {
+          throw new ApiError(400, 'INVALID', '还没有答复，先回答至少一个问题再交给方案 bot 完善')
+        }
       }
       if (plan) saveMockPlanAnswers(task.plan, plan)
       if (text.trim()) {
@@ -683,7 +694,11 @@ export const api = {
       }
       task.plan.feedback = text.trim() ? text : ''
       setTask(task, 'ready')
-      push({ id: nextId('g'), conversationId: 'group:' + task.projectId, author: 'user', at: Date.now(), kind: 'text', taskId, to: task.botId, text: `${taskId} 我把方案 v${task.plan.version} 退回修改。` })
+      const answered = new Set(task.plan.answers?.filter(a => a.version === current && a.question > 0 && !a.messageId).map(a => a.question)).size
+      const note = plan?.refine
+        ? `${taskId} 我回答了方案 v${current} 的 ${answered} / ${task.plan.plan.questions?.length ?? 0} 个问题，请按答复完善方案。`
+        : `${taskId} 我把方案 v${current} 退回修改。`
+      push({ id: nextId('g'), conversationId: 'group:' + task.projectId, author: 'user', at: Date.now(), kind: 'text', taskId, to: task.botId, text: note })
       return structuredClone(task)
     }
     if (task.prototypeId) revisions.set(task.prototypeId, { feedback: text, feedbackImages: ids.flatMap(id => images.get(id)?.image ?? []), state: 'rejected' })

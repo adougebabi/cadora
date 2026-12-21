@@ -313,7 +313,7 @@ export const usePrototypeInfo = (id?: string) => useQuery({ queryKey: ['prototyp
 
 export function useFeedback() {
   const qc = useQueryClient()
-  return useMutation({ mutationFn: (v: { taskId: string; text: string; images?: string[]; plan?: PlanRewriteFeedback }) => api.feedback(v.taskId, v.text, v.images, v.plan), onSuccess: () => qc.invalidateQueries() })
+  return useMutation({ mutationFn: (v: { taskId: string; text: string; images?: string[]; plan?: PlanRewriteFeedback }) => api.feedback(v.taskId, v.text, v.images, v.plan), onSettled: () => qc.invalidateQueries() })
 }
 export function useSavePlanAnswers() {
   const qc = useQueryClient()

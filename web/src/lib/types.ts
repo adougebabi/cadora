@@ -1139,6 +1139,8 @@ export interface TechPlan {
 export interface PlanRewriteFeedback {
   planVersion: number
   answers: { question: number; text: string }[]
+  /** 按答复完善方案: the server requires at least one answered question of this version. */
+  refine?: boolean
 }
 
 /** One version of a plan task's plan. */
