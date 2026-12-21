@@ -130,6 +130,14 @@
     }
   }
 
+  @container quote-log (width >= 600px) {
+    .quote-toolbar button[data-icon-only] {
+      inline-size: auto;
+      gap: var(--ui-space-4);
+      padding-inline: var(--ui-space-8);
+    }
+  }
+
   [data-chat-layout="group"] [data-pattern-action-group] {
     flex-direction: row;
     flex-wrap: wrap;
