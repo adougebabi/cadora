@@ -1,8 +1,9 @@
 import { Link } from '@tanstack/react-router'
-import { ChevronRight, Hourglass, TriangleAlert } from 'lucide-react'
+import { ChevronRight, CircleCheck, Hourglass, TriangleAlert } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Pill } from '@/components/common'
 import { Action, Text } from '@/components/patterns'
+import { useTask } from '@/lib/queries'
 import type { ResultCardMessage, Task } from '@/lib/types'
 import { ChatCardBody, ChatCardMeta, ChatCardText, ChatCardTitle, ReportCard, SourceTaskRef } from './card'
 import { InlineMarkdown } from './markdown'
@@ -14,16 +15,31 @@ export function PlanCard({ m, task, version, onTaskClick }: {
   onTaskClick?: (id: string) => void
 }) {
   const { t } = useTranslation()
-  const historical = task.plan != null && task.plan.version !== version
-  const plan = historical ? undefined : task.plan?.plan
-  const waiting = task.state === 'awaiting_approval' && !historical
+  // The group task list omits the plan document. Read it from the existing task detail query.
+  const detail = useTask(task.id)
+  const latest = detail.data?.plan
+  const current = latest?.version === version ? latest : undefined
+  const historical = latest != null && latest.version > version
+  const plan = current?.plan
+  const state = detail.data?.state ?? task.state
+  const approved = !!current?.tasks?.length
+  const returned = !!current?.feedback?.trim()
+  const pendingApproval = !historical && !approved && !returned && state === 'awaiting_approval'
+  const waiting = !!current && pendingApproval && task.state === 'awaiting_approval'
   const risks = plan?.risks?.map(({ risk }) => risk.trim()).filter(Boolean) ?? []
-  const taskCriteria = historical ? [] : task.criteria?.map(({ text }) => text.trim()).filter(Boolean) ?? []
+  const taskCriteria = current ? (detail.data?.criteria ?? task.criteria ?? []).map(({ text }) => text.trim()).filter(Boolean) : []
   const criteria = taskCriteria.length
     ? taskCriteria
-    : plan?.tasks?.flatMap(item => item.criteria ?? []).map(text => text.trim()).filter(Boolean) ?? []
+    : [...new Set(plan?.tasks?.flatMap(item => item.criteria ?? []).map(text => text.trim()).filter(Boolean))]
   const count = plan?.tasks?.length
   const summary = plan?.summary?.trim() || m.detail?.trim()
+  const missingDetails = historical ? '旧版消息只保留了方案摘要。'
+    : detail.isPending ? '正在读取方案详情。'
+      : detail.isError ? '暂时无法读取方案详情。' : '任务详情未提供这一版的方案。'
+  const status = historical ? '历史方案'
+    : approved ? '已确认并创建任务'
+      : returned ? '已退回修改'
+        : pendingApproval ? '待确认' : t(`taskState.${state}`, { defaultValue: '方案未标注处理状态' })
   const taskRoute = { to: '/p/$pid/task/$tid', params: { pid: task.projectId, tid: task.id } } as const
 
   return (
@@ -33,16 +49,16 @@ export function PlanCard({ m, task, version, onTaskClick }: {
           <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
             <SourceTaskRef id={task.id} task={task} onClick={onTaskClick} />
             <Pill tone="neutral" className="tabular-nums">v{version}</Pill>
-            {waiting ? <Pill tone="warning" icon={Hourglass}>待确认</Pill> : (
-              <Pill tone="neutral">{historical ? '历史方案' : t(`taskState.${task.state}`, { defaultValue: '方案未标注处理状态' })}</Pill>
-            )}
+            <Pill tone={approved ? 'success' : pendingApproval ? 'warning' : 'neutral'} icon={approved ? CircleCheck : pendingApproval ? Hourglass : undefined}>
+              {status}
+            </Pill>
           </div>
           <Link
             {...taskRoute}
             hash="technical-plan"
             className="ms-auto inline-flex min-h-(--ui-control-h-compact) max-w-full items-center gap-1 rounded-sm hover:text-(--ui-ink-1) hover:underline focus-visible:outline-2 focus-visible:outline-(--ui-focus) [@media(max-width:768px),(pointer:coarse)]:min-h-(--ui-control-h-touch)"
           >
-            查看完整方案文档 <ChevronRight className="size-3.5 shrink-0" aria-hidden />
+            {historical ? '查看最新方案文档' : '查看完整方案文档'} <ChevronRight className="size-3.5 shrink-0" aria-hidden />
           </Link>
         </ChatCardMeta>
         <ChatCardTitle>{task.title?.trim() || '技术方案未提供标题'}</ChatCardTitle>
@@ -60,14 +76,14 @@ export function PlanCard({ m, task, version, onTaskClick }: {
               <dd className="min-w-0">
                 {risks.length
                   ? risks.map((risk, index) => <p key={index}><InlineMarkdown text={risk} /></p>)
-                  : plan ? '本版方案未列出风险。' : '这条消息未附上本版的风险说明。'}
+                  : plan ? '本版方案未列出风险。' : missingDetails}
               </dd>
             </div>
             <div data-plan-point="criteria">
               <dt className="inline font-medium text-(--ui-ink-1)">验收标准：</dt>
               {criteria.length > 1
                 ? <dd><ul className="list-disc ps-(--ui-space-16)">{criteria.map((item, index) => <li key={index}><InlineMarkdown text={item} /></li>)}</ul></dd>
-                : <dd className="inline"><InlineMarkdown text={criteria[0] || '本版方案未提供具体的验收条件。'} /></dd>}
+                : <dd className="inline"><InlineMarkdown text={criteria[0] || (plan ? '本版方案未提供具体的验收条件。' : missingDetails)} /></dd>}
             </div>
           </dl>
         </ChatCardBody>
