@@ -22,7 +22,7 @@ export function DesktopPageHeader({ project, title, subtitle, actions, testId, c
         </h1>
         {subtitle && <div className="truncate text-(length:--ui-text-3) leading-4 text-muted-foreground">{subtitle}</div>}
       </div>
-      {actions && <div className="flex min-w-0 max-w-full flex-wrap items-center text-muted-foreground [&_[data-slot=button]:not([data-button-variant])]:rounded-full [&_svg]:size-[18px]">{actions}</div>}
+      {actions && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 text-muted-foreground lg:flex-nowrap [&_[data-slot=button]:not([data-button-variant])]:rounded-full [&_svg]:size-4.5">{actions}</div>}
     </header>
   )
 }

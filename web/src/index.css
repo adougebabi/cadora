@@ -758,36 +758,7 @@ main:has(> .settings-page) { overscroll-behavior-y: contain; }
 .quote-selection { display: none; }
 
 @media (min-width: 768px) and (hover: hover) and (pointer: fine) {
-  .quote-bot-lane,
-  .quote-own-lane { margin-inline-end: 110px; }
-
-  .quote-toolbar {
-    display: flex;
-    margin-left: 8px;
-    opacity: 0;
-    pointer-events: none;
-  }
-
-  .quote-toolbar::before {
-    position: absolute;
-    inset: 0 100% 0 -9px;
-    content: "";
-  }
-
-  .quote-toolbar button > span { display: none; }
   .quote-selection { display: block; }
-
-  .quote-source:not([data-quote-selection]):has(> [data-quote-content]:hover, > .quote-toolbar:hover, > .quote-toolbar :focus-visible) > .quote-toolbar {
-    opacity: 1;
-    pointer-events: auto;
-  }
-
-  @container quote-log (width >= 600px) {
-    .quote-bot-lane,
-    .quote-own-lane { margin-inline-end: 182px; }
-    .quote-toolbar button { padding-inline: 8px; }
-    .quote-toolbar button > span { display: inline; }
-  }
 }
 
 /* A soft tint over the original bubble, including opaque cards. */

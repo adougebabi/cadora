@@ -19,8 +19,8 @@ import { cn } from '@/lib/utils'
 import { TaskBoard, TaskBoardError, TaskBoardSkeleton } from '@/components/task'
 import { ButtonPreview } from '@/components/patterns/button-preview'
 import { NewTaskButton } from '@/components/task/new-task'
-import { Composer, MessageList } from '@/components/chat'
-import { ChatDropZone } from '@/components/chat/images'
+import { MessageList } from '@/components/chat'
+import { ChatPane } from '@/components/chat/pane'
 import { useBots, useTeam, useKnowledge, useMarkRead, useMessages, useProject, useTasks } from '@/lib/queries'
 import { groupDispatches, messageTasks } from '@/components/chat/group-message'
 import KnowledgePanel from './knowledge'
@@ -254,46 +254,52 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
             </Popover>
           )}
           {tab === 'chat' && <TabsContent value="chat" data-chat-layout="group" className="min-h-0">
-            <ChatDropZone conversationId={`group:${pid}`} className="flex h-full min-h-0 flex-col lg:@container">
-              {desktop && (filtering || dispatched.length > 0) && <SubHeaderBar id="group-chat-filter" className="flex min-w-0 shrink-0 items-center gap-2 no-scrollbar overflow-x-auto border-b bg-background px-3 py-2 sm:px-5 lg:reading-width lg:px-0" role="group" aria-label="筛选群聊">
-                {renderFilterChips(filtering ? threads : threads.filter((task, i) => i < 3 || task === current))}
-              </SubHeaderBar>}
-              {desktop && filtering && <div id="group-chat-search" className="shrink-0 px-3 py-2 sm:px-5 lg:reading-width lg:px-0">
-                <Control kind="input" type="search" aria-label="搜索消息" placeholder="搜索消息" value={query} onChange={e => setQuery(e.target.value)} />
-              </div>}
-              <div id="group-chat-scroll" className="group-chat-scroll min-h-0 flex-1 overflow-y-auto">
-                <QueryView query={timeline} loading={<ListSkeleton rows={5} />} empty={<EmptyState scope="section" reason="new" title={t('chat.empty')} detail={t('group.emptyChat')} />}>
-                  {list => {
-                    const term = (desktop ? filtering : Boolean(query.trim())) && query.trim().toLowerCase()
-                    const matches = groupDispatches(list).filter(m => {
-                      if (current && !messageTasks(m).includes(current.id)) return false
-                      if (!term) return true
-                      const fields = m.kind === 'dispatch_batch' && Array.isArray(m.items) ? m.items.flatMap(item => Object.values(item ?? {})) : Object.values(m)
-                      return fields.join(' ').toLowerCase().includes(term)
-                    })
-                    return matches.length ? <MessageList key={current?.id} groupLayout autoScroll jumpOffset="bottom-2" messages={matches} tasks={tasks.data} projectId={pid} onTaskClick={goTask} /> : <EmptyState scope="section" reason="filtered" title="没有匹配的消息" detail="试试其他任务或关键词"
-                      action={{ children: '清除筛选', size: 'compact', onClick: () => { setThread(''); setQuery('') } }} />
-                  }}
-                </QueryView>
-              </div>
-              <Composer conversationId={`group:${pid}`} placeholder={t('group.placeholder')}
-                onSent={() => { toggleFilter(false); setMobileFilterOpen(false) }}
-              />
-              {bots.data && <NewTaskButton projectId={pid} bots={team} headless />}
-            </ChatDropZone>
-          </TabsContent>}
-          {tab === 'board' && <TabsContent value="board" className="min-h-0 overflow-y-auto lg:reading-width">
-            {tasks.data && <ButtonPreview className="px-3" variants={['primary']} />}
-            <QueryView
-              query={tasks}
-              loading={<TaskBoardSkeleton headerAction={createTask} />}
-              error={retry => <TaskBoardError onRetry={retry} headerAction={createTask} />}
-              empty={renderBoard([])}
+            <ChatPane
+              layout="group"
+              conversationId={`group:${pid}`}
+              placeholder={t('group.placeholder')}
+              onSent={() => { toggleFilter(false); setMobileFilterOpen(false) }}
+              extra={bots.data && <NewTaskButton projectId={pid} bots={team} headless />}
+              topSlot={
+                <>
+                  {desktop && (filtering || dispatched.length > 0) && <SubHeaderBar id="group-chat-filter" className="flex min-w-0 shrink-0 items-center gap-2 no-scrollbar overflow-x-auto border-b bg-background px-3 py-2 sm:px-5 lg:reading-width lg:px-0" role="group" aria-label="筛选群聊">
+                    {renderFilterChips(filtering ? threads : threads.filter((task, i) => i < 3 || task === current))}
+                  </SubHeaderBar>}
+                  {desktop && filtering && <div id="group-chat-search" className="shrink-0 px-3 py-2 sm:px-5 lg:reading-width lg:px-0">
+                    <Control kind="input" type="search" aria-label="搜索消息" placeholder="搜索消息" value={query} onChange={e => setQuery(e.target.value)} />
+                  </div>}
+                </>
+              }
             >
-              {renderBoard}
-            </QueryView>
+              <QueryView query={timeline} loading={<ListSkeleton rows={5} />} empty={<EmptyState scope="section" reason="new" title={t('chat.empty')} detail={t('group.emptyChat')} />}>
+                {list => {
+                  const term = (desktop ? filtering : Boolean(query.trim())) && query.trim().toLowerCase()
+                  const matches = groupDispatches(list).filter(m => {
+                    if (current && !messageTasks(m).includes(current.id)) return false
+                    if (!term) return true
+                    const fields = m.kind === 'dispatch_batch' && Array.isArray(m.items) ? m.items.flatMap(item => Object.values(item ?? {})) : Object.values(m)
+                    return fields.join(' ').toLowerCase().includes(term)
+                  })
+                  return matches.length ? <MessageList key={current?.id} groupLayout autoScroll jumpOffset="bottom-2" messages={matches} tasks={tasks.data} projectId={pid} onTaskClick={goTask} /> : <EmptyState scope="section" reason="filtered" title="没有匹配的消息" detail="试试其他任务或关键词"
+                    action={{ children: '清除筛选', size: 'compact', onClick: () => { setThread(''); setQuery('') } }} />
+                }}
+              </QueryView>
+            </ChatPane>
           </TabsContent>}
-          <TabsContent value="knowledge" className="min-h-0 lg:reading-width">
+          {tab === 'board' && <TabsContent value="board" className="min-h-0 overflow-y-auto">
+            <div className="min-w-0 lg:px-6">
+              {tasks.data && <ButtonPreview className="px-3 lg:px-0" variants={['primary']} />}
+              <QueryView
+                query={tasks}
+                loading={<TaskBoardSkeleton headerAction={createTask} />}
+                error={retry => <TaskBoardError onRetry={retry} headerAction={createTask} />}
+                empty={renderBoard([])}
+              >
+                {renderBoard}
+              </QueryView>
+            </div>
+          </TabsContent>}
+          <TabsContent value="knowledge" className="min-h-0">
             {tab === 'knowledge' && <KnowledgePanel pid={pid} toolbar={knowledgeBar} />}
           </TabsContent>
         </TabsRoot>
