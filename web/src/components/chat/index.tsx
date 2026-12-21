@@ -605,7 +605,7 @@ function MessageRow({
               'rounded-ee-md text-[15px]',
               failed
                 ? 'border border-[color-mix(in_oklch,var(--destructive)_35%,var(--border))] bg-card text-foreground'
-                : quote ? 'quote-reply-bubble text-foreground' : 'border border-border bg-[var(--bg-user-bubble)] text-foreground',
+                : 'border border-border bg-[var(--bg-user-bubble)] text-foreground',
             )}
           >
             {quote && <div className="min-w-0 px-1.5 pt-1.5">{quote}</div>}
@@ -920,7 +920,7 @@ function TextBubble({ m, task, lookup, onTaskClick, compact, highlighted }: Mess
       data-decision-card={draftCardId}
       data-draft-highlighted={highlighted || undefined}
       className={cn(
-        compact ? 'rounded-none border-0 bg-transparent text-[15px] overflow-visible' : m.conversationId.startsWith('group:') ? 'rounded-2xl border-0 bg-muted text-[15px]' : 'rounded-ss-md text-sm',
+        compact ? 'rounded-none border-0 bg-transparent text-(length:--ui-text-2) overflow-visible' : 'rounded-2xl rounded-es-md border-0 bg-muted text-(length:--ui-text-2)',
         m.conversationId.startsWith('group:') && '[&_[data-task-chip]]:border [&_[data-task-chip]]:border-border [&_[data-task-chip]]:bg-accent [&_ul]:pl-2 [&_ul>li>span:first-child]:text-center [&_ul>li>span:first-child]:text-foreground',
         draftCardId && draftHighlightBase,
         highlighted && cn('rounded-2xl', draftHighlightActive),

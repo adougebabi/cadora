@@ -7,14 +7,11 @@ import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate, useParams } from '@tanstack/react-router'
 import { Settings } from 'lucide-react'
 import { ListSkeleton, QueryView } from '@/components/common'
-import { Composer, MessageList } from '@/components/chat'
-import { ChatDropZone } from '@/components/chat/images'
+import { MessageList } from '@/components/chat'
+import { ChatPane } from '@/components/chat/pane'
 import { awaitingReply, useBots, useMarkRead, useMessages, useProject, useTasks } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import type { Bot, DecisionCardMessage, Message } from '@/lib/types'
-
-// Use the pane's width on both sides of the message scrollbar.
-const COLUMN = 'mx-auto w-full max-lg:max-w-[860px] lg:reading-width lg:[--reading-available:100cqi]'
 
 export default function PmPage() {
   const { t } = useTranslation()
@@ -43,20 +40,11 @@ export default function PmPage() {
   return (
     <div data-chat-layout="pm" className="flex min-h-full flex-col max-[769px]:h-full max-[769px]:min-h-0 max-[769px]:overflow-hidden lg:h-full lg:min-h-0 lg:overflow-hidden">
       <PmBar name={name} pm={pm} loading={bots.isPending} error={bots.isError} />
-      <ChatDropZone conversationId={`pm:${pid}`} className="flex min-h-0 flex-1 flex-col lg:@container">
-        <div className="contents lg:block lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:[scrollbar-width:thin]">
-          <div className={cn(COLUMN, 'chat-column-scroll flex-1 max-[769px]:min-h-0 max-[769px]:overflow-y-auto')}>
-            <QueryView query={messages} loading={<ListSkeleton rows={4} />} empty={<EmptyState scope="section" reason="new" title={t('chat.empty')} detail={t('chat.emptyDetail')} />}>
-              {(list) => <MessageList autoScroll directPm={pm} messages={pmCards(list)} tasks={tasks.data} projectId={pid} focusDecisionId={focusDecisionId} onFocusDecisionHandled={clearFocusDecision} onTaskClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: { pid, tid } })} />}
-            </QueryView>
-          </div>
-        </div>
-        <div className="contents lg:block lg:shrink-0 lg:border-t lg:border-[var(--border-default)] lg:bg-[var(--bg-surface)]">
-          <div className={cn(COLUMN, 'chat-column-composer sticky bottom-0 z-10 max-[769px]:shrink-0 lg:[&>div]:bg-transparent')}>
-            <Composer conversationId={`pm:${pid}`} placeholder={`问 ${name || '项目'} · PM…`} />
-          </div>
-        </div>
-      </ChatDropZone>
+      <ChatPane layout="pm" conversationId={`pm:${pid}`} placeholder={`问 ${name || '项目'} · PM…`}>
+        <QueryView query={messages} loading={<ListSkeleton rows={4} />} empty={<EmptyState scope="section" reason="new" title={t('chat.empty')} detail={t('chat.emptyDetail')} />}>
+          {(list) => <MessageList autoScroll directPm={pm} messages={pmCards(list)} tasks={tasks.data} projectId={pid} focusDecisionId={focusDecisionId} onFocusDecisionHandled={clearFocusDecision} onTaskClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: { pid, tid } })} />}
+        </QueryView>
+      </ChatPane>
     </div>
   )
 }

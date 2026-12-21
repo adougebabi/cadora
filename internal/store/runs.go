@@ -237,6 +237,9 @@ type RunResult struct {
 	Screenshots []model.Screenshot `json:"screenshots,omitempty"`
 
 	ScreenshotIssue string `json:"screenshotIssue,omitempty"`
+	// Phases is how long each phase of a verification took, in milliseconds (prepare, wait, setup, checks,
+	// regression, judge, baseline): where a slow or heavy verification spends its time.
+	Phases map[string]int64 `json:"phases,omitempty"`
 	// DomIssues: what the DOM check (double scrollbars, horizontal overflow) found on a design run's pages.
 	DomIssues []string `json:"domIssues,omitempty"`
 
@@ -1663,7 +1666,7 @@ func renderBrief(taskID, title, brief string, criteria []model.Criterion, branch
 		for _, c := range criteria {
 			fmt.Fprintf(&b, "- %s：%s\n", c.ID, c.Text)
 		}
-		b.WriteString("\n")
+		b.WriteString("某条标准做不到、和别的标准或设计稿矛盾、或者没法检查时，先把能做的做完，在最后的说明里单独写一行「" + DisputeMark + " C2：原因」，PM 会先判断这条标准要不要改。\n\n")
 	}
 	b.WriteString(regressionBriefSection(taskID, criteria))
 	if lastReport != "" {
@@ -2320,6 +2323,10 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				if f.repairing() {
 					return f.repairFailed(v.Report)
 				}
+				if why := disputedFails(t.Summary, v.Criteria); why != "" && !f.triaged() {
+					// The dev bot said this criterion cannot be met: PM decides before another round (3c).
+					return f.triageWhy(v.Report+"\n\n开发 bot 的异议：\n"+why, "开发 bot 对没过的标准提了异议")
+				}
 				if rep := repeatedFails(t.Criteria, v.Criteria); len(rep) > 0 && !f.triaged() {
 					// The same criterion failed twice in a row: PM decides before another round (triage.go).
 					return f.triage(v.Report, rep)
@@ -2447,10 +2454,10 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				if _, err := tx.Exec("UPDATE tasks SET state='parked', parked_reason=?, updated=? WHERE id=?", r.Summary, now, taskID); err != nil {
 					return err
 				}
-				return f.escalate("merge_failed", "我暂停了 "+taskID+" 的合并，请按详情处理合并检查问题后再重试。", r.Summary, taskID+" 的合并问题处理好了吗？", []model.Option{
-					{ID: "retry", Label: "重新检查", Detail: "重新检查任务分支并尝试合并"},
-					{ID: "cancel", Label: "取消任务", Detail: "先不做了，分支保留"},
-				})
+				if ok, err := f.triageEngineering("merge_check", r.Summary); err != nil || ok {
+					return err // PM looks first (triage.go)
+				}
+				return f.mergeCheckCard(r.Summary)
 			case r.Conflict:
 				return f.handBackConflict(f.conflictReport(r.ConflictFiles), "合并冲突", r.ConflictFiles, true)
 			case len(r.Checks) > 0 && outcome == "failed":
@@ -2677,26 +2684,45 @@ func (f *flowTx) parkEngineFailure(runID, botID, failure, summary string) error 
 }
 
 func (f *flowTx) park(reason, kind string) error {
-	var text, summary string
-	switch kind {
-	case "verify_failed":
-		summary = "验收没能跑起来"
-		text = " 的验收没跑起来，我查了运行报告，发现验收还没执行就中断了，建议先检查验收环境再重试。"
-	case "merge_failed":
-		summary = "合并没有完成"
-		text = fmt.Sprintf(" 还没合进去，我查了合并记录，连续 %d 次都没成功，建议先核对目标分支再重试。", MaxAttempts)
-	case "knowledge_failed":
-		summary = "知识没写进仓库"
-		text = " 的知识更新没入库，我查了提交记录，没能确认写入成功，建议核对仓库后重试。"
-	default:
-		text = " 的设计停下来了，我查了运行报告，这次失败不能自动重试，建议先处理报错再重新派工。"
-	}
+	summary := map[string]string{"verify_failed": "验收没能跑起来", "merge_failed": "合并没有完成", "knowledge_failed": "知识没写进仓库"}[kind]
 	parked := reason
 	if summary != "" {
 		parked = summary + "：" + truncate(reason, 80)
 	}
 	if _, err := f.tx.Exec("UPDATE tasks SET state='parked', parked_reason=?, updated=? WHERE id=?", parked, f.now, f.t.ID); err != nil {
 		return err
+	}
+	if kind == "merge_failed" {
+		// A merge that keeps failing is an engineering problem: PM looks first (triage.go). Other stops
+		// (verification that cannot start, design, plan, knowledge) still go to him directly.
+		if ok, err := f.triageEngineering(kind, reason); err != nil || ok {
+			return err
+		}
+	}
+	return f.parkCard(kind, reason)
+}
+
+// mergeCheckCard asks him to deal with a merge check the space will not retry by itself.
+func (f *flowTx) mergeCheckCard(reason string) error {
+	taskID := f.t.ID
+	return f.escalate("merge_failed", "我暂停了 "+taskID+" 的合并，请按详情处理合并检查问题后再重试。", reason, taskID+" 的合并问题处理好了吗？", []model.Option{
+		{ID: "retry", Label: "重新检查", Detail: "重新检查任务分支并尝试合并"},
+		{ID: "cancel", Label: "取消任务", Detail: "先不做了，分支保留"},
+	})
+}
+
+// parkCard asks him whether to retry a step that stopped (park).
+func (f *flowTx) parkCard(kind, reason string) error {
+	var text string
+	switch kind {
+	case "verify_failed":
+		text = " 的验收没跑起来，我查了运行报告，发现验收还没执行就中断了，建议先检查验收环境再重试。"
+	case "merge_failed":
+		text = fmt.Sprintf(" 还没合进去，我查了合并记录，连续 %d 次都没成功，建议先核对目标分支再重试。", MaxAttempts)
+	case "knowledge_failed":
+		text = " 的知识更新没入库，我查了提交记录，没能确认写入成功，建议核对仓库后重试。"
+	default:
+		text = " 的设计停下来了，我查了运行报告，这次失败不能自动重试，建议先处理报错再重新派工。"
 	}
 	text = f.t.ID + text
 	return f.escalate(kind, text, reason, f.t.ID+" 要重试这一步吗？", []model.Option{

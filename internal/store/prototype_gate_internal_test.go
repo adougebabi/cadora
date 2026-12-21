@@ -124,3 +124,26 @@ func TestHeldPrototypeGoesOutWhenPMIsSilent(t *testing.T) {
 		t.Fatalf("stale prototype not shown: %q", s.PrototypeGate(p))
 	}
 }
+
+// A held prototype of a design task with no message of his: reading the pending reports must not query
+// inside its row loop (one connection), and still reports the prototype to PM.
+func TestPendingReportsWithHeldPrototypeDoesNotHang(t *testing.T) {
+	s, _, _, _ := patrolSetup(t, true, 0)
+	s.PMGatesPrototypes = true
+	task, _ := s.CreateTask("demo", NewTask{Title: "设计：收藏页", Bot: "demo-dev-1"})
+	heldPrototype(t, s, task.ID, 1)
+	done := make(chan []Report, 1)
+	go func() { reps, _ := s.PendingReports(); done <- reps }()
+	select {
+	case reps := <-done:
+		found := false
+		for _, r := range reps {
+			found = found || r.TaskID == task.ID
+		}
+		if !found {
+			t.Fatalf("held prototype not reported: %+v", reps)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("PendingReports hung on a held prototype")
+	}
+}
