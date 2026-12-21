@@ -4,15 +4,17 @@ import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Pill } from '@/components/common'
 import { Action, Control, Field, Text } from '@/components/patterns'
+import { planRejection } from '@/lib/plan-rejection'
 import { useFeedback, useTask } from '@/lib/queries'
 import type { ResultCardMessage, Task, TechPlan } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { ChatCard, ChatCardBody, ChatCardMeta, ChatCardText, ChatCardTitle, SourceTaskRef } from './card'
 import { InlineMarkdown } from './markdown'
 
-function PlanQuestions({ questions, answer, children }: {
+function PlanQuestions({ questions, answer, showRewriteProgress, children }: {
   questions: NonNullable<TechPlan['questions']>
   answer?: string
+  showRewriteProgress: boolean
   children: ReactNode
 }) {
   const headingId = useId()
@@ -50,10 +52,12 @@ function PlanQuestions({ questions, answer, children }: {
             已提交的回答
           </h4>
           <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{answer}</p>
-          <p className="flex items-center gap-(--ui-space-4) text-(length:--ui-text-3)">
-            <Hourglass className="size-(--ui-space-16) shrink-0" aria-hidden />
-            重写已派发，等待新版方案
-          </p>
+          {showRewriteProgress && (
+            <p className="flex items-center gap-(--ui-space-4) text-(length:--ui-text-3)">
+              <Hourglass className="size-(--ui-space-16) shrink-0" aria-hidden />
+              重写已派发，等待新版方案
+            </p>
+          )}
         </div>
       ) : children}
     </section>
@@ -81,10 +85,10 @@ export function PlanCard({ m, task, version, onTaskClick }: {
   const created = !!current?.tasks?.length
   const feedback = current?.feedback?.trim() ? current.feedback : undefined
   const questions = plan?.questions ?? []
-  const answer = (state === 'ready' || state === 'designing') && questions.length ? feedback : undefined
   const rewriting = state === 'ready' || state === 'designing'
-  const returned = !!current && rewriting
-  const pendingApproval = !historical && !created && !returned && state === 'awaiting_approval'
+  const rejection = current && detail.data && planRejection(detail.data)
+  const answer = (rewriting || rejection) && questions.length ? feedback : undefined
+  const pendingApproval = !historical && !created && state === 'awaiting_approval'
   const waiting = !!current && pendingApproval
   const approval = current?.approval
   const canApprove = waiting && !!approval && !approval.message && !draft.trim()
@@ -103,10 +107,11 @@ export function PlanCard({ m, task, version, onTaskClick }: {
       : detail.isError ? '方案详情暂时无法读取。' : '任务详情未提供此版本的方案。'
   const status = historical ? '历史方案'
     : created ? '已确认并创建任务'
-      : returned ? (answer ? '待重写' : '已退回修改')
-        : pendingApproval && !approval ? (detail.isPending ? '正在读取方案' : '审批状态未知')
-          : pendingApproval ? approval?.openQuestions ? '待拍板' : approval?.pendingAnswers ? '答复待处理' : '待确认'
-            : t(`taskState.${state}`, { defaultValue: '方案处理状态未知，任务未提供此状态' })
+      : rejection ? rejection.status
+        : rewriting ? (state === 'ready' ? '新版排队中' : '新版撰写中')
+          : pendingApproval && !approval ? (detail.isPending ? '正在读取方案' : '审批状态未知')
+            : pendingApproval ? approval?.openQuestions ? '待拍板' : approval?.pendingAnswers ? '答复待处理' : '待确认'
+              : t(`taskState.${state}`, { defaultValue: '方案处理状态未知，任务未提供此状态' })
   const documentLabel = historical || version == null ? '查看最新方案'
     : current ? '查看完整方案文档' : '查看方案任务'
   const approvalHint = approval?.openQuestions
@@ -134,9 +139,9 @@ export function PlanCard({ m, task, version, onTaskClick }: {
             <SourceTaskRef id={m.taskId} task={detail.data ?? task} onClick={onTaskClick} />
             <Pill tone="neutral" className="tabular-nums text-(--ui-ink-2)">{version == null ? '版本未知' : `v${version}`}</Pill>
             <Pill
-              tone={created ? 'success' : pendingApproval ? 'warning' : 'neutral'}
-              icon={created ? CircleCheck : pendingApproval || answer ? Hourglass : FileText}
-              className={cn(!created && !pendingApproval && 'text-(--ui-ink-2)')}
+              tone={created ? 'success' : pendingApproval || rejection ? 'warning' : 'neutral'}
+              icon={created ? CircleCheck : rejection ? TriangleAlert : pendingApproval || rewriting ? Hourglass : FileText}
+              className={cn(!created && !pendingApproval && !rejection && 'text-(--ui-ink-2)')}
             >
               {status}
             </Pill>
@@ -150,6 +155,11 @@ export function PlanCard({ m, task, version, onTaskClick }: {
             {current ? '方案文档' : documentLabel} <ChevronRight className="size-(--ui-space-16) shrink-0" aria-hidden />
           </Link>
         </ChatCardMeta>
+        {rejection && (
+          <Text kind="meta" role="status" className="min-w-0 whitespace-pre-wrap text-(--ui-ink-2) [overflow-wrap:anywhere]">
+            {rejection.reason}
+          </Text>
+        )}
         <ChatCardTitle>{(detail.data ?? task)?.title?.trim() || '技术方案'}</ChatCardTitle>
         <ChatCardBody>
           <dl className="grid gap-(--ui-space-4) md:gap-(--ui-space-8)">
@@ -178,7 +188,7 @@ export function PlanCard({ m, task, version, onTaskClick }: {
         </ChatCardBody>
       </ChatCardText>
       {(canAnswer || answer) && (
-        <PlanQuestions questions={questions} answer={answer}>
+        <PlanQuestions questions={questions} answer={answer} showRewriteProgress={rewriting && !rejection}>
           {canAnswer && (
             <form id={formId} onSubmit={submitAnswer} className="grid min-w-0 gap-(--ui-space-4) md:gap-(--ui-space-8)">
               <Field
@@ -208,8 +218,8 @@ export function PlanCard({ m, task, version, onTaskClick }: {
           )}
         </PlanQuestions>
       )}
-      {rewriting && !historical && !answer && (
-        <Text kind="meta" role="status">方案 bot {state === 'ready' ? '排队等写新版' : '正在写新版'}，新版完成后会发到这里。</Text>
+      {rewriting && !rejection && !historical && !answer && (
+        <Text kind="meta" role="status" className="text-(--ui-ink-2)">方案 bot {state === 'ready' ? '排队等写新版' : '正在写新版'}，新版完成后会发到这里。</Text>
       )}
       {waiting && (
         <footer data-plan-actions="" className="flex min-w-0 flex-wrap items-center gap-(--ui-space-4) md:gap-(--ui-space-8)">
