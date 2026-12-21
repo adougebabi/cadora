@@ -755,13 +755,23 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 		rep.log("这次改动碰到的规则检查：" + strings.Join(ids, "、"))
 		recipe.Checks = append(append([]model.Check{}, recipe.Checks...), rc...)
 	}
+	changed := strings.Fields(gitOr(ctx, work, "-c", "core.quotepath=false", "diff", "--name-only", "origin/"+spec.Repo.Target+"...HEAD"))
+	if len(changed) == 0 {
+		changed = nil // unknown: run everything
+	}
+	recipeChecks, skipped := skipUntouched(recipe.Checks, changed)
+	for _, s := range skipped {
+		rep.log(s.ID + "：" + s.Summary)
+	}
+	release := n.acquireHeavy(ctx, rep, "验收")
+	defer release()
 	env, broken := startEnv(ctx, work, recipe, rep)
 	defer env.stop()
-	var results []flow.CheckResult
+	results := append([]flow.CheckResult{}, skipped...)
 	if broken != nil {
 		results = append(results, *broken)
 	} else {
-		all := append(append([]model.Check{}, recipe.Checks...), spec.Checks...)
+		all := append(append([]model.Check{}, recipeChecks...), spec.Checks...)
 		for i, c := range all {
 			rep.add(store.RunEvent{Kind: "progress", Current: i + 1, Total: len(all), Text: checkProgressLabel(c)})
 			results = append(results, env.check(ctx, c, rep))
@@ -809,6 +819,7 @@ func (n *Node) integrate(ctx context.Context, spec store.RunSpec, rep *reporter)
 	target := "origin/" + spec.Repo.Target
 	var autoResolved []string
 	s := &targetSync{
+		n:            n,
 		work:         work,
 		spec:         spec,
 		base:         base,
@@ -892,6 +903,7 @@ func mergedPRCommit(ctx context.Context, work string, spec store.RunSpec, number
 
 // targetSync brings the task branch (the detached HEAD in work) up to the latest target before a merge.
 type targetSync struct {
+	n            *Node // for the heavy-step limit (nil in tests: no limit)
 	work         string
 	spec         store.RunSpec
 	base         string
@@ -1005,9 +1017,13 @@ func (s *targetSync) run(ctx context.Context, fetch bool) *store.RunResult {
 			}
 		}
 	}
+	if changed := strings.Fields(gitOr(ctx, s.work, "-c", "core.quotepath=false", "diff", "--name-only", "origin/"+s.spec.Repo.Target+"...HEAD")); len(changed) > 0 {
+		todo, _ = skipUntouched(todo, changed) // checks whose paths the change does not touch are not rerun
+	}
 	todo = append(todo, s.spec.Checks...)
 	if len(todo) > 0 {
 		s.rep.activity(fmt.Sprintf("同步后重跑 %d 项检查", len(todo)))
+		release := s.n.acquireHeavy(ctx, s.rep, "重跑检查")
 		env, broken := startEnv(ctx, s.work, recipe, s.rep)
 		var checks []flow.CheckResult
 		if broken != nil {
@@ -1018,6 +1034,7 @@ func (s *targetSync) run(ctx context.Context, fetch bool) *store.RunResult {
 			}
 		}
 		env.stop()
+		release()
 		var bad []string
 		for _, c := range checks {
 			if c.Status != "pass" {

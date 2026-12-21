@@ -260,6 +260,8 @@ func (n *Node) designCode(ctx context.Context, spec store.RunSpec, rep *reporter
 		Setup:    recipe.Setup,
 		Services: []Service{sv},
 	}
+	release := n.acquireHeavy(ctx, rep, "构建预览")
+	defer release()
 	env, broken := startEnv(ctx, work, previewRecipe, rep)
 	defer env.stop()
 	if broken != nil {

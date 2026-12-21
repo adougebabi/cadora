@@ -730,6 +730,9 @@ type Check struct {
 	HTTP     *HTTPCheck `json:"http,omitempty" yaml:"http"`
 	Timeout  int        `json:"timeout,omitempty" yaml:"timeout"` // seconds
 	Criteria []string   `json:"criteria,omitempty" yaml:"criteria"`
+	// Paths limits a recipe check to changes that touch one of these (a directory ending in "/", a file,
+	// or a glob such as "*.go"); empty runs it on every change.
+	Paths []string `json:"paths,omitempty" yaml:"paths"`
 }
 
 // HTTPCheck requests a URL (absolute, or a path on the first service) and checks the answer.

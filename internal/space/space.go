@@ -38,6 +38,9 @@ type Config struct {
 	NoAutoUpdate          bool   `json:"noAutoUpdate,omitempty"`
 	PatrolIntervalSeconds int    `json:"patrolIntervalSeconds,omitempty"`
 	DependencyCacheBytes  *int64 `json:"dependencyCacheBytes,omitempty"`
+	// HeavyRuns caps verifications (setup, services, checks) running at once on this space (heavy.go);
+	// 0 means half the slots, at least one.
+	HeavyRuns int `json:"heavyRuns,omitempty"`
 }
 
 func configPath(dir string) string { return filepath.Join(dir, "space", "config.json") }
@@ -156,6 +159,7 @@ type Node struct {
 	custom   []engine.CustomDef     // engines defined in the app (from hello)
 	gone     chan struct{}          // closed when the control plane no longer knows this space
 	slots    int                    // regular slots (from the control plane)
+	heavy    int                    // heavy steps running now (heavy.go), guarded by mu
 	workers  map[int]bool           // worker indexes that are running
 	runCtx   context.Context
 	wg       sync.WaitGroup
