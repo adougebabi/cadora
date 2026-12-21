@@ -713,7 +713,9 @@ func (n *Node) markBaseline(ctx context.Context, spec store.RunSpec, r *Recipe, 
 // verify runs the target branch's recipe and the task's own checks against the task branch.
 func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) store.RunResult {
 	rep.activity("准备验收")
+	ph := newPhases()
 	work, base, err := n.prepare(ctx, spec, rep, true)
+	ph.mark("prepare")
 	if errors.Is(err, errNoBranch) {
 		// Recheck before verifying (spec cadora/dev-output-gate): nothing to verify, back to dev.
 		msg := fmt.Sprintf("验收前复核：任务分支 %s 在远端不存在，退回开发", spec.Repo.Branch)
@@ -763,10 +765,13 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 	for _, s := range skipped {
 		rep.log(s.ID + "：" + s.Summary)
 	}
+	ph.mark("rules")
 	release := n.acquireHeavy(ctx, rep, "验收")
 	defer release()
+	ph.mark("wait")
 	env, broken := startEnv(ctx, work, recipe, rep)
 	defer env.stop()
+	ph.mark("setup")
 	results := append([]flow.CheckResult{}, skipped...)
 	if broken != nil {
 		results = append(results, *broken)
@@ -777,16 +782,19 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 			results = append(results, env.check(ctx, c, rep))
 		}
 	}
+	ph.mark("checks")
 	if broken == nil {
 		// Kept criteria: their tagged tests pass now, and (copied onto the target) failed before the change.
 		results = append(results, n.regressionResults(ctx, spec, work, recipe, env, rep)...)
 	}
+	ph.mark("regression")
 	var ai aiJudgement
 	if broken == nil {
 		// The verify bot judges the criteria no check covers, while the services are still up.
 		ai = n.judgeCriteria(ctx, spec, work, env, visual, rep)
 		results = append(results, ai.checks...)
 	}
+	ph.mark("judge")
 	if visual && len(ai.shots) == 0 && ai.issue == "" {
 		ai.issue = "未截到改动位置"
 	}
@@ -794,7 +802,9 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 	if broken == nil {
 		n.markBaseline(ctx, spec, recipe, results, rep)
 	}
-	return store.RunResult{Outcome: "succeeded", Summary: fmt.Sprintf("跑了 %d 项检查", len(results)), Checks: results, NoRecipe: !ok, HeadSHA: base, Screenshots: ai.shots, ScreenshotIssue: ai.issue,
+	ph.mark("baseline")
+	rep.log("各阶段耗时：" + ph.String())
+	return store.RunResult{Outcome: "succeeded", Summary: fmt.Sprintf("跑了 %d 项检查", len(results)), Checks: results, NoRecipe: !ok, HeadSHA: base, Screenshots: ai.shots, ScreenshotIssue: ai.issue, Phases: ph.ms,
 		CostUSD: ai.usage.Usage.CostUSD, TokenUsage: ai.usage.Usage.TokenUsage, Windows: ai.usage.Usage.Windows}
 }
 

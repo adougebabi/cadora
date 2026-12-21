@@ -237,6 +237,9 @@ type RunResult struct {
 	Screenshots []model.Screenshot `json:"screenshots,omitempty"`
 
 	ScreenshotIssue string `json:"screenshotIssue,omitempty"`
+	// Phases is how long each phase of a verification took, in milliseconds (prepare, wait, setup, checks,
+	// regression, judge, baseline): where a slow or heavy verification spends its time.
+	Phases map[string]int64 `json:"phases,omitempty"`
 	// DomIssues: what the DOM check (double scrollbars, horizontal overflow) found on a design run's pages.
 	DomIssues []string `json:"domIssues,omitempty"`
 
