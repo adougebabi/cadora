@@ -74,6 +74,8 @@ type job struct {
 	reports []*store.Report
 	// more hands the turn messages he sent while it runs (worker only; nil in tests).
 	more func() []*model.Message
+	// queued is when the job entered the queue: how long he waited before PM started (turn timing).
+	queued time.Time
 }
 
 func New(st *store.Store, p provider.Provider) *Agent {
@@ -87,6 +89,9 @@ func (a *Agent) Handle(m *model.Message) {
 
 // enqueue hands a turn to the conversation's worker, so turns in one conversation never overlap.
 func (a *Agent) enqueue(j job) {
+	if j.queued.IsZero() {
+		j.queued = time.Now()
+	}
 	conv := j.conversation
 	a.mu.Lock()
 	q, ok := a.queues[conv]
@@ -344,6 +349,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	var did []string
 	spent, continues, stepsUsed := 0, 0, 0
 	turnStart := time.Now()
+	var modelTime, toolTime time.Duration
 	for i := 0; i < MaxSteps; i++ {
 		stepsUsed = i + 1
 		if i > 0 && j.more != nil {
@@ -367,6 +373,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		}
 		stepStart := time.Now()
 		res, err := llm.Chat(ctx, req)
+		modelTime += time.Since(stepStart)
 		if stepElapsed := time.Since(stepStart); stepElapsed >= 2*time.Second {
 			a.Log.Printf("pm: %s step=%d/%d model=%s elapsed=%s in=%d out=%d cached=%d tools=%d err=%v",
 				j.conversation, i+1, MaxSteps, llm.Name(), stepElapsed.Round(time.Millisecond),
@@ -458,7 +465,9 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 			}
 			writing = false
 			show()
+			toolStart := time.Now()
 			out, summary := tools.run(tc.Function.Name, tc.Function.Arguments)
+			toolTime += time.Since(toolStart)
 			if summary != "" {
 				did = append(did, summary)
 				actions[len(actions)-1] = summary // what it did, in place of what it set out to do
@@ -482,6 +491,10 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		summary = strings.Join(did, "；")
 	}
 	final := liveBody(actions, false, w.notice != "", true, summary, w.notice)
+	// How long he waited and where the time went (1a): kept on the progress card, so slow replies can be
+	// looked into from the data instead of guessed at.
+	final["timing"] = map[string]any{"waitMs": turnTiming(j.queued, turnStart), "turnMs": time.Since(turnStart).Milliseconds(),
+		"modelMs": modelTime.Milliseconds(), "toolMs": toolTime.Milliseconds(), "steps": stepsUsed, "messages": len(batch)}
 	w.annotate(final)
 	finished = true
 	a.Store.UpdateMessage(progress.ID, final)
@@ -510,9 +523,12 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	if len(did) > 0 {
 		a.Store.LogProgress(projectID, time.Now().Format("01-02 15:04")+" "+summary)
 	}
-	if turnElapsed := time.Since(turnStart); turnElapsed >= 5*time.Second {
-		a.Log.Printf("pm: %s turn=%s steps=%d spent=%d", j.conversation, turnElapsed.Round(time.Millisecond), stepsUsed, spent)
+	var wait time.Duration
+	if !j.queued.IsZero() {
+		wait = turnStart.Sub(j.queued)
 	}
+	a.Log.Printf("pm: %s wait=%s turn=%s model=%s tools=%s steps=%d messages=%d spent=%d", j.conversation, wait.Round(time.Millisecond),
+		time.Since(turnStart).Round(time.Millisecond), modelTime.Round(time.Millisecond), toolTime.Round(time.Millisecond), stepsUsed, len(batch), spent)
 	a.summarizeLater(projectID)
 	return nil
 }
@@ -790,4 +806,12 @@ func isWorkingState(state string) bool {
 		return true
 	}
 	return false
+}
+
+// turnTiming is how long a job waited in the queue before its turn began (0 when unknown).
+func turnTiming(queued, start time.Time) int64 {
+	if queued.IsZero() || start.Before(queued) {
+		return 0
+	}
+	return start.Sub(queued).Milliseconds()
 }
