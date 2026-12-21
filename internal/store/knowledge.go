@@ -312,7 +312,7 @@ func knowledgeSection(b *knowledge.Base, areas []string, role string) (string, K
 	var out strings.Builder
 	out.WriteString("## 项目规范（必须遵守）\n")
 	if len(rules) > 0 {
-		out.WriteString("### 适用的规则（每条一句断言，违反任何一条都算没做完；标了检查的，提交前自己先跑一遍）\n")
+		out.WriteString("### 适用的规则（每条一句断言，违反任何一条都算没做完；标了检查的，改动碰到它的范围时验收会自动跑，提交前自己先跑一遍）\n")
 		for _, r := range rules {
 			out.WriteString(r.doc.Line() + "\n")
 		}

@@ -745,6 +745,16 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 	if recipe == nil {
 		recipe = &Recipe{}
 	}
+	// The checks of the rules this change touches run as recipe checks (rulechecks.go), so a failure that
+	// is already on the target branch is marked as such rather than blamed on the task.
+	if rc := ruleChecks(ctx, work, spec.Repo.Target, recipe.Checks); len(rc) > 0 {
+		ids := make([]string, len(rc))
+		for i, c := range rc {
+			ids[i] = c.ID
+		}
+		rep.log("这次改动碰到的规则检查：" + strings.Join(ids, "、"))
+		recipe.Checks = append(append([]model.Check{}, recipe.Checks...), rc...)
+	}
 	env, broken := startEnv(ctx, work, recipe, rep)
 	defer env.stop()
 	var results []flow.CheckResult
