@@ -1,8 +1,7 @@
 import { EmptyState } from '@/components/patterns'
 import { Button } from '@/components/ui/button'
 import { useIsDesktop } from '@/lib/use-desktop'
-import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
-import { MobilePageHeader } from '@/components/layout/mobile-page-header'
+import { PageTopBar } from '@/components/layout/page-top-bar'
 import { useCallback, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate, useParams } from '@tanstack/react-router'
@@ -89,15 +88,22 @@ function PmBar({ name, pm, loading, error }: { name: string; pm?: Bot; loading: 
       <Settings />
     </Button>
   )
-  if (desktop) return <DesktopPageHeader className="sticky top-0 z-20 lg:static" testId="pm-bar" project={name || pid} title="PM 直连" subtitle={status} actions={actions} />
-  const subtitle = pm ? `PM 智能体 · ${cost} · ${presence}`
+  const mobileSubtitle = pm ? `PM 智能体 · ${cost} · ${presence}`
     : error ? '读取 PM 状态失败'
     : loading ? '正在读取 PM 状态…'
     : '暂无 PM 智能体'
   return (
-    <MobilePageHeader testId="pm-bar" back="home" title={`${name || pid} · PM 直连`}
-      subtitle={subtitle}
-      actions={actions}
+    <PageTopBar
+      desktop={desktop}
+      className="lg:static"
+      testId="pm-bar"
+      project={name || pid}
+      title="PM 直连"
+      mobileTitle={`${name || pid} · PM 直连`}
+      subtitle={status}
+      mobileSubtitle={mobileSubtitle}
+      back="home"
+      action={actions}
     />
   )
 }

@@ -11,7 +11,7 @@ import { readableBytes, readableSpace, type GroupStatusUpdate } from './group-me
 import { InlineMarkdown } from './markdown'
 import { standaloneTask } from './references'
 import { ChatCard, ChatCardActions, ChatStatusHead, cardRowClass } from './card'
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { ModalDialog } from '@/components/patterns'
 
 const taskPattern = new RegExp(standaloneTask)
 const taskPatterns = new RegExp(standaloneTask, 'g')
@@ -132,15 +132,16 @@ function AnomalyAlert({ update, lookup, avatar, releaseFollow }: StatusUpdatePro
             </>
           )}
         </ChatCard>
-        <Dialog open={detailsOpen} onOpenChange={setDetailsOpen}>
-          <DialogContent className="max-h-[85dvh] overflow-y-auto">
-            <DialogTitle>异常告警详情</DialogTitle>
-            <DialogDescription>{name}{Number.isFinite(new Date(update.at).getTime()) && <> · <TimeAgo at={update.at} /></>}</DialogDescription>
-            <p className={taskPill}><InlineMarkdown text={description} /></p>
-            {summaryText && <p><InlineMarkdown text={summaryText} /></p>}
-            {output}
-          </DialogContent>
-        </Dialog>
+        <ModalDialog
+          open={detailsOpen}
+          onOpenChange={setDetailsOpen}
+          title="异常告警详情"
+          description={<>{name}{Number.isFinite(new Date(update.at).getTime()) && <> · <TimeAgo at={update.at} /></>}</>}
+        >
+          <p className={taskPill}><InlineMarkdown text={description} /></p>
+          {summaryText && <p><InlineMarkdown text={summaryText} /></p>}
+          {output}
+        </ModalDialog>
       </div>
     </div>
   )

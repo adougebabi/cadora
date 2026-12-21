@@ -1,0 +1,94 @@
+@layer components {
+  .selection-card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+    gap: var(--ui-space-12);
+  }
+
+  .selection-card {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--ui-space-4);
+    box-sizing: border-box;
+    inline-size: 100%;
+    min-inline-size: 0;
+    padding: var(--ui-space-12) var(--ui-space-16);
+    border: 1.5px solid var(--ui-border-card);
+    border-radius: var(--ui-radius-card);
+    background-color: var(--ui-surface-2);
+    color: var(--ui-ink-1);
+    text-align: start;
+    cursor: pointer;
+    outline: none;
+    transition:
+      border-color var(--interaction-duration) ease-out,
+      background-color var(--interaction-duration) ease-out;
+  }
+
+  @media (hover: hover) {
+    .selection-card:not([aria-disabled="true"]):hover {
+      border-color: color-mix(in oklch, var(--ui-ink-1) 24%, var(--ui-border-card));
+    }
+  }
+
+  .selection-card[aria-checked="true"] {
+    border-color: var(--ui-primary);
+    background-color: color-mix(in oklch, var(--ui-primary) 9%, var(--ui-surface-2));
+  }
+
+  .selection-card:focus-visible {
+    outline: var(--ui-focus-width) solid var(--ui-focus);
+    outline-offset: var(--ui-focus-width);
+  }
+
+  .selection-card[aria-disabled="true"] {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+
+  .selection-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ui-space-8);
+    min-inline-size: 0;
+  }
+
+  .selection-card-title {
+    min-inline-size: 0;
+    font-size: var(--ui-text-2);
+    font-weight: 600;
+    color: var(--ui-ink-1);
+  }
+
+  .selection-card-dot {
+    position: relative;
+    flex-shrink: 0;
+    inline-size: var(--ui-space-16);
+    block-size: var(--ui-space-16);
+    border-radius: var(--ui-radius-pill);
+    border: 1.5px solid var(--ui-border-control);
+    background-color: var(--ui-surface-2);
+    transition: border-color var(--interaction-duration) ease-out, background-color var(--interaction-duration) ease-out;
+  }
+
+  .selection-card[aria-checked="true"] .selection-card-dot {
+    border-color: var(--ui-primary);
+    background-color: var(--ui-primary);
+  }
+
+  .selection-card[aria-checked="true"] .selection-card-dot::after {
+    content: "";
+    position: absolute;
+    inset: 3px;
+    border-radius: var(--ui-radius-pill);
+    background-color: var(--ui-on-primary);
+  }
+
+  .selection-card-desc {
+    font-size: var(--ui-text-3);
+    line-height: 1.45;
+    color: var(--ui-ink-2);
+  }
+}

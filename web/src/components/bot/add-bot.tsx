@@ -1,13 +1,21 @@
-import { useState } from 'react'
+import { useId, useState, type ComponentType } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
-import { ActionRow, Control, Field } from '@/components/patterns'
+import { ClipboardList, Code2, Compass, Palette, ShieldCheck } from 'lucide-react'
+import { Action, Control, Field, FormOverlay } from '@/components/patterns'
 import { Chip } from '@/components/ui/chip'
 import { useAddBot, useTeam, useEngines, useSpaces } from '@/lib/queries'
-import { Select, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
+import { Combobox } from '@/components/ui/combobox'
 import { unavailable } from '@/lib/types'
 import type { BotEngineBinding, EngineChoice, Role } from '@/lib/types'
+
+const roleIcons: Record<Role, ComponentType<{ className?: string; 'aria-hidden'?: boolean }>> = {
+  dev: Code2,
+  design: Palette,
+  plan: Compass,
+  verify: ShieldCheck,
+  pm: ClipboardList,
+}
 
 /** The spaces of a project that report an engine as usable. */
 export function engineSpaces(e: EngineChoice | undefined, projectSpaces: string[]) {
@@ -37,32 +45,31 @@ export function EngineBindingSelect({ choices, current, change, disabled }: {
   change: (binding: BotEngineBinding) => void
   disabled?: boolean
 }) {
-  const value = current ? bindingValue(current) : null
+  const value = current ? bindingValue(current) : ''
   return (
-    <Select value={value} disabled={disabled || !choices.length} onValueChange={key => {
-      const binding = choices.find(item => bindingValue(item) === key)
-      if (binding) change(binding)
-    }}>
-      <Control kind="select" aria-label="空间与引擎">
-        <SelectValue placeholder={choices.length ? '选择空间与引擎' : '没有可选的空间与引擎'}>
-          {current && `${current.spaceName} · ${current.engineName}`}
-        </SelectValue>
-      </Control>
-      <SelectContent alignItemWithTrigger={false} side="top">
-        {choices.map(binding => (
-          <SelectItem key={bindingValue(binding)} value={bindingValue(binding)} className="min-h-11 text-[15px]">
-            {binding.spaceName} · {binding.engineName}
-            {!binding.available && <span className="ml-2 text-xs text-muted-foreground">受限</span>}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+    <Combobox
+      aria-label="空间与引擎"
+      side="top"
+      value={value}
+      disabled={disabled || !choices.length}
+      placeholder={choices.length ? '选择空间与引擎' : '没有可选的空间与引擎'}
+      options={choices.map(binding => ({
+        value: bindingValue(binding),
+        label: `${binding.spaceName} · ${binding.engineName}${binding.available ? '' : '（受限）'}`,
+        keywords: `${binding.spaceName} ${binding.engineName} ${binding.engineKey}`,
+      }))}
+      onChange={key => {
+        const binding = choices.find(item => bindingValue(item) === key)
+        if (binding) change(binding)
+      }}
+    />
   )
 }
 
 /** Add a bot to a project, on any engine the app knows (built-in, custom or plugin). */
 export function AddBotSheet({ projectId, open, onOpenChange }: { projectId: string; open: boolean; onOpenChange: (v: boolean) => void }) {
   const { t } = useTranslation()
+  const formId = useId()
   const engines = useEngines()
   const spaces = useSpaces()
   const bots = useTeam(projectId)
@@ -77,51 +84,69 @@ export function AddBotSheet({ projectId, open, onOpenChange }: { projectId: stri
   const defaultName = `${t(`role.${role}`)}-${(bots.data ?? []).filter((b) => b.role === role).length + 1}`
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="bottom" className="mx-auto max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <form
-          className="space-y-5 px-4 pt-5"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (!chosen || add.isPending) return
-            const n = name.trim() || defaultName
-            add.mutate(
-              { role, name: n, engine: chosen.engineKey, engineSpaceId: chosen.spaceId },
-              {
-                onSuccess: (b) => {
-                  toast.success(t('addBot.added', { name: b.name }))
-                  setName('')
-                  onOpenChange(false)
-                },
-                onError: (err) => toast.error(err.message),
+    <FormOverlay
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t('addBot.title')}
+      description={t('addBot.engineHint')}
+      footer={
+        <>
+          <Action variant="ghost" size="responsive" disabled={add.isPending} onClick={() => onOpenChange(false)}>
+            取消
+          </Action>
+          <Action type="submit" form={formId} variant="primary" size="responsive" disabled={!chosen} busy={add.isPending}>
+            {t('addBot.add')}
+          </Action>
+        </>
+      }
+    >
+      <form
+        id={formId}
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!chosen || add.isPending) return
+          const n = name.trim() || defaultName
+          add.mutate(
+            { role, name: n, engine: chosen.engineKey, engineSpaceId: chosen.spaceId },
+            {
+              onSuccess: (b) => {
+                toast.success(t('addBot.added', { name: b.name }))
+                setName('')
+                onOpenChange(false)
               },
-            )
-          }}
-        >
-          <div>
-            <SheetTitle className="text-[17px] font-semibold">{t('addBot.title')}</SheetTitle>
-            <SheetDescription className="text-[13px]">{t('addBot.engineHint')}</SheetDescription>
-          </div>
-          <div className="grid gap-1 [&_button]:flex-1">
-            <p className="text-[13px] text-muted-foreground">{t('addBot.role')}</p>
-            <Chip<Role>
-              label={t('addBot.role')}
-              value={role}
-              onChange={setRole}
-              flow="wrap"
-              items={(['dev', 'design', 'plan', 'verify', 'pm'] as const).map((r) => ({ value: r, label: t(`role.${r}`) }))}
-            />
-          </div>
-          <Field id="bot-name" label={t('addBot.name')}>
-            <Control kind="input" maxLength={16} placeholder={defaultName} value={name} onChange={(e) => setName(e.target.value)} />
-          </Field>
-          <fieldset className="space-y-2">
-            <legend className="text-[13px] text-muted-foreground">{t('addBot.engine')}</legend>
-            <EngineBindingSelect choices={choices} current={chosen} change={setBinding} />
-          </fieldset>
-          <ActionRow primary={{ type: 'submit', disabled: !chosen, busy: add.isPending, children: t('addBot.add') }} />
-        </form>
-      </SheetContent>
-    </Sheet>
+              onError: (err) => toast.error(err.message),
+            },
+          )
+        }}
+      >
+        <Field id={`${formId}-role`} label={t('addBot.role')}>
+          <Chip<Role>
+            label={t('addBot.role')}
+            value={role}
+            onChange={setRole}
+            flow="wrap"
+            items={(['dev', 'design', 'plan', 'verify', 'pm'] as const).map((r) => {
+              const Icon = roleIcons[r]
+              return {
+                value: r,
+                label: (
+                  <>
+                    <Icon aria-hidden />
+                    <span>{t(`role.${r}`)}</span>
+                  </>
+                ),
+              }
+            })}
+          />
+        </Field>
+        <Field id="bot-name" label={t('addBot.name')}>
+          <Control kind="input" maxLength={16} placeholder={defaultName} value={name} onChange={(e) => setName(e.target.value)} />
+        </Field>
+        <Field id={`${formId}-engine`} label={t('addBot.engine')}>
+          <EngineBindingSelect choices={choices} current={chosen} change={setBinding} />
+        </Field>
+      </form>
+    </FormOverlay>
   )
 }

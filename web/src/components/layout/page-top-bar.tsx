@@ -10,30 +10,50 @@ import { cn } from '@/lib/utils'
 // Shared top bar for the three tab pages (workbench, inbox, settings).
 // Phone: one 48px row (h-12 + safe area), PC: one 56px PageHeader (h-14). Both keep the same
 // surface, 1px divider, gutters and title size whatever the left/right slots contain.
-export function PageTopBar({ desktop, title, project, subtitle, back, action, search, testId }: {
+export function PageTopBar({
+  desktop,
+  title,
+  mobileTitle,
+  project,
+  subtitle,
+  mobileSubtitle,
+  back,
+  action,
+  mobileAction,
+  search,
+  testId,
+  className,
+}: {
   desktop: boolean
   title: string
+  /** Phone only: overrides the title if the mobile bar uses a shorter or prefixed title. */
+  mobileTitle?: string
   /** PC only: shown before the title as `project / title`. */
   project?: ReactNode
   /** PC only: one line of status copy under the title. */
   subtitle?: ReactNode
+  /** Phone only: optional second line under the mobile title. */
+  mobileSubtitle?: ReactNode
   /** Phone only: secondary pages get the arrow back button; omit it on the workbench. */
-  back?: 'home' | 'previous'
+  back?: 'home' | 'previous' | { label: string; onClick: () => void }
   /** At most one compact action, normally a PageTopBarAction. */
   action?: ReactNode
+  /** Phone only: overrides `action` when mobile needs different header actions (pass `null` to omit). */
+  mobileAction?: ReactNode
   /** Replaces the title row while searching (the title stays for screen readers). */
   search?: ReactNode
   testId?: string
+  className?: string
 }) {
   const wide = useIsDesktop()
   if (desktop && wide) {
-    return <DesktopPageHeader className="sticky top-0 z-20" testId={testId} title={title} project={project} subtitle={subtitle} actions={action} />
+    return <DesktopPageHeader className={cn('sticky top-0 z-20', className)} testId={testId} title={title} project={project} subtitle={subtitle} actions={action} />
   }
 
   if (desktop) {
     return (
       <header data-page-top-bar="desktop" data-testid={testId}
-        className="sticky top-0 z-20 flex h-14 min-w-0 shrink-0 items-center justify-between gap-3 border-b border-(--border-default) bg-(--bg-surface) px-6">
+        className={cn('sticky top-0 z-20 flex h-14 min-w-0 shrink-0 items-center justify-between gap-3 border-b border-(--border-default) bg-(--bg-surface) px-6', className)}>
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-base leading-5 font-semibold">
             {project ? <>{project} <span className="font-normal text-muted-foreground">/ {title}</span></> : title}
@@ -45,26 +65,34 @@ export function PageTopBar({ desktop, title, project, subtitle, back, action, se
     )
   }
 
+  const resolvedMobileTitle = mobileTitle ?? title
+  const resolvedMobileAction = mobileAction === undefined ? action : mobileAction
+
   return (
     <header data-page-top-bar="mobile" data-mobile-page-header data-testid={testId}
-      className="pt-safe sticky top-0 z-20 box-border flex h-[calc(var(--spacing)*12+env(safe-area-inset-top))] min-w-0 shrink-0 items-center gap-1 border-b border-(--border-default) bg-(--bg-surface) px-4">
+      className={cn('pt-safe sticky top-0 z-20 box-border flex min-h-[calc(var(--spacing)*12+env(safe-area-inset-top))] min-w-0 shrink-0 items-center gap-1 border-b border-(--border-default) bg-(--bg-surface) px-4', className)}>
       {back && <BackButton to={back} />}
-      <div className="flex min-w-0 flex-1 items-center">
-        <h1 className={cn('min-w-0 truncate text-base leading-5 font-semibold', search && 'sr-only')} title={title}>{title}</h1>
-        {search}
+      <div className="min-w-0 flex-1 py-1">
+        <div className="flex min-w-0 items-center">
+          <h1 className={cn('min-w-0 truncate text-base leading-5 font-semibold', search && 'sr-only')} title={resolvedMobileTitle}>{resolvedMobileTitle}</h1>
+          {search}
+        </div>
+        {mobileSubtitle && <div className="truncate text-xs leading-4 text-muted-foreground">{mobileSubtitle}</div>}
       </div>
-      {action && <div className="-me-1.5 flex shrink-0 items-center" data-page-top-bar-action>{action}</div>}
+      {resolvedMobileAction && <div className="-me-1.5 flex shrink-0 items-center" data-page-top-bar-action>{resolvedMobileAction}</div>}
     </header>
   )
 }
 
-function BackButton({ to }: { to: 'home' | 'previous' }) {
+function BackButton({ to }: { to: 'home' | 'previous' | { label: string; onClick: () => void } }) {
   const { t } = useTranslation()
   const router = useRouter()
+  const label = typeof to === 'object' ? to.label : t('nav.back')
   return (
-    <Button unstyled type="button" aria-label={t('nav.back')}
+    <Button unstyled type="button" aria-label={label}
       className="-ms-3 inline-flex size-11 bg-transparent! shrink-0 items-center justify-center rounded-full text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50 active:opacity-(--ui-press-opacity)"
       onClick={() => {
+        if (typeof to === 'object') return to.onClick()
         if (to === 'previous' && router.history.canGoBack()) return router.history.back()
         void router.navigate({ to: '/' })
       }}>

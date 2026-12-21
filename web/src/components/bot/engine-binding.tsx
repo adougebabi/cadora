@@ -55,7 +55,7 @@ export function EngineBinding({ bot, update, onClose }: {
   return (
     <section aria-labelledby={`${id}-title`} className="space-y-2">
       <h3 id={`${id}-title`} className="font-semibold">引擎绑定</h3>
-      <div className="grid min-w-0 grid-cols-2 gap-x-2 sm:gap-x-3">
+      <div className="grid min-w-0 grid-cols-2 items-start gap-x-2 sm:gap-x-3">
         <Select modal={false} value={selectedSpace?.id ?? null} disabled={!projectSpaces.length || bot.deleted || update.isPending}
           onValueChange={spaceId => {
             if (spaceId) setDraft(spaceId === current.spaceId ? undefined : { spaceId, engineKey: '', engineLabel: '' })
@@ -81,7 +81,7 @@ export function EngineBinding({ bot, update, onClose }: {
             const option = available.find(option => option.engine.key === engineKey)
             if (option) setDraft({ spaceId: selection.spaceId, engineKey: option.engine.key, engineLabel: option.engineLabel })
           }}>
-          <Field id={`${id}-engine`} label={<span className="sr-only">引擎</span>} hint={engineHint} className="mt-0! content-start">
+          <Field id={`${id}-engine`} label={<span className="sr-only">引擎</span>} hint={engineHint}>
             <Control kind="select" className="[--field-control-height:var(--ui-control-h-touch)]">
               <span className="shrink-0 text-xs text-muted-foreground" aria-hidden>引擎</span>
               <SelectValue placeholder="选择引擎">{selected?.engine.label ?? (!dirty ? current.engineLabel || undefined : undefined)}</SelectValue>

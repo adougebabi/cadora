@@ -286,10 +286,12 @@ func (s *Store) quotaTriage(tx *sql.Tx, now int64) error {
 		}
 		to, ok := pickStandIn(tx, w.project, w.kind, w.size, w.bot)
 		if !ok {
-			// Only a bigger bot could take it now: the person decides, it costs more.
-			if err := s.askStandIn(tx, now, w.project, w.task, w.kind, w.size, w.bot, hold); err != nil {
-				return err
-			}
+			// Only a bigger bot could take it now. He decided (2026-12-21) that work not started goes to
+			// another bot rather than waiting for the quota, without a card; the hand-over line says so.
+			need := rankOf(w.size)
+			to, ok = pickStandInWith(tx, w.project, w.kind, w.bot, func(lv []string) bool { return topLevel(lv) > need })
+		}
+		if !ok {
 			continue
 		}
 		if err := s.quotaHandOver(tx, now, w.project, w.task, w.kind, w.run, w.bot, hold, to); err != nil {

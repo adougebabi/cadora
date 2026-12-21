@@ -3,7 +3,8 @@ import { Action, Text } from '@/components/patterns'
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { FileText, GitBranch, GitCommitHorizontal, ChevronRight, ShieldCheck, CornerDownRight, Hourglass, TriangleAlert, CircleCheck } from 'lucide-react'
 import { Pill } from '@/components/common'
-import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { ModalDialog } from '@/components/patterns'
+import { DialogTrigger } from '@/components/ui/dialog'
 import { useUi } from '@/store/ui'
 import { useTaskAction, useRunLog } from '@/lib/queries'
 import type { Bot, CommitSummary, ResultCardMessage } from '@/lib/types'
@@ -180,12 +181,9 @@ export function CommitCard({ m, commit, verifier, onTaskClick }: ReplyProps & { 
           },
         ]} />
         {!url && (
-          <Dialog handle={diffDialog}>
-            <DialogContent>
-              <DialogTitle>{m.taskId} · Diff 差异</DialogTitle>
-              {sha ? <><p>在本地仓库运行以下命令查看差异</p><code className="select-all [overflow-wrap:anywhere]">{base ? `git diff ${base} ${sha}` : `git show ${sha}`}</code></> : <p>这条历史消息没有记录提交信息。</p>}
-            </DialogContent>
-          </Dialog>
+          <ModalDialog handle={diffDialog} title={`${m.taskId} · Diff 差异`}>
+            {sha ? <><p>在本地仓库运行以下命令查看差异</p><code className="select-all [overflow-wrap:anywhere]">{base ? `git diff ${base} ${sha}` : `git show ${sha}`}</code></> : <p>这条历史消息没有记录提交信息。</p>}
+          </ModalDialog>
         )}
       </ChatCardInset>
       {(verifierId || (cleanup && cleanup.directories > 0)) && <div className={footer}>

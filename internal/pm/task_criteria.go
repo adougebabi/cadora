@@ -12,7 +12,7 @@ import (
 func updateCriteriaParams() map[string]any {
 	return obj(map[string]any{
 		"id":              map[string]any{"type": "string", "description": "任务编号，如 T-551"},
-		"failed_check_id": map[string]any{"type": "string", "description": "要修的原检查编号（get_task 的 checks[].id，如 c2）"},
+		"failed_check_id": map[string]any{"type": "string", "description": "要修的原检查编号（get_task 的 checks[].id，如 c2）；验收 bot 判的标准（没有机器检查）写 ai-标准编号，如 ai-C2"},
 		"reason":          map[string]any{"type": "string", "description": "原检查为什么失败，本次修正了什么"},
 		"criteria": map[string]any{"type": "array", "description": "按 ID 修改现有标准的文本，只填要改的项", "items": obj(map[string]any{
 			"id":   map[string]any{"type": "string", "description": "现有验收标准编号，如 C2"},

@@ -5,8 +5,8 @@ import { useMatch, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { ChevronDown, ChevronRight, Palette, Pencil, Trash2, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Chip, Control, Field, SwitchField } from '@/components/patterns'
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
+import { Chip, Control, Field, ModalDialog, SideSheet, SwitchField } from '@/components/patterns'
+import { Select, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
 import { TabsRoot, TabsContent, TabsList } from '@/components/ui/tabs'
 import { Pill, StatusDot } from '@/components/common'
 import { MemberAvatar } from './avatar'
@@ -23,9 +23,6 @@ import { BotQuotaCard } from './quota'
 import { TierTable } from './tier-table'
 import { ReviewHours } from './review-hours'
 import { DeleteBotContent, useBotWork, useDeleteFlow } from './delete-bot'
-
-const sheetClass =
-  'mx-auto max-h-[88dvh] w-full max-w-lg overflow-hidden overscroll-contain rounded-t-2xl md:w-[calc(100%-2rem)] md:max-h-[min(88dvh,calc(100dvh-4rem))] md:rounded-2xl md:data-[side=bottom]:inset-0 md:data-[side=bottom]:m-auto md:data-[side=bottom]:h-fit md:data-[side=bottom]:border md:data-[side=bottom]:data-starting-style:translate-y-2 md:data-[side=bottom]:data-ending-style:translate-y-2'
 
 /** Bot detail: big live avatar, rename, new avatar, status, current work. Opened from any avatar. */
 export function BotSheet() {
@@ -48,29 +45,28 @@ export function BotSheet() {
   const editingAvatar = !!bot && avatarBot === bot.id
   return (
     <>
-      <Sheet open={!editingAvatar && !!id} onOpenChange={(open) => !open && close()}>
-        <SheetContent
-          side="bottom"
-          overlayClassName="supports-backdrop-filter:backdrop-blur-none"
-          className="inset-0 m-auto gap-0 h-fit max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-[40rem] overflow-hidden rounded-(--ui-radius-card) border data-[side=bottom]:h-fit sm:max-h-[calc(100dvh-2rem)]"
-        >
-          {bot ? <BotDetail key={bot.id} bot={bot} onClose={close}
-            settingsTab={settingsBot ? settingsTab ?? 'basic' : undefined}
-            onSettingsTab={settingsBot ? next => void navigate({ search: search => ({
-              ...search, botTab: next === 'quota' ? 'quota' : undefined,
-            }), replace: true }) : undefined}
-            onEditAvatar={() => setAvatarBot(bot.id)}
-            onNavigate={() => { openBot(null); openMembers(null) }} /> : id ? (
-            <div className="space-y-3 p-4 pr-14" aria-busy={bots.isFetching || undefined}>
-              <SheetTitle>{t('bot.title')}</SheetTitle>
-              <SheetDescription>
-                {bots.isFetching ? '正在读取 Bot…' : bots.isError ? '无法读取 Bot 信息' : '找不到这个 Bot'}
-              </SheetDescription>
-              {bots.isError && <Button size="sm" variant="secondary" onClick={() => void bots.refetch()}>重试</Button>}
-            </div>
-          ) : <SheetTitle className="sr-only">{t('bot.title')}</SheetTitle>}
-        </SheetContent>
-      </Sheet>
+      <ModalDialog
+        open={!editingAvatar && !!id}
+        onOpenChange={(open) => !open && close()}
+        size="lg"
+        title={bot ? bot.name : t('bot.title')}
+        className="p-0 [&_[data-slot=dialog-header]]:px-5 [&_[data-slot=dialog-header]]:pt-5 [&_[data-slot=dialog-header]]:pb-0"
+      >
+        {bot ? <BotDetail key={bot.id} bot={bot} onClose={close}
+          settingsTab={settingsBot ? settingsTab ?? 'basic' : undefined}
+          onSettingsTab={settingsBot ? next => void navigate({ search: search => ({
+            ...search, botTab: next === 'quota' ? 'quota' : undefined,
+          }), replace: true }) : undefined}
+          onEditAvatar={() => setAvatarBot(bot.id)}
+          onNavigate={() => { openBot(null); openMembers(null) }} /> : id ? (
+          <div className="space-y-3 px-5 pb-5" aria-busy={bots.isFetching || undefined}>
+            <p className="text-sm text-muted-foreground">
+              {bots.isFetching ? '正在读取 Bot…' : bots.isError ? '无法读取 Bot 信息' : '找不到这个 Bot'}
+            </p>
+            {bots.isError && <Button size="sm" variant="secondary" onClick={() => void bots.refetch()}>重试</Button>}
+          </div>
+        ) : null}
+      </ModalDialog>
       {editingAvatar && <AvatarDialog key={bot.id} bot={bot} close={() => setAvatarBot(undefined)} />}
     </>
   )
@@ -91,20 +87,33 @@ function EnginePreferences({ bot, update }: { bot: Bot; update: ReturnType<typeo
     <div className="space-y-3 pb-1">
       {(bot.role === 'dev' || bot.role === 'design' || pm) && (
         <Field id={`fallback-${bot.id}`} label={t('bot.fallback')} hint={t('bot.fallbackHint')}>
-          <Control kind="select" native
+          <Select
             value={bot.fallbackEngine ?? ''}
             disabled={update.isPending}
-            className="[--field-control-height:var(--ui-control-h-touch)]"
-            onChange={(ev) => update.mutate({ id: bot.id, patch: { fallbackEngine: ev.target.value } }, {
-              onSuccess: () => toast.success(t('settings.saved')),
-              onError: (error) => toast.error(error.message),
-            })}
+            onValueChange={(next) => {
+              if (next === null) return
+              update.mutate({ id: bot.id, patch: { fallbackEngine: next } }, {
+                onSuccess: () => toast.success(t('settings.saved')),
+                onError: (error) => toast.error(error.message),
+              })
+            }}
           >
-            <option value="">{t('bot.none')}</option>
-            {list.filter((e) => e.key !== bot.engineKey).map((e) => (
-              <option key={e.key} value={e.key} disabled={unavailable(e)}>{e.label}{unavailable(e) && '（' + (e.instance ? instanceStatus(e) : '未配置') + '）'}</option>
-            ))}
-          </Control>
+            <Control kind="select" id={`fallback-${bot.id}`} className="[--field-control-height:var(--ui-control-h-touch)]">
+              <SelectValue>
+                {bot.fallbackEngine
+                  ? (list.find((e) => e.key === bot.fallbackEngine)?.label ?? bot.fallbackEngine)
+                  : t('bot.none')}
+              </SelectValue>
+            </Control>
+            <SelectContent align="start">
+              <SelectItem value="">{t('bot.none')}</SelectItem>
+              {list.filter((e) => e.key !== bot.engineKey).map((e) => (
+                <SelectItem key={e.key} value={e.key} disabled={unavailable(e)}>
+                  {e.label}{unavailable(e) && '（' + (e.instance ? instanceStatus(e) : '未配置') + '）'}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </Field>
       )}
       {(bot.role === 'dev' || bot.role === 'design') && (
@@ -190,7 +199,7 @@ function BotDetail({ bot, onClose, onNavigate, onEditAvatar, settingsTab, onSett
             </button>
           )}
           <div className={editing ? 'sr-only' : 'flex min-h-11 max-w-full items-center justify-center'}>
-            <SheetTitle className="min-w-0 wrap-anywhere text-(length:--ui-text-1) font-semibold">{bot.name}</SheetTitle>
+            <p className="min-w-0 wrap-anywhere text-(length:--ui-text-1) font-semibold">{bot.name}</p>
             {!editing && !bot.deleted && <Button variant="ghost" size="sm" iconOnly aria-label={t('bot.rename')} onClick={() => { setName(bot.name); setEditing(true) }}>
               <Pencil className="size-4" />
             </Button>}
@@ -204,7 +213,7 @@ function BotDetail({ bot, onClose, onNavigate, onEditAvatar, settingsTab, onSett
               <Button type="button" variant="ghost" size="md" onClick={() => { setName(bot.name); setEditing(false) }}>取消</Button>
             </form>
           )}
-          <SheetDescription className="text-sm">{t(`role.${bot.role}`)}</SheetDescription>
+          <p className="text-sm text-muted-foreground">{t(`role.${bot.role}`)}</p>
         </div>
 
         <div className="mt-3 flex min-w-0 items-center gap-2 rounded-(--ui-radius-control) bg-muted/60 px-3">
@@ -333,13 +342,14 @@ export function MemberSheet() {
   const bots = useAllBots()
   const list = (bots.data ?? []).filter((b) => b.projectId === pid && !b.deleted)
   return (
-    <Sheet open={!!pid} onOpenChange={(o) => !o && openMembers(null)}>
-      <SheetContent side="bottom" className={sheetClass}>
-        <div className="shrink-0 px-4 pt-5 pr-14">
-          <SheetTitle className="text-[17px] font-semibold">{t('group.members')} · {list.length}</SheetTitle>
-          <SheetDescription className="text-[13px]">{t('group.membersHint')}</SheetDescription>
-        </div>
-        <ul className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-[max(var(--ui-space-24),env(safe-area-inset-bottom))] md:pb-[var(--ui-space-16)]">
+    <SideSheet
+      open={!!pid}
+      onOpenChange={(o) => !o && openMembers(null)}
+      side="bottom"
+      title={`${t('group.members')} · ${list.length}`}
+      description={t('group.membersHint')}
+    >
+      <ul className="space-y-1">
           {list.map((b) => {
             const engine = engineName(b) || t('bot.noModel')
             const binding = [b.engineBinding?.spaceName, engine].filter(Boolean).join(' · ')
@@ -377,8 +387,7 @@ export function MemberSheet() {
             )
           })}
         </ul>
-      </SheetContent>
-    </Sheet>
+    </SideSheet>
   )
 }
 

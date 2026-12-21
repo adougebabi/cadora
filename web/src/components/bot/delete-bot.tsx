@@ -3,8 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { AlertTriangle, ChevronRight } from 'lucide-react'
-import { ActionRow } from '@/components/patterns'
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { ActionRow, ModalDialog } from '@/components/patterns'
 import { StatusDot } from '@/components/common'
 import { useDeleteBot, useRestoreBot, useTasks, useTeam, useUpdateBot } from '@/lib/queries'
 import type { Bot, Task } from '@/lib/types'
@@ -102,14 +101,14 @@ export function DeleteBotContent({
   const update = useUpdateBot()
   const navigate = useNavigate()
   const openBot = useUi((s) => s.openBot)
-  const Title = inSheet ? 'p' : DialogTitle
-  const Desc = inSheet ? 'p' : DialogDescription
+  const Title = 'p'
+  const Desc = 'p'
   const lastOfRole = (team.data ?? []).filter((b) => b.role === bot.role).length === 1
 
   if (phase === 'blocked') {
     return (
       <div className="space-y-3">
-        <Title className="text-[17px] leading-snug font-semibold">{t('botDelete.blockedTitle', { name: bot.name })}</Title>
+        {inSheet && <Title className="text-base leading-snug font-semibold">{t('botDelete.blockedTitle', { name: bot.name })}</Title>}
         <Desc className="text-[15px] text-muted-foreground">
           {inSheet && error ? error : t('botDelete.blockedDetail')}
           {bot.enabled ? t('botDelete.blockedDisable') : t('botDelete.blockedDisabled')}
@@ -158,7 +157,7 @@ export function DeleteBotContent({
 
   return (
     <div className="space-y-3">
-      <Title className="text-[17px] leading-snug font-semibold">{t('botDelete.confirmTitle', { name: bot.name })}</Title>
+      {inSheet && <Title className="text-base leading-snug font-semibold">{t('botDelete.confirmTitle', { name: bot.name })}</Title>}
       <Desc className="text-[15px] text-muted-foreground">
         {t('botDelete.confirmDetail')}
         {done > 0 && t('botDelete.confirmHistory', { count: done, name: bot.name })}
@@ -187,11 +186,17 @@ export function Note({ tone, children, className }: { tone?: 'warn' | 'err' | 'i
 
 /** Confirm dialog for deleting a bot from the team list. */
 export function DeleteBotDialog({ bot, flow }: { bot: Bot; flow: ReturnType<typeof useDeleteFlow> }) {
+  const { t } = useTranslation()
   return (
-    <Dialog open={flow.phase !== null} onOpenChange={(o) => !o && flow.close()}>
-      <DialogContent role="alertdialog" showCloseButton={false} className="sm:max-w-md">
-        {flow.phase && <DeleteBotContent bot={bot} phase={flow.phase} error={flow.error} pending={flow.pending} onConfirm={flow.confirm} onClose={flow.close} />}
-      </DialogContent>
-    </Dialog>
+    <ModalDialog
+      open={flow.phase !== null}
+      onOpenChange={(o) => !o && flow.close()}
+      role="alertdialog"
+      showCloseButton={false}
+      size="sm"
+      title={flow.phase === 'blocked' ? t('botDelete.blockedTitle', { name: bot.name }) : t('botDelete.confirmTitle', { name: bot.name })}
+    >
+      {flow.phase && <DeleteBotContent bot={bot} phase={flow.phase} error={flow.error} pending={flow.pending} onConfirm={flow.confirm} onClose={flow.close} />}
+    </ModalDialog>
   )
 }

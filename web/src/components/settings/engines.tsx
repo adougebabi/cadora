@@ -4,10 +4,8 @@ import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
 import { Pill, QueryView } from '@/components/common'
 import { EngineLimit } from '@/components/engine-limit'
-import { fitFormPopup } from '@/components/ui/form-popup'
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
-import { Action, ActionRow, Card, Control, Field, SwitchField } from '@/components/patterns'
+import { Action, ActionRow, Card, Control, Field, FormOverlay, SwitchField } from '@/components/patterns'
+import { Select, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
 import { useAllBots, useApiEngines, useDeleteApiEngine, useDeleteEngine, useEngines, useSaveApiEngine, useSaveEngine, useSetApiEngineEnabled, useSpaces, useTestApiEngine } from '@/lib/queries'
 import { apiInstanceLabel, instanceStatus, type ApiInstance, type CustomEngine, type EngineChoice, type Space } from '@/lib/types'
 
@@ -315,88 +313,93 @@ function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }
   useEffect(() => {
     if (error) errorRef.current?.scrollIntoView({ block: 'nearest' })
   }, [error])
+  const [protocol, setProtocol] = useState<ApiInstance['protocol']>(item?.protocol ?? 'openai')
   const [vision, setVision] = useState(item?.vision ?? false)
   const [thinking, setThinking] = useState(item?.thinking ?? false)
   return (
-    <Dialog open onOpenChange={open => { if (!open && !save.isPending) close() }}>
-      <DialogContent ref={fitFormPopup} className="form-popup-dialog flex flex-col overflow-clip rounded-2xl p-0 sm:max-w-md">
-        <form className="flex min-h-0 min-w-0 flex-col" onSubmit={event => {
-          event.preventDefault()
-          if (save.isPending) return
-          const data = new FormData(event.currentTarget)
-          const get = (key: string) => String(data.get(key) ?? '').trim()
-          const baseUrl = get('url')
-          if (!URL.canParse(baseUrl) || !/^https?:\/\//i.test(baseUrl) || new URL(baseUrl).username || new URL(baseUrl).password) return setError('请输入不含登录信息的 HTTP 或 HTTPS 接口地址。')
-          if (!get('name') || !get('model') || (!item?.hasKey && !get('secret'))) return setError('请填写名称、密钥和模型。')
-          const concurrency = Number(get('concurrency'))
-          if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 64) return setError('并发上限要在 1 到 64 之间。')
-          // Blank price: 0, which bills by the built-in price table for the model name.
-          const priceIn = Number(get('priceIn') || 0)
-          const priceOut = Number(get('priceOut') || 0)
-          if (!(priceIn >= 0) || !(priceOut >= 0)) return setError('单价不能小于 0。')
-          setError('')
-          save.mutate({ id: item?.id, input: { name: get('name'), baseUrl, model: get('model'), key: get('secret') || undefined,
-            protocol: get('protocol') as ApiInstance['protocol'], concurrency, vision, thinking, priceIn, priceOut } }, {
-            onSuccess: v => { close(); toast.success(`${v.name} 已保存`) },
-            onError: e => setError(message(e)),
-          })
-        }}>
-          <DialogTitle className="shrink-0 px-4 pt-4 pr-14 sm:px-6 sm:pt-6">{item ? '编辑' : '添加'} API 引擎</DialogTitle>
-          <div className="form-popup-body space-y-6 px-4 pt-4 pb-4 sm:px-6">
-            <Field id="api-name" label="名称">
-              <Control kind="input" required name="name" maxLength={40} defaultValue={item?.name} />
-            </Field>
-            <Field id="api-protocol" label="接口协议">
-              <Control kind="select" native name="protocol" defaultValue={item?.protocol ?? 'openai'}>
-                <option value="openai">OpenAI 兼容</option>
-                <option value="anthropic">Anthropic</option>
-              </Control>
-            </Field>
-            <Field id="api-url" label="接口地址">
-              <Control kind="input" required name="url" type="url" defaultValue={item?.baseUrl} />
-            </Field>
-            <Field id="api-secret" label="密钥">
-              <Control kind="input" name="secret" required={!item?.hasKey} type="password" autoComplete="new-password"
-                placeholder={item?.hasKey ? `已保存${item.keyMasked ? ' ' + item.keyMasked : ''}，留空则保留原密钥` : undefined} />
-            </Field>
-            <Field id="api-model" label="模型">
-              <Control kind="input" required name="model" defaultValue={item?.model} />
-            </Field>
-            <Field id="api-concurrency" label="并发上限">
-              <Control kind="input" required name="concurrency" type="number" min={1} max={64} step={1} defaultValue={item?.concurrency ?? 1} />
-            </Field>
-            <SwitchField id="api-vision" label="能看图片"
-              hint="勾选后，聊天里发的图片会一起交给这个模型。模型不支持图片时不要勾。"
-              checked={vision} onCheckedChange={setVision} />
-            <SwitchField id="api-thinking" label="思考模式"
-              hint="默认关闭，可大幅减少输出 token 消耗与等待时间；仅在需要深度推理时开启。"
-              checked={thinking} onCheckedChange={setThinking} />
-            <fieldset className="min-w-0 space-y-2">
-              <legend>单价（美元 / 百万 token，只用于记账）</legend>
-              <div className="grid grid-cols-2 items-start gap-2">
-                <div>
-                  <Field id="api-price-in" label="输入">
-                    <Control kind="input" name="priceIn" type="number" inputMode="decimal" min={0} step="any" placeholder="按内置价目表" defaultValue={item?.priceIn || ''} />
-                  </Field>
-                </div>
-                <div>
-                  <Field id="api-price-out" label="输出">
-                    <Control kind="input" name="priceOut" type="number" inputMode="decimal" min={0} step="any" placeholder="按内置价目表" defaultValue={item?.priceOut || ''} />
-                  </Field>
-                </div>
-              </div>
-              <p className="text-xs text-muted-foreground">留空时按模型名用内置价目表。</p>
-            </fieldset>
-            {error && <p ref={errorRef} role="alert" className="text-destructive [overflow-wrap:anywhere]">{error}</p>}
+    <FormOverlay
+      open
+      onOpenChange={open => { if (!open && !save.isPending) close() }}
+      mode="dialog"
+      title={`${item ? '编辑' : '添加'} API 引擎`}
+    >
+      <form className="space-y-6" onSubmit={event => {
+        event.preventDefault()
+        if (save.isPending) return
+        const data = new FormData(event.currentTarget)
+        const get = (key: string) => String(data.get(key) ?? '').trim()
+        const baseUrl = get('url')
+        if (!URL.canParse(baseUrl) || !/^https?:\/\//i.test(baseUrl) || new URL(baseUrl).username || new URL(baseUrl).password) return setError('请输入不含登录信息的 HTTP 或 HTTPS 接口地址。')
+        if (!get('name') || !get('model') || (!item?.hasKey && !get('secret'))) return setError('请填写名称、密钥和模型。')
+        const concurrency = Number(get('concurrency'))
+        if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 64) return setError('并发上限要在 1 到 64 之间。')
+        // Blank price: 0, which bills by the built-in price table for the model name.
+        const priceIn = Number(get('priceIn') || 0)
+        const priceOut = Number(get('priceOut') || 0)
+        if (!(priceIn >= 0) || !(priceOut >= 0)) return setError('单价不能小于 0。')
+        setError('')
+        save.mutate({ id: item?.id, input: { name: get('name'), baseUrl, model: get('model'), key: get('secret') || undefined,
+          protocol, concurrency, vision, thinking, priceIn, priceOut } }, {
+          onSuccess: v => { close(); toast.success(`${v.name} 已保存`) },
+          onError: e => setError(message(e)),
+        })
+      }}>
+        <Field id="api-name" label="名称">
+          <Control kind="input" required name="name" maxLength={40} defaultValue={item?.name} />
+        </Field>
+        <Field id="api-protocol" label="接口协议">
+          <Select value={protocol} onValueChange={next => { if (next) setProtocol(next as ApiInstance['protocol']) }}>
+            <Control kind="select" id="api-protocol">
+              <SelectValue>{protocol === 'anthropic' ? 'Anthropic' : 'OpenAI 兼容'}</SelectValue>
+            </Control>
+            <SelectContent align="start">
+              <SelectItem value="openai">OpenAI 兼容</SelectItem>
+              <SelectItem value="anthropic">Anthropic</SelectItem>
+            </SelectContent>
+          </Select>
+        </Field>
+        <Field id="api-url" label="接口地址">
+          <Control kind="input" required name="url" type="url" defaultValue={item?.baseUrl} />
+        </Field>
+        <Field id="api-secret" label="密钥">
+          <Control kind="input" name="secret" required={!item?.hasKey} type="password" autoComplete="new-password"
+            placeholder={item?.hasKey ? `已保存${item.keyMasked ? ' ' + item.keyMasked : ''}，留空则保留原密钥` : undefined} />
+        </Field>
+        <Field id="api-model" label="模型">
+          <Control kind="input" required name="model" defaultValue={item?.model} />
+        </Field>
+        <Field id="api-concurrency" label="并发上限">
+          <Control kind="input" required name="concurrency" type="number" min={1} max={64} step={1} defaultValue={item?.concurrency ?? 1} />
+        </Field>
+        <SwitchField id="api-vision" label="能看图片"
+          hint="勾选后，聊天里发的图片会一起交给这个模型。模型不支持图片时不要勾。"
+          checked={vision} onCheckedChange={setVision} />
+        <SwitchField id="api-thinking" label="思考模式"
+          hint="默认关闭，可大幅减少输出 token 消耗与等待时间；仅在需要深度推理时开启。"
+          checked={thinking} onCheckedChange={setThinking} />
+        <fieldset className="min-w-0 space-y-2">
+          <legend>单价（美元 / 百万 token，只用于记账）</legend>
+          <div className="grid grid-cols-2 items-start gap-2">
+            <div>
+              <Field id="api-price-in" label="输入">
+                <Control kind="input" name="priceIn" type="number" inputMode="decimal" min={0} step="any" placeholder="按内置价目表" defaultValue={item?.priceIn || ''} />
+              </Field>
+            </div>
+            <div>
+              <Field id="api-price-out" label="输出">
+                <Control kind="input" name="priceOut" type="number" inputMode="decimal" min={0} step="any" placeholder="按内置价目表" defaultValue={item?.priceOut || ''} />
+              </Field>
+            </div>
           </div>
-          <ActionRow
-            others={[{ variant: 'ghost', size: 'responsive', disabled: save.isPending, onClick: close, children: '取消' }]}
-            primary={{ type: 'submit', busy: save.isPending, children: '保存' }}
-            className="shrink-0 px-4 pt-2 pb-4 sm:px-6 sm:pb-6"
-          />
-        </form>
-      </DialogContent>
-    </Dialog>
+          <p className="text-xs text-muted-foreground">留空时按模型名用内置价目表。</p>
+        </fieldset>
+        {error && <p ref={errorRef} role="alert" className="text-destructive [overflow-wrap:anywhere]">{error}</p>}
+        <ActionRow
+          others={[{ variant: 'ghost', size: 'responsive', disabled: save.isPending, onClick: close, children: '取消' }]}
+          primary={{ type: 'submit', busy: save.isPending, children: '保存' }}
+        />
+      </form>
+    </FormOverlay>
   )
 }
 
@@ -412,79 +415,88 @@ function EngineSheet({ initial, examples, onClose }: {
   const remove = useDeleteEngine()
   const set = (patch: Partial<CustomEngine>) => setV((x) => ({ ...x, ...patch }))
   return (
-    <Sheet open onOpenChange={(o) => !o && onClose()}>
-      <SheetContent ref={fitFormPopup} side="bottom" className="form-popup-sheet mx-auto w-full max-w-lg overflow-clip rounded-t-2xl">
-        <form
-          className="flex min-h-0 flex-col"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (save.isPending) return
-            save.mutate(
-              { key: v.key.trim(), command: v.command.trim(), binary: v.binary?.trim() || undefined, quotaText: v.quotaText?.trim() || undefined, format: v.format || undefined },
-              {
-                onSuccess: (d) => {
-                  toast.success(t('engines.saved', { key: d.key }))
+    <FormOverlay
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={isNew ? '添加自定义引擎' : '编辑自定义引擎'}
+      description={t('engines.hint')}
+    >
+      <form
+        className="space-y-5"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (save.isPending) return
+          save.mutate(
+            { key: v.key.trim(), command: v.command.trim(), binary: v.binary?.trim() || undefined, quotaText: v.quotaText?.trim() || undefined, format: v.format || undefined },
+            {
+              onSuccess: (d) => {
+                toast.success(t('engines.saved', { key: d.key }))
+                onClose()
+              },
+              onError: (err) => toast.error(err.message),
+            },
+          )
+        }}
+      >
+        {isNew && (
+          <div className="space-y-2">
+            <p className="text-xs text-muted-foreground">{t('engines.examples')}</p>
+            <div className="flex flex-wrap gap-2">
+              {examples.map((ex) => (
+                <Action key={ex.key} size="compact" onClick={() => setV(ex)}>{ex.key}</Action>
+              ))}
+            </div>
+          </div>
+        )}
+        <Field id="eng-key" label={t('engines.key')} hint={t('engines.keyHint')}>
+          <Control kind="input" required readOnly={!isNew} pattern="[a-z][a-z0-9\-]{0,23}" autoCapitalize="off" spellCheck={false} placeholder="gemini" value={v.key} onChange={(e) => set({ key: e.target.value })} />
+        </Field>
+        <Field id="eng-cmd" label={t('engines.command')} hint={t('engines.commandHint')}>
+          <Control kind="textarea" required rows={3} autoCapitalize="off" spellCheck={false} placeholder="gemini --yolo --skip-trust -p {prompt} < /dev/null" value={v.command} onChange={(e) => set({ command: e.target.value })} />
+        </Field>
+        <Field id="eng-bin" label={t('engines.binary')} hint={t('engines.binaryHint')}>
+          <Control kind="input" autoCapitalize="off" spellCheck={false} placeholder={v.command.trim().split(/\s+/)[0] ?? ''} value={v.binary ?? ''} onChange={(e) => set({ binary: e.target.value })} />
+        </Field>
+        <Field id="eng-quota" label={t('engines.quota')} hint={t('engines.quotaHint')}>
+          <Control kind="input" autoCapitalize="off" spellCheck={false} placeholder="quota|rate limit|429" value={v.quotaText ?? ''} onChange={(e) => set({ quotaText: e.target.value })} />
+        </Field>
+        <Field id="eng-format" label={t('engines.format')} hint={t('engines.formatHint')}>
+          <Select value={v.format ?? ''} onValueChange={(next) => set({ format: (next || '') as CustomEngine['format'] })}>
+            <Control kind="select" id="eng-format">
+              <SelectValue>
+                {v.format === 'claude' ? 'Claude (stream-json)'
+                  : v.format === 'codex' ? 'Codex (json)'
+                    : v.format === 'opencode' ? 'OpenCode (json)'
+                      : v.format === 'antigravity' ? 'Antigravity (stream-json)'
+                        : t('engines.formatPlain')}
+              </SelectValue>
+            </Control>
+            <SelectContent align="start">
+              <SelectItem value="">{t('engines.formatPlain')}</SelectItem>
+              <SelectItem value="claude">Claude (stream-json)</SelectItem>
+              <SelectItem value="codex">Codex (json)</SelectItem>
+              <SelectItem value="opencode">OpenCode (json)</SelectItem>
+              <SelectItem value="antigravity">Antigravity (stream-json)</SelectItem>
+            </SelectContent>
+          </Select>
+        </Field>
+        <ActionRow
+          primary={{ type: 'submit', children: t('engines.save'), disabled: !v.key.trim() || !v.command.trim(), busy: save.isPending }}
+          danger={isNew ? undefined : {
+            children: t('engines.remove'),
+            busy: remove.isPending,
+            onClick: () =>
+              remove.mutate(v.key, {
+                onSuccess: () => {
+                  toast.success(t('engines.removed', { key: v.key }))
                   onClose()
                 },
                 onError: (err) => toast.error(err.message),
-              },
-            )
+              }),
           }}
-        >
-          <SheetTitle className="shrink-0 px-4 pt-5 pr-14 text-[17px] font-semibold">{isNew ? '添加自定义引擎' : '编辑自定义引擎'}</SheetTitle>
-          <div className="form-popup-body space-y-5 px-4 pb-3">
-            <SheetDescription className="text-[13px]">{t('engines.hint')}</SheetDescription>
-            {isNew && (
-              <div className="space-y-2">
-                <p className="text-[13px] text-muted-foreground">{t('engines.examples')}</p>
-                <div className="flex flex-wrap gap-2">
-                  {examples.map((ex) => (
-                    <Action key={ex.key} size="compact" onClick={() => setV(ex)}>{ex.key}</Action>
-                  ))}
-                </div>
-              </div>
-            )}
-            <Field id="eng-key" label={t('engines.key')} hint={t('engines.keyHint')}>
-              <Control kind="input" required readOnly={!isNew} pattern="[a-z][a-z0-9\-]{0,23}" autoCapitalize="off" spellCheck={false} placeholder="gemini" value={v.key} onChange={(e) => set({ key: e.target.value })} />
-            </Field>
-            <Field id="eng-cmd" label={t('engines.command')} hint={t('engines.commandHint')}>
-              <Control kind="textarea" required rows={3} autoCapitalize="off" spellCheck={false} placeholder="gemini --yolo --skip-trust -p {prompt} < /dev/null" value={v.command} onChange={(e) => set({ command: e.target.value })} />
-            </Field>
-            <Field id="eng-bin" label={t('engines.binary')} hint={t('engines.binaryHint')}>
-              <Control kind="input" autoCapitalize="off" spellCheck={false} placeholder={v.command.trim().split(/\s+/)[0] ?? ''} value={v.binary ?? ''} onChange={(e) => set({ binary: e.target.value })} />
-            </Field>
-            <Field id="eng-quota" label={t('engines.quota')} hint={t('engines.quotaHint')}>
-              <Control kind="input" autoCapitalize="off" spellCheck={false} placeholder="quota|rate limit|429" value={v.quotaText ?? ''} onChange={(e) => set({ quotaText: e.target.value })} />
-            </Field>
-            <Field id="eng-format" label={t('engines.format')} hint={t('engines.formatHint')}>
-              <Control kind="select" native value={v.format ?? ''} onChange={(e) => set({ format: e.target.value as CustomEngine['format'] })}>
-                <option value="">{t('engines.formatPlain')}</option>
-                <option value="claude">Claude (stream-json)</option>
-                <option value="codex">Codex (json)</option>
-                <option value="opencode">OpenCode (json)</option>
-                <option value="antigravity">Antigravity (stream-json)</option>
-              </Control>
-            </Field>
-          </div>
-          <ActionRow
-            className="shrink-0 px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]"
-            primary={{ type: 'submit', children: t('engines.save'), disabled: !v.key.trim() || !v.command.trim(), busy: save.isPending }}
-            danger={isNew ? undefined : {
-              children: t('engines.remove'),
-              busy: remove.isPending,
-              onClick: () =>
-                remove.mutate(v.key, {
-                  onSuccess: () => {
-                    toast.success(t('engines.removed', { key: v.key }))
-                    onClose()
-                  },
-                  onError: (err) => toast.error(err.message),
-                }),
-            }}
-          />
-        </form>
-      </SheetContent>
-    </Sheet>
+        />
+      </form>
+    </FormOverlay>
   )
 }
 

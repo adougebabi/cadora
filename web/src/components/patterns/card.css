@@ -47,7 +47,7 @@
   [data-pattern-inset] {
     min-inline-size: 0;
     padding: var(--ui-space-12);
-    border-radius: max(0px, calc(var(--ui-radius-card) - var(--ui-space-card)));
+    border-radius: max(var(--ui-radius-control), calc(var(--ui-radius-card) - var(--ui-space-12)));
     background: var(--ui-surface-3);
   }
 

@@ -10,6 +10,7 @@ import {
   Section as PatternSection, Segmented as PatternSegmented,
 } from '@/components/patterns'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { roleColor, taskStateMeta, pillPalette, pillStyle, toneDot, type Tone } from '@/lib/status'
 import type { Role } from '@/lib/types'
 import { isRunningTask, type DisplayState } from '@/lib/queue'
@@ -30,10 +31,22 @@ export function useTimeAgo() {
 
 export function TimeAgo({ at, className }: { at: number; className?: string }) {
   const ago = useTimeAgo()
+  const exact = new Date(at).toLocaleString('zh-CN')
   return (
-    <time dateTime={new Date(at).toISOString()} title={new Date(at).toLocaleString('zh-CN')} className={cn('text-xs text-muted-foreground tabular-nums', className)}>
-      {ago(at)}
-    </time>
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <time
+            dateTime={new Date(at).toISOString()}
+            tabIndex={0}
+            className={cn('cursor-default text-xs text-muted-foreground tabular-nums underline decoration-dotted decoration-border underline-offset-3 outline-none focus-visible:text-foreground', className)}
+          />
+        }
+      >
+        {ago(at)}
+      </TooltipTrigger>
+      <TooltipContent className="font-mono tabular-nums">{exact}</TooltipContent>
+    </Tooltip>
   )
 }
 

@@ -1,13 +1,15 @@
 import { Chip } from '@/components/ui/chip'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { useSystemReducedMotion } from '@/components/bot/use-portrait-motion'
 import { Portrait } from '@/components/bot/avatar'
 import { memberAvatarMood, moods, presets, roleIndex, useBotLook, type AvatarMood } from '@/components/bot/avatar-presets'
 import { Button } from '@/components/ui/button'
 import { Card, Control, SwitchField } from '@/components/patterns'
+import { Select, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
 import { useAllBots } from '@/lib/queries'
-import { useUi, type Theme } from '@/store/ui'
+import { applyTheme, useUi, type Theme } from '@/store/ui'
+import { toggleThemeWithCircle } from '@/lib/theme-transition'
 
 const avatarStateLabels: Partial<Record<AvatarMood, string>> = { stuck: '受阻', offline: '休眠' }
 
@@ -73,6 +75,19 @@ function AvatarPreferences() {
 export function GeneralSettings() {
   const theme = useUi(s => s.theme)
   const setTheme = useUi(s => s.setTheme)
+  const themeOrigin = useRef<HTMLDivElement>(null)
+  const changeTheme = (next: Theme) => {
+    const nextDark = next === 'dark' || (next === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+    const wasDark = document.documentElement.classList.contains('dark')
+    if (nextDark === wasDark) {
+      setTheme(next)
+      return
+    }
+    toggleThemeWithCircle(() => {
+      setTheme(next)
+      applyTheme(next)
+    }, themeOrigin.current, nextDark)
+  }
   const reduced = useUi(s => s.reduceAvatarMotion)
   const setReduced = useUi(s => s.setReduceAvatarMotion)
   const system = useSystemReducedMotion()
@@ -86,16 +101,18 @@ export function GeneralSettings() {
             <p className="font-medium text-foreground">界面主题</p>
             <p className="text-xs text-muted-foreground">即时应用到整个 Cadora</p>
           </div>
-          <Chip<Theme>
-            label="界面主题"
-            value={theme}
-            onChange={setTheme}
-            items={[
-              { value: 'system', label: '跟随系统' },
-              { value: 'light', label: '浅色' },
-              { value: 'dark', label: '深色' },
-            ]}
-          />
+          <div ref={themeOrigin}>
+            <Chip<Theme>
+              label="界面主题"
+              value={theme}
+              onChange={changeTheme}
+              items={[
+                { value: 'system', label: '跟随系统' },
+                { value: 'light', label: '浅色' },
+                { value: 'dark', label: '深色' },
+              ]}
+            />
+          </div>
         </div>
       </Card>
 
@@ -127,9 +144,14 @@ export function GeneralSettings() {
         <h2 className="border-b pb-(--ui-space-12) font-semibold text-foreground">多语言与地区</h2>
         <div className="flex flex-wrap items-center justify-between gap-(--ui-space-12)">
           <label htmlFor="settings-language" className="font-medium text-foreground">界面语言</label>
-          <Control kind="select" native id="settings-language" className="w-auto!">
-            <option value="zh-CN">简体中文</option>
-          </Control>
+          <Select value="zh-CN">
+            <Control kind="select" id="settings-language" className="w-auto!">
+              <SelectValue>简体中文</SelectValue>
+            </Control>
+            <SelectContent align="end">
+              <SelectItem value="zh-CN">简体中文</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
       </Card>
     </div>

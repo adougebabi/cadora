@@ -46,7 +46,8 @@ func (s *Store) PendingReports() ([]Report, error) {
 		COALESCE((SELECT p.origin_msg FROM tasks p WHERE p.id=t.parent_id), ''),
 		COALESCE((SELECT p.kind FROM tasks p WHERE p.id=t.parent_id), ''),
 		CASE WHEN t.kind='parent' AND t.state NOT IN ('done','canceled') THEN COALESCE((SELECT group_concat(c.id || '=' || c.state, ',')
-			FROM (SELECT id, state FROM tasks WHERE parent_id=t.id AND state IN ('canceled','parked') ORDER BY id) c), '') ELSE '' END
+			FROM (SELECT id, state FROM tasks WHERE parent_id=t.id AND state IN ('canceled','parked')
+				AND NOT EXISTS(SELECT 1 FROM json_each(tasks.flags) WHERE value='pm_triage') ORDER BY id) c), '') ELSE '' END
 		FROM tasks t WHERE (t.origin_msg<>'' OR t.kind='parent')
 		AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.project_id=t.project_id AND d.report_key<>'' AND d.report_key='task:'||t.id)
 		ORDER BY t.updated`)
@@ -82,6 +83,9 @@ func (s *Store) PendingReports() ([]Report, error) {
 		case state == "done" && (parent == "" || parentOrigin == ""):
 			r.Key = "done"
 		case (state == "parked" || state == "canceled") && kind != "parent":
+			if state == "parked" && s.InTriage(r.TaskID) {
+				continue // PM triages it first (pendingTriageReports)
+			}
 			if parentKind == "parent" {
 				continue // told together with its siblings, on the container
 			}
@@ -106,7 +110,15 @@ func (s *Store) PendingReports() ([]Report, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append(out, protos...), nil
+	triage, err := s.pendingTriageReports()
+	if err != nil {
+		return nil, err
+	}
+	merges, err := s.pendingMergeReviews()
+	if err != nil {
+		return nil, err
+	}
+	return append(append(append(out, protos...), triage...), merges...), nil
 }
 
 // pendingPrototypeReports: a design task's new prototype waiting for the person (key prototype:<id>), so

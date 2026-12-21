@@ -1,5 +1,4 @@
-import { MobilePageHeader } from '@/components/layout/mobile-page-header'
-import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
+import { PageTopBar } from '@/components/layout/page-top-bar'
 import { PageContainer } from '@/components/layout/page-container'
 import { CurrentProject } from '@/lib/overview'
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -15,7 +14,7 @@ import { toast } from 'sonner'
 import { Link } from '@tanstack/react-router'
 import { Settings, Check, Copy, Cpu, Lightbulb, MemoryStick, Plus, Trash2 } from 'lucide-react'
 import { CopyCommand, QueryView, useTimeAgo } from '@/components/common'
-import { Action, ActionRow, Badge, Card, Control, EmptyState, Field, Inset, ListRow, Text } from '@/components/patterns'
+import { Action, ActionRow, Badge, Card, Control, EmptyState, Field, Inset, ListRow, ModalDialog, Text } from '@/components/patterns'
 import { ButtonPreview } from '@/components/patterns/button-preview'
 import { useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useAllBots } from '@/lib/queries'
 import { formatBytes, hasByteCount } from '@/lib/utils'
@@ -28,6 +27,7 @@ function SpaceUsagePlaceholder() {
 
 export default function SpacesPage() {
   const { t } = useTranslation()
+  const [joinOpen, setJoinOpen] = useState(false)
   const desktop = useIsDesktop('(min-width: 769px)')
   // Polled every 3 s so slot counts fall back within seconds of a run ending (same source as the sidebar).
   const spaces = useSlotSnapshot()
@@ -48,22 +48,20 @@ export default function SpacesPage() {
   }, [spaces.data])
   return (
     <div className="min-h-full bg-[var(--ui-surface-1)]">
-      {desktop ? (
-        <DesktopPageHeader className="sticky top-0 z-20" project="cadora" title={t('spaces.title')} subtitle="智能体槽位与空间资源"
-          actions={
-            <Action variant="ghost" iconOnly nativeButton={false} aria-label="用户设置" render={<Link to="/settings" />}>
-              <Settings />
-            </Action>
-          }
-        />
-      ) : <MobilePageHeader title={`cadora · ${t('spaces.title')}`}
-        subtitle={spaces.data ? `${spaces.data.length} 个空间` : spaces.isError ? '读取空间失败' : '正在读取空间…'}
-        actions={
+      <PageTopBar
+        desktop={desktop}
+        project="cadora"
+        title={t('spaces.title')}
+        mobileTitle={`cadora · ${t('spaces.title')}`}
+        subtitle="智能体槽位与空间资源"
+        mobileSubtitle={spaces.data ? `${spaces.data.length} 个空间` : spaces.isError ? '读取空间失败' : '正在读取空间…'}
+        back="previous"
+        action={
           <Action variant="ghost" iconOnly nativeButton={false} aria-label="用户设置" render={<Link to="/settings" />}>
             <Settings />
           </Action>
         }
-      />}
+      />
       <PageContainer variant="wide" className="space-y-6">
         {spaces.data && <SpaceSummary spaces={spaces.data} />}
         <div className="space-y-2">
@@ -95,13 +93,18 @@ export default function SpacesPage() {
                   <Lightbulb className="mt-1 size-4 shrink-0 text-warning-ink" aria-hidden />
                   <span>系统定期为空间体检，统计磁盘资源与工作目录用量。</span>
                 </p>
-                <Action variant="ghost" size="compact" onClick={() => document.getElementById('join-space-section')?.focus()}>
+                <Action variant="ghost" size="compact" onClick={() => setJoinOpen(true)}>
                   {t('spaces.join')}
                 </Action>
+                <ModalDialog
+                  open={joinOpen}
+                  onOpenChange={setJoinOpen}
+                  title={t('spaces.join')}
+                  size="md"
+                >
+                  <JoinCommand />
+                </ModalDialog>
               </aside>
-              <Card as="section" width="wide" heading={t('spaces.join')} id="join-space-section" tabIndex={-1}>
-                <JoinCommand />
-              </Card>
             </>
           )}
         </QueryView>

@@ -5,10 +5,9 @@ import { useLocation, useNavigate, useSearch } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { ArrowLeft, Brain, Check, Download, File, FolderOpen, History, Layers, Plus, RefreshCw, X } from 'lucide-react'
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { PageContainer } from '@/components/layout/page-container'
 import { ListSkeleton, Pill, Section, TimeAgo } from '@/components/common'
-import { Action, ActionRow, Badge, Card, Control, EmptyState, Field, Inset, ListRow, Text } from '@/components/patterns'
+import { Action, ActionRow, Badge, Card, Control, EmptyState, Field, FormOverlay, Inset, ListRow, Text } from '@/components/patterns'
 import { Chip as ChipGroup } from '@/components/ui/chip'
 import { RuleText, TaskLink } from '@/components/knowledge/shared'
 import { archived, category, groups, isRule, meta, shortPath } from '@/components/knowledge/rules'
@@ -277,39 +276,51 @@ function WriteSheet({ projectId, doc, open, onOpenChange }: { doc?: KnowledgeDoc
         onError: (e) => toast.error(e.message),
       },
     )
+  const formId = useId()
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="bottom" className="mx-auto max-h-[92svh] w-full max-w-lg overflow-y-auto rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <form
-          className="flex flex-col gap-6 px-4 pt-5"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (canSubmit && !write.isPending) submit()
-          }}
-        >
-          <div>
-            <SheetTitle className="text-[17px] font-semibold">{doc ? '编辑规则' : '新增规则'}</SheetTitle>
-            <SheetDescription className="text-[13px]">你写的直接生效：团队会提交到仓库的 .cadora/{path}</SheetDescription>
-          </div>
-          {!doc && <ChipGroup<KnowledgeGroup> label="类型" value={kind} onChange={setKind} items={writeKinds} />}
-          <div>
-            {!doc && kind !== 'direction' && (
-              <Field id="kn-name" label="文件名" error={name && !slugOk ? '只能用小写字母、数字和横线' : undefined}>
-                <Control kind="input" value={name} onChange={(e) => setName(e.target.value.toLowerCase())} placeholder="英文短名，比如 no-alert"/>
-              </Field>
-            )}
-            <Field id="kn-title" label="标题">
-              <Control kind="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={kind === 'direction' ? '方向' : '一句话说清这条'}/>
-            </Field>
-            <Field id="kn-body" label="内容">
-              <Control kind="textarea" rows={5} value={body} onChange={(e) => setBody(e.target.value)}
-                placeholder={kind === 'direction' ? '目标、近期重点、不做的事' : '具体怎么做，为什么'}/>
-            </Field>
-          </div>
-          <ActionRow primary={{ type: 'submit', busy: write.isPending, disabled: !canSubmit, children: '提交规则' }}/>
-        </form>
-      </SheetContent>
-    </Sheet>
+    <FormOverlay
+      open={open}
+      onOpenChange={onOpenChange}
+      title={doc ? '编辑规则' : '新增规则'}
+      description={`你写的直接生效：团队会提交到仓库的 .cadora/${path}`}
+      footer={
+        <>
+          <Action variant="ghost" size="responsive" disabled={write.isPending} onClick={() => onOpenChange(false)}>
+            取消
+          </Action>
+          <Action type="submit" form={formId} variant="primary" size="responsive" busy={write.isPending} disabled={!canSubmit}>
+            提交规则
+          </Action>
+        </>
+      }
+    >
+      <form
+        id={formId}
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (canSubmit && !write.isPending) submit()
+        }}
+      >
+        {!doc && (
+          <Field id={`${formId}-kind`} label="类型">
+            <ChipGroup<KnowledgeGroup> label="类型" value={kind} onChange={setKind} items={writeKinds} />
+          </Field>
+        )}
+        {!doc && kind !== 'direction' && (
+          <Field id="kn-name" label="文件名" error={name && !slugOk ? '只能用小写字母、数字和横线' : undefined}>
+            <Control kind="input" value={name} onChange={(e) => setName(e.target.value.toLowerCase())} placeholder="英文短名，比如 no-alert"/>
+          </Field>
+        )}
+        <Field id="kn-title" label="标题">
+          <Control kind="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={kind === 'direction' ? '方向' : '一句话说清这条'}/>
+        </Field>
+        <Field id="kn-body" label="内容">
+          <Control kind="textarea" rows={5} value={body} onChange={(e) => setBody(e.target.value)}
+            placeholder={kind === 'direction' ? '目标、近期重点、不做的事' : '具体怎么做，为什么'}/>
+        </Field>
+      </form>
+    </FormOverlay>
   )
 }
 

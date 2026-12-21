@@ -1,4 +1,6 @@
 import { execFileSync } from 'node:child_process'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { argv, exit } from 'node:process'
 
 const args = argv.slice(2)
@@ -13,7 +15,7 @@ for (const arg of args) {
   }
 }
 
-const VALID_RULES = new Set(['all', 'numeric-values', 'component-constraints', 'tabs-and-chips', 'css-boundaries'])
+const VALID_RULES = new Set(['all', 'numeric-values', 'component-constraints', 'tabs-and-chips', 'css-boundaries', 'pattern-lockout'])
 if (!VALID_RULES.has(ruleFilter)) {
   console.error(`Unknown rule: ${ruleFilter}. Expected one of: ${Array.from(VALID_RULES).join(', ')}`)
   exit(2)
@@ -114,6 +116,7 @@ const checkNumeric = ruleFilter === 'all' || ruleFilter === 'numeric-values'
 const checkConstraints = ruleFilter === 'all' || ruleFilter === 'component-constraints'
 const checkTabs = ruleFilter === 'all' || ruleFilter === 'tabs-and-chips'
 const checkBoundaries = ruleFilter === 'all' || ruleFilter === 'css-boundaries'
+const checkPatternLockout = ruleFilter === 'all' || ruleFilter === 'pattern-lockout'
 
 for (const { file, line, text } of added) {
   const trimmed = text.trim()
@@ -156,6 +159,48 @@ for (const { file, line, text } of added) {
     if (file.endsWith('/src/index.css') && /^\s*(?:\.|\[data-|#)/.test(text)) {
       errors.push(`${file}:${line} [css-boundaries] Do not add new component/page selectors to index.css; colocate styles in component CSS or Tailwind utilities.`)
     }
+  }
+}
+
+if (checkPatternLockout) {
+  function walkSrc(dir, out = []) {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name)
+      if (entry.isDirectory()) walkSrc(full, out)
+      else if (/\.(?:tsx?|jsx?)$/.test(entry.name)) out.push(full)
+    }
+    return out
+  }
+
+  const repoRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim()
+  const scanRoots = ['web/src/pages', 'web/src/components']
+  const allFiles = scanRoots.flatMap((rel) => walkSrc(join(repoRoot, rel)))
+
+  for (const absPath of allFiles) {
+    const file = absPath.slice(repoRoot.length + 1)
+    if (!inScope(file, prefixes)) continue
+    if (file.startsWith('web/src/components/ui/') || file.startsWith('web/src/components/patterns/')) continue
+
+    const lines = readFileSync(absPath, 'utf8').split('\n')
+    const isLayout = file.startsWith('web/src/components/layout/')
+    const isTaskDrawer = file === 'web/src/components/task/drawer.tsx'
+    const isGroupShell = file === 'web/src/pages/group.tsx'
+
+    lines.forEach((text, idx) => {
+      const line = idx + 1
+      const trimmed = text.trim()
+      if (trimmed.startsWith('//') || trimmed.startsWith('/*') || trimmed.startsWith('*')) return
+
+      if (!isLayout && !isTaskDrawer && /\b(?:DialogContent|SheetContent|DrawerContent)\b/.test(text)) {
+        errors.push(`${file}:${line} [pattern-lockout] Use ModalDialog, ConfirmDialog, FormOverlay, or SideSheet from @/components/patterns instead of raw DialogContent/SheetContent/DrawerContent.`)
+      }
+      if (/<select\b/.test(text) || (/kind=["']select["']/.test(text) && /\bnative\b/.test(text))) {
+        errors.push(`${file}:${line} [pattern-lockout] Use Combobox or Select + <Control kind="select"> instead of native <select>.`)
+      }
+      if (!isLayout && !isGroupShell && /\b(?:DesktopPageHeader|MobilePageHeader)\b/.test(text)) {
+        errors.push(`${file}:${line} [pattern-lockout] Use PageTopBar from @/components/layout/page-top-bar instead of DesktopPageHeader/MobilePageHeader.`)
+      }
+    })
   }
 }
 
