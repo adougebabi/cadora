@@ -160,7 +160,7 @@ func (t *tools) defs() []provider.Tool {
 			"paths":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "rules/ 选填：只在改这些文件或目录时才相关的规则写上路径（如 internal/store/inbox.go、web/src/），不填就是不论改哪里都适用"},
 			"domain":   map[string]any{"type": "string", "description": "rules/ 必填：规则归哪个领域，优先用已有的：" + knowledge.DomainList()},
 			"assert":   map[string]any{"type": "string", "description": "rules/ 必填：一句客观断言，写明作用域和能测量的指标或 DOM 属性。例：「≤768px 视口下，所有可点击元素的命中区域 ≥ 44×44px」，不要写「按钮要足够大」。尺寸写成约束（≥、≤、不溢出、跨页面一致、随容器缩放），不写「= N px」"},
-			"check":    map[string]any{"type": "string", "description": "rules/：验证这条断言的检查脚本或测试的路径；断言能测但检查还没写，填 todo 并建任务去写。和 judgment 二选一"},
+			"check":    map[string]any{"type": "string", "description": "rules/：验证这条断言的检查，在仓库根目录执行、退出码 0 算通过：写脚本路径（.sh/.mjs/.js/.py 按扩展名运行）或完整命令，{target} 代表目标分支。改动碰到规则的 paths 时验收自动跑它。断言能测但检查还没写，填 todo 并建任务去写。和 judgment 二选一"},
 			"judgment": map[string]any{"type": "string", "description": "rules/：只有机器确实判断不了时才填：为什么判断不了，由谁怎么判。和 check 二选一"},
 			"status":   map[string]any{"type": "string", "enum": []string{"retired"}, "description": "rules/：退休 path 上这条规则时填 retired（代码已经保证，或说的事不会再发生），正文开头写一句为什么"},
 			"nearest":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "rules/ 新建时：你看过的同领域已有规则编号（rule/…），说明这次的问题不是它们没守住。同领域有规则而不填，会被退回"},

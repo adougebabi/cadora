@@ -36,6 +36,10 @@ type ProjectSettings struct {
 	// DecisionTimeoutHours: a PM decision card whose recommended choice can be undone is taken on its own
 	// when he has not answered for this many hours. 0 = default (4); -1 = never.
 	DecisionTimeoutHours int `json:"decisionTimeoutHours"`
+	// Packs and PacksOff switch cadora's stack packs (knowledge/packs.go) on or off for the project, beyond
+	// what its files show; both empty: the packs its files call for.
+	Packs    []string `json:"packs"`
+	PacksOff []string `json:"packsOff"`
 	// TrustedCategories are task categories (label/size, e.g. "bug/small") that earned auto-merge: a task in
 	// one merges on its own when verification passes and every criterion was proved by a machine check.
 	// TrustRevoked is when each category last lost it (its record counts from then). See store/trust.go.
