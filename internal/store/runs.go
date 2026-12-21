@@ -1002,11 +1002,13 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 					continue
 				}
 			} else if !spaceAllowed(tx, c.projectID, spaceID, c.kind, st) {
+				s.noteSkip(c.runID, spaceName, "项目没把这类活分给这个空间")
 				continue
 			}
 			if c.kind == "design" && designRunsInCode(tx, c.prototypeID, c.branch, st) && !spaceHasFeature(tx, spaceID, FeatureDesignCode) {
 				// An older space would run it as a prototype and throw the bot's code away: leave it
 				// for a space that is up to date (spaces update themselves, see HelloReply.Update).
+				s.noteSkip(c.runID, spaceName, "空间版本太旧，跑不了代码模式的设计")
 				continue
 			}
 			sit, ok := situations[c.projectID]
@@ -1019,6 +1021,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			if agentRun(c.kind) {
 				// Stop checks (design §3.2): today's budget, and how many agent runs this task may use.
 				if over, _ := overBudget(tx, c.projectID, s.day(s.now()), st); over {
+					s.noteSkip(c.runID, spaceName, "今天的预算用完了")
 					continue
 				}
 				var extra int
@@ -1034,7 +1037,8 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			decodeJSON(c.deps, &fc.Deps)
 			decodeJSON(c.areas, &fc.Areas)
 			decodeJSON(c.changedFiles, &fc.Files)
-			if ok, _ := flow.Eligible(fc, *sit); !ok {
+			if ok, why := flow.Eligible(fc, *sit); !ok {
+				s.noteSkip(c.runID, spaceName, why)
 				continue
 			}
 			agent := agentRun(c.kind)
@@ -1049,12 +1053,14 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 					binding.key = dispatchAPIKey(binding.key, taskAPIInstance(tx, c.taskID))
 				}
 				if reason := binding.unavailable(tx, c.botID, c.kind); reason != "" {
+					s.noteSkip(c.runID, spaceName, reason)
 					if err := reportDispatchBindingFailure(tx, s.now(), c.taskID, c.projectID, c.kind, reason); err != nil {
 						return err
 					}
 					continue
 				}
 				if binding.space != spaceID {
+					s.noteSkip(c.runID, spaceName, c.botName+" 绑定在别的空间")
 					continue
 				}
 				c.engineKey, c.engine = binding.key, engineLabel(binding.key)
@@ -1083,6 +1089,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 						return err
 					}
 					if plan.Free == 0 {
+						s.noteSkip(c.runID, spaceName, "项目分到的槽位都占满了")
 						continue
 					}
 					shares = map[string]flow.BotShare{}
@@ -1095,9 +1102,11 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				if c.kind == "dev" {
 					pool = pool && !fixed[c.taskID]
 					if !pool && shares[c.botID].Additional == 0 {
+						s.noteSkip(c.runID, spaceName, c.botName+" 的槽位份额已用完")
 						continue
 					}
 				} else if b, exists := shares[c.owner]; exists && b.Additional == 0 {
+					s.noteSkip(c.runID, spaceName, "开发 bot 的槽位份额已用完（验收用的是它的份额）")
 					continue
 				}
 			}
@@ -1106,6 +1115,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				// Fresh pool work can use another grant immediately.
 				if c.kind != "dev" {
 					if _, held := botQuotaHold(tx, c.projectID, c.botID, c.kind); held {
+						s.noteSkip(c.runID, spaceName, c.botName+" 的额度用完了")
 						continue
 					}
 				}
@@ -1115,6 +1125,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				}
 				b, ok := pickGrantedBot(tx, spaceID, c.projectID, c.kind, c.size, c.botID, shares)
 				if !ok {
+					s.noteSkip(c.runID, spaceName, "这个空间上没有能接它的 bot（份额已满、额度用完或接不了这个大小）")
 					continue
 				}
 				if b.id != c.botID {
@@ -1147,6 +1158,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 					if fallbackKey != "" && engineUsable(tx, spaceID, fallbackKey, c.botID) {
 						engineKey, engineName = fallbackKey, engineLabel(fallbackKey)
 					} else if !usable {
+						s.noteSkip(c.runID, spaceName, engineLabel(engineKey)+" 在这个空间上用不了（额度或登录）")
 						continue
 					}
 				}
@@ -1156,6 +1168,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				// T-266: the API engine runs on one instance: the pinned one, or the first usable one.
 				k, ok := pickAPIInstance(tx, spaceID, engineKey, c.botID)
 				if !ok {
+					s.noteSkip(c.runID, spaceName, "没有可用的 API 引擎实例")
 					continue
 				}
 				if apiInstance = apiInstanceRef(tx, k); apiInstance == nil {

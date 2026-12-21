@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { ArrowLeft, Brain, Check, Download, File, FolderOpen, History, Layers, Plus, RefreshCw, X } from 'lucide-react'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
+import { PageContainer } from '@/components/layout/page-container'
 import { ListSkeleton, Pill, Section, TimeAgo } from '@/components/common'
 import { Action, ActionRow, Badge, Card, Control, EmptyState, Field, Inset, ListRow, Text } from '@/components/patterns'
 import { Chip as ChipGroup } from '@/components/ui/chip'
@@ -135,18 +136,18 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
         {!toolbar && <Action variant={wide ? 'primary' : 'secondary'} onClick={() => setWriting('new')}><Plus/>新增规则</Action>}
       </div>
     </SubHeaderBar>
-    {query.isError && <div role="alert" className="px-3 py-2 text-sm max-lg:@3xl:px-5 lg:px-0">
+    {query.isError && <PageContainer variant="fluid" padded={false} role="alert" className="py-2 text-sm lg:px-0">
       {k ? '更新失败，仍显示上次的内容' : '读取项目知识失败'}，{query.error.message}{' '}
       <Action disabled={query.isFetching} onClick={() => query.refetch()}>重试</Action>
-    </div>}
+    </PageContainer>}
     {tabs.map(([key]) => <TabsContent key={key} value={key}
       className="flex min-h-0 flex-1 flex-col text-base">
-      {tab === key && (query.isError && !k ? <div className="min-h-0 overflow-y-auto px-3 py-4 max-lg:@3xl:px-5 lg:px-0">
+      {tab === key && (query.isError && !k ? <PageContainer variant="fluid" className="min-h-0 overflow-y-auto lg:px-0">
         {key === 'overview' && <Memories projectId={pid} />}
-      </div>
+      </PageContainer>
       : isMock && k === null ? <EmptyState scope="section" reason="new" title="此项目没有演示知识" detail="可在项目导航中查看其他项目的知识"/>
       : !k || !docs || !pending || !history ? <ListSkeleton/> : <>
-        {key === 'overview' && <div className="min-h-0 space-y-6 overflow-y-auto px-3 py-4 max-lg:@3xl:px-5 lg:px-0">
+        {key === 'overview' && <PageContainer variant="fluid" className="min-h-0 space-y-6 overflow-y-auto lg:px-0">
           <section>
             <h2 className="mb-3 font-semibold">待您批准{pending.length > 0 && `（${pending.length} 项待处理提案）`}</h2>
             <div className="grid items-start gap-5 @min-[880px]:grid-cols-2">
@@ -163,8 +164,8 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
           </section>
           <HistoryList records={history.slice(0,5)}/>
           <Memories projectId={pid} />
-        </div>}
-        {key === 'history' && <div className="min-h-0 overflow-y-auto p-4 lg:px-0"><HistoryList records={history}/></div>}
+        </PageContainer>}
+        {key === 'history' && <PageContainer variant="fluid" className="min-h-0 overflow-y-auto lg:px-0"><HistoryList records={history}/></PageContainer>}
         {key === 'library' && <>
           {!wide && (!toolbar || !preview) && <div className="flex shrink-0 flex-wrap items-center justify-between px-3 py-1 @3xl:px-5 @3xl:py-3">
             <Action variant="ghost" className="-ms-2" onClick={() => group ? select({pane:'list',type:selection.type}) : change('overview')}><ArrowLeft/>{group ? '返回分组' : '返回总览'}</Action>{!toolbar && sync}
