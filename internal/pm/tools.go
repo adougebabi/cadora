@@ -91,6 +91,7 @@ func createTasksParams(extra map[string]any, required ...string) map[string]any 
 	props := map[string]any{
 		"title":         map[string]any{"type": "string", "description": "多个任务的父任务名，用短语概括共同需求，重复派活沿用原名"},
 		"tasks":         map[string]any{"type": "array", "items": obj(taskFields, taskRequired...)},
+		"criteria_ok":   map[string]any{"type": "string", "description": "很少用。验收标准里确实要写死某个尺寸或一句精确文案（他明确要求的数值、他的原话）时，写明依据；否则尺寸写成约束（≥、≤、不溢出、一致），文案写成能判断的说法"},
 		"serial_reason": map[string]any{"type": "string", "description": "这批任务有 3 级以上前后依赖（A→B→C）时必填：逐级说明后一个依赖前一个产出的什么（数据、接口、组件）。只是先后顺序、或改的是不同文件的，不要串，去掉 deps 让它们并行"},
 	}
 	for k, v := range extra {
@@ -292,6 +293,7 @@ func (t *tools) run(name, args string) (string, string) {
 			Title        string
 			DirectReason string `json:"direct_reason"`
 			SerialReason string `json:"serial_reason"`
+			CriteriaOK   string `json:"criteria_ok"`
 			HotspotOK    string `json:"hotspot_ok"`
 			PrecheckOK   string `json:"precheck_ok"`
 			Tasks        []struct {
@@ -356,6 +358,13 @@ func (t *tools) run(name, args string) (string, string) {
 				titles[i], deps[i] = x.Title, x.Deps
 			}
 			if err := serialChainError(titles, deps, in.SerialReason); err != nil {
+				return fail(err)
+			}
+			briefs, criteria := make([]string, len(in.Tasks)), make([][]string, len(in.Tasks))
+			for i, x := range in.Tasks {
+				briefs[i], criteria[i] = x.Brief, x.Criteria
+			}
+			if err := criteriaLintError(titles, briefs, criteria, t.recentSaid(), in.CriteriaOK); err != nil {
 				return fail(err)
 			}
 		}

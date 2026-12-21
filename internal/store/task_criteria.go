@@ -45,7 +45,13 @@ func (s *Store) UpdateTaskCriteria(projectID, taskID string, in TaskCriteriaUpda
 			return fail(400, "INVALID", "请填写失败的检查编号和修改原因")
 		}
 		failedIndex := slices.IndexFunc(t.Checks, func(c model.Check) bool { return c.ID == in.FailedCheckID })
-		if failedIndex < 0 {
+		failedCheck := model.Check{}
+		if failedIndex >= 0 {
+			failedCheck = t.Checks[failedIndex]
+		} else if crit, ok := strings.CutPrefix(in.FailedCheckID, "ai-"); ok && slices.ContainsFunc(t.Criteria, func(c model.Criterion) bool { return c.ID == crit }) {
+			// A criterion the verify bot judged (no machine check): its result is "ai-<criterion>".
+			failedCheck = model.Check{ID: in.FailedCheckID, Criteria: []string{crit}}
+		} else {
 			return fail(400, "INVALID", "任务 %s 没有检查 %q", taskID, in.FailedCheckID)
 		}
 
@@ -107,7 +113,7 @@ func (s *Store) UpdateTaskCriteria(projectID, taskID string, in TaskCriteriaUpda
 			return err
 		}
 		change := model.CriteriaChange{
-			FailedCheck: t.Checks[failedIndex], Reason: strings.TrimSpace(in.Reason), SourceMessage: in.SourceMessage,
+			FailedCheck: failedCheck, Reason: strings.TrimSpace(in.Reason), SourceMessage: in.SourceMessage,
 			Before: model.CriteriaSnapshot{Criteria: t.Criteria, Checks: t.Checks},
 			After:  model.CriteriaSnapshot{Criteria: criteria, Checks: checks},
 		}
@@ -119,7 +125,17 @@ func (s *Store) UpdateTaskCriteria(projectID, taskID string, in TaskCriteriaUpda
 			encodeJSON(criteria), encodeJSON(checks), now, taskID); err != nil {
 			return err
 		}
-		if t.State == "verifying" || t.State == "awaiting_merge" || t.State == "integrating" {
+		triage := t.State == "parked" && hasFlag(t, flagTriage)
+		if triage {
+			// PM fixed the criterion it was triaging: verify the same work against the new criteria.
+			if err := removeFlag(tx, taskID, flagTriage); err != nil {
+				return err
+			}
+			if _, err := tx.Exec("UPDATE tasks SET parked_reason='' WHERE id=?", taskID); err != nil {
+				return err
+			}
+		}
+		if t.State == "verifying" || t.State == "awaiting_merge" || t.State == "integrating" || triage {
 			if err := cancelActive(tx, now, taskID); err != nil {
 				return err
 			}

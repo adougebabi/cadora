@@ -2320,6 +2320,10 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				if f.repairing() {
 					return f.repairFailed(v.Report)
 				}
+				if rep := repeatedFails(t.Criteria, v.Criteria); len(rep) > 0 && !f.triaged() {
+					// The same criterion failed twice in a row: PM decides before another round (triage.go).
+					return f.triage(v.Report, rep)
+				}
 				return f.rework(v.Report, "verify", tallyOf(&acc).String())
 			}
 			if f.repairing() {
@@ -2544,11 +2548,23 @@ func (f *flowTx) rework(report, from string, tally ...string) error {
 		return err
 	}
 	_ = decide
+	if from == "verify" && !f.triaged() {
+		// PM looks first: a criterion that cannot pass, or an approach that keeps missing (triage.go).
+		return f.triage(report, nil)
+	}
 	if _, err := f.tx.Exec("UPDATE tasks SET state='parked', rework_count=?, last_report=?, parked_reason=?, updated=? WHERE id=?",
 		count, report, fmt.Sprintf("打回 %d 次，等你决定", count), f.now, f.t.ID); err != nil {
 		return err
 	}
+	return f.reworkCapCard(count, report)
+}
+
+// reworkCapCard asks the person what to do with a task at the rework cap, or one PM's triage could not fix.
+func (f *flowTx) reworkCapCard(count int, report string) error {
 	text := fmt.Sprintf("%s 停下来了，我查了最近的失败报告和打回记录，已经到 %d 次上限，建议让原来的 bot 带着报告再试两次。", f.t.ID, count)
+	if back, _ := flow.Rework(count-1, f.p.Settings.ReworkCap); back {
+		text = fmt.Sprintf("%s 的验收连续没过，我看了标准和失败报告，没找到能改的地方，建议让原来的 bot 带着报告再试两次。", f.t.ID)
+	}
 	return f.escalate("rework_cap", text, report, f.t.ID+" 要继续尝试吗？", []model.Option{
 		{ID: "continue", Label: "再给 2 次机会", Detail: "让原来的 bot 带着失败报告继续处理", Recommended: true},
 		{ID: "cancel", Label: "取消任务", Detail: "先不做了，分支保留"},
