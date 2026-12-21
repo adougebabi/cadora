@@ -1127,6 +1127,12 @@ export interface TechPlan {
   risks?: { risk: string; level: 'high' | 'medium' | 'low' | string; mitigation?: string }[]
   tasks: { title: string; brief: string; size?: string; deps?: string[]; areas?: string[]; criteria: string[]; checks?: { criterion: number; run?: string; url?: string; contains?: string[] }[] }[]
   questions?: { question: string; options?: { label: string; detail?: string; recommended?: boolean }[] }[]
+  answer_outcomes?: { answer_id: number; adopted: boolean; reason?: string; text?: string }[]
+}
+
+export interface PlanRewriteFeedback {
+  planVersion: number
+  answers: { question: number; text: string }[]
 }
 
 /** One version of a plan task's plan. */

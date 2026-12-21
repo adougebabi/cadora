@@ -641,10 +641,20 @@ export const api = {
     push({ id: nextId('g'), conversationId: 'group:' + task.projectId, author: 'pm', at: Date.now(), kind: 'dispatch', to: task.botId ?? 'mist-tide-dev-1', taskId, title: task.title, note: `被你打回（第 ${task.reworkCount} 次），意见逐条见任务`, criteria: criteria.length, rework: true })
     return structuredClone(task)
   },
-  async feedback(taskId: string, text: string, ids: string[] = []) {
+  async feedback(taskId: string, text: string, ids: string[] = [], plan?: import('@/lib/types').PlanRewriteFeedback) {
     await wait(200)
     const task = taskById(taskId)
     if (!task) throw new ApiError(404, 'NOT_FOUND', `找不到任务 ${taskId}`)
+    if (task.kind === 'plan' && task.plan) {
+      if (task.state !== 'awaiting_approval' || (plan && plan.planVersion !== task.plan.version)) {
+        throw new ApiError(409, 'CONFLICT', '方案已有新版本，请刷新后填写')
+      }
+      task.plan.feedback = text
+      task.state = 'ready'
+      task.updatedAt = Date.now()
+      push({ id: nextId('g'), conversationId: 'group:' + task.projectId, author: 'user', at: Date.now(), kind: 'text', taskId, text: `${taskId} 我把方案 v${task.plan.version} 退回修改。` })
+      return structuredClone(task)
+    }
     if (task.prototypeId) revisions.set(task.prototypeId, { feedback: text, feedbackImages: ids.flatMap(id => images.get(id)?.image ?? []), state: 'rejected' })
     push({ id: nextId('g'), conversationId: 'group:' + task.projectId, author: 'pm', at: Date.now(), kind: 'dispatch', to: task.botId ?? 'mist-tide-design-1', taskId, title: task.title, note: '原型修订范围：' + text, criteria: 3, rework: true })
     return structuredClone(task)

@@ -24,6 +24,9 @@ const FeaturePlan = "plan"
 // PlanMinutes is the time a plan run gets: reading the code and writing the plan, no building.
 const PlanMinutes = 45
 
+// PlanOutputPath is resolved by the space before invoking the plan bot.
+const PlanOutputPath = OutPlaceholder + "/plan.json"
+
 // NewPlan is what PM (or the person) asks a technical plan for.
 type NewPlan struct {
 	Title    string
@@ -105,7 +108,7 @@ func (s *Store) CreatePlanTask(projectID string, in NewPlan) (*model.Task, error
 }
 
 // renderPlanBrief is the plan bot's instructions. {{out}} is the run's output directory.
-func renderPlanBrief(taskID, title, brief string, criteria []model.Criterion, target, feedback string, previous *model.TechPlan) string {
+func renderPlanBrief(taskID, title, brief string, criteria []model.Criterion, target, feedback string, previous *model.TechPlan, rewrite planRewrite) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# 技术方案 %s：%s\n\n", taskID, title)
 	b.WriteString("你是方案 bot。这块改动不好回头（数据、接口、跨模块、并发或外部依赖），开发之前先由你出技术方案，他确认后系统按你的拆分建开发任务。你只读代码、不改代码。\n\n")
@@ -118,13 +121,13 @@ func renderPlanBrief(taskID, title, brief string, criteria []model.Criterion, ta
 		b.WriteString("\n")
 	}
 	if feedback != "" {
-		b.WriteString("## 他对上一版方案的意见（这一版要改的）\n" + feedback + "\n\n")
-		if previous != nil {
-			b.WriteString("上一版的结论：" + previous.Summary + "\n\n")
-			if len(previous.Questions) > 0 {
-				b.WriteString("上一版已问过的待拍板问题（JSON）：\n" + encodeJSON(previous.Questions) + "\n")
-				b.WriteString("结合反馈更新方案，已回答的问题不要再问，只保留仍需拍板的问题。\n\n")
-			}
+		b.WriteString("## 上次退回的说明\n" + feedback + "\n\n")
+	}
+	if previous != nil {
+		b.WriteString("上一版的结论：" + previous.Summary + "\n\n")
+		if len(rewrite.answers) == 0 && len(previous.Questions) > 0 {
+			b.WriteString("上一版已问过的待拍板问题（JSON）：\n" + encodeJSON(previous.Questions) + "\n")
+			b.WriteString("结合反馈更新方案，已回答的问题不要再问，只保留仍需拍板的问题。\n\n")
 		}
 	}
 	fmt.Fprintf(&b, `## 怎么做
@@ -134,10 +137,10 @@ func renderPlanBrief(taskID, title, brief string, criteria []model.Criterion, ta
 - 拆成能各自在一次开发中完成的任务（每个 small 或 medium；同一个文件尽量不要被两个任务同时改），按先后写依赖。
 - 每个任务的验收标准用「当……时，应……」；能用机器判断的每条都配一个 check：run 是在仓库根目录跑、退出码 0 算通过的命令（比如这次要加的测试 go test ./internal/xxx -run TestYyy），url + contains 是请求验收配方里服务的路径。这些检查就是之后验收的依据。
 - 有需要他拍板的取舍，写进 questions。每个问题都要有问题文本和候选项，每个候选项用 recommended: true 或 false 标明是否推荐。
-- 不要改仓库里的文件，不要提交。临时文件只写在 %[2]s/ 下。
+- 不要改仓库里的文件，不要提交。临时文件只写在交付目录下。
 
 ## 交付
-写 %[2]s/plan.json（UTF-8，严格 JSON）：
+写 %[2]s（UTF-8，严格 JSON）：
 {
   "summary": "两三句话：做什么、怎么做、最大的风险。给不看代码的人看",
   "goal": "要达到什么", "non_goals": ["这次不做的"],
@@ -151,7 +154,8 @@ func renderPlanBrief(taskID, title, brief string, criteria []model.Criterion, ta
   "questions": [{"question": "要他拍板的", "options": [{"label": "", "detail": "", "recommended": true}]}]
 }
 没有的项给空数组。tasks 至少一个。
-`, target, OutPlaceholder, flow.RecipePath)
+`, target, PlanOutputPath, flow.RecipePath)
+	b.WriteString(rewrite.render())
 	return b.String()
 }
 
@@ -191,6 +195,21 @@ func (f *flowTx) recordPlan(runID, botID string, r RunResult, model_, effort str
 	}
 	plan := *r.Plan
 	plan.Questions = orEmpty(plan.Questions)
+	var through int64
+	if err := f.tx.QueryRow("SELECT COALESCE(json_extract(NULLIF(spec,''),'$.planAnswerThrough'),0) FROM runs WHERE id=?", runID).Scan(&through); err != nil {
+		return err
+	}
+	if through > 0 {
+		rewrite, err := loadPlanRewrite(f.tx, f.t.ID, through)
+		if err != nil {
+			return err
+		}
+		if err := rewrite.apply(&plan); err != nil {
+			return f.rework("方案未交代用户回答："+err.Error(), "plan")
+		}
+	} else {
+		plan.AnswerOutcomes = nil
+	}
 	var version int
 	f.tx.QueryRow("SELECT COUNT(*) FROM plans WHERE task_id=?", f.t.ID).Scan(&version)
 	version++
@@ -203,7 +222,7 @@ func (f *flowTx) recordPlan(runID, botID string, r RunResult, model_, effort str
 		return err
 	}
 	headline := fmt.Sprintf("%s %s 方案 v%d 好了：拆成 %d 个开发任务，等你确认", f.t.ID, strings.TrimPrefix(f.t.Title, "方案："), version, len(plan.Tasks))
-	body := map[string]any{"taskId": f.t.ID, "phase": "result", "outcome": "info", "headline": headline, "detail": plan.Summary, "questions": plan.Questions,
+	body := map[string]any{"taskId": f.t.ID, "phase": "result", "outcome": "info", "headline": headline, "detail": plan.Summary, "questions": plan.Questions, "planVersion": version,
 		"actions": []map[string]any{{"id": "approve", "label": "按方案开工", "primary": true}}}
 	if _, err := insertMessage(f.tx, f.now, "pm:"+f.t.ProjectID, "pm", "result", body); err != nil {
 		return err
@@ -307,32 +326,61 @@ func (s *Store) ApprovePlan(id string) (*model.Task, error) {
 	return s.Task(id)
 }
 
-// RevisePlan sends a plan back to the plan bot with what to change; it writes the next version.
+// RevisePlan sends a plan back to the plan bot with optional free-form feedback.
 func (s *Store) RevisePlan(id, feedback string) (*model.Task, error) {
-	feedback = strings.TrimSpace(feedback)
-	if feedback == "" {
-		return nil, fail(400, "INVALID", "say what to change")
-	}
+	return s.RevisePlanWithAnswers(id, 0, feedback, nil)
+}
+
+// RevisePlanWithAnswers saves the card answers and queues a rewrite in the same transaction.
+func (s *Store) RevisePlanWithAnswers(id string, version int, feedback string, answers []PlanCardAnswer) (*model.Task, error) {
 	err := s.write([]string{TopicTasks, TopicMessages}, func(tx *sql.Tx) error {
 		var kind, state, bot, project string
-		var version int
 		if err := tx.QueryRow("SELECT kind, state, bot_id, project_id FROM tasks WHERE id=?", id).Scan(&kind, &state, &bot, &project); err != nil {
-			return notFound("task", id)
+			if errors.Is(err, sql.ErrNoRows) {
+				return notFound("task", id)
+			}
+			return err
 		}
-		if kind != "plan" || state != "awaiting_approval" {
+		v := latestPlan(tx, id)
+		if kind != "plan" || state != "awaiting_approval" || v == nil {
 			return fail(409, "CONFLICT", "%s has no plan waiting for approval", id)
 		}
-		tx.QueryRow("SELECT MAX(version) FROM plans WHERE task_id=?", id).Scan(&version)
+		if (version != 0 || len(answers) > 0) && v.Version != version {
+			return fail(409, "CONFLICT", "方案已有新版本，请刷新后填写")
+		}
+		seen := map[int]bool{}
+		for _, a := range answers {
+			if a.Question < 1 || a.Question > len(v.Plan.Questions) || seen[a.Question] {
+				return fail(400, "INVALID", "回答必须对应本版方案中的不同问题")
+			}
+			seen[a.Question] = true
+			if strings.TrimSpace(a.Text) == "" {
+				continue
+			}
+			if _, err := tx.Exec("INSERT INTO plan_answers(task_id,version,question,text) VALUES(?,?,?,?)", id, v.Version, a.Question, a.Text); err != nil {
+				return err
+			}
+		}
+		if strings.TrimSpace(feedback) != "" {
+			if _, err := tx.Exec("INSERT INTO plan_answers(task_id,version,text) VALUES(?,?,?)", id, v.Version, feedback); err != nil {
+				return err
+			}
+		} else {
+			feedback = ""
+		}
 		now := s.now()
-		tx.Exec("UPDATE plans SET feedback=? WHERE task_id=? AND version=?", feedback, id, version)
-		if _, err := tx.Exec("UPDATE tasks SET state='ready', last_report=?, updated=? WHERE id=?", feedback, now, id); err != nil {
+		if _, err := tx.Exec("UPDATE plans SET feedback=? WHERE task_id=? AND version=?", feedback, id, v.Version); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("UPDATE tasks SET state='ready', last_report='', updated=? WHERE id=?", now, id); err != nil {
 			return err
 		}
 		if err := queueRun(tx, now, id, "plan", bot, 1); err != nil {
 			return err
 		}
-		_, err := insertMessage(tx, now, "group:"+project, "pm", "dispatch", map[string]any{"to": bot, "taskId": id, "title": "方案 v" + fmt.Sprint(version+1),
-			"note": "他对 v" + fmt.Sprint(version) + " 的意见：" + truncate(feedback, 120), "criteria": 0, "rework": true})
+		_, err := insertMessage(tx, now, "group:"+project, "user", "text", map[string]any{
+			"taskId": id, "to": bot, "text": fmt.Sprintf("%s 我把方案 v%d 退回修改。", id, v.Version),
+		})
 		return err
 	})
 	if err != nil {
