@@ -40,19 +40,25 @@ services:
 checks:
   - id: go-vet
     run: go vet ./...
+    # paths: only changes that touch these run the check (a web-only change skips the Go suite).
+    paths: ["*.go", go.mod, go.sum, internal/, cmd/, examples/]
     timeout: 300
   - id: go-test
     # GOTMPDIR: test binaries must be executable, and /tmp is noexec on some spaces.
     run: mkdir -p "$HOME/.cache/cadora-gotmp" && GOTMPDIR="$HOME/.cache/cadora-gotmp" go test ./...
+    paths: ["*.go", go.mod, go.sum, internal/, cmd/, examples/]
     timeout: 1200
   - id: web-typecheck
     run: cd web && pnpm exec tsc -b
+    paths: [web/]
     timeout: 300
   - id: web-lint
     run: cd web && pnpm lint
+    paths: [web/]
     timeout: 300
   - id: ui-tokens
     run: node web/scripts/check-ui-tokens.mjs
+    paths: [web/]
   - id: ship-release
     run: sh scripts/ship_test.sh
     timeout: 120
@@ -71,6 +77,7 @@ checks:
   - id: e2e-regression
     # 留在仓库里的前端回归测试（验收标准标了 keep 的任务留下的），每次验收都跑全部。写法见 web/e2e/regression/README.md。
     run: for f in web/e2e/regression/*.mjs; do [ -e "$f" ] || continue; node "$f" "$BASE_URL_PREVIEW" || exit 1; done
+    paths: [web/]
     timeout: 600
 
 pre_merge: [go-vet, go-test, web-typecheck]
