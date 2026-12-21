@@ -265,7 +265,7 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
           <div className="flex items-center gap-2">
             <div className="rail-search">
               <Search aria-hidden />
-              <Control kind="input" id="project-search" aria-label="搜索项目、消息或 Agent" placeholder="搜索项目、消息…" type="search" value={query} onChange={event => setQuery(event.target.value)} />
+              <Control kind="input" id="project-search" className={mobile ? 'ps-8' : undefined} aria-label="搜索项目、消息或 Agent" placeholder="搜索项目、消息…" type="search" value={query} onChange={event => setQuery(event.target.value)} />
               {!mobile && !query && <kbd className="pointer-events-none absolute end-3 text-xs">⌘K</kbd>}
             </div>
             <Action variant="secondary" iconOnly data-pattern-label="toggle" aria-label="只看运行中的项目" aria-pressed={onlyActive} onClick={() => setOnlyActive(!onlyActive)}><SlidersHorizontal /></Action>
