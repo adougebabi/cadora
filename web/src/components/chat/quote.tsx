@@ -391,15 +391,15 @@ export function QuoteSource({ messageId, fit, highlighted, onQuote, onQuoteExcer
         }}>
         {children}
       </div>
-      <div data-quote-toolbar role="group" aria-label="消息操作" className="quote-toolbar absolute top-1/2 left-full z-[2] -translate-y-1/2 items-center rounded-xl border bg-popover p-0.5 text-popover-foreground shadow-sm">
+      <div data-quote-toolbar role="group" aria-label="消息操作" className="quote-toolbar mt-1 items-center gap-0.5 text-muted-foreground">
         <Button type="button" variant="ghost" size="sm" iconOnly aria-label="引用" title="引用" onClick={() => onQuote()}>
-          <Reply className="size-3.5" aria-hidden /><span>引用</span>
+          <Reply className="size-4" aria-hidden />
         </Button>
         <Button type="button" variant="ghost" size="sm" iconOnly aria-label="复制" title="复制" onClick={onCopy}>
-          <Copy className="size-3.5" aria-hidden /><span>复制</span>
+          <Copy className="size-4" aria-hidden />
         </Button>
         <Button type="button" variant="ghost" size="sm" iconOnly aria-label="转任务" title="转任务" onClick={onToTask}>
-          <ListPlus className="size-3.5" aria-hidden /><span>转任务</span>
+          <ListPlus className="size-4" aria-hidden />
         </Button>
       </div>
       {selection && (
