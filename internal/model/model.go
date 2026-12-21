@@ -796,17 +796,18 @@ type InvestigationQuestion struct {
 // change later: the decisions, what changes, the risks, and the dev tasks it breaks into. The person
 // approves it, and approving creates the dev tasks, each with its criteria and checks.
 type TechPlan struct {
-	Summary      string            `json:"summary"`
-	Goal         string            `json:"goal,omitempty"`
-	NonGoals     []string          `json:"non_goals,omitempty"`
-	Approach     string            `json:"approach"`
-	Alternatives []PlanAlternative `json:"alternatives,omitempty"`
-	API          []PlanAPIChange   `json:"api,omitempty"`
-	Data         []PlanDataChange  `json:"data,omitempty"`
-	Areas        []string          `json:"areas,omitempty"`
-	Risks        []PlanRisk        `json:"risks,omitempty"`
-	Tasks        []PlanTask        `json:"tasks"`
-	Questions    []PlanQuestion    `json:"questions"`
+	Summary        string              `json:"summary"`
+	Goal           string              `json:"goal,omitempty"`
+	NonGoals       []string            `json:"non_goals,omitempty"`
+	Approach       string              `json:"approach"`
+	Alternatives   []PlanAlternative   `json:"alternatives,omitempty"`
+	API            []PlanAPIChange     `json:"api,omitempty"`
+	Data           []PlanDataChange    `json:"data,omitempty"`
+	Areas          []string            `json:"areas,omitempty"`
+	Risks          []PlanRisk          `json:"risks,omitempty"`
+	Tasks          []PlanTask          `json:"tasks"`
+	Questions      []PlanQuestion      `json:"questions"`
+	AnswerOutcomes []PlanAnswerOutcome `json:"answer_outcomes,omitempty"`
 
 	// QuestionsError records a recoverable decode error for the caller's run log.
 	QuestionsError error `json:"-"`
@@ -858,6 +859,15 @@ type PlanCheck struct {
 type PlanQuestion struct {
 	Question string       `json:"question"`
 	Options  []PlanOption `json:"options"`
+}
+
+// PlanAnswerOutcome records the bot's disposition of one stored user answer.
+type PlanAnswerOutcome struct {
+	AnswerID          int64    `json:"answer_id"`
+	AnsweredQuestions []string `json:"answered_questions"`
+	Adopted           *bool    `json:"adopted"`
+	Reason            string   `json:"reason,omitempty"`
+	Text              string   `json:"text,omitempty"` // server-provided original for a declined answer
 }
 
 type PlanOption struct {

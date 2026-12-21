@@ -1,4 +1,4 @@
-import type { BotPatch } from './types'
+import type { BotPatch, PlanRewriteFeedback } from './types'
 import { useCallback, useContext, useEffect, useMemo } from 'react'
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { api, demoInboxSnapshot, isMock } from './backend'
@@ -313,7 +313,7 @@ export const usePrototypeInfo = (id?: string) => useQuery({ queryKey: ['prototyp
 
 export function useFeedback() {
   const qc = useQueryClient()
-  return useMutation({ mutationFn: (v: { taskId: string; text: string; images?: string[] }) => api.feedback(v.taskId, v.text, v.images), onSuccess: () => qc.invalidateQueries() })
+  return useMutation({ mutationFn: (v: { taskId: string; text: string; images?: string[]; plan?: PlanRewriteFeedback }) => api.feedback(v.taskId, v.text, v.images, v.plan), onSuccess: () => qc.invalidateQueries() })
 }
 export const useEngines = () => useQuery({ queryKey: ['engines'], queryFn: api.engines })
 export const useProjectChecks = (projectId: string) =>

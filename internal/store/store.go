@@ -231,8 +231,11 @@ var schemaV70 string
 //go:embed schema_v71.sql
 var schemaV71 string
 
+//go:embed schema_v72.sql
+var schemaV72 string
+
 // migrations[i] moves the schema from version i to i+1.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, schemaV29, schemaV30, schemaV31, schemaV32, schemaV33, schemaV34, schemaV35, schemaV36, schemaV37, schemaV38, schemaV39, schemaV40, schemaV41, schemaV42, schemaV43, schemaV44, schemaV45, schemaV46, schemaV47, schemaV48, schemaV49, schemaV50, schemaV51, schemaV52, schemaV53, schemaV54, schemaV55, schemaV56, schemaV57, schemaV58, schemaV59, schemaV60, schemaV61, schemaV62, schemaV63, schemaV64, schemaV65, schemaV66, schemaV67, schemaV68, schemaV69, schemaV70, schemaV71}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, schemaV29, schemaV30, schemaV31, schemaV32, schemaV33, schemaV34, schemaV35, schemaV36, schemaV37, schemaV38, schemaV39, schemaV40, schemaV41, schemaV42, schemaV43, schemaV44, schemaV45, schemaV46, schemaV47, schemaV48, schemaV49, schemaV50, schemaV51, schemaV52, schemaV53, schemaV54, schemaV55, schemaV56, schemaV57, schemaV58, schemaV59, schemaV60, schemaV61, schemaV62, schemaV63, schemaV64, schemaV65, schemaV66, schemaV67, schemaV68, schemaV69, schemaV70, schemaV71, schemaV72}
 
 // SchemaVersion is the schema version this binary migrates databases to (the number of migrations).
 func SchemaVersion() int { return len(migrations) }
@@ -442,6 +445,12 @@ func (s *Store) migrate() error {
 		if _, err := tx.Exec(migration); err != nil {
 			tx.Rollback()
 			return fmt.Errorf("migrate schema to v%d: %w", v+1, err)
+		}
+		if migration == schemaV72 {
+			if err := backfillPlanDM(tx); err != nil {
+				tx.Rollback()
+				return fmt.Errorf("backfill plan replies: %w", err)
+			}
 		}
 		if v+1 == 39 {
 			if err := upgradeSkipCards(tx); err != nil {

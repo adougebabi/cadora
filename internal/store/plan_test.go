@@ -80,7 +80,12 @@ func TestTechnicalPlanFlow(t *testing.T) {
 	if run == nil || run.Kind != "plan" || !strings.Contains(run.Brief, "迁移要能回滚") {
 		t.Fatalf("v2 run: %+v", run)
 	}
-	s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "succeeded", Plan: samplePlan()})
+	v2 := samplePlan()
+	adopted := true
+	v2.AnswerOutcomes = []model.PlanAnswerOutcome{{AnswerID: rewriteAnswerID(t, run.Brief, "迁移要能回滚"), Adopted: &adopted}}
+	if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "succeeded", Plan: v2}); err != nil {
+		t.Fatal(err)
+	}
 	if got, _ = s.Task(task.ID); got.Plan.Version != 2 {
 		t.Fatalf("v2: %+v", got.Plan)
 	}

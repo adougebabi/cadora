@@ -1,5 +1,5 @@
 // Client for the control plane API (/api/v1). Same surface as the mock in src/mock/api.ts.
-import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, Bot, BotPatch, BotQuota, Branches, ChatImage, Conversation, CustomEngine, EngineApi, EngineApiInput, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderSettings, QueueEntry, Role, Run, Space, Spend, StepSkip, Task, TextMessage, Verification, KnowledgeView, Memory, Proposal, DocsCheck, ProjectQuota, QuotaWindowKey, Rejection, RejectNote } from './types'
+import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, Bot, BotPatch, BotQuota, Branches, ChatImage, Conversation, CustomEngine, EngineApi, EngineApiInput, EngineChoice, InboxItem, Me, Message, NewProject, PlanRewriteFeedback, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderSettings, QueueEntry, Role, Run, Space, Spend, StepSkip, Task, TextMessage, Verification, KnowledgeView, Memory, Proposal, DocsCheck, ProjectQuota, QuotaWindowKey, Rejection, RejectNote } from './types'
 import { apiInstanceKeyOf } from './types'
 import type { GlobalTiers } from './model-tiers'
 import { clearSidebarCache } from './sidebar-cache'
@@ -183,7 +183,7 @@ export const httpApi = {
   setMemory: (projectId: string, id: string, state: 'active' | 'deleted') => call<{ ok: boolean }>('PATCH', `/projects/${enc(projectId)}/memories/${enc(id)}`, { state }),
 
   prototypeInfo: (id: string) => call<PrototypeInfo>('GET', `/prototypes/${enc(id)}`),
-  feedback: (taskId: string, text: string, images?: string[]) => call<Task>('POST', `/tasks/${enc(taskId)}/feedback`, { text, images }),
+  feedback: (taskId: string, text: string, images?: string[], plan?: PlanRewriteFeedback) => call<Task>('POST', `/tasks/${enc(taskId)}/feedback`, { text, images, ...plan }),
   rejections: (taskId: string) => call<Rejection[]>('GET', `/tasks/${enc(taskId)}/rejections`),
   reject: (taskId: string, notes: RejectNote[]) => call<Task>('POST', `/tasks/${enc(taskId)}/reject`, { notes }),
   rejectWithPMReview: (taskId: string) => call<Task>('POST', `/tasks/${enc(taskId)}/reject-with-pm-review`),
