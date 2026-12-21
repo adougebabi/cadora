@@ -348,8 +348,6 @@
 .rail-brand > :is(div, a) > svg { width: 1.75rem; height: 1.75rem; color: var(--primary); stroke-width: 1.65; }
 .rail-search { position: relative; display: grid; align-items: center; flex: 1; min-width: 0; color: var(--muted-foreground); }
 .rail-search > svg { position: absolute; inset-inline-start: 0.625rem; width: 0.95rem; height: 0.95rem; pointer-events: none; }
-.rail-search input[data-pattern-control] { padding-inline: calc(var(--ui-space-20) + var(--ui-space-12)) var(--ui-space-8); }
-.rail-search:has(kbd) input[data-pattern-control] { padding-inline-end: calc(var(--ui-space-24) + var(--ui-space-12)); }
 .rail-side-scroll {
   min-height: 0;
   overflow-y: auto;
