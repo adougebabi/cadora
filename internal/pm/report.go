@@ -43,6 +43,9 @@ func (a *Agent) Watch(ctx context.Context, every time.Duration) {
 			if err := a.Store.FinishStaleTriages(); err != nil {
 				a.Log.Printf("pm: stale triages: %v", err)
 			}
+			if err := a.Store.FinishStaleMergeReviews(); err != nil {
+				a.Log.Printf("pm: stale merge reviews: %v", err)
+			}
 			a.ReportPending()
 			a.AutoDecisions()
 			if time.Since(a.retroChecked) >= RetroCheckEvery {
@@ -129,6 +132,16 @@ func (a *Agent) reportTurn(ctx context.Context, projectID string, reps ...*store
 		defer func() {
 			if err := a.Store.FinishTriage(r.TaskID); err != nil {
 				a.Log.Printf("pm: finish triage %s: %v", r.TaskID, err)
+			}
+		}()
+	}
+	if strings.HasPrefix(r.Key, "merge_review:") {
+		allowed = append(slices.Clone(reportTools), "view_evidence", "sign_merge")
+		extra = "（可用的工具：" + strings.Join(allowed, "、") + "。）"
+		// Signed, sent back, or not decided: the review ends with this turn (undecided goes to him).
+		defer func() {
+			if err := a.Store.FinishMergeReview(r.TaskID); err != nil {
+				a.Log.Printf("pm: finish merge review %s: %v", r.TaskID, err)
 			}
 		}()
 	}
@@ -222,6 +235,8 @@ func (a *Agent) reportNote(r *store.Report) (string, error) {
 		return a.prototypeNote(r, t)
 	case strings.HasPrefix(r.Key, "triage:"):
 		return a.triageNote(r, t), nil
+	case strings.HasPrefix(r.Key, "merge_review:"):
+		return a.mergeReviewNote(r, t), nil
 	case strings.HasPrefix(r.Key, "children:"):
 		return a.stuckChildrenNote(r, t)
 	}
@@ -378,5 +393,25 @@ func (a *Agent) triageNote(r *store.Report, t *model.Task) string {
 2. 标准没问题，是做法不对：用 task_action retry，note 里写清楚开发 bot 这次具体要怎么改（哪个文件、哪个思路换掉、上次的报告说明了什么），不要只说「再试一次」。
 3. 你判断不了，或者要他取舍（要不要放宽他说过的要求、还做不做）：什么都不改，回复里一两句说清卡在哪、你的建议，系统会把决定交给他。
 回复：做了 1 或 2 时一句话说做了什么、为什么；都是小事、他不需要知道时只回复 SKIP。`)
+	return b.String()
+}
+
+// mergeReviewNote asks PM to sign a verified task's merge before he is asked (store/merge_signoff.go).
+func (a *Agent) mergeReviewNote(r *store.Report, t *model.Task) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s%s「%s」验收全部通过了，等你签字合并。\n\n", ReportMarker, t.ID, t.Title)
+	b.WriteString("这是系统通知，不是他新发的消息。他把验收通过后的合并交给你：你看过证据没问题就合并，事后告诉他；他还没看到这个任务。\n")
+	if said := a.Store.MessageText(r.MessageID); said != "" {
+		fmt.Fprintf(&b, "\n他当时说：「%s」\n", truncate(said, 400))
+	}
+	if t.Summary != "" {
+		fmt.Fprintf(&b, "\n开发和验收摘要：%s\n", truncate(t.Summary, 600))
+	}
+	b.WriteString(`
+怎么做：
+- 先用 view_evidence 看验收截图和每条标准的结论，对照他当时的要求和参考图。
+- 没问题就用 sign_merge（merge），summary 一句话写看了什么、为什么可以合并；合并后系统会告诉他是你签的字、可以让你回滚，你只回复 SKIP。
+- 截图里能看出明显不对（和要求对不上、样式乱了、另一端坏了）就用 sign_merge（back），notes 逐条写清；也只回复 SKIP。
+- 截图看不出来、拿不准（动效、交互、要他取舍的）就什么都不签，一两句说清你看到了什么、哪里拿不准，系统会把合并交给他。`)
 	return b.String()
 }

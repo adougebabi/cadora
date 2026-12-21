@@ -884,7 +884,7 @@ func (s *Store) Inbox() ([]model.InboxItem, error) {
 		}
 	}
 
-	tr, err := s.db.Query("SELECT " + taskReadCols + " FROM tasks WHERE state IN ('awaiting_approval','awaiting_merge') AND NOT " + gateHeld)
+	tr, err := s.db.Query("SELECT " + taskReadCols + " FROM tasks WHERE state IN ('awaiting_approval','awaiting_merge') AND NOT " + gateHeld + " AND NOT " + heldForPM)
 	if err != nil {
 		return nil, err
 	}
