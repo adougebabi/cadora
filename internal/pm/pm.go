@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -54,7 +55,9 @@ type Agent struct {
 	mu       sync.Mutex
 	queues   map[string]chan job // one worker per conversation, so turns never overlap
 	drafting map[string]bool     // projects whose description PM is drafting
-	pending  sync.WaitGroup
+	// summarizing: projects whose rolling summary is being rewritten in the background (replies.go).
+	summarizing map[string]bool
+	pending     sync.WaitGroup
 
 	retroChecked time.Time // when Watch last looked for due retrospectives
 }
@@ -64,6 +67,13 @@ type job struct {
 	message      *model.Message
 	report       *store.Report // set for a report-back turn (§7.6) instead of message
 	retro        *store.RetroJob
+	// batch is every message of his this turn answers, oldest first (message is the newest): several sent
+	// in a row are one turn, answered message by message (quoted) when there is more than one.
+	batch []*model.Message
+	// reports are further report-backs answered in the same turn as report.
+	reports []*store.Report
+	// more hands the turn messages he sent while it runs (worker only; nil in tests).
+	more func() []*model.Message
 }
 
 func New(st *store.Store, p provider.Provider) *Agent {
@@ -103,36 +113,90 @@ func (a *Agent) enqueue(j job) {
 
 func (a *Agent) worker(q chan job) {
 	var held []job
-	for {
-		var j job
-		if len(held) > 0 {
-			j, held = held[0], held[1:]
-		} else {
-			var ok bool
-			if j, ok = <-q; !ok {
+	open := true
+	// drain moves whatever is queued into held without waiting.
+	drain := func() {
+		for open {
+			select {
+			case n, ok := <-q:
+				if !ok {
+					open = false
+					return
+				}
+				held = append(held, n)
+			default:
 				return
 			}
 		}
-		// Several messages of his waiting at once are one turn: the turn reads the chat up to now, so
-		// answering each of them separately would answer the later ones again and again.
-		if plainMessage(j) {
-			for more := true; more; {
-				select {
-				case n, ok := <-q:
-					if !ok {
-						more = false
-						break
-					}
-					if plainMessage(n) && n.conversation == j.conversation && len(held) == 0 {
-						a.pending.Done() // folded into this turn
-						j = n
-					} else {
-						held = append(held, n) // a card click or a report: runs after, in order
-					}
-				default:
-					more = false
-				}
+	}
+	// takePlain removes from held his plain messages in this conversation that come before any other action
+	// of his (a card click, a note to a bot keeps its place in order). Reports and retrospectives do not
+	// stand in the way: they wait for him.
+	takePlain := func(conv string) []*model.Message {
+		var out []*model.Message
+		rest := held[:0]
+		blocked := false
+		for _, h := range held {
+			if !blocked && plainMessage(h) && h.conversation == conv {
+				out = append(out, h.message)
+				a.pending.Done() // answered in the running turn
+				continue
 			}
+			if h.message != nil && h.message.Author == "user" {
+				blocked = true
+			}
+			rest = append(rest, h)
+		}
+		held = rest
+		return out
+	}
+	for {
+		drain()
+		if len(held) == 0 {
+			if !open {
+				return
+			}
+			n, ok := <-q
+			if !ok {
+				return
+			}
+			held = append(held, n)
+			drain()
+		}
+		// His own words go first: a message or card click never waits behind report-backs or retrospectives
+		// (2026-12-21: replies took minutes when a few task outcomes were queued in front of him).
+		pick := 0
+		for i, h := range held {
+			if h.message != nil && h.message.Author == "user" {
+				pick = i
+				break
+			}
+		}
+		j := held[pick]
+		held = slices.Delete(held, pick, pick+1)
+		switch {
+		case plainMessage(j):
+			// Several messages of his waiting at once are one turn: the turn reads the chat up to now, so
+			// answering each of them separately would answer the later ones again and again.
+			j.batch = append([]*model.Message{j.message}, takePlain(j.conversation)...)
+			j.message = j.batch[len(j.batch)-1]
+			conv := j.conversation
+			j.more = func() []*model.Message {
+				drain()
+				return takePlain(conv)
+			}
+		case j.report != nil && !isPrototypeReport(j.report):
+			// Outcomes that piled up are reported together, in one turn and one reply.
+			rest := held[:0]
+			for _, h := range held {
+				if h.report != nil && !isPrototypeReport(h.report) && h.conversation == j.conversation {
+					j.reports = append(j.reports, h.report)
+					a.pending.Done()
+					continue
+				}
+				rest = append(rest, h)
+			}
+			held = rest
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), TurnTimeout)
 		if err := a.turn(ctx, j); err != nil {
@@ -142,6 +206,8 @@ func (a *Agent) worker(q chan job) {
 		a.pending.Done()
 	}
 }
+
+func isPrototypeReport(r *store.Report) bool { return strings.HasPrefix(r.Key, "prototype:") }
 
 // plainMessage is a message he typed (not a card click, a note to a bot, a report or a retrospective),
 // the kind several of which can be answered in one turn.
@@ -194,7 +260,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		return a.inboxTurn(ctx, j)
 	}
 	if j.report != nil {
-		return a.reportTurn(ctx, projectID, j.report)
+		return a.reportTurn(ctx, projectID, append([]*store.Report{j.report}, j.reports...)...)
 	}
 	if j.retro != nil {
 		return a.retroTurn(ctx, j.retro)
@@ -259,6 +325,13 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	if err != nil {
 		return err
 	}
+	batch := j.batch
+	if len(batch) == 0 {
+		batch = []*model.Message{j.message}
+	}
+	if len(batch) > 1 {
+		msgs = append(msgs, batchNote(batch))
+	}
 	llm := a.model(projectID)
 	tools := toolset(a.Store, projectID, j.message.ID)
 	tools.conv = j.conversation
@@ -269,6 +342,16 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	turnStart := time.Now()
 	for i := 0; i < MaxSteps; i++ {
 		stepsUsed = i + 1
+		if i > 0 && j.more != nil {
+			// He wrote again while PM was working: fold it into this turn instead of a turn of its own.
+			if newer := j.more(); len(newer) > 0 {
+				for _, m := range newer {
+					msgs = append(msgs, provider.Message{Role: "user", Content: a.userContext(*m, nil) + chatText(*m)})
+				}
+				batch = append(batch, newer...)
+				msgs = append(msgs, batchNote(batch))
+			}
+		}
 		w.round()
 		req := provider.Request{Messages: msgs, Tools: tools.defs(), MaxTokens: pmMaxOutputTokens, DisableThinking: true, OnDelta: w.write}
 		if i == MaxSteps-1 || spent >= MaxTurnTokens {
@@ -399,8 +482,26 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	finished = true
 	a.Store.UpdateMessage(progress.ID, final)
 	// The final text replaces whatever was streamed: what a reconnecting client loads is the whole answer.
-	if err := w.finish(reply, replyDetail); err != nil {
+	parts := []replyPart{{text: reply}}
+	if len(batch) > 1 && w.notice == "" {
+		parts = splitReplies(reply, batch)
+	} else {
+		parts[0].text = plainReply(reply)
+	}
+	if err := w.finish(parts[0].text, replyDetail); err != nil {
 		return err
+	}
+	if err := a.Store.SetReplyTo(w.msgID, parts[0].replyTo); err != nil {
+		a.Log.Printf("pm: quote %s: %v", parts[0].replyTo, err)
+	}
+	for _, p := range parts[1:] {
+		m, err := a.Store.PostMessage(j.conversation, "pm", "text", map[string]any{"text": p.text})
+		if err != nil {
+			return err
+		}
+		if err := a.Store.SetReplyTo(m.ID, p.replyTo); err != nil {
+			a.Log.Printf("pm: quote %s: %v", p.replyTo, err)
+		}
 	}
 	if len(did) > 0 {
 		a.Store.LogProgress(projectID, time.Now().Format("01-02 15:04")+" "+summary)
@@ -408,7 +509,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	if turnElapsed := time.Since(turnStart); turnElapsed >= 5*time.Second {
 		a.Log.Printf("pm: %s turn=%s steps=%d spent=%d", j.conversation, turnElapsed.Round(time.Millisecond), stepsUsed, spent)
 	}
-	a.maybeSummarize(ctx, projectID)
+	a.summarizeLater(projectID)
 	return nil
 }
 
@@ -462,7 +563,7 @@ func (w *replyWriter) write(piece string) {
 		w.startedRound = true
 	}
 	if w.msgID == "" {
-		m, err := w.store.PostMessage(w.conv, "pm", "text", map[string]any{"text": strings.TrimLeft(text, " \n"), "streaming": true})
+		m, err := w.store.PostMessage(w.conv, "pm", "text", map[string]any{"text": strings.TrimLeft(plainReply(text), " \n"), "streaming": true})
 		if err != nil {
 			return
 		}
@@ -476,7 +577,7 @@ func (w *replyWriter) write(piece string) {
 }
 
 func (w *replyWriter) flush() {
-	w.store.UpdateMessage(w.msgID, map[string]any{"text": strings.TrimLeft(w.buf.String(), " \n"), "streaming": true})
+	w.store.UpdateMessage(w.msgID, map[string]any{"text": strings.TrimLeft(plainReply(w.buf.String()), " \n"), "streaming": true})
 	w.flushed = time.Now()
 }
 
