@@ -663,7 +663,7 @@ function MessageRow({
     ? m.acceptanceResult?.state ?? (m.acceptance && m.outcome === 'pass' ? 'passed' : undefined) : undefined
   const development = group && m.kind === 'result' && (m.development || m.commit)
   const planVersion = group && m.kind === 'result' && m.phase === 'result' && m.outcome === 'info' && task?.kind === 'plan'
-    ? Number(m.headline.match(/^方案 v(\d+)\b/)?.[1])
+    ? m.planVersion ?? Number(m.headline.match(/^方案 v(\d+)\b/)?.[1])
     : undefined
   const reportRole = group && (m.kind === 'investigation' ? role : planVersion ? '架构设计' : undefined)
   const head = showHead || !!planVersion || (group && m.kind === 'investigation')
@@ -712,7 +712,7 @@ function MessageRow({
           <DispatchCard group={group} items={m.kind === 'dispatch' ? [m] : m.items} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} />
         )}
         {m.kind === 'result' && (planVersion && task ? (
-          <PlanCard m={m} task={task} version={planVersion} onTaskClick={onTaskClick} />
+          <PlanCard key={`${task.id}:${planVersion}`} m={m} task={task} version={planVersion} onTaskClick={onTaskClick} />
         ) : group && m.phase === 'progress' && task?.state === 'designing' && (m.designVersion != null || bot?.role === 'design') ? (
           <DesignProgress at={m.at}>
             <TaskRef id={task.id} title={task.title} onClick={onTaskClick} /> {task.title}

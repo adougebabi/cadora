@@ -818,6 +818,7 @@ export interface ResultCardMessage extends MessageBase {
     | { state: 'stopped'; reason: string; canSubmit?: boolean; resolved?: boolean }
   designVersion?: number
   designRuntime?: string
+  planVersion?: number
   commit?: CommitSummary
   acceptance?: AcceptanceSummary
   acceptanceResult?: AcceptanceResult

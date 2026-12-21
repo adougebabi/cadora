@@ -1,13 +1,64 @@
 import { Link } from '@tanstack/react-router'
-import { ChevronRight, CircleCheck, FileText, Hourglass, TriangleAlert } from 'lucide-react'
+import { Check, ChevronRight, CircleCheck, FileText, Hourglass, TriangleAlert } from 'lucide-react'
+import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Pill } from '@/components/common'
-import { Action, Text } from '@/components/patterns'
-import { useTask } from '@/lib/queries'
-import type { ResultCardMessage, Task } from '@/lib/types'
+import { Action, Control, Field, Text } from '@/components/patterns'
+import { useFeedback, useTask } from '@/lib/queries'
+import type { ResultCardMessage, Task, TechPlan } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { ChatCardBody, ChatCardMeta, ChatCardText, ChatCardTitle, ReportCard, SourceTaskRef } from './card'
+import { ChatCard, ChatCardBody, ChatCardMeta, ChatCardText, ChatCardTitle, SourceTaskRef } from './card'
 import { InlineMarkdown } from './markdown'
+
+function PlanQuestions({ questions, answer, children }: {
+  questions: NonNullable<TechPlan['questions']>
+  answer?: string
+  children: ReactNode
+}) {
+  const headingId = useId()
+
+  return (
+    <section aria-labelledby={headingId} className="grid min-w-0 gap-(--ui-space-8) md:gap-(--ui-space-12) md:pt-(--ui-space-4)">
+      <h3 id={headingId} className="font-medium text-(--ui-ink-1)">{answer ? '已回答的问题' : '待拍板问题'}</h3>
+      <ol className="grid min-w-0 list-decimal gap-(--ui-space-8) ps-(--ui-space-20) [overflow-wrap:anywhere] md:gap-(--ui-space-12)">
+        {questions.map(({ question, options }, index) => (
+          <li key={index}>
+            <p className="font-medium text-(--ui-ink-1)">{question}</p>
+            {!!options?.length && (
+              <ul className="mt-(--ui-space-4) grid min-w-0 grid-cols-1 list-disc ps-(--ui-space-16) md:gap-(--ui-space-4)">
+                {options.map(({ label, detail, recommended }, optionIndex) => (
+                  <li key={optionIndex} className="min-w-0">
+                    {label}
+                    {recommended && (
+                      <span className="ms-(--ui-space-8) inline-flex items-center gap-(--ui-space-4) whitespace-nowrap align-middle font-medium text-(length:--ui-text-3)">
+                        <Check className="size-(--ui-space-12) shrink-0" aria-hidden />
+                        推荐
+                      </span>
+                    )}
+                    {detail && <p className="text-(length:--ui-text-3)">{detail}</p>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        ))}
+      </ol>
+      {answer ? (
+        <div role="status" className="grid min-w-0 gap-(--ui-space-4) rounded-(--ui-radius-control) bg-(--ui-surface-3) p-(--ui-space-12)">
+          <h4 className="flex items-center gap-(--ui-space-4) font-medium text-(--ui-ink-1)">
+            <CircleCheck className="size-(--ui-space-16) shrink-0" aria-hidden />
+            已提交的回答
+          </h4>
+          <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{answer}</p>
+          <p className="flex items-center gap-(--ui-space-4) text-(length:--ui-text-3)">
+            <Hourglass className="size-(--ui-space-16) shrink-0" aria-hidden />
+            重写已派发，等待新版方案
+          </p>
+        </div>
+      ) : children}
+    </section>
+  )
+}
 
 export function PlanCard({ m, task, version, onTaskClick }: {
   m: ResultCardMessage
@@ -16,6 +67,10 @@ export function PlanCard({ m, task, version, onTaskClick }: {
   onTaskClick?: (id: string) => void
 }) {
   const { t } = useTranslation()
+  const formId = useId()
+  const inputId = useId()
+  const [draft, setDraft] = useState('')
+  const rewrite = useFeedback()
   // The group task list carries the task state. Only the task detail carries the plan document.
   const detail = useTask(task.id)
   const latest = detail.data?.plan
@@ -24,9 +79,13 @@ export function PlanCard({ m, task, version, onTaskClick }: {
   const plan = current?.plan
   const state = detail.data?.state ?? task.state
   const created = !!current?.tasks?.length
-  const returned = !!current && (!!current.feedback?.trim() || state === 'ready' || state === 'designing')
+  const feedback = current?.feedback?.trim() ? current.feedback : undefined
+  const questions = plan?.questions ?? []
+  const answer = questions.length ? feedback : undefined
+  const returned = !!current && (!!feedback || state === 'ready' || state === 'designing')
   const pendingApproval = !historical && !created && !returned && state === 'awaiting_approval'
   const waiting = !!plan && pendingApproval && task.state === 'awaiting_approval'
+  const canAnswer = waiting && questions.length > 0
   const risks = plan?.risks?.map(({ risk }) => risk.trim()).filter(Boolean) ?? []
   const planCriteria = [...new Set(plan?.tasks?.flatMap(item => item.criteria ?? []).map(text => text.trim()).filter(Boolean))]
   const criteria = planCriteria.length || !current ? planCriteria
@@ -40,41 +99,59 @@ export function PlanCard({ m, task, version, onTaskClick }: {
       : detail.isError ? '方案详情暂时无法读取。' : '任务详情未提供此版本的方案。'
   const status = historical ? '历史方案'
     : created ? '已确认并创建任务'
-      : returned ? '已退回修改'
+      : returned ? (answer ? '待重写' : '已退回修改')
         : pendingApproval ? '待确认'
-          : t(`taskState.${state}`, { defaultValue: '任务未提供方案处理状态' })
+          : t(`taskState.${state}`, { defaultValue: '方案处理状态未知，任务未提供此状态' })
   const documentLabel = historical ? '查看最新方案'
     : current ? '查看完整方案文档' : '查看方案任务'
+  const returnAction = (
+    <Action size="compact" render={<Link {...taskRoute} hash="plan-feedback" />} nativeButton={false} role="link" className="justify-self-end">
+      退回修改
+    </Action>
+  )
+
+  function submitAnswer(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!canAnswer || !draft.trim() || rewrite.isPending) return
+    // The card collects one free-form response for the whole version.
+    // The feedback endpoint stores it and queues the rewrite in one transaction.
+    rewrite.mutate({ taskId: task.id, text: draft, plan: { planVersion: version, answers: [] } })
+  }
 
   return (
-    <ReportCard>
+    <ChatCard className="w-full scroll-my-(--ui-space-8) gap-(--ui-space-8) max-md:px-(--ui-space-16) max-md:py-(--ui-space-8) md:gap-(--ui-space-12)">
       <ChatCardText>
-        <ChatCardMeta className="min-w-0 justify-between">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+        <ChatCardMeta className="min-w-0 justify-between gap-x-(--ui-space-4) text-(--ui-ink-2)">
+          <div className="flex min-w-0 flex-wrap items-center gap-(--ui-space-4)">
             <SourceTaskRef id={task.id} task={task} onClick={onTaskClick} />
-            <Pill tone="neutral" className="tabular-nums">v{version}</Pill>
-            <Pill tone={created ? 'success' : pendingApproval ? 'warning' : 'neutral'} icon={created ? CircleCheck : pendingApproval ? Hourglass : FileText}>
+            <Pill tone="neutral" className="tabular-nums text-(--ui-ink-2)">v{version}</Pill>
+            <Pill
+              tone={created ? 'success' : pendingApproval ? 'warning' : 'neutral'}
+              icon={created ? CircleCheck : pendingApproval || answer ? Hourglass : FileText}
+              className={cn(!created && !pendingApproval && 'text-(--ui-ink-2)')}
+            >
               {status}
             </Pill>
           </div>
           <Link
             {...taskRoute}
             hash={latest ? 'technical-plan' : undefined}
-            className="ms-auto inline-flex min-h-(--ui-control-h-compact) max-w-full items-center gap-1 rounded-sm hover:text-(--ui-ink-1) hover:underline focus-visible:outline-2 focus-visible:outline-(--ui-focus) [@media(max-width:768px),(pointer:coarse)]:min-h-(--ui-control-h-touch)"
+            aria-label={documentLabel}
+            className="ms-auto inline-flex min-h-(--ui-control-h-compact) max-w-full items-center gap-(--ui-space-4) rounded-(--ui-radius-control) hover:text-(--ui-ink-1) hover:underline focus-visible:outline-(length:--ui-focus-width) focus-visible:outline-(--ui-focus) [@media(max-width:768px),(pointer:coarse)]:min-h-(--ui-control-h-touch)"
           >
-            {documentLabel} <ChevronRight className="size-3.5 shrink-0" aria-hidden />
+            {current ? '方案文档' : documentLabel} <ChevronRight className="size-(--ui-space-16) shrink-0" aria-hidden />
           </Link>
         </ChatCardMeta>
         <ChatCardTitle>{task.title?.trim() || '技术方案未提供标题'}</ChatCardTitle>
         <ChatCardBody>
-          <dl className="grid gap-(--ui-space-8)">
+          <dl className="grid gap-(--ui-space-4) md:gap-(--ui-space-8)">
             <div data-plan-point="change">
               <dt className="inline font-medium text-(--ui-ink-1)">核心改动：</dt>
               <dd className="inline"><InlineMarkdown text={summary || '本版方案未提供改动摘要。'} /></dd>
             </div>
             <div data-plan-point="risk" className={cn(risks.length > 0 && 'flex min-w-0 items-start gap-(--ui-space-4) text-(--ui-warning-ink)')}>
               <dt className={cn('font-medium', risks.length ? 'flex shrink-0 items-center gap-(--ui-space-4)' : 'inline text-(--ui-ink-1)')}>
-                {risks.length > 0 && <TriangleAlert className="size-4 shrink-0 text-(--ui-warning)" aria-hidden />}
+                {risks.length > 0 && <TriangleAlert className="size-(--ui-space-16) shrink-0 text-(--ui-warning)" aria-hidden />}
                 风险提示：
               </dt>
               <dd className={risks.length ? 'min-w-0' : 'inline'}>
@@ -92,19 +169,52 @@ export function PlanCard({ m, task, version, onTaskClick }: {
           </dl>
         </ChatCardBody>
       </ChatCardText>
+      {(canAnswer || answer) && (
+        <PlanQuestions questions={questions} answer={answer}>
+          {canAnswer && (
+            <form id={formId} onSubmit={submitAnswer} className="grid min-w-0 gap-(--ui-space-4) md:gap-(--ui-space-8)">
+              <Field
+                id={inputId}
+                label="回答待拍板问题"
+                error={rewrite.isError ? (
+                  <span className="flex items-center gap-(--ui-space-4)">
+                    <TriangleAlert className="size-(--ui-space-16) shrink-0" aria-hidden />
+                    回答提交失败，请再试一次
+                  </span>
+                ) : undefined}
+              >
+                <Control
+                  kind="textarea"
+                  className="box-border w-full min-h-(--ui-control-h-touch)"
+                  rows={2}
+                  value={draft}
+                  readOnly={rewrite.isPending}
+                  onChange={event => {
+                    setDraft(event.target.value)
+                    if (rewrite.isError) rewrite.reset()
+                  }}
+                />
+              </Field>
+              {returnAction}
+            </form>
+          )}
+        </PlanQuestions>
+      )}
       {waiting && (
-        <footer data-plan-actions="" className="flex min-w-0 flex-wrap items-center gap-(--ui-space-8)">
-          <Text kind="meta">{count ? `确认后自动创建 ${count} 个开发任务` : count === 0 ? '本版方案未列出可创建的开发任务。' : '方案未附任务清单，无法显示拆解数量。'}</Text>
+        <footer data-plan-actions="" className="flex min-w-0 flex-wrap items-center gap-(--ui-space-4) md:gap-(--ui-space-8)">
+          <Text kind="meta" className="text-(--ui-ink-2)">{count ? `确认后自动创建 ${count} 个开发任务` : count === 0 ? '本版方案未列出可创建的开发任务。' : '开发任务数量未知，方案未附任务清单。'}</Text>
           <div className="ms-auto flex max-w-full flex-wrap justify-end gap-(--ui-space-8)">
-            <Action variant="secondary" size="compact" render={<Link {...taskRoute} hash="plan-feedback" />} nativeButton={false} role="link">
-              退回修改
-            </Action>
+            {canAnswer ? (
+              <Action type="submit" form={formId} variant="secondary" size="compact" busy={rewrite.isPending} disabled={!draft.trim()}>
+                按这个重写
+              </Action>
+            ) : returnAction}
             <Action variant="primary" size="compact" render={<Link {...taskRoute} hash="plan-approve" />} nativeButton={false} role="link">
               确认方案并开任务
             </Action>
           </div>
         </footer>
       )}
-    </ReportCard>
+    </ChatCard>
   )
 }
