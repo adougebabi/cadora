@@ -62,7 +62,7 @@ func createTasksParams(extra map[string]any, required ...string) map[string]any 
 		"module":           map[string]any{"type": "string", "description": "子任务涉及的模块名，同一模块统一命名，不列文件"},
 		"platform":         map[string]any{"type": "string", "enum": []string{"pc", "mobile", "both", "none", "auto"}, "description": "改动端：PC、手机、两端、无界面或按 areas 推断。端标签自动生成，无需写进 labels。"},
 		"areas":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "预计改动的目录或文件"},
-		"deps":             map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "要先完成的任务：已有任务写编号（如 T-12）；同一次调用里还没编号的任务，写排在它前面那个任务的完整标题。不能依赖自己、父任务或祖先任务，不要编 T-new-1 这类编号"},
+		"deps":             map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "真正的前置任务：这个任务要用到它产出的数据、接口或组件，不先做完就没法开工才写；只是先后顺序、或改的是不同文件的不要写，让它们并行。已有任务写编号（如 T-12）；同一次调用里还没编号的任务，写排在它前面那个任务的完整标题。不能依赖自己、父任务或祖先任务，不要编 T-new-1 这类编号；没有前置填 []"},
 		"parent":           map[string]any{"type": "string", "description": "把这个任务挂到已有任务下做子任务时填父任务编号（如 T-5）；子任务不能再有子任务"},
 		"bot":              map[string]any{"type": "string", "description": "开发 bot 的 id；不填就派给第一个可用的开发 bot"},
 		"design":           map[string]any{"type": "boolean", "description": "有新页面、新交互或明显的界面改动时为 true：先让设计 bot 出原型，他确认后再开发。同一次调用里 design=true 的任务共用一个设计任务（一个设计 bot 一次设计完），不会每个任务各设计一次"},
@@ -89,8 +89,9 @@ func createTasksParams(extra map[string]any, required ...string) map[string]any 
 		taskRequired = append(taskRequired, "side")
 	}
 	props := map[string]any{
-		"title": map[string]any{"type": "string", "description": "多个任务的父任务名，用短语概括共同需求，重复派活沿用原名"},
-		"tasks": map[string]any{"type": "array", "items": obj(taskFields, taskRequired...)},
+		"title":         map[string]any{"type": "string", "description": "多个任务的父任务名，用短语概括共同需求，重复派活沿用原名"},
+		"tasks":         map[string]any{"type": "array", "items": obj(taskFields, taskRequired...)},
+		"serial_reason": map[string]any{"type": "string", "description": "这批任务有 3 级以上前后依赖（A→B→C）时必填：逐级说明后一个依赖前一个产出的什么（数据、接口、组件）。只是先后顺序、或改的是不同文件的，不要串，去掉 deps 让它们并行"},
 	}
 	for k, v := range extra {
 		props[k] = v
@@ -290,6 +291,7 @@ func (t *tools) run(name, args string) (string, string) {
 		var in struct {
 			Title        string
 			DirectReason string `json:"direct_reason"`
+			SerialReason string `json:"serial_reason"`
 			HotspotOK    string `json:"hotspot_ok"`
 			PrecheckOK   string `json:"precheck_ok"`
 			Tasks        []struct {
@@ -347,6 +349,15 @@ func (t *tools) run(name, args string) (string, string) {
 			return in.Tasks[i].Title, in.Tasks[i].Size, in.Tasks[i].NoSplitReason
 		}); err != nil {
 			return fail(err)
+		}
+		if !t.confirmed {
+			titles, deps := make([]string, len(in.Tasks)), make([][]string, len(in.Tasks))
+			for i, x := range in.Tasks {
+				titles[i], deps[i] = x.Title, x.Deps
+			}
+			if err := serialChainError(titles, deps, in.SerialReason); err != nil {
+				return fail(err)
+			}
 		}
 		type created struct {
 			Parent                   string `json:",omitempty"`
@@ -1126,7 +1137,7 @@ func needsSplit(n int, get func(int) (title, size, reason string)) error {
 	if len(large) == 0 {
 		return nil
 	}
-	return fmt.Errorf("%s 的工作量是 large，一次开发做不完，消耗也最大，没有建。把它拆成几个 medium 或 small 的任务，按层次分开（比如存储和接口、引擎、界面），用 deps 写清先后，放进同一次 create_tasks；他指定了 bot 就给每个子任务都填上。确实拆不开时，在这个任务上填 no_split_reason 说明原因", strings.Join(large, "、"))
+	return fmt.Errorf("%s 的工作量是 large，一次开发做不完，消耗也最大，没有建。把它拆成几个 medium 或 small 的任务，按层次分开（比如存储和接口、引擎、界面），只有后一个真要用前一个的产出时才写 deps，约定好接口的可以同时做，放进同一次 create_tasks；他指定了 bot 就给每个子任务都填上。确实拆不开时，在这个任务上填 no_split_reason 说明原因", strings.Join(large, "、"))
 }
 
 // DispatchQuestion: the question is about the queue or dispatch itself (nothing starts, slots, workers),
