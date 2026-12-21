@@ -150,12 +150,26 @@ func (f *flowTx) countConflict(report string, files []string, repair bool) (ok b
 		tried, report, fmt.Sprintf("合并冲突已自动处理 %d 次（上限 %d 次），等你决定", tried, MaxConflictRepairs), f.now, f.t.ID); err != nil {
 		return false, tried, err
 	}
+	if ok, err := f.triageEngineering("merge_conflict_cap", basis); err != nil || ok {
+		return false, tried, err // PM looks first (triage.go)
+	}
+	return false, tried, f.conflictCapCard(tried, files, report)
+}
+
+// conflictCapCard asks him what to do with a task whose conflicts were handed back MaxConflictRepairs times.
+func (f *flowTx) conflictCapCard(tried int, files []string, report string) error {
+	what := "冲突文件：未知"
+	if len(files) > 0 {
+		what = "冲突文件：" + strings.Join(files, "、")
+	}
+	basis := fmt.Sprintf("判定依据：任务的冲突处理计数 conflict_count=%d，上限 %d 次（交回 %s 处理 %d 次后仍没合进 %s）\n%s\n最近一次：%s",
+		tried, MaxConflictRepairs, firstNonEmpty(botName(f.tx, f.t.BotID), "开发 bot"), tried, f.target(), what, truncate(firstLineOf(report), 200))
 	text := fmt.Sprintf("%s 还没合进去，我看了冲突记录，交回处理了 %d 次仍有冲突，已到 %d 次上限，建议核对改动后再试一轮。", f.t.ID, tried, MaxConflictRepairs)
 	question := fmt.Sprintf("%s 的冲突已经处理了 %d 次，还要再试一轮吗？", f.t.ID, tried)
 	if len(files) > 0 {
 		question = fmt.Sprintf("%s 在 %s 的冲突已经处理了 %d 次，还要再试一轮吗？", f.t.ID, truncate(files[0], 48), tried)
 	}
-	return false, tried, f.escalate("merge_conflict_cap", text, basis, question, []model.Option{
+	return f.escalate("merge_conflict_cap", text, basis, question, []model.Option{
 		{ID: "retry", Label: "再自动处理一轮", Detail: fmt.Sprintf("从合并重新开始，冲突照常交回 %s，最多再试 %d 次", firstNonEmpty(botName(f.tx, f.t.BotID), "开发 bot"), MaxConflictRepairs), Recommended: true},
 		{ID: "cancel", Label: "取消任务", Detail: "先不做了，分支保留，可以手动解决后再合"},
 	})

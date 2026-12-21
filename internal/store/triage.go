@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -45,17 +46,44 @@ func repeatedFails(before, now []model.Criterion) []string {
 	return out
 }
 
+// DisputeMark starts the line in a dev bot's summary that disputes a criterion ("标准异议 C2：原因").
+const DisputeMark = "标准异议"
+
+var disputeLine = regexp.MustCompile(DisputeMark + `\s*(C\d+)\s*[:：]\s*(.+)`)
+
+// disputedFails lists the dev bot's disputes of criteria that failed now ("" when none).
+func disputedFails(summary string, now []model.Criterion) string {
+	failed := map[string]bool{}
+	for _, c := range now {
+		if c.Status == "fail" {
+			failed[c.ID] = true
+		}
+	}
+	var out []string
+	for _, m := range disputeLine.FindAllStringSubmatch(summary, -1) {
+		if failed[m[1]] {
+			out = append(out, m[1]+"："+strings.TrimSpace(m[2]))
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
 // triaged: PM already triaged the task at its current rework count.
 func (f *flowTx) triaged() bool { return hasFlag(f.t, triagedFlag(f.t.ReworkCount)) }
 
 // triage parks the task for PM's triage (see the top of the file). repeated names the criteria that failed
 // twice in a row ("" at the rework cap).
 func (f *flowTx) triage(report string, repeated []string) error {
-	count := f.t.ReworkCount + 1
-	why := fmt.Sprintf("打回 %d 次还没过", count)
+	why := fmt.Sprintf("打回 %d 次还没过", f.t.ReworkCount+1)
 	if len(repeated) > 0 {
 		why = strings.Join(repeated, "、") + " 连续两轮没过"
 	}
+	return f.triageWhy(report, why)
+}
+
+// triageWhy parks the task for PM's triage of its verification, saying why.
+func (f *flowTx) triageWhy(report, why string) error {
+	count := f.t.ReworkCount + 1
 	if _, err := f.tx.Exec("UPDATE tasks SET state='parked', rework_count=?, last_report=?, parked_reason=?, updated=? WHERE id=?",
 		count, report, why+"，PM 在判断是标准的问题还是做法的问题", f.now, f.t.ID); err != nil {
 		return err
@@ -75,8 +103,9 @@ func (s *Store) InTriage(taskID string) bool {
 
 // pendingTriageReports: tasks parked for PM's triage, reported once per rework count.
 func (s *Store) pendingTriageReports() ([]Report, error) {
-	rows, err := s.db.Query(`SELECT t.id, t.project_id, t.rework_count, t.reported, t.origin_conv, t.origin_msg FROM tasks t
-		WHERE t.state='parked' AND EXISTS(SELECT 1 FROM json_each(t.flags) f WHERE f.value=?) ORDER BY t.updated`, flagTriage)
+	rows, err := s.db.Query(`SELECT t.id, t.project_id, t.rework_count, t.reported, t.origin_conv, t.origin_msg,
+		COALESCE((SELECT substr(f.value, length(?)+1) FROM json_each(t.flags) f WHERE f.value LIKE ?||'%'), '') FROM tasks t
+		WHERE t.state='parked' AND EXISTS(SELECT 1 FROM json_each(t.flags) f WHERE f.value=?) ORDER BY t.updated`, flagTriageKind, flagTriageKind, flagTriage)
 	if err != nil {
 		return nil, err
 	}
@@ -85,11 +114,14 @@ func (s *Store) pendingTriageReports() ([]Report, error) {
 	for rows.Next() {
 		var r Report
 		var count int
-		var reported string
-		if err := rows.Scan(&r.TaskID, &r.ProjectID, &count, &reported, &r.Conversation, &r.MessageID); err != nil {
+		var reported, kind string
+		if err := rows.Scan(&r.TaskID, &r.ProjectID, &count, &reported, &r.Conversation, &r.MessageID, &kind); err != nil {
 			return nil, err
 		}
 		r.Key = fmt.Sprintf("triage:%d", count)
+		if kind != "" {
+			r.Key = "triage:" + kind
+		}
 		if r.Key == reported {
 			continue
 		}
@@ -99,6 +131,53 @@ func (s *Store) pendingTriageReports() ([]Report, error) {
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// ---------- engineering stops (2c) ----------
+//
+// A merge that keeps conflicting, a merge check that fails, a verification that cannot even start, a
+// knowledge, plan or design run that cannot be retried by itself: these are engineering problems, and
+// he could only press "retry" on them. PM gets them first (flag triage_kind:<kind>, report key
+// "triage:<kind>"): retry the step, hand it to another bot, or open an investigation. When PM does none
+// of it, he gets the card as before. Each kind is triaged once per task.
+
+const flagTriageKind = "triage_kind:"
+
+func triagedKindFlag(kind string) string { return "triaged_kind:" + kind }
+
+// triageKind is the engineering stop PM triages ("" for a verification triage or none).
+func triageKind(t *model.Task) string {
+	for _, f := range t.Flags {
+		if k, ok := strings.CutPrefix(f, flagTriageKind); ok {
+			return k
+		}
+	}
+	return ""
+}
+
+// engineeringWhat says what stopped, for the group line.
+func engineeringWhat(kind string) string {
+	return map[string]string{
+		"merge_conflict_cap": "的合并冲突处理到上限了",
+		"merge_check":        "的合并检查没过",
+		"merge_failed":       "的合并连续没成功",
+		"verify_failed":      "的验收没跑起来",
+		"knowledge_failed":   "的知识没写进仓库",
+		"plan_failed":        "的技术方案没写出来",
+		"design_failed":      "的设计停下来了",
+	}[kind]
+}
+
+// triageEngineering hands an engineering stop to PM first. It reports false when PM already had this kind
+// of stop for the task: the caller then asks him.
+func (f *flowTx) triageEngineering(kind, reason string) (bool, error) {
+	if hasFlag(f.t, triagedKindFlag(kind)) || f.s == nil {
+		return false, nil
+	}
+	if err := addFlags(f.tx, f.t.ID, flagTriage, flagTriageKind+kind, triagedKindFlag(kind)); err != nil {
+		return false, err
+	}
+	return true, f.say("pm", chatLine{Text: fmt.Sprintf("%s%s，我先看看能不能自己处理", f.t.ID, firstNonEmpty(engineeringWhat(kind), "停下来了")), Detail: reason})
 }
 
 // FinishTriage ends PM's triage of a task: when PM fixed the criteria or retried it, nothing more; when the
@@ -112,17 +191,34 @@ func (s *Store) FinishTriage(taskID string) error {
 		if !hasFlag(t, flagTriage) {
 			return nil
 		}
+		kind := triageKind(t)
 		if err := removeFlag(tx, taskID, flagTriage); err != nil {
 			return err
 		}
+		if kind != "" {
+			if err := removeFlag(tx, taskID, flagTriageKind+kind); err != nil {
+				return err
+			}
+		}
 		if t.State != "parked" {
-			return nil // PM fixed the criteria or sent it back with instructions
+			return nil // PM fixed the criteria, retried it or handed it on
 		}
 		p, err := projectTx(tx, t.ProjectID)
 		if err != nil {
 			return err
 		}
 		f := &flowTx{s: s, tx: tx, now: s.now(), t: t, p: p}
+		switch kind {
+		case "":
+		case "merge_conflict_cap":
+			var tried int
+			tx.QueryRow("SELECT conflict_count FROM tasks WHERE id=?", taskID).Scan(&tried)
+			return f.conflictCapCard(tried, f.conflictFiles(), t.LastReport)
+		case "merge_check":
+			return f.mergeCheckCard(t.ParkedReason)
+		default:
+			return f.parkCard(kind, t.ParkedReason)
+		}
 		if _, err := tx.Exec("UPDATE tasks SET parked_reason=? WHERE id=?", fmt.Sprintf("打回 %d 次，PM 也没找到改法，等你决定", t.ReworkCount), taskID); err != nil {
 			return err
 		}
