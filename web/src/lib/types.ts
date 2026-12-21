@@ -201,6 +201,8 @@ export interface Task {
   runLimit?: number
   execution?: { attempt: number; total: number; percent: number; trace: string }
   parkedReason?: string
+  /** Latest failure or rework report, omitted by the server when empty. */
+  lastReport?: string | null
   /** One-based task rank in the project scheduler, independent of board position. */
   queueRank?: number
   queueReason?: string

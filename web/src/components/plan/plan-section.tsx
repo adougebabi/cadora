@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useLocation } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { CircleCheck, CircleHelp, Hourglass, PencilLine } from 'lucide-react'
+import { CircleCheck, CircleHelp, Hourglass, PencilLine, TriangleAlert } from 'lucide-react'
 import { Action, ActionRow, Badge, Card, Control, Field, Inset, ListRow, SelectionCardGroup, Text } from '@/components/patterns'
+import { planRejection } from '@/lib/plan-rejection'
 import { useFeedback, useSavePlanAnswers, useTaskAction } from '@/lib/queries'
 import type { PlanVersion, Task, TechPlan } from '@/lib/types'
 
@@ -19,10 +21,11 @@ const levelTone = { high: 'danger', medium: 'warning', low: 'neutral' } as const
 
 export function PlanSection({ task }: { task: Task }) {
   const act = useTaskAction()
+  const { t } = useTranslation()
   const hash = useLocation({ select: location => location.hash })
   const v = task.plan
   useEffect(() => {
-    if (task.kind !== 'plan' || !v || !['technical-plan', 'plan-feedback', 'plan-approve'].includes(hash)) return
+    if (task.kind !== 'plan' || !['technical-plan', 'plan-feedback', 'plan-approve'].includes(hash)) return
     const target = document.getElementById(hash) ?? document.getElementById('technical-plan')
     target?.scrollIntoView({ block: 'center' })
     if (hash === 'plan-feedback') target?.focus({ preventScroll: true })
@@ -30,8 +33,24 @@ export function PlanSection({ task }: { task: Task }) {
   if (task.kind !== 'plan') return null
   const why = task.designReason && <p className="text-(length:--ui-text-tab) text-muted-foreground">为什么先出方案：{task.designReason}</p>
   const heading = <span role="heading" aria-level={2}>技术方案</span>
+  const rejection = planRejection(task)
+  const rejectionNotice = rejection && (
+    <div role="status" className="grid min-w-0 justify-items-start gap-(--ui-space-4)">
+      <Badge tone="warning" icon={<TriangleAlert />}>{rejection.status}</Badge>
+      <p className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{rejection.reason}</p>
+    </div>
+  )
   if (!v) {
-    return <Card as="section" width="wide" heading={heading}>{why}<p>方案 bot 还在写，写好后会在这里显示并发卡片给你确认。</p></Card>
+    const firstStatus = task.state === 'ready' ? '排队等方案 bot 写首版'
+      : task.state === 'designing' ? '方案 bot 正在写首版'
+        : task.state === 'parked' || task.state === 'paused' ? '首版方案已暂停'
+          : t(`taskState.${task.state}`, { defaultValue: '方案处理状态未知，任务未提供此状态' })
+    return (
+      <Card as="section" width="wide" heading={heading} id="technical-plan">
+        {why}
+        {rejectionNotice ?? <p role="status">{firstStatus}</p>}
+      </Card>
+    )
   }
   const p = v.plan
   const waiting = task.state === 'awaiting_approval'
@@ -42,7 +61,8 @@ export function PlanSection({ task }: { task: Task }) {
       <div className="space-y-1">
         {why}
         <p className="text-xs text-muted-foreground">{meta}</p>
-        {rewriting && (
+        {rejectionNotice}
+        {rewriting && !rejection && (
           <p id="plan-rewriting" role="status" className="flex min-w-0 flex-wrap items-center gap-2">
             <Badge tone="running" icon={<Hourglass />}>等待新版 v{v.version + 1}</Badge>
             <span className="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">
