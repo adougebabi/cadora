@@ -83,4 +83,8 @@ func TestPMTriagesRepeatedFailure(t *testing.T) {
 	if ds, _ := st.Decisions("open"); len(ds) != 0 {
 		t.Fatalf("he was asked: %+v", ds)
 	}
+	// PM's retry goes back to development with its note, not to another verification of the same code.
+	if next, _ := st.NextRun(sp); next == nil || next.Kind != "dev" || !strings.Contains(next.Brief, "表单底部") {
+		t.Fatalf("retry did not go to the dev bot with PM's note: %+v", next)
+	}
 }

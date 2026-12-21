@@ -163,7 +163,15 @@ printf '%s\n' '{"type":"thread.started","thread_id":"original-dev-session"}' '{"
 	defer func() {
 		processes.Pending(nodeDir).Reap(map[string]string{task.ID: "canceled"})
 	}()
-	waitFor("awaiting_merge", state("awaiting_merge"))
+	waitFor("awaiting_merge", func() bool {
+		// C1 fails twice in a row, which hands the task to PM's triage (store/triage.go): stand in for PM
+		// and send it back for the third attempt.
+		if st.InTriage(task.ID) {
+			st.TaskAction(task.ID, "retry")
+			st.FinishTriage(task.ID)
+		}
+		return state("awaiting_merge")()
+	})
 	pid := strings.TrimSpace(run(t, tmp, "cat", childFile))
 	data, err := os.ReadFile(filepath.Join(registry, "processes.json"))
 	if err != nil || !strings.Contains(string(data), `"pid": `+pid) {
