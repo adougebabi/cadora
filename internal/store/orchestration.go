@@ -161,29 +161,6 @@ func (s *Store) orchestrationCheck(tx *sql.Tx, now int64) error {
 	return nil
 }
 
-// askStandIn offers a not-started task whose bot is out of quota, and that no bot of its level can take
-// now, to a bot of a higher level; the person decides (it costs more). Asked once per task and bot.
-func (s *Store) askStandIn(tx *sql.Tx, now int64, projectID, taskID, kind, size, from string, hold quotaHold) error {
-	need := rankOf(size)
-	to, ok := pickStandInWith(tx, projectID, kind, from, func(lv []string) bool { return topLevel(lv) > need })
-	if !ok {
-		return nil
-	}
-	key := "standin:" + taskID + ":" + to.id
-	if decisionAsked(tx, projectID, key) {
-		return nil
-	}
-	fromName := firstNonEmpty(botName(tx, from), from)
-	d := &model.Decision{ProjectID: projectID, TaskID: taskID, Kind: decisionStandIn, CreatedAt: now, Recommendation: OrchOptWait,
-		Question: fmt.Sprintf("%s 是%s任务，还没开工。%s 的 %s 额度用完了（%s），能接%s任务的 bot 都没有额度。要不要交给平时接更大任务的 %s？它成本更高。",
-			taskID, levelName(size), fromName, hold.account, strings.TrimSpace(s.limitHint(hold.reason, hold.until, hold.reset)), levelName(size), to.name),
-		Options: []model.Option{
-			{ID: OrchOptStandIn, Label: "交给 " + to.name, Detail: "现在就开工，成本更高"},
-			{ID: OrchOptWait, Label: "等额度恢复", Detail: "保持原来的 bot", Recommended: true},
-		}}
-	return insertDecision(tx, d, key)
-}
-
 // applyOrchestration carries out the person's answer to an orchestration card.
 func (s *Store) applyOrchestration(d model.Decision, kind string) error {
 	switch kind {
