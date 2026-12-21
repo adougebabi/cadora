@@ -129,7 +129,7 @@ func (t *tools) defs() []provider.Tool {
 			"top":      map[string]any{"type": "boolean", "description": "为 true 时移到队列最前（等价于 position=1）"},
 		}, "id")),
 		fn("record_constraint", "原样记下他说的约束（不要……、必须……、以后都……）", obj(map[string]any{"text": map[string]any{"type": "string"}}, "text")),
-		fn("diagnose_dispatch", "队列不动、任务一直 ready、槽位说满了却没在跑、派工是不是停了——这类问题你自己直接查，不要发起调查（调查也要靠派工才能跑，派工停了就永远等不到）。立即执行、只读、不占槽位、不进队列。返回：是否停摆、原因、要他在哪台机器上执行什么命令、影响多少个排队运行、调度/worker/槽位/派工接口的依据", nil),
+		fn("diagnose_dispatch", "队列不动、任务一直 ready、槽位说满了却没在跑、派工是不是停了——这类问题你自己直接查，不要发起调查（调查也要靠派工才能跑，派工停了就永远等不到）。立即执行、只读、不占槽位、不进队列。返回：是否停摆、原因、要他在哪台机器上执行什么命令、影响多少个排队运行、调度/worker/槽位/派工接口的依据；unclaimed 列出能开工却一直没派出去的任务和空间跳过它的原因，waitHours24h 是近 24 小时排队的时间按原因分的小时数（「为什么只有一两个 bot 在干活」先看这个）", nil),
 		fn("heal_dispatch", "派工自愈：释放被空间早就没在跑的运行空占的槽位（运行重新排队），给在等开始却没有排着运行的任务补排。立即执行，不占槽位、不进队列、不改队列顺序；做了什么会由你在群里一句话说明。先 diagnose_dispatch 看过再用", nil),
 		fn("start_investigation", "他让你分析、排查、看看什么情况（界面怪怪的、经常超时、某个报错是怎么回事）时，发起一次调查：由开发 bot 的引擎在空间上只读地去看现场（日志、页面、代码），交回结论、证据和建议，结论会直接发给他。你不要自己猜原因，也不要直接建修复任务。队列、派工、槽位、worker 的问题不要用它，用 diagnose_dispatch", obj(map[string]any{
 			"question":  map[string]any{"type": "string", "description": "他的原话，原样写，不要改写或总结"},
