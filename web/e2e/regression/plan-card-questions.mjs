@@ -14,7 +14,7 @@ try {
       await page.goto(`${base}/#/p/cadora/group`)
       const card = page.locator('[data-message-id="cad-plan-ready"] article')
       const section = card.getByRole('region', { name: '待拍板问题', exact: true })
-      await expect(section).toBeVisible()
+      await expect(section).toBeVisible({ timeout: 15_000 })
       await expect(card).toBeInViewport({ ratio: 0.99 })
       const questions = section.locator('ol > li')
       await expect(questions).toHaveCount(2)
@@ -43,7 +43,15 @@ try {
       await expect(noQuestions.getByRole('button', { name: '按这个重写' })).toHaveCount(0)
 
       const input = section.getByRole('textbox', { name: '回答待拍板问题' })
-      const rewrite = section.getByRole('button', { name: '按这个重写' })
+      const footer = card.locator('[data-plan-actions]')
+      const returnLink = section.getByRole('link', { name: '退回修改', exact: true })
+      const rewrite = footer.getByRole('button', { name: '按这个重写' })
+      const approve = footer.getByRole('link', { name: '确认方案并开任务' })
+      await expect(returnLink).toBeVisible()
+      await expect(returnLink).toHaveAttribute('href', /#plan-feedback$/)
+      await expect(footer.getByRole('link', { name: '退回修改' })).toHaveCount(0)
+      await expect(section.getByRole('button', { name: '按这个重写' })).toHaveCount(0)
+      await expect(noQuestions.locator('[data-plan-actions]').getByRole('link', { name: '退回修改' })).toBeVisible()
       await expect(rewrite).toBeDisabled()
       if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `plan-card-${width}.png`) })
 
@@ -56,6 +64,12 @@ try {
       await expect(input).toHaveValue(answer)
       await expect(rewrite).toBeEnabled()
       const bounds = await rewrite.boundingBox()
+      const inputBounds = await input.boundingBox()
+      const returnBounds = await returnLink.boundingBox()
+      const approveBounds = await approve.boundingBox()
+      assert.ok(inputBounds.y + inputBounds.height <= returnBounds.y, `${width}px: 退回修改应位于回答框下方`)
+      assert.ok(Math.abs(bounds.y - approveBounds.y) < 1 && bounds.x + bounds.width <= approveBounds.x,
+        `${width}px: 按这个重写应在确认方案并开任务左侧`)
       assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width, `${width}px: 重写按钮应完整留在视口内`)
       assert.ok(bounds.height >= (width === 375 ? 44 : 32), `${width}px: 重写按钮命中区域不足`)
       assert.ok(await section.locator('ul > li').evaluateAll(options => options.every(option => {

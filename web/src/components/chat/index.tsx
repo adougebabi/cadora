@@ -712,7 +712,7 @@ function MessageRow({
           <DispatchCard group={group} items={m.kind === 'dispatch' ? [m] : m.items} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} />
         )}
         {m.kind === 'result' && (planVersion && task ? (
-          <PlanCard m={m} task={task} version={planVersion} onTaskClick={onTaskClick} />
+          <PlanCard key={`${task.id}:${planVersion}`} m={m} task={task} version={planVersion} onTaskClick={onTaskClick} />
         ) : group && m.phase === 'progress' && task?.state === 'designing' && (m.designVersion != null || bot?.role === 'design') ? (
           <DesignProgress at={m.at}>
             <TaskRef id={task.id} title={task.title} onClick={onTaskClick} /> {task.title}
