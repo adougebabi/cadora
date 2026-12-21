@@ -89,7 +89,7 @@ func (s *Store) RuleCheckup(projectID string, since, until int64) (out []RuleHea
 	}
 	crowded := crowdedDomains(k.Base)
 	for _, d := range k.Base.Docs {
-		if d.Kind != knowledge.KindCorrection || !d.Effective() || quiet[d.Path] {
+		if d.Kind != knowledge.KindCorrection || !d.Effective() || quiet[d.Path] || d.Pack != "" {
 			continue
 		}
 		h := RuleHealth{Path: d.Path, Title: d.Title, Roles: d.Roles, Paths: d.Paths, EnforcedBy: d.EnforcedBy, Domain: d.Domain, Origin: d.Origin,
@@ -156,11 +156,11 @@ func crowdedDomains(b *knowledge.Base) map[string]string {
 	out := map[string]string{}
 	seen := map[string]bool{}
 	for _, d := range b.Docs {
-		if !d.IsRule() || !d.Effective() || d.Domain == "" || seen[d.Domain] {
+		if !d.IsRule() || !d.Effective() || d.Domain == "" || d.Pack != "" || seen[d.Domain] {
 			continue
 		}
 		seen[d.Domain] = true
-		in := b.RulesIn(d.Domain)
+		in := slices.DeleteFunc(b.RulesIn(d.Domain), func(r knowledge.Doc) bool { return r.Pack != "" })
 		if len(in) <= ruleDomainMax {
 			continue
 		}

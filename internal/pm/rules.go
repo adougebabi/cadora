@@ -43,6 +43,14 @@ func ruleFile(path, content string, in ruleInput, base *knowledge.Base) (string,
 				prev = &base.Docs[i]
 			}
 		}
+		// Writing a rule with a stack pack rule's name overrides it for this project: start from the pack's.
+		for i, d := range base.Docs {
+			if prev == nil && d.Pack != "" && knowledge.RulesDir+"/"+d.RuleName()+".md" == full {
+				p := base.Docs[i]
+				p.Paths = nil // the pack's scope came from detection; the project states its own
+				prev = &p
+			}
+		}
 	}
 	m := knowledge.Meta{}
 	if prev != nil {

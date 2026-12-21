@@ -42,9 +42,9 @@ var fixedSize = regexp.MustCompile(`(=|＝|等于|为|是|固定(为)?)\s*\d+(\.
 // sizeBound is wording that makes a pixel value a bound rather than an exact value.
 var sizeBound = regexp.MustCompile(`≥|≤|>=|<=|>|<|不小于|不大于|不少于|不超过|至少|最多|最少|以内|以上|以下|min|max`)
 
-// IsRule reports whether d is a rule (a correction under rules/).
+// IsRule reports whether d is a rule (a correction under rules/, or one from a stack pack).
 func (d Doc) IsRule() bool {
-	return d.Kind == KindCorrection && strings.HasPrefix(d.Path, RulesDir+"/")
+	return d.Kind == KindCorrection && (d.Pack != "" || strings.HasPrefix(d.Path, RulesDir+"/"))
 }
 
 // Shaped reports whether a rule has the domain and assertion of the current shape.

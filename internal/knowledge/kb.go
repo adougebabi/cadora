@@ -118,6 +118,8 @@ type Doc struct {
 	Path string `json:"path"` // slash path relative to the project root
 	Hash string `json:"hash"` // sha256 of the raw file bytes
 	Body string `json:"body"` // markdown without front matter
+	// Pack is the stack pack the rule comes from (packs.go); "" for the project's own files.
+	Pack string `json:"pack,omitempty"`
 }
 
 // Issue describes a file that could not be used, or a broken relation.

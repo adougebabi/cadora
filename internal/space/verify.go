@@ -747,7 +747,7 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 	}
 	// The checks of the rules this change touches run as recipe checks (rulechecks.go), so a failure that
 	// is already on the target branch is marked as such rather than blamed on the task.
-	if rc := ruleChecks(ctx, work, spec.Repo.Target, recipe.Checks); len(rc) > 0 {
+	if rc := ruleChecks(ctx, work, spec.Repo.Target, recipe.Checks, spec.Packs, filepath.Join(n.Dir, "space", "packs")); len(rc) > 0 {
 		ids := make([]string, len(rc))
 		for i, c := range rc {
 			ids[i] = c.ID
