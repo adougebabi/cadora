@@ -1,6 +1,6 @@
 import { Chip } from '@/components/ui/chip'
 import { PageTopBar, PageTopBarAction } from '@/components/layout/page-top-bar'
-import { Action, Badge, ListRow, Text } from '@/components/patterns'
+import { Action, ActionRow, Badge, ListRow, Text } from '@/components/patterns'
 import { Markdown } from '@/components/chat/markdown'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { useQuotaResetAction } from '@/lib/use-quota-reset-action'
@@ -10,7 +10,7 @@ import { toast } from 'sonner'
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Bell, Check, CheckCheck, ChevronDown, ChevronRight, CircleAlert, ClipboardCheck, GitMerge } from 'lucide-react'
 import { EmptyState, ListSkeleton, QueryView, TimeAgo } from '@/components/common'
-import { useDecide, useInbox, useMarkInboxRead, useMessages, useProjects, useResolveInbox, useReviewProposal, useTaskAction } from '@/lib/queries'
+import { decisionStepSkipError, useDecide, useInbox, useMarkInboxRead, useMessages, useProjects, useResolveInbox, useReviewProposal, useTaskAction } from '@/lib/queries'
 import { replaceUtcWithBeijing } from '@/lib/wait-reason'
 import type { InboxItem, InboxKind, Message } from '@/lib/types'
 import { inboxHistoryStorageKey } from '@/mock/config'
@@ -312,7 +312,7 @@ export default function InboxPage() {
                   <ul>
                     {group.items.map(item => (
                       <li key={item.id}>
-                        <InboxCard item={item} unread={!isRead(item)} desktop={desktop} />
+                        <InboxCard item={item} unread={!isRead(item)} desktop={desktop} alignActionsToEnd={desktopHeader} />
                       </li>
                     ))}
                   </ul>
@@ -329,7 +329,7 @@ export default function InboxPage() {
                     <ul>
                       {notices.map(item => (
                         <li key={item.id}>
-                          <InboxCard item={item} unread={!isRead(item)} desktop={desktop} />
+                          <InboxCard item={item} unread={!isRead(item)} desktop={desktop} alignActionsToEnd={desktopHeader} />
                         </li>
                       ))}
                     </ul>
@@ -427,7 +427,7 @@ function MobileCardHeading({ title, project, summary, status, at, unread, icon }
   )
 }
 
-function InboxCard({ item, unread, desktop }: { item: InboxItem; unread: boolean; desktop: boolean }) {
+function InboxCard({ item, unread, desktop, alignActionsToEnd }: { item: InboxItem; unread: boolean; desktop: boolean; alignActionsToEnd: boolean }) {
   const { t } = useTranslation()
   const projects = useProjects()
   const navigate = useNavigate()
@@ -465,6 +465,8 @@ function InboxCard({ item, unread, desktop }: { item: InboxItem; unread: boolean
   const options = item.actions ?? []
   const operations = options.filter(action => action.id !== 'view')
   const primary = operations.find(action => action.primary) ?? operations[0]
+  const investigationProposal = item.decisionKind === 'investigate_proposal'
+  const secondary = operations.filter(action => item.quotaTarget || action !== primary)
   const primaryLabel = primary?.id === 'merge' ? '确认并合并' : primary?.id === 'approve' ? '确认通过'
     : primary?.id === 'retry' && status === '重试上限' ? '再给 2 次机会' : primary?.label
   const requiresTask = item.kind === 'merge' || item.kind === 'prototype' || primary?.id === 'retry'
@@ -519,17 +521,18 @@ function InboxCard({ item, unread, desktop }: { item: InboxItem; unread: boolean
         toast.success(t('toast.approved', { task: item.taskId }))
       } else if (item.kind === 'decision') {
         const optionLabel = label(actionId)
-        await decide.mutateAsync({ decisionId: item.id.replace(/^decision:/, ''), optionId: actionId, label: optionLabel })
-        recordHandled(displayItem, `已选择：${optionLabel ?? actionId}`)
-        if (actionId !== 'skip') toast.success(t('toast.done'))
+        const result = await decide.mutateAsync({ decisionId: item.id.replace(/^decision:/, ''), optionId: actionId, label: optionLabel })
+        const outcome = `已选择：${optionLabel ?? actionId}`
+        recordHandled(displayItem, outcome)
+        if (!result?.stepSkip) toast.success(investigationProposal ? outcome : t('toast.done'))
       } else {
         await resolve.mutateAsync(item.id)
         // Quota reminders move to 等待中 instead of going away.
         if (item.kind !== 'quota') recordHandled(displayItem, '已忽略')
         toast(item.kind === 'quota' ? '已移到等待中' : t('toast.done'))
       }
-    } catch {
-      if (item.kind !== 'decision' || actionId !== 'skip') toast.error('处理未成功，请重试')
+    } catch (error) {
+      if (item.kind !== 'decision' || !decisionStepSkipError(error)) toast.error('处理未成功，请重试')
     }
   }
 
@@ -553,7 +556,18 @@ function InboxCard({ item, unread, desktop }: { item: InboxItem; unread: boolean
       )}
       <div className="inbox-card-end">
         {desktop && summary && <p className="inbox-card-summary" title={summary}>{summary}</p>}
-        {(canView || showPrimary || item.quotaTarget) && (
+        {investigationProposal && primary ? (
+          <ActionRow className="inbox-card-actions w-auto" data-size="compact" align={alignActionsToEnd ? 'end' : 'start'}
+            primary={{ children: primary.label, size: 'compact', busy: busy && decide.variables?.optionId === primary.id, disabled: busy, onClick: () => run(primary.id) }}
+            others={[
+              ...(canView ? [{ id: 'view', children: viewLabel, size: 'compact' as const, onClick: () => run('view') }] : []),
+              ...secondary.map(action => ({
+                id: action.id, children: action.label, size: 'compact' as const, disabled: busy,
+                busy: busy && decide.variables?.optionId === action.id, onClick: () => run(action.id),
+              })),
+            ]}
+          />
+        ) : (canView || showPrimary || item.quotaTarget) && (
           <div className="inbox-card-actions">
             {canView && (
               <Action size="compact" onClick={() => run('view')} aria-expanded={inlineView ? detailsOpen : undefined} aria-controls={inlineView && detailsOpen ? detailsId : undefined}>
@@ -593,9 +607,9 @@ function InboxCard({ item, unread, desktop }: { item: InboxItem; unread: boolean
               {task.id} {task.title}
             </Link>
           ))}
-          {operations.some(action => item.quotaTarget || action !== primary) && (
+          {!investigationProposal && secondary.length > 0 && (
             <div className="inbox-card-actions">
-              {operations.filter(action => item.quotaTarget || action !== primary).map(action => (
+              {secondary.map(action => (
                 <Action key={action.id} size="compact" variant={action.id === 'cancel' || action.id === 'disable' ? 'destructive' : 'secondary'}
                   disabled={busy || reset.busy} onClick={() => run(action.id)}>{action.label}</Action>
               ))}

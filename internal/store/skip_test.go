@@ -88,15 +88,19 @@ func TestSkipParkedVerification(t *testing.T) {
 }
 
 func TestSkipCardRollback(t *testing.T) {
-	s, id := parkedVerification(t)
-	s.testExec(t, "UPDATE tasks SET state='paused' WHERE id='T-1'")
-	if _, err := s.Decide(id, "skip"); err == nil || !strings.Contains(err.Error(), "恢复运行") {
-		t.Fatalf("rejection: %v", err)
-	}
-	ds, _ := s.Decisions("open")
-	task, _ := s.Task("T-1")
-	if len(ds) != 1 || len(task.StepSkips) != 0 {
-		t.Fatalf("answer not rolled back: %+v %+v", ds, task)
+	for state, reason := range map[string]string{"paused": "恢复运行", "done": "任务已结束"} {
+		t.Run(state, func(t *testing.T) {
+			s, id := parkedVerification(t)
+			s.testExec(t, "UPDATE tasks SET state=? WHERE id='T-1'", state)
+			if _, err := s.Decide(id, "skip"); err == nil || !strings.Contains(err.Error(), reason) {
+				t.Fatalf("rejection: %v", err)
+			}
+			ds, _ := s.Decisions("open")
+			task, _ := s.Task("T-1")
+			if len(ds) != 1 || len(task.StepSkips) != 0 {
+				t.Fatalf("answer not rolled back: %+v %+v", ds, task)
+			}
+		})
 	}
 }
 

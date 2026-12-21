@@ -580,6 +580,7 @@ export interface InboxItem {
   quotaTarget?: QuotaTarget
   id: string
   kind: InboxKind
+  decisionKind?: string
   projectId?: string
   taskId?: string
   prototypeId?: string

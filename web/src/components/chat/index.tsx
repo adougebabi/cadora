@@ -19,7 +19,7 @@ import { CardLabels } from '@/components/task/labels'
 import { DesignChatCard, DesignProgress } from '@/components/design/chat-card'
 import { TraceButton } from '@/components/task/trace'
 import { ScreenshotThumb } from '@/components/task/screens'
-import { skipError, useAllBots, useDecide, useMe, useProjects, useRetrySend, useSend, useTask, useTaskAction } from '@/lib/queries'
+import { decisionStepSkipError, useAllBots, useDecide, useMe, useProjects, useRetrySend, useSend, useTask, useTaskAction } from '@/lib/queries'
 import { api } from '@/lib/backend'
 import { CommitCard, DevelopmentCard } from './replies'
 import { AcceptanceProgress, StructuredAcceptanceCard } from './acceptance-card'
@@ -1226,6 +1226,7 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
   const { t } = useTranslation()
   const decide = useDecide(m.conversationId.split(':')[1], m.taskId)
   const attempted = decide.variables?.optionId
+  const stepSkipError = decisionStepSkipError(decide.error)
   const chosen = m.chosen || (decide.isSuccess ? attempted : undefined)
   const choose = (optionId: string) => {
     if (!chosen && !decide.isPending) decide.mutate({ decisionId: m.decisionId, optionId, label: m.options.find(o => o.id === optionId)?.label })
@@ -1363,11 +1364,11 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
           <div role="alert" className="flex flex-wrap items-center gap-2 px-2 text-[13px] text-destructive">
             <AlertCircle className="size-4 shrink-0" aria-hidden />
             <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-              {attempted === 'skip' ? skipError(decide.error) : t('chat.decisionFailed', { option: m.options.find(o => o.id === attempted)?.label })}
+              {stepSkipError ?? t('chat.decisionFailed', { option: m.options.find(o => o.id === attempted)?.label })}
             </span>
             <Action variant="ghost" onClick={() => choose(attempted)}>
               <RotateCw data-icon="inline-start" aria-hidden />
-              {attempted === 'skip' ? '重新跳过' : t('chat.retrySendFull')}
+              {stepSkipError ? '重新跳过' : t('chat.retrySendFull')}
             </Action>
           </div>
         )}

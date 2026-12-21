@@ -673,6 +673,10 @@ export function skipError(error: Error) {
   return '未收到操作结果，请检查网络并刷新任务详情后再试'
 }
 
+export function decisionStepSkipError(error: unknown) {
+  return error instanceof ApiError && error.code === 'SKIP' ? error.message : undefined
+}
+
 export function useTaskAction(projectId?: string) {
   const qc = useQueryClient()
   const project = useContext(OverviewContext)?.projectId
@@ -712,11 +716,12 @@ export function useDecide(projectId?: string, taskId?: string) {
       withActionEcho(qc, {
         projectId, decisionId, taskId: taskId ?? '', line: taskId && label && optionId !== 'skip' ? `就「${label}」吧` : undefined,
       }, () => api.decide(decisionId, optionId)),
-    onSuccess: (result, { optionId }) => {
-      if (optionId === 'skip') showSkip(result?.stepSkip)
+    onSuccess: result => {
+      if (result?.stepSkip) showSkip(result.stepSkip)
     },
-    onError: (error, { optionId }) => {
-      if (optionId === 'skip') toast.error(skipError(error))
+    onError: error => {
+      const message = decisionStepSkipError(error)
+      if (message) toast.error(message)
     },
     onSettled: useInvalidateAll(),
   })
