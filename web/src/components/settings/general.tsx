@@ -79,7 +79,7 @@ export function GeneralSettings() {
 
   return (
     <div className="space-y-(--ui-space-16)">
-      <Card as="section" width="wide">
+      <Card as="section" width="full">
         <h2 className="border-b pb-(--ui-space-12) font-semibold text-foreground">外观主题</h2>
         <div className="flex flex-wrap items-center justify-between gap-(--ui-space-12)">
           <div>
@@ -99,7 +99,7 @@ export function GeneralSettings() {
         </div>
       </Card>
 
-      <Card as="section" width="wide">
+      <Card as="section" width="full">
         <h2 className="border-b pb-(--ui-space-12) font-semibold text-foreground">头像动效效果</h2>
         <SwitchField
           id="reduce-avatar-motion"
@@ -123,7 +123,7 @@ export function GeneralSettings() {
         </details>
       </Card>
 
-      <Card as="section" width="wide">
+      <Card as="section" width="full">
         <h2 className="border-b pb-(--ui-space-12) font-semibold text-foreground">多语言与地区</h2>
         <div className="flex flex-wrap items-center justify-between gap-(--ui-space-12)">
           <label htmlFor="settings-language" className="font-medium text-foreground">界面语言</label>

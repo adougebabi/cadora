@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
-import { ActionRow, Control, Field, Segmented } from '@/components/patterns'
+import { ActionRow, Control, Field } from '@/components/patterns'
+import { Chip } from '@/components/ui/chip'
 import { useAddBot, useTeam, useEngines, useSpaces } from '@/lib/queries'
 import { Select, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
 import { unavailable } from '@/lib/types'
@@ -103,11 +104,12 @@ export function AddBotSheet({ projectId, open, onOpenChange }: { projectId: stri
           </div>
           <div className="grid gap-1 [&_button]:flex-1">
             <p className="text-[13px] text-muted-foreground">{t('addBot.role')}</p>
-            <Segmented<Role>
+            <Chip<Role>
               label={t('addBot.role')}
               value={role}
               onChange={setRole}
-              options={(['dev', 'design', 'plan', 'verify', 'pm'] as const).map((r) => ({ value: r, label: t(`role.${r}`) }))}
+              flow="wrap"
+              items={(['dev', 'design', 'plan', 'verify', 'pm'] as const).map((r) => ({ value: r, label: t(`role.${r}`) }))}
             />
           </div>
           <Field id="bot-name" label={t('addBot.name')}>

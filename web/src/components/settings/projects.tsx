@@ -38,7 +38,7 @@ export function ProjectsSettings() {
                         || team.some(bot => bot.enabled && bot.status === 'working')
                       return (
                         <li key={project.id}>
-                          <Card width="wide" className="flex-row! flex-wrap items-center justify-between gap-(--ui-space-8)!">
+                          <Card width="full" direction="row" density="compact">
                             <div className="min-w-0 flex-1 basis-52">
                               <div className="flex flex-wrap items-center gap-(--ui-space-8)">
                                 <FolderGit2 className="size-4 shrink-0 text-muted-foreground" aria-hidden />

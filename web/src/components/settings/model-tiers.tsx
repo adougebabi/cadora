@@ -90,7 +90,7 @@ export function ModelTiersSettings() {
         <h2 id="model-defaults" className="font-semibold">全局默认模型档位</h2>
         <p className="mt-1 text-xs text-muted-foreground">Bot 选择「默认」时，按所属引擎和任务难度使用该档位。项目内可单独覆盖。</p>
       </div>
-      <Card as="div" width="wide" className="@container">
+      <Card as="div" width="full" className="@container">
         <Chip label="模型系列" value={family} onChange={setFamily} items={families} className="self-start" />
         <form onSubmit={event => {
           event.preventDefault()
@@ -159,7 +159,7 @@ function AssistEngine() {
       <summary className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg text-sm font-medium text-muted-foreground">
         <ChevronRight aria-hidden className="size-4 in-open:rotate-90" /> 辅助任务引擎
       </summary>
-      <Card width="wide">
+      <Card width="full">
         <p className="text-sm text-muted-foreground">
           {t('settings.modelHint')}
           <Link to="/settings" search={{ section: 'engines' }} className="ml-1 font-medium text-primary-ink">{t('settings.manageApiEngines')}</Link>

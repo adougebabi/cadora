@@ -4,7 +4,8 @@ import { useTranslation } from 'react-i18next'
 import { ExternalLink } from 'lucide-react'
 import { toast } from 'sonner'
 import { QueryView } from '@/components/common'
-import { Action, ActionRow, Badge, EmptyState, Inset, Segmented } from '@/components/patterns'
+import { Action, ActionRow, Badge, EmptyState, Inset } from '@/components/patterns'
+import { Chip } from '@/components/ui/chip'
 import { CodeDesignCard, FeedbackSheet, isCodeDesign } from '@/components/design/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api } from '@/lib/backend'
@@ -57,23 +58,20 @@ export function TaskPrototype({ task, currentId }: { task: Task; currentId: stri
   return (
     <DetailCard title="原型预览" width="wide">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Segmented as="radio" label={t('proto.width')} value={width} onChange={setWidth} options={previewWidths} />
+        <Chip label={t('proto.width')} value={width} onChange={setWidth} items={previewWidths} />
         <Action nativeButton={false} render={<a href={`#/proto/${id}?task=${task.id}`} target="_blank" rel="noopener noreferrer" />}>
           在新窗口打开 <ExternalLink aria-hidden />
         </Action>
       </div>
       {current.data && (
-        <Segmented
-          as="tabs"
+        <Chip
           label="原型版本"
           value={selectedVersion}
           onChange={setVersion}
           className="self-start"
-          options={versions.map(v => ({
+          items={versions.map(v => ({
             value: String(v),
             label: t('proto.version', { v }),
-            id: `${versionPanelId}-${v}`,
-            'aria-controls': v === Number(selectedVersion) ? versionPanelId : undefined,
           }))}
         />
       )}
@@ -113,17 +111,14 @@ function Revision({ info, width, task, current }: { info: PrototypeInfo; width: 
   return (
     <>
       {live && (
-        <Segmented
-          as="tabs"
+        <Chip
           label={t('design.previewPage')}
           value={path}
           onChange={setPage}
           className="justify-self-start"
-          options={pages.map((p, i) => ({
+          items={pages.map((p) => ({
             value: p.path,
             label: p.name || p.path,
-            id: `${pagePanelId}-${i}`,
-            'aria-controls': p.path === path ? pagePanelId : undefined,
           }))}
         />
       )}

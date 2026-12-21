@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronDown, Minus, Plus, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
-import { Action, Card, Chip, Control, Field, Segmented, SwitchField } from '@/components/patterns'
+import { Action, Card, Chip, Control, Field, SwitchField } from '@/components/patterns'
 import { Chip as ChipGroup } from '@/components/ui/chip'
 import { useDocsCheck, useSaveSettings, useSpaces, useSpend } from '@/lib/queries'
 import type { DesignMode, Project, ProjectSettings, Space } from '@/lib/types'
@@ -40,9 +40,9 @@ export function WorkflowSettings({ project }: { project: Project }) {
             />
           </PolicyRow>
           <PolicyRow label={t('settings.mergeMode')}>
-            <Segmented label={t('settings.mergeMode')} value={s.mergeMode}
+            <ChipGroup label={t('settings.mergeMode')} value={s.mergeMode}
               onChange={value => set({ mergeMode: value })}
-              options={[{ value: 'pr', label: t('settings.mergePr') }, { value: 'direct', label: t('settings.mergeDirect') }]} />
+              items={[{ value: 'pr', label: t('settings.mergePr') }, { value: 'direct', label: t('settings.mergeDirect') }]} />
           </PolicyRow>
           <SwitchField id="auto-dispatch" label="自动派工" hint="暂不可单独设置"
             checked={false} disabled onCheckedChange={() => {}} />
@@ -75,9 +75,9 @@ export function WorkflowSettings({ project }: { project: Project }) {
           </PolicyRow>
           <DesignModeField projectId={project.id} value={s.designMode} onChange={designMode => set({ designMode })} />
           <PolicyRow label={t('settings.approvalTimeout')}>
-            <Segmented label={t('settings.approvalTimeout')} value={s.approvalTimeout}
+            <ChipGroup label={t('settings.approvalTimeout')} value={s.approvalTimeout}
               onChange={value => set({ approvalTimeout: value })}
-              options={[
+              items={[
                 { value: 'wait', label: t('settings.timeoutWait') },
                 { value: 'recommended', label: t('settings.timeoutRecommended') },
                 { value: 'cancel', label: t('settings.timeoutCancel') },
@@ -181,15 +181,15 @@ function DesignModeField({ projectId, value, onChange }: { projectId: string; va
   return (
     <div className="space-y-2">
       <p>{t('settings.designMode')}</p>
-      <Segmented<DesignMode>
+      <ChipGroup<DesignMode>
         label={t('settings.designMode')}
         value={value}
         onChange={onChange}
-        className="w-full [&>button]:flex-1 [&>button]:basis-32"
-        options={DESIGN_MODES.map(({ value, labelKey, hintKey }) => ({
+        flow="wrap"
+        items={DESIGN_MODES.map(({ value, labelKey, hintKey }) => ({
           value,
           label: (
-            <span className="block">
+            <span className="block text-left">
               <span className="block">{t(labelKey)}</span>
               <span className="block font-normal text-xs text-muted-foreground">{t(hintKey)}</span>
             </span>

@@ -2,7 +2,8 @@ import { useId, useState, type ReactNode } from 'react'
 import { Check, RotateCcw, Shuffle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
-import { ActionRow, Segmented } from '@/components/patterns'
+import { ActionRow } from '@/components/patterns'
+import { Chip } from '@/components/ui/chip'
 import type { Bot } from '@/lib/types'
 import { Pill } from '@/components/common'
 import { useUpdateBot } from '@/lib/queries'
@@ -146,16 +147,13 @@ export function AvatarDialog({ bot, close }: { bot: Bot; close: () => void }) {
             </section>
 
             <div className="min-w-0">
-              <Segmented<EditorTab>
-                as="tabs"
+              <Chip<EditorTab>
                 label="头像部件"
                 value={tab}
                 onChange={value => { setTab(value); setHidden([]) }}
-                options={editorTabs.map(([value, label]) => ({
+                items={editorTabs.map(([value, label]) => ({
                   value,
                   label,
-                  id: `${tabsId}-tab-${value}`,
-                  'aria-controls': `${tabsId}-panel-${value}`,
                 }))}
               />
               <AvatarPanel tabsId={tabsId} selected={tab} value="face" className="space-y-4 pt-2">
