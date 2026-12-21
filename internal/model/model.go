@@ -806,7 +806,10 @@ type TechPlan struct {
 	Areas        []string          `json:"areas,omitempty"`
 	Risks        []PlanRisk        `json:"risks,omitempty"`
 	Tasks        []PlanTask        `json:"tasks"`
-	Questions    []PlanQuestion    `json:"questions,omitempty"`
+	Questions    []PlanQuestion    `json:"questions"`
+
+	// QuestionsError records a recoverable decode error for the caller's run log.
+	QuestionsError error `json:"-"`
 }
 
 type PlanAlternative struct {
@@ -853,12 +856,14 @@ type PlanCheck struct {
 }
 
 type PlanQuestion struct {
-	Question string `json:"question"`
-	Options  []struct {
-		Label       string `json:"label"`
-		Detail      string `json:"detail,omitempty"`
-		Recommended bool   `json:"recommended,omitempty"`
-	} `json:"options,omitempty"`
+	Question string       `json:"question"`
+	Options  []PlanOption `json:"options"`
+}
+
+type PlanOption struct {
+	Label       string `json:"label"`
+	Detail      string `json:"detail,omitempty"`
+	Recommended bool   `json:"recommended"`
 }
 
 // PlanVersion is one version of a task's plan as stored, with who wrote it and what he said about it.

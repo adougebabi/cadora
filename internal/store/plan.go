@@ -121,6 +121,10 @@ func renderPlanBrief(taskID, title, brief string, criteria []model.Criterion, ta
 		b.WriteString("## 他对上一版方案的意见（这一版要改的）\n" + feedback + "\n\n")
 		if previous != nil {
 			b.WriteString("上一版的结论：" + previous.Summary + "\n\n")
+			if len(previous.Questions) > 0 {
+				b.WriteString("上一版已问过的待拍板问题（JSON）：\n" + encodeJSON(previous.Questions) + "\n")
+				b.WriteString("结合反馈更新方案，已回答的问题不要再问，只保留仍需拍板的问题。\n\n")
+			}
 		}
 	}
 	fmt.Fprintf(&b, `## 怎么做
@@ -129,7 +133,7 @@ func renderPlanBrief(taskID, title, brief string, criteria []model.Criterion, ta
 - 接口、数据结构、迁移和回滚要具体到能照着做。
 - 拆成能各自在一次开发中完成的任务（每个 small 或 medium；同一个文件尽量不要被两个任务同时改），按先后写依赖。
 - 每个任务的验收标准用「当……时，应……」；能用机器判断的每条都配一个 check：run 是在仓库根目录跑、退出码 0 算通过的命令（比如这次要加的测试 go test ./internal/xxx -run TestYyy），url + contains 是请求验收配方里服务的路径。这些检查就是之后验收的依据。
-- 有需要他拍板的取舍，写进 questions，给选项并标出推荐。
+- 有需要他拍板的取舍，写进 questions。每个问题都要有问题文本和候选项，每个候选项用 recommended: true 或 false 标明是否推荐。
 - 不要改仓库里的文件，不要提交。临时文件只写在 %[2]s/ 下。
 
 ## 交付
@@ -185,25 +189,27 @@ func (f *flowTx) recordPlan(runID, botID string, r RunResult, model_, effort str
 	if err := validatePlan(r.Plan); err != nil {
 		return f.rework("方案不完整："+err.Error(), "plan")
 	}
+	plan := *r.Plan
+	plan.Questions = orEmpty(plan.Questions)
 	var version int
 	f.tx.QueryRow("SELECT COUNT(*) FROM plans WHERE task_id=?", f.t.ID).Scan(&version)
 	version++
 	if _, err := f.tx.Exec("INSERT INTO plans(task_id,version,run_id,content,model,effort,cost,created) VALUES(?,?,?,?,?,?,?,?)",
-		f.t.ID, version, runID, encodeJSON(r.Plan), model_, effort, r.CostUSD, f.now); err != nil {
+		f.t.ID, version, runID, encodeJSON(plan), model_, effort, r.CostUSD, f.now); err != nil {
 		return err
 	}
-	note := truncate(r.Plan.Summary, 90)
+	note := truncate(plan.Summary, 90)
 	if _, err := f.tx.Exec("UPDATE tasks SET state='awaiting_approval', summary=?, last_report='', updated=? WHERE id=?", note, f.now, f.t.ID); err != nil {
 		return err
 	}
-	headline := fmt.Sprintf("%s %s 方案 v%d 好了：拆成 %d 个开发任务，等你确认", f.t.ID, strings.TrimPrefix(f.t.Title, "方案："), version, len(r.Plan.Tasks))
-	body := map[string]any{"taskId": f.t.ID, "phase": "result", "outcome": "info", "headline": headline, "detail": r.Plan.Summary,
+	headline := fmt.Sprintf("%s %s 方案 v%d 好了：拆成 %d 个开发任务，等你确认", f.t.ID, strings.TrimPrefix(f.t.Title, "方案："), version, len(plan.Tasks))
+	body := map[string]any{"taskId": f.t.ID, "phase": "result", "outcome": "info", "headline": headline, "detail": plan.Summary, "questions": plan.Questions,
 		"actions": []map[string]any{{"id": "approve", "label": "按方案开工", "primary": true}}}
 	if _, err := insertMessage(f.tx, f.now, "pm:"+f.t.ProjectID, "pm", "result", body); err != nil {
 		return err
 	}
 	_, err := insertMessage(f.tx, f.now, "group:"+f.t.ProjectID, "bot:"+botID, "result", map[string]any{"taskId": f.t.ID, "phase": "result", "outcome": "info",
-		"headline": fmt.Sprintf("方案 v%d 写好了，等他确认", version), "detail": r.Plan.Summary})
+		"headline": fmt.Sprintf("方案 v%d 写好了，等他确认", version), "detail": plan.Summary, "questions": plan.Questions})
 	return err
 }
 
