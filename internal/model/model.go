@@ -809,6 +809,9 @@ type TechPlan struct {
 	Tasks          []PlanTask          `json:"tasks"`
 	Questions      []PlanQuestion      `json:"questions"`
 	AnswerOutcomes []PlanAnswerOutcome `json:"answer_outcomes,omitempty"`
+	// ResolvedQuestions are the questions answered in earlier versions whose trade-off still holds,
+	// with the decision in force and where this version carries it out (server-computed).
+	ResolvedQuestions []PlanResolvedQuestion `json:"resolved_questions,omitempty"`
 
 	// QuestionsError records a recoverable decode error for the caller's run log.
 	QuestionsError error `json:"-"`
@@ -860,6 +863,20 @@ type PlanCheck struct {
 type PlanQuestion struct {
 	Question string       `json:"question"`
 	Options  []PlanOption `json:"options"`
+	// Reopens names answered questions ("v1:q2") asked again because something changed; ReopenReason says what.
+	Reopens      []string `json:"reopens,omitempty"`
+	ReopenReason string   `json:"reopen_reason,omitempty"`
+}
+
+// PlanResolvedQuestion is a question the person answered and the plan no longer asks.
+type PlanResolvedQuestion struct {
+	Refs      []string `json:"refs"` // the question in each version that asked it, e.g. v1:q2, v2:q1
+	Question  string   `json:"question"`
+	AnswerIDs []int64  `json:"answer_ids"`
+	Answer    string   `json:"answer"` // the latest answer, which is the one in force
+	Adopted   bool     `json:"adopted"`
+	Applied   string   `json:"applied,omitempty"` // where this version carries the decision out
+	Reason    string   `json:"reason,omitempty"`  // why it was not adopted
 }
 
 // PlanAnswerOutcome records the bot's disposition of one stored user answer.
@@ -868,7 +885,8 @@ type PlanAnswerOutcome struct {
 	AnsweredQuestions []string `json:"answered_questions"`
 	Adopted           *bool    `json:"adopted"`
 	Reason            string   `json:"reason,omitempty"`
-	Text              string   `json:"text,omitempty"` // server-provided original for a declined answer
+	Applied           string   `json:"applied,omitempty"` // where an adopted answer lands in this version
+	Text              string   `json:"text,omitempty"`    // server-provided original for a declined answer
 }
 
 type PlanOption struct {

@@ -82,7 +82,7 @@ func TestTechnicalPlanFlow(t *testing.T) {
 	}
 	v2 := samplePlan()
 	adopted := true
-	v2.AnswerOutcomes = []model.PlanAnswerOutcome{{AnswerID: rewriteAnswerID(t, run.Brief, "迁移要能回滚"), Adopted: &adopted}}
+	v2.AnswerOutcomes = []model.PlanAnswerOutcome{{AnswerID: rewriteAnswerID(t, run.Brief, "迁移要能回滚"), Adopted: &adopted, Applied: "approach 第 1 段"}}
 	if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "succeeded", Plan: v2}); err != nil {
 		t.Fatal(err)
 	}
