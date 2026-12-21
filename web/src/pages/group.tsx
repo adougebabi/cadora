@@ -286,18 +286,20 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
               </QueryView>
             </ChatPane>
           </TabsContent>}
-          {tab === 'board' && <TabsContent value="board" className="min-h-0 overflow-y-auto lg:reading-width">
-            {tasks.data && <ButtonPreview className="px-3" variants={['primary']} />}
-            <QueryView
-              query={tasks}
-              loading={<TaskBoardSkeleton headerAction={createTask} />}
-              error={retry => <TaskBoardError onRetry={retry} headerAction={createTask} />}
-              empty={renderBoard([])}
-            >
-              {renderBoard}
-            </QueryView>
+          {tab === 'board' && <TabsContent value="board" className="min-h-0 overflow-y-auto">
+            <div className="min-w-0 lg:px-6">
+              {tasks.data && <ButtonPreview className="px-3 lg:px-0" variants={['primary']} />}
+              <QueryView
+                query={tasks}
+                loading={<TaskBoardSkeleton headerAction={createTask} />}
+                error={retry => <TaskBoardError onRetry={retry} headerAction={createTask} />}
+                empty={renderBoard([])}
+              >
+                {renderBoard}
+              </QueryView>
+            </div>
           </TabsContent>}
-          <TabsContent value="knowledge" className="min-h-0 lg:reading-width">
+          <TabsContent value="knowledge" className="min-h-0">
             {tab === 'knowledge' && <KnowledgePanel pid={pid} toolbar={knowledgeBar} />}
           </TabsContent>
         </TabsRoot>
