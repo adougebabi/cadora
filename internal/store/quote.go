@@ -37,6 +37,25 @@ func setReplyTo(tx *sql.Tx, m *model.Message, replyTo string) error {
 	return nil
 }
 
+// SetReplyTo makes a stored message (PM's reply) quote another message of the same conversation; "" does
+// nothing.
+func (s *Store) SetReplyTo(id, replyTo string) error {
+	if id == "" || replyTo == "" {
+		return nil
+	}
+	return s.write([]string{TopicMessages}, func(tx *sql.Tx) error {
+		var conv string
+		if err := tx.QueryRow("SELECT conversation_id FROM messages WHERE id=?", id).Scan(&conv); err != nil {
+			return err
+		}
+		if err := checkReplyTo(tx, conv, replyTo); err != nil {
+			return err
+		}
+		_, err := tx.Exec("UPDATE messages SET reply_to=? WHERE id=?", replyTo, id)
+		return err
+	})
+}
+
 // QuotedMessage is a stored message by id, for showing PM what he quoted (nil when it is gone).
 func (s *Store) QuotedMessage(id string) *model.Message {
 	var m model.Message
