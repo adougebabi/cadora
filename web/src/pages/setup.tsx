@@ -4,7 +4,10 @@ import { Link, useParams } from '@tanstack/react-router'
 import { CheckCircle2, CircleDashed, Loader2, Plus, RotateCw, Server, XCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { PageContainer } from '@/components/layout/page-container'
-import { CopyCommand, EmptyState, PageHeader, Pill, QueryView, Section, StatusDot, useTimeAgo } from '@/components/common'
+import { CopyCommand, EmptyState, Pill, QueryView, Section, StatusDot, useTimeAgo } from '@/components/common'
+import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
+import { MobilePageHeader } from '@/components/layout/mobile-page-header'
+import { useIsDesktop } from '@/lib/use-desktop'
 import { Action, Card, EmptyState as PatternEmptyState } from '@/components/patterns'
 import { AddBotSheet, engineSpaces } from '@/components/bot/add-bot'
 import { DocsSection } from '@/components/setup/docs-card'
@@ -17,22 +20,32 @@ import type { CheckKey, Project, ProjectCheck } from '@/lib/types'
 
 export default function SetupPage() {
   const { t } = useTranslation()
+  const desktop = useIsDesktop('(min-width: 769px)')
   const { pid } = useParams({ from: '/p/$pid/setup' })
   const project = useProject(pid)
   const recheck = useRecheck(pid)
+  const recheckButton = (
+    <Button variant="secondary" size="sm" disabled={recheck.isPending} onClick={() => recheck.mutate()}>
+      <RotateCw />
+      {t('onboard.recheck')}
+    </Button>
+  )
   return (
     <div className="min-h-svh pb-10">
-      <PageHeader
-        back
-        title={t('onboard.setupTitle')}
-        subtitle={project.data?.name}
-        actions={
-          <Button variant="secondary" size="sm" disabled={recheck.isPending} onClick={() => recheck.mutate()}>
-            <RotateCw />
-            {t('onboard.recheck')}
-          </Button>
-        }
-      />
+      {desktop ? (
+        <DesktopPageHeader
+          project={project.data?.name}
+          title={t('onboard.setupTitle')}
+          actions={recheckButton}
+        />
+      ) : (
+        <MobilePageHeader
+          testId="setup-bar"
+          title={t('onboard.setupTitle')}
+          subtitle={project.data?.name}
+          actions={recheckButton}
+        />
+      )}
       <QueryView query={project} empty={<EmptyState title="—" />}>
         {(p) => <SetupBody project={p!} />}
       </QueryView>

@@ -4,7 +4,7 @@ import './card.css'
 
 type CardProps = useRender.ComponentProps<'article'> & {
   as?: 'article' | 'section' | 'div'
-  width?: 'compact' | 'standard' | 'wide'
+  width?: 'compact' | 'standard' | 'wide' | 'full'
   padded?: boolean
   density?: 'default' | 'compact'
   direction?: 'column' | 'row'
