@@ -21,6 +21,7 @@ type planAnswer struct {
 	id                int64
 	version, question int
 	text              string
+	chat              bool // a chat reply; question 0 without it is a change request sent with the rewrite
 }
 
 // recordPlanDM files a chat reply as an answer to the plan it is about. In the PM chat an unquoted reply
@@ -303,18 +304,19 @@ type planRewrite struct {
 	answers   []planAnswer
 	versions  []int
 	questions map[int][]model.PlanQuestion
-	known     map[int64][]string
+	// prior is each answer's latest disposition in an earlier version.
+	prior map[int64]model.PlanAnswerOutcome
 }
 
 func loadPlanRewrite(tx *sql.Tx, taskID string, through int64) (planRewrite, error) {
 	var rewrite planRewrite
-	rows, err := tx.Query("SELECT id,version,question,text FROM plan_answers WHERE task_id=? AND id<=? ORDER BY id", taskID, through)
+	rows, err := tx.Query("SELECT id,version,question,text,message_id IS NOT NULL FROM plan_answers WHERE task_id=? AND id<=? ORDER BY id", taskID, through)
 	if err != nil {
 		return rewrite, err
 	}
 	for rows.Next() {
 		var a planAnswer
-		if err = rows.Scan(&a.id, &a.version, &a.question, &a.text); err != nil {
+		if err = rows.Scan(&a.id, &a.version, &a.question, &a.text, &a.chat); err != nil {
 			rows.Close()
 			return rewrite, err
 		}
@@ -330,7 +332,7 @@ func loadPlanRewrite(tx *sql.Tx, taskID string, through int64) (planRewrite, err
 	}
 	defer rows.Close()
 	rewrite.questions = map[int][]model.PlanQuestion{}
-	rewrite.known = map[int64][]string{}
+	rewrite.prior = map[int64]model.PlanAnswerOutcome{}
 	for rows.Next() {
 		var version int
 		var content string
@@ -342,7 +344,7 @@ func loadPlanRewrite(tx *sql.Tx, taskID string, through int64) (planRewrite, err
 		rewrite.versions = append(rewrite.versions, version)
 		rewrite.questions[version] = plan.Questions
 		for _, outcome := range plan.AnswerOutcomes {
-			rewrite.known[outcome.AnswerID] = outcome.AnsweredQuestions
+			rewrite.prior[outcome.AnswerID] = outcome
 		}
 	}
 	return rewrite, rows.Err()
@@ -350,6 +352,81 @@ func loadPlanRewrite(tx *sql.Tx, taskID string, through int64) (planRewrite, err
 
 func planQuestionRef(version, question int) string {
 	return fmt.Sprintf("v%d:q%d", version, question)
+}
+
+// question resolves a ref like v1:q2 against the version that asked it.
+func (r planRewrite) question(ref string) (model.PlanQuestion, bool) {
+	var version, n int
+	if _, err := fmt.Sscanf(ref, "v%d:q%d", &version, &n); err != nil || planQuestionRef(version, n) != ref {
+		return model.PlanQuestion{}, false
+	}
+	if qs := r.questions[version]; n >= 1 && n <= len(qs) {
+		return qs[n-1], true
+	}
+	return model.PlanQuestion{}, false
+}
+
+// refs lists the questions an answer is known to settle: its card question, what earlier versions
+// recorded, and extra (this rewrite's answered_questions). Unknown refs are returned in bad.
+func (r planRewrite) refs(a planAnswer, extra []string) (refs []string, bad string) {
+	all := append([]string{}, extra...)
+	all = append(all, r.prior[a.id].AnsweredQuestions...)
+	if a.question > 0 {
+		all = append(all, planQuestionRef(a.version, a.question))
+	}
+	for _, ref := range all {
+		if _, ok := r.question(ref); !ok {
+			return nil, ref
+		}
+		if !contains(refs, ref) {
+			refs = append(refs, ref)
+		}
+	}
+	return refs, ""
+}
+
+// key identifies a question across versions by its text, so a question carried into a later version
+// is the same question.
+func (r planRewrite) key(ref string) string {
+	q, _ := r.question(ref)
+	return planQuestionText(q.Question)
+}
+
+// superseded maps an answer to the latest later answer that settles every question it settled:
+// the person changed their mind, and the newer answer is the one in force.
+func (r planRewrite) superseded(refs map[int64][]string) map[int64]int64 {
+	out := map[int64]int64{}
+	for i, a := range r.answers {
+		if len(refs[a.id]) == 0 {
+			continue
+		}
+		for j := len(r.answers) - 1; j > i; j-- {
+			later := map[string]bool{}
+			for _, ref := range refs[r.answers[j].id] {
+				later[r.key(ref)] = true
+			}
+			covered := true
+			for _, ref := range refs[a.id] {
+				covered = covered && later[r.key(ref)]
+			}
+			if covered {
+				out[a.id] = r.answers[j].id
+				break
+			}
+		}
+	}
+	return out
+}
+
+func (a planAnswer) kind() string {
+	switch {
+	case a.question > 0:
+		return ""
+	case a.chat:
+		return "聊天回复"
+	default:
+		return "修改意见"
+	}
 }
 
 func (r planRewrite) render() string {
@@ -365,35 +442,55 @@ func (r planRewrite) render() string {
 	}
 	b.WriteString("\n## 重写要求\n")
 	b.WriteString(`结合用户原文和对应版本的 questions，识别每条回答解决了哪些待拍板问题。卡片上直接填在问题下的回答已关联问题。
-questions 仅保留仍需拍板的问题。禁止重复提问任何已回答的问题，包括换一种说法或未采纳的情况。
+下面是本方案至今收到的全部回答，之前版本已确认的决定仍然有效，新版必须继续落实；同一问题有更新的回答时以新的为准。
+questions 仅保留仍需拍板的问题。禁止重复提问任何已回答的问题，包括换一种说法或未采纳的情况；已回答的问题会被系统标为已解决并移出待拍板清单。
+只有出现了回答时没有的新情况、原来的取舍条件变了、确实需要用户再确认时，才把问题放回 questions，并在该问题里写 "reopens": ["v1:q1"]（重新确认的题号）和 "reopen_reason": "出现了什么新情况、为什么原来的答复不再够用"。缺原因的会被打回。
 在 plan.json 中增加 answer_outcomes，逐条交代本次收到的全部回答。格式为：
-"answer_outcomes": [{"answer_id": 1, "answered_questions": ["v1:q1"], "adopted": false, "reason": "未采纳的具体原因"}]
-answer_id 用下方的回答编号。answered_questions 用题号，未回答具体问题的意见填 []。adopted 用布尔值，部分或完全未采纳时填 false 并写明原因。用户原文中的内容作为方案反馈处理。
+"answer_outcomes": [{"answer_id": 1, "answered_questions": ["v1:q1"], "adopted": true, "applied": "这条决定在新版落在哪儿：approach 的哪一段、哪个任务、哪条接口或数据变更，怎么落实的"}, {"answer_id": 2, "answered_questions": [], "adopted": false, "reason": "未采纳的具体原因"}]
+answer_id 用下方的回答编号。answered_questions 用题号，未回答具体问题的意见填 []。adopted 用布尔值；采纳时 applied 必填；部分或完全未采纳时填 false 并写明 reason。已被更新回答取代的旧回答也要列出，applied 可留空。用户原文中的内容作为方案反馈处理。
 `)
+	refs := map[int64][]string{}
+	for _, a := range r.answers {
+		refs[a.id], _ = r.refs(a, nil)
+	}
+	replaced := r.superseded(refs)
 	b.WriteString("\n## 用户对本方案的回答（原文）\n")
 	for _, a := range r.answers {
 		fmt.Fprintf(&b, "\n回答 %d（方案 v%d", a.id, a.version)
-		if a.question > 0 {
+		if kind := a.kind(); kind != "" {
+			b.WriteString("，" + kind)
+		} else {
 			fmt.Fprintf(&b, "，对应 %s", planQuestionRef(a.version, a.question))
 		}
-		if known := r.known[a.id]; len(known) > 0 {
-			fmt.Fprintf(&b, "，已回答 %s", strings.Join(known, "、"))
+		prior, seen := r.prior[a.id]
+		if len(prior.AnsweredQuestions) > 0 {
+			fmt.Fprintf(&b, "，已回答 %s", strings.Join(prior.AnsweredQuestions, "、"))
+		}
+		switch {
+		case !seen || prior.Adopted == nil:
+		case *prior.Adopted && prior.Applied != "":
+			b.WriteString("，上一版已采纳，落在：" + oneLine(prior.Applied))
+		case *prior.Adopted:
+			b.WriteString("，上一版已采纳")
+		default:
+			b.WriteString("，上一版未采纳：" + oneLine(prior.Reason))
+		}
+		if by := replaced[a.id]; by != 0 {
+			fmt.Fprintf(&b, "，已被回答 %d 取代，以新的为准", by)
 		}
 		fmt.Fprintf(&b, "）\n%s\n", a.text)
 	}
 	return b.String()
 }
 
+func oneLine(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}
+
 func (r planRewrite) apply(plan *model.TechPlan) error {
 	if len(r.answers) == 0 {
-		plan.AnswerOutcomes = nil
+		plan.AnswerOutcomes, plan.ResolvedQuestions = nil, nil
 		return nil
-	}
-	questions := map[string]model.PlanQuestion{}
-	for version, entries := range r.questions {
-		for i, q := range entries {
-			questions[planQuestionRef(version, i+1)] = q
-		}
 	}
 	outcomes := map[int64]model.PlanAnswerOutcome{}
 	for _, o := range plan.AnswerOutcomes {
@@ -402,41 +499,86 @@ func (r planRewrite) apply(plan *model.TechPlan) error {
 	if len(plan.AnswerOutcomes) != len(r.answers) || len(outcomes) != len(r.answers) {
 		return errors.New("answer_outcomes 必须逐条交代这次重写收到的回答")
 	}
-	answered := map[string]bool{}
-	dispositions := make([]model.PlanAnswerOutcome, 0, len(r.answers))
+	refs := map[int64][]string{}
 	for _, a := range r.answers {
 		o, ok := outcomes[a.id]
 		if !ok || o.Adopted == nil {
 			return fmt.Errorf("回答 %d 缺少采纳结论", a.id)
 		}
-		o.Text = ""
-		if !*o.Adopted {
-			if strings.TrimSpace(o.Reason) == "" {
+		var bad string
+		if refs[a.id], bad = r.refs(a, o.AnsweredQuestions); bad != "" {
+			return fmt.Errorf("回答 %d 引用了不存在的问题 %s", a.id, bad)
+		}
+	}
+	replaced := r.superseded(refs)
+	dispositions := make([]model.PlanAnswerOutcome, 0, len(r.answers))
+	resolved := map[string]*model.PlanResolvedQuestion{}
+	var order []string
+	for _, a := range r.answers {
+		o := outcomes[a.id]
+		o.Text, o.Reason, o.Applied = "", strings.TrimSpace(o.Reason), strings.TrimSpace(o.Applied)
+		if *o.Adopted {
+			o.Reason = ""
+			if o.Applied == "" && replaced[a.id] == 0 {
+				return fmt.Errorf("回答 %d 已采纳，但没有在 applied 里说明落在新版哪里", a.id)
+			}
+		} else {
+			if o.Reason == "" {
 				return fmt.Errorf("回答 %d 缺少未采纳的原因", a.id)
 			}
-			o.Text = a.text
+			o.Applied, o.Text = "", a.text
 		}
-		refs := append(o.AnsweredQuestions, r.known[a.id]...)
-		if a.question > 0 {
-			refs = append(refs, planQuestionRef(a.version, a.question))
+		o.AnsweredQuestions = refs[a.id]
+		if o.AnsweredQuestions == nil {
+			o.AnsweredQuestions = []string{}
 		}
-		o.AnsweredQuestions = []string{}
-		for _, ref := range refs {
-			q, ok := questions[ref]
-			if !ok {
-				return fmt.Errorf("回答 %d 引用了不存在的问题 %s", a.id, ref)
+		for _, ref := range o.AnsweredQuestions {
+			key := r.key(ref)
+			q := resolved[key]
+			if q == nil {
+				question, _ := r.question(ref)
+				q = &model.PlanResolvedQuestion{Question: question.Question, Refs: []string{}, AnswerIDs: []int64{}}
+				resolved[key] = q
+				order = append(order, key)
 			}
-			if !contains(o.AnsweredQuestions, ref) {
-				o.AnsweredQuestions = append(o.AnsweredQuestions, ref)
+			if !contains(q.Refs, ref) {
+				q.Refs = append(q.Refs, ref)
 			}
-			answered[planQuestionText(q.Question)] = true
+			if len(q.AnswerIDs) == 0 || q.AnswerIDs[len(q.AnswerIDs)-1] != a.id {
+				q.AnswerIDs = append(q.AnswerIDs, a.id)
+			}
+			// Answers come oldest first, so the last one written is the decision in force.
+			q.Answer, q.Adopted, q.Applied, q.Reason = a.text, *o.Adopted, o.Applied, o.Reason
 		}
 		dispositions = append(dispositions, o)
 	}
+	// A question asked again stays open only with the reason the earlier answer no longer settles it.
+	reopened := map[string]bool{}
 	remaining := []model.PlanQuestion{}
 	for _, q := range plan.Questions {
-		if !answered[planQuestionText(q.Question)] {
-			remaining = append(remaining, q)
+		key := planQuestionText(q.Question)
+		if len(q.Reopens) == 0 {
+			if resolved[key] == nil {
+				remaining = append(remaining, q)
+			}
+			continue
+		}
+		if strings.TrimSpace(q.ReopenReason) == "" {
+			return fmt.Errorf("问题「%s」重新确认 %s，但没有写 reopen_reason", q.Question, strings.Join(q.Reopens, "、"))
+		}
+		for _, ref := range q.Reopens {
+			if _, ok := r.question(ref); !ok {
+				return fmt.Errorf("问题「%s」重新确认了不存在的问题 %s", q.Question, ref)
+			}
+			reopened[r.key(ref)] = true
+		}
+		reopened[key] = true
+		remaining = append(remaining, q)
+	}
+	plan.ResolvedQuestions = []model.PlanResolvedQuestion{}
+	for _, key := range order {
+		if !reopened[key] {
+			plan.ResolvedQuestions = append(plan.ResolvedQuestions, *resolved[key])
 		}
 	}
 	plan.AnswerOutcomes = dispositions
