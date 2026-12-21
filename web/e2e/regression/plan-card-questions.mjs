@@ -36,7 +36,7 @@ try {
       const section = card.getByRole('region', { name: '待拍板问题', exact: true })
       await expect(section).toBeVisible({ timeout: 15_000 })
       await expectInMessageArea(card)
-      for (const label of ['T-60', '待确认', '方案文档']) {
+      for (const label of ['T-60', '待拍板', '方案文档']) {
         const headerItem = card.getByText(label, { exact: true })
         await expect(headerItem).toBeVisible()
         await expectInMessageArea(headerItem)
@@ -81,7 +81,8 @@ try {
       await expect(footer.getByRole('link', { name: '退回修改' })).toHaveCount(0)
       await expect(section.getByRole('button', { name: '按这个重写' })).toHaveCount(0)
       await expect(noQuestions.locator('[data-plan-actions]').getByRole('link', { name: '退回修改' })).toBeVisible()
-      await expect(rewrite).toBeDisabled()
+      await expect(footer.getByRole('link', { name: '按答复完善方案' })).toBeVisible()
+      await expect(approve).toHaveCount(0)
       if (screenshotDir) {
         await message.evaluate(el => el.scrollIntoView({ block: 'nearest', behavior: 'instant' }))
         await expectInMessageArea(card)
@@ -95,10 +96,7 @@ try {
       const bounds = await rewrite.boundingBox()
       const inputBounds = await input.boundingBox()
       const returnBounds = await returnLink.boundingBox()
-      const approveBounds = await approve.boundingBox()
       assert.ok(inputBounds.y + inputBounds.height <= returnBounds.y, `${width}px: 退回修改应位于回答框下方`)
-      assert.ok(Math.abs(bounds.y - approveBounds.y) < 1 && bounds.x + bounds.width <= approveBounds.x,
-        `${width}px: 按这个重写应在确认方案并开任务左侧`)
       assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width, `${width}px: 重写按钮应完整留在视口内`)
       assert.ok(bounds.height >= (width === 375 ? 44 : 32), `${width}px: 重写按钮命中区域不足`)
       assert.ok(await section.locator('ul > li').evaluateAll(options => options.every(option => {

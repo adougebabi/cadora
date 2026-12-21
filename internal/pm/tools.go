@@ -141,7 +141,7 @@ func (t *tools) defs() []provider.Tool {
 			"space":     map[string]any{"type": "string", "description": "要在哪个空间上查（名字或 label），记忆里知道他说的环境在哪台机器时填；不填就用项目的空间"},
 			"follow_up": map[string]any{"type": "string", "description": "他在给之前的调查补证据（贴日志、截图、回答调查提的问题）时，填那次调查的任务编号，会接着查"},
 		}, "question")),
-		fn("request_plan", "后端改动不好回头时先出技术方案，不直接建开发任务：涉及数据结构或迁移、跨多个模块、并发/队列/状态机、对接外部系统，或预计是 large。由方案 bot（最强档的模型）只读地看代码，写出方案（决策和备选、接口和数据变更、风险）和开发任务拆分（每个任务带验收标准和检查），他确认后系统按方案建开发任务。用了它就不要再 create_tasks 或 propose_tasks 建这些开发任务。界面改动仍然走设计（design）。项目没有方案 bot 时会失败，告诉他到团队里加一个「方案」bot", obj(map[string]any{
+		fn("request_plan", "后端改动不好回头时先出技术方案，不直接建开发任务：涉及数据结构或迁移、跨多个模块、并发/队列/状态机、对接外部系统，或预计是 large。由方案 bot（最强档的模型）只读地看代码，写出方案（决策和备选、接口和数据变更、风险）和开发任务拆分（每个任务带验收标准和检查），他确认后系统按方案建开发任务。用了它就不要再 create_tasks 或 propose_tasks 建这些开发任务。收到方案答复时，引导他打开最新方案，继续答复或点「按答复完善方案」。新版没有待拍板问题且答复都处理后，请他在方案详情点「按方案开工」。界面改动仍然走设计（design）。项目没有方案 bot 时会失败，告诉他到团队里加一个「方案」bot", obj(map[string]any{
 			"title":    map[string]any{"type": "string", "description": "要做的事，20 字以内（不用写「方案：」）"},
 			"brief":    map[string]any{"type": "string", "description": "给方案 bot 的需求说明：他要什么、背景、已知的约束和线索"},
 			"criteria": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "整体的验收标准，每条用「当……时，应……」"},

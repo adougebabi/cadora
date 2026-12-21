@@ -391,6 +391,20 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		if ses != nil {
 			user = ses.User
 		}
+		if r.PathValue("action") == "approve" {
+			var version int
+			if raw := r.URL.Query().Get("planVersion"); raw != "" {
+				var err error
+				if version, err = strconv.Atoi(raw); err != nil || version < 1 {
+					return nil, store.Fail(400, "INVALID", "方案版本必须是正整数")
+				}
+			}
+			t, err := s.Store.ApproveTaskByUser(r.PathValue("id"), user, version)
+			if err == nil {
+				s.wakeSpaces()
+			}
+			return t, err
+		}
 		t, err := s.Store.TaskActionByUser(r.PathValue("id"), r.PathValue("action"), input.Reason, user, r.URL.Query().Get("acceptanceRun"))
 		if err == nil {
 			s.wakeSpaces()

@@ -369,6 +369,19 @@ function saveMockPlanAnswers(version: import('@/lib/types').PlanVersion, plan: i
   version.answers = answers
 }
 
+function mockPlanApproval(version: import('@/lib/types').PlanVersion) {
+  const handled = new Set(version.plan.answer_outcomes?.filter(outcome => outcome.adopted != null).map(outcome => outcome.answer_id))
+  const answers = version.answers?.filter(answer => answer.text.trim()) ?? []
+  const answered = new Set(answers.filter(answer => answer.version === version.version && answer.question > 0).map(answer => answer.question))
+  const openQuestions = (version.plan.questions?.length ?? 0) - answered.size
+  const pendingAnswers = answers.filter(answer => !handled.has(answer.id)).length
+  const message = openQuestions > 0 && pendingAnswers > 0
+    ? `还有 ${openQuestions} 个问题待拍板，${pendingAnswers} 条答复待处理。请继续答复，或先按已有答复完善方案。`
+    : openQuestions > 0 ? `还有 ${openQuestions} 个问题待拍板。请先回答待拍板问题。`
+      : pendingAnswers > 0 ? `有 ${pendingAnswers} 条答复待方案 bot 处理。请先按答复完善方案。` : undefined
+  return { openQuestions, pendingAnswers, message }
+}
+
 const revisions = new Map<string, { feedback: string; feedbackImages: ChatImage[]; state: 'rejected' }>()
 const images = new Map<string, { url: string; image: ChatImage }>()
 // The helper model: an API engine instance key, or '' for each project's PM model.
@@ -521,6 +534,7 @@ export const api = {
   },
   task: (id: string) => {
     const t = taskById(id)
+    if (t?.plan && t.state === 'awaiting_approval') t.plan.approval = mockPlanApproval(t.plan)
     return respond(t ? withGate(t) : null, null)
   },
   runs: (taskId: string) => respond(db.runs.filter((r) => r.taskId === taskId).sort((a, b) => b.startedAt - a.startedAt), []),
@@ -683,7 +697,7 @@ export const api = {
       if (plan?.refine) {
         const draft = structuredClone(task.plan)
         saveMockPlanAnswers(draft, plan)
-        if (!draft.answers?.some(a => a.version === current && a.question > 0 && !a.messageId && a.text.trim())) {
+        if (!mockPlanApproval(draft).pendingAnswers) {
           throw new ApiError(400, 'INVALID', '还没有答复，先回答至少一个问题再交给方案 bot 完善')
         }
       }
@@ -857,7 +871,7 @@ export const api = {
     return { messageId: original.id }
   },
 
-  async act(taskId: string, action: string, reason?: string, acceptanceRun?: string, source = '详情菜单') {
+  async act(taskId: string, action: string, reason?: string, acceptanceRun?: string, planVersion?: number, source = '详情菜单') {
     await wait(200)
     const t = taskById(taskId)
     if (!t) throw new ApiError(404, 'NOT_FOUND', `找不到任务 ${taskId}`)
@@ -865,6 +879,29 @@ export const api = {
       throw new ApiError(409, 'ACCEPTANCE_CHANGED', '验收结果已更新，请查看当前任务')
     }
     const group = `group:${t.projectId}`
+    if (action === 'approve' && t.kind === 'plan') {
+      const plan = t.plan
+      if (!plan || plan.version !== planVersion) throw new ApiError(409, 'PLAN_VERSION_CHANGED', '请打开当前方案，再确认按此版本开工。')
+      if (t.state !== 'awaiting_approval') throw new ApiError(409, 'CONFLICT', '请查看方案当前状态。')
+      const { message } = mockPlanApproval(plan)
+      if (message) throw new ApiError(409, 'PLAN_NEEDS_REFINEMENT', message)
+      const created = plan.plan.tasks.map(spec => ({
+        ...t,
+        id: nextId('T-'),
+        kind: 'dev' as const,
+        state: 'ready' as const,
+        title: spec.title,
+        brief: spec.brief,
+        plan: undefined,
+        criteria: spec.criteria.map((text, index) => ({ id: `C${index + 1}`, text })),
+        deps: [],
+      }))
+      db.tasks.push(...created)
+      plan.tasks = created.map(task => task.id)
+      setTask(t, 'done')
+      push({ id: nextId('g'), conversationId: group, author: 'user', at: Date.now(), kind: 'text', taskId, text: `${taskId} 我确认按方案 v${plan.version} 开工。` })
+      return structuredClone(t)
+    }
     if (action === 'merge' || action === 'back') {
       const card = db.messages.findLast(m => m.kind === 'result' && m.conversationId === group && m.taskId === taskId &&
         !!m.unverifiedMerge)
@@ -996,7 +1033,7 @@ export const api = {
   async decide(decisionId: string, optionId: string) {
     await wait(200)
     if (optionId === 'skip' && decisionId === 'D-7') {
-      const task = await api.act('T-91016', 'skip', undefined, undefined, '决策卡片')
+      const task = await api.act('T-91016', 'skip', undefined, undefined, undefined, '决策卡片')
       return { stepSkip: task?.stepSkips?.at(-1) }
     }
     let chosenLabel: string | undefined

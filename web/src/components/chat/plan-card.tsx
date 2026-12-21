@@ -62,8 +62,8 @@ function PlanQuestions({ questions, answer, children }: {
 
 export function PlanCard({ m, task, version, onTaskClick }: {
   m: ResultCardMessage
-  task: Task
-  version: number
+  task?: Task
+  version?: number
   onTaskClick?: (id: string) => void
 }) {
   const { t } = useTranslation()
@@ -72,38 +72,46 @@ export function PlanCard({ m, task, version, onTaskClick }: {
   const [draft, setDraft] = useState('')
   const rewrite = useFeedback()
   // The group task list carries the task state. Only the task detail carries the plan document.
-  const detail = useTask(task.id)
+  const detail = useTask(m.taskId)
   const latest = detail.data?.plan
-  const historical = latest != null && latest.version > version
+  const historical = latest != null && version != null && latest.version > version
   const current = latest?.version === version ? latest : undefined
   const plan = current?.plan
-  const state = detail.data?.state ?? task.state
+  const state = detail.data?.state ?? task?.state
   const created = !!current?.tasks?.length
   const feedback = current?.feedback?.trim() ? current.feedback : undefined
   const questions = plan?.questions ?? []
-  const answer = questions.length ? feedback : undefined
-  const returned = !!current && (!!feedback || state === 'ready' || state === 'designing')
+  const answer = (state === 'ready' || state === 'designing') && questions.length ? feedback : undefined
+  const rewriting = state === 'ready' || state === 'designing'
+  const returned = !!current && rewriting
   const pendingApproval = !historical && !created && !returned && state === 'awaiting_approval'
-  const waiting = !!plan && pendingApproval && task.state === 'awaiting_approval'
+  const waiting = !!current && pendingApproval
+  const approval = current?.approval
+  const canApprove = waiting && !!approval && !approval.message && !draft.trim()
   const canAnswer = waiting && questions.length > 0
   const risks = plan?.risks?.map(({ risk }) => risk.trim()).filter(Boolean) ?? []
   const planCriteria = [...new Set(plan?.tasks?.flatMap(item => item.criteria ?? []).map(text => text.trim()).filter(Boolean))]
   const criteria = planCriteria.length || !current ? planCriteria
-    : (detail.data?.criteria ?? task.criteria ?? []).map(({ text }) => text.trim()).filter(Boolean)
+    : (detail.data?.criteria ?? task?.criteria ?? []).map(({ text }) => text.trim()).filter(Boolean)
   const count = plan?.tasks?.length
   const summary = plan?.summary?.trim() || m.detail?.trim()
-  const taskRoute = { to: '/p/$pid/task/$tid', params: { pid: task.projectId, tid: task.id } } as const
+  const taskRoute = { to: '/p/$pid/task/$tid', params: { pid: m.conversationId.split(':')[1], tid: m.taskId } } as const
   const unavailable = historical
     ? '这条历史消息仅保留了方案摘要。'
-    : detail.isPending ? '正在读取方案详情。'
+    : version == null ? '方案版本未知，请打开最新方案。'
+      : detail.isPending ? '正在读取方案详情。'
       : detail.isError ? '方案详情暂时无法读取。' : '任务详情未提供此版本的方案。'
   const status = historical ? '历史方案'
     : created ? '已确认并创建任务'
       : returned ? (answer ? '待重写' : '已退回修改')
-        : pendingApproval ? '待确认'
-          : t(`taskState.${state}`, { defaultValue: '方案处理状态未知，任务未提供此状态' })
-  const documentLabel = historical ? '查看最新方案'
+        : pendingApproval && !approval ? (detail.isPending ? '正在读取方案' : '审批状态未知')
+          : pendingApproval ? approval?.openQuestions ? '待拍板' : approval?.pendingAnswers ? '答复待处理' : '待确认'
+            : t(`taskState.${state}`, { defaultValue: '方案处理状态未知，任务未提供此状态' })
+  const documentLabel = historical || version == null ? '查看最新方案'
     : current ? '查看完整方案文档' : '查看方案任务'
+  const approvalHint = approval?.openQuestions
+    ? `还有 ${approval.openQuestions} 个问题待拍板${approval.pendingAnswers ? `，${approval.pendingAnswers} 条答复待处理` : '，请继续答复'}。`
+    : approval?.message
   const returnAction = (
     <Action size="compact" render={<Link {...taskRoute} hash="plan-feedback" />} nativeButton={false} role="link" className="justify-self-end">
       退回修改
@@ -112,10 +120,10 @@ export function PlanCard({ m, task, version, onTaskClick }: {
 
   function submitAnswer(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!canAnswer || !draft.trim() || rewrite.isPending) return
+    if (version == null || !canAnswer || !draft.trim() || rewrite.isPending) return
     // The card collects one free-form response for the whole version.
     // The feedback endpoint stores it and queues the rewrite in one transaction.
-    rewrite.mutate({ taskId: task.id, text: draft, plan: { planVersion: version, answers: [] } })
+    rewrite.mutate({ taskId: m.taskId, text: draft, plan: { planVersion: version, answers: [] } })
   }
 
   return (
@@ -123,8 +131,8 @@ export function PlanCard({ m, task, version, onTaskClick }: {
       <ChatCardText>
         <ChatCardMeta className="min-w-0 justify-between gap-x-(--ui-space-4) text-(--ui-ink-2)">
           <div className="flex min-w-0 flex-wrap items-center gap-(--ui-space-4)">
-            <SourceTaskRef id={task.id} task={task} onClick={onTaskClick} />
-            <Pill tone="neutral" className="tabular-nums text-(--ui-ink-2)">v{version}</Pill>
+            <SourceTaskRef id={m.taskId} task={detail.data ?? task} onClick={onTaskClick} />
+            <Pill tone="neutral" className="tabular-nums text-(--ui-ink-2)">{version == null ? '版本未知' : `v${version}`}</Pill>
             <Pill
               tone={created ? 'success' : pendingApproval ? 'warning' : 'neutral'}
               icon={created ? CircleCheck : pendingApproval || answer ? Hourglass : FileText}
@@ -142,7 +150,7 @@ export function PlanCard({ m, task, version, onTaskClick }: {
             {current ? '方案文档' : documentLabel} <ChevronRight className="size-(--ui-space-16) shrink-0" aria-hidden />
           </Link>
         </ChatCardMeta>
-        <ChatCardTitle>{task.title?.trim() || '技术方案未提供标题'}</ChatCardTitle>
+        <ChatCardTitle>{(detail.data ?? task)?.title?.trim() || '技术方案'}</ChatCardTitle>
         <ChatCardBody>
           <dl className="grid gap-(--ui-space-4) md:gap-(--ui-space-8)">
             <div data-plan-point="change">
@@ -179,7 +187,7 @@ export function PlanCard({ m, task, version, onTaskClick }: {
                 error={rewrite.isError ? (
                   <span className="flex items-center gap-(--ui-space-4)">
                     <TriangleAlert className="size-(--ui-space-16) shrink-0" aria-hidden />
-                    回答提交失败，请再试一次
+                    {rewrite.error?.message || '回答提交失败，请再试一次'}
                   </span>
                 ) : undefined}
               >
@@ -200,18 +208,34 @@ export function PlanCard({ m, task, version, onTaskClick }: {
           )}
         </PlanQuestions>
       )}
+      {rewriting && !historical && !answer && (
+        <Text kind="meta" role="status">方案 bot {state === 'ready' ? '排队等写新版' : '正在写新版'}，新版完成后会发到这里。</Text>
+      )}
       {waiting && (
         <footer data-plan-actions="" className="flex min-w-0 flex-wrap items-center gap-(--ui-space-4) md:gap-(--ui-space-8)">
-          <Text kind="meta" className="text-(--ui-ink-2)">{count ? `确认后自动创建 ${count} 个开发任务` : count === 0 ? '本版方案未列出可创建的开发任务。' : '开发任务数量未知，方案未附任务清单。'}</Text>
+          <Text kind="meta" className="min-w-0 text-(--ui-ink-2)">
+            {canApprove
+              ? count == null ? '开发任务数量未知，方案未附任务清单。' : `确认后自动创建 ${count} 个开发任务`
+              : draft.trim() ? '请先把填写的答复交给方案 bot。'
+                : approvalHint || '审批状态未知，暂未读取到方案审批信息。'}
+          </Text>
           <div className="ms-auto flex max-w-full flex-wrap justify-end gap-(--ui-space-8)">
-            {canAnswer ? (
-              <Action type="submit" form={formId} variant="secondary" size="compact" busy={rewrite.isPending} disabled={!draft.trim()}>
+            {!canAnswer && returnAction}
+            {canAnswer && (draft.trim() || !approval?.pendingAnswers) && (
+              <Action type="submit" form={formId} variant="primary" size="compact" busy={rewrite.isPending} disabled={!draft.trim()}>
                 按这个重写
               </Action>
-            ) : returnAction}
-            <Action variant="primary" size="compact" render={<Link {...taskRoute} hash="plan-approve" />} nativeButton={false} role="link">
-              确认方案并开任务
-            </Action>
+            )}
+            {!!approval?.pendingAnswers && !draft.trim() && (
+              <Action variant="primary" size="compact" render={<Link {...taskRoute} hash="plan-approve" />} nativeButton={false} role="link">
+                按答复完善方案
+              </Action>
+            )}
+            {canApprove && (
+              <Action variant="primary" size="compact" render={<Link {...taskRoute} hash="plan-approve" />} nativeButton={false} role="link">
+                确认方案并开任务
+              </Action>
+            )}
           </div>
         </footer>
       )}

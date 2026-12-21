@@ -27,7 +27,7 @@ try {
     assert.ok(await avatar.locator('img, svg').count(), `author avatar beside the plan card at ${width}`)
 
     assert.match(await card.innerText(), /T-60/)
-    const pill = card.locator('[data-pill="warning"]').filter({ hasText: /^待确认$/ })
+    const pill = card.locator('[data-pill="warning"]').filter({ hasText: /^待拍板$/ })
     await pill.waitFor({ state: 'visible', timeout: 15000 })
     assert.equal(await pill.count(), 1, `waiting status label at ${width}`)
     assert.equal(await pill.locator('svg').count(), 1, `waiting status icon at ${width}`)

@@ -23,7 +23,7 @@ export function PlanSection({ task }: { task: Task }) {
   const v = task.plan
   useEffect(() => {
     if (task.kind !== 'plan' || !v || !['technical-plan', 'plan-feedback', 'plan-approve'].includes(hash)) return
-    const target = document.getElementById(hash)
+    const target = document.getElementById(hash) ?? document.getElementById('technical-plan')
     target?.scrollIntoView({ block: 'center' })
     if (hash === 'plan-feedback') target?.focus({ preventScroll: true })
   }, [hash, task.kind, v])
@@ -36,7 +36,7 @@ export function PlanSection({ task }: { task: Task }) {
   const p = v.plan
   const waiting = task.state === 'awaiting_approval'
   const rewriting = task.state === 'ready' || task.state === 'designing'
-  const meta = [`v${v.version}`, v.model, v.effort, v.costUSD ? `$${v.costUSD.toFixed(2)}` : ''].filter(Boolean).join(' · ')
+  const meta = [`v${v.version}`, v.model, v.effort, v.costUSD == null ? '费用未知（运行未提供）' : `$${v.costUSD.toFixed(2)}`].filter(Boolean).join(' · ')
   return (
     <Card as="section" width="wide" heading={heading} id="technical-plan">
       <div className="space-y-1">
@@ -224,30 +224,33 @@ function PlanRewriteForm({ taskId, version, act }: {
   const [drafts, setDrafts] = useState<Draft[]>(() => questions.map((q, i) => toDraft(q, saved[i])))
   const texts = drafts.map(fromDraft)
   const states: AnswerStateKind[] = texts.map((text, i) => text.trim() !== saved[i].trim() ? 'unsaved' : saved[i].trim() ? 'saved' : 'open')
-  const open = states.filter(state => state === 'open').length
+  const open = texts.filter(text => !text.trim()).length
   const dirty = states.includes('unsaved')
   const answered = texts.filter(text => text.trim()).length
+  const pendingOutsideForm = (version.approval?.pendingAnswers ?? 0) > saved.filter(text => text.trim()).length
+  const canRefine = answered > 0 || pendingOutsideForm
+  const canApprove = !!version.approval && !version.approval.message && !note.trim() && !dirty
   // Sent once: the page refreshes into the waiting state; until it does, a second click must not resend.
   const [sent, setSent] = useState(false)
   const busy = sent || feedback.isPending || save.isPending || act.isPending
   const setDraft = (i: number, next: Partial<Draft>) => setDrafts(current => current.map((d, j) => j === i ? { ...d, ...next } : d))
-  const payload = (all: boolean) => ({
+  const payload = {
     planVersion: version.version,
-    answers: texts.flatMap((text, i) => all || text.trim() ? [{ question: i + 1, text: text.trim() ? text : '' }] : []),
-  })
-  const saveAnswers = () => save.mutate({ taskId, plan: payload(true) }, {
+    answers: texts.map((text, i) => ({ question: i + 1, text })),
+  }
+  const saveAnswers = () => save.mutate({ taskId, plan: payload }, {
     onSuccess: () => toast.success(open ? `答复已保存，还有 ${open} 个问题待回答` : '答复已保存'),
     onError: e => toast.error(e.message),
   })
-  const revise = () => feedback.mutate({ taskId, text: note, plan: payload(false) }, {
+  const revise = () => feedback.mutate({ taskId, text: note, plan: payload }, {
     onSuccess: () => { setSent(true); toast('已交给方案 bot 重写') },
     onError: e => toast.error(e.message),
   })
-  const refine = () => feedback.mutate({ taskId, text: note, plan: { ...payload(true), refine: true } }, {
-    onSuccess: () => { setSent(true); toast.success(`已把 ${answered} 条答复交给方案 bot，正在等待新版 v${version.version + 1}`) },
+  const refine = () => feedback.mutate({ taskId, text: note, plan: { ...payload, refine: true } }, {
+    onSuccess: () => { setSent(true); toast.success(`答复已交给方案 bot，正在等待新版 v${version.version + 1}`) },
     onError: e => toast.error(e.message),
   })
-  const approve = () => act.mutate({ taskId, action: 'approve' }, {
+  const approve = () => act.mutate({ taskId, action: 'approve', planVersion: version.version, echo: false }, {
     onSuccess: () => toast.success('已按方案建开发任务'),
     onError: e => toast.error(e.message),
   })
@@ -299,20 +302,31 @@ function PlanRewriteForm({ taskId, version, act }: {
       <Field id="plan-feedback" label="修改意见（选填）">
         <Control kind="textarea" value={note} onChange={e => setNote(e.target.value)} rows={2} />
       </Field>
-      <ActionRow
-        others={[
-          ...(questions.length ? [{ children: '保存答复', disabled: !dirty || busy, busy: save.isPending, onClick: saveAnswers }] : []),
-          { children: '退回修改', disabled: busy, busy: feedback.isPending && !feedback.variables?.plan?.refine, onClick: revise },
-          ...(questions.length ? [{
-            id: 'plan-refine',
-            children: '按答复完善方案',
-            disabled: !answered || busy,
-            busy: feedback.isPending && !!feedback.variables?.plan?.refine,
-            onClick: refine,
-          }] : []),
-        ]}
-        primary={{ id: 'plan-approve', children: '按方案开工', disabled: busy, busy: act.isPending, onClick: approve }}
-      />
+      <div id="plan-approve" className="grid min-w-0 gap-2">
+        {!canApprove && (
+          <Text kind="meta" role="status">
+            {(dirty && canRefine ? '请把填写的答复交给方案 bot 完善方案。' : version.approval?.message) || (version.approval
+              ? '请先把填写的修改意见交给方案 bot。'
+              : '审批状态未知，暂未读取到方案审批信息。')}
+          </Text>
+        )}
+        <ActionRow
+          others={[
+            ...(questions.length ? [{ children: '保存答复', disabled: !dirty || busy, busy: save.isPending, onClick: saveAnswers }] : []),
+            { children: '退回修改', disabled: busy, busy: feedback.isPending && !feedback.variables?.plan?.refine, onClick: revise },
+            ...(!canRefine && questions.length ? [{ children: '按答复完善方案', disabled: true }] : []),
+          ]}
+          primary={canApprove
+            ? { children: '按方案开工', disabled: busy, busy: act.isPending, onClick: approve }
+            : canRefine ? {
+              id: 'plan-refine',
+              children: '按答复完善方案',
+              disabled: busy,
+              busy: feedback.isPending && !!feedback.variables?.plan?.refine,
+              onClick: refine,
+            } : undefined}
+        />
+      </div>
     </div>
   )
 }

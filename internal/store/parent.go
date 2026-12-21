@@ -24,61 +24,12 @@ func (s *Store) CreatePMTasks(projectID, title string, inputs []NewTask) ([]mode
 }
 
 func (s *Store) createTasks(projectID, title string, inputs []NewTask, filterAncestors bool) ([]model.Task, error) {
-	if len(inputs) == 0 {
-		return nil, fail(400, "INVALID", "tasks must not be empty")
+	batch, parent, err := s.prepareTasks(projectID, inputs)
+	if err != nil {
+		return nil, err
 	}
-	batch := make([]*preparedTask, len(inputs))
-	parent := ""
-	for i, in := range inputs {
-		if id := strings.TrimSpace(in.Parent); id != "" {
-			if parent != "" && parent != id {
-				return nil, fail(400, "INVALID", "a dispatch must have a single parent")
-			}
-			parent = id
-		}
-		task, err := s.prepareTask(projectID, in)
-		if err != nil {
-			return nil, err
-		}
-		batch[i] = task
-	}
-	err := s.write([]string{TopicTasks, TopicMessages}, func(tx *sql.Tx) error {
-		if parent != "" {
-			if err := validateParent(tx, projectID, parent); err != nil {
-				return err
-			}
-		} else if len(batch) > 1 || strings.TrimSpace(title) != "" {
-			var err error
-			parent, err = s.ensureParent(tx, projectID, title, batch)
-			if err != nil {
-				return err
-			}
-		}
-		ancestors, err := taskAncestors(tx, parent)
-		if err != nil {
-			return err
-		}
-		var cards dispatchBatch
-		designs := map[string]string{}
-		// Deps are stored as IDs only; a title resolves against the project and earlier siblings.
-		deps, err := loadDepIndex(tx, projectID)
-		if err != nil {
-			return err
-		}
-		deps.ancestors, deps.filterAncestors = ancestors, filterAncestors
-		for _, task := range batch {
-			task.Parent = parent
-			if err := s.insertTask(tx, projectID, task, designs, &cards, deps); err != nil {
-				return err
-			}
-			deps.add(task.id, task.Title)
-		}
-		if parent != "" {
-			if _, err := adoptAsContainer(tx, s.now(), parent); err != nil {
-				return err
-			}
-		}
-		return cards.post(tx, s.now(), projectID)
+	err = s.write([]string{TopicTasks, TopicMessages}, func(tx *sql.Tx) error {
+		return s.insertTasks(tx, projectID, title, parent, batch, filterAncestors)
 	})
 	if err != nil {
 		return nil, err
@@ -93,6 +44,67 @@ func (s *Store) createTasks(projectID, title string, inputs []NewTask, filterAnc
 		out[i] = *t
 	}
 	return out, nil
+}
+
+func (s *Store) prepareTasks(projectID string, inputs []NewTask) ([]*preparedTask, string, error) {
+	if len(inputs) == 0 {
+		return nil, "", fail(400, "INVALID", "tasks must not be empty")
+	}
+	batch := make([]*preparedTask, len(inputs))
+	parent := ""
+	for i, in := range inputs {
+		if id := strings.TrimSpace(in.Parent); id != "" {
+			if parent != "" && parent != id {
+				return nil, "", fail(400, "INVALID", "a dispatch must have a single parent")
+			}
+			parent = id
+		}
+		task, err := s.prepareTask(projectID, in)
+		if err != nil {
+			return nil, "", err
+		}
+		batch[i] = task
+	}
+	return batch, parent, nil
+}
+
+func (s *Store) insertTasks(tx *sql.Tx, projectID, title, parent string, batch []*preparedTask, filterAncestors bool) error {
+	if parent != "" {
+		if err := validateParent(tx, projectID, parent); err != nil {
+			return err
+		}
+	} else if len(batch) > 1 || strings.TrimSpace(title) != "" {
+		var err error
+		parent, err = s.ensureParent(tx, projectID, title, batch)
+		if err != nil {
+			return err
+		}
+	}
+	ancestors, err := taskAncestors(tx, parent)
+	if err != nil {
+		return err
+	}
+	var cards dispatchBatch
+	designs := map[string]string{}
+	// Deps are stored as IDs only; a title resolves against the project and earlier siblings.
+	deps, err := loadDepIndex(tx, projectID)
+	if err != nil {
+		return err
+	}
+	deps.ancestors, deps.filterAncestors = ancestors, filterAncestors
+	for _, task := range batch {
+		task.Parent = parent
+		if err := s.insertTask(tx, projectID, task, designs, &cards, deps); err != nil {
+			return err
+		}
+		deps.add(task.id, task.Title)
+	}
+	if parent != "" {
+		if _, err := adoptAsContainer(tx, s.now(), parent); err != nil {
+			return err
+		}
+	}
+	return cards.post(tx, s.now(), projectID)
 }
 
 func validateParent(tx *sql.Tx, projectID, id string) error {

@@ -304,6 +304,9 @@ func (s *Store) Task(id string) (*model.Task, error) {
 			if t.Plan.Answers, err = planAnswers(tx, t.ID); err != nil {
 				return nil, err
 			}
+			if t.State == "awaiting_approval" {
+				t.Plan.Approval = planApproval(t.Plan, t.Plan.Answers)
+			}
 		}
 	}
 	if err := tx.Commit(); err != nil {
