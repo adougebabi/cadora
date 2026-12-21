@@ -39,7 +39,11 @@ func (n *Node) plan(ctx context.Context, spec store.RunSpec, rep *reporter) stor
 	if err := os.MkdirAll(out, 0o700); err != nil {
 		return failed("%v", err)
 	}
-	brief := strings.ReplaceAll(spec.Brief, store.OutPlaceholder, out)
+	// Only substitute the delivery instruction so the user answers stay verbatim.
+	brief := strings.Replace(spec.Brief, "\n写 "+store.PlanOutputPath, "\n写 "+filepath.Join(out, "plan.json"), 1)
+	if spec.PlanAnswerThrough == 0 {
+		brief = strings.ReplaceAll(brief, store.OutPlaceholder, out)
+	}
 	rep.activity("写技术方案")
 	res, quotaReset, err := n.runEngine(ctx, eng, spec, work, brief, map[string]string{investigationDirEnv: out}, rep)
 	if res.QuotaHit {
@@ -59,7 +63,7 @@ func (n *Node) plan(ctx context.Context, spec store.RunSpec, rep *reporter) stor
 		result.Outcome, result.Summary = "failed", err.Error()
 		return result
 	}
-	p, err := readPlan(out)
+	p, err := readPlan(out, rep.log)
 	if err != nil {
 		result.Outcome = "failed"
 		result.Summary = err.Error() + "：" + firstNonEmptyStr(res.Summary, "方案 bot 没有交回方案")
@@ -74,7 +78,7 @@ func (n *Node) plan(ctx context.Context, spec store.RunSpec, rep *reporter) stor
 	return result
 }
 
-func readPlan(out string) (*model.TechPlan, error) {
+func readPlan(out string, log func(string)) (*model.TechPlan, error) {
 	raw, err := os.ReadFile(filepath.Join(out, "plan.json"))
 	if err != nil {
 		return nil, fmt.Errorf("没有写出 plan.json")
@@ -88,6 +92,9 @@ func readPlan(out string) (*model.TechPlan, error) {
 	}
 	if strings.TrimSpace(p.Summary) == "" || len(p.Tasks) == 0 {
 		return nil, fmt.Errorf("plan.json 里没有 summary 或 tasks")
+	}
+	if p.QuestionsError != nil {
+		log(fmt.Sprintf("警告：忽略不合法的方案 questions（%v）", p.QuestionsError))
 	}
 	return &p, nil
 }

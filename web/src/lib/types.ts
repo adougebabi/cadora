@@ -825,6 +825,7 @@ export interface ResultCardMessage extends MessageBase {
   headline: string
   detail?: string
   outcome?: 'pass' | 'fail' | 'info'
+  questions?: PlanQuestion[]
   /** Criteria nothing proved (PM's "waiting for merge" card): shown as a warning, never as a plain pass. */
   unverified?: number
   unverifiedMerge?: UnverifiedMerge
@@ -1108,6 +1109,11 @@ export interface ProjectQuota {
   accounts: AccountQuota[]
 }
 
+export interface PlanQuestion {
+  question: string
+  options: { label: string; detail?: string; recommended: boolean }[]
+}
+
 /** A technical plan written by the plan bot (plan.json); field names follow the server. */
 export interface TechPlan {
   summary: string
@@ -1120,7 +1126,17 @@ export interface TechPlan {
   areas?: string[]
   risks?: { risk: string; level: 'high' | 'medium' | 'low' | string; mitigation?: string }[]
   tasks: { title: string; brief: string; size?: string; deps?: string[]; areas?: string[]; criteria: string[]; checks?: { criterion: number; run?: string; url?: string; contains?: string[] }[] }[]
-  questions?: { question: string; options?: { label: string; detail?: string; recommended?: boolean }[] }[]
+  /** reopens/reopen_reason: an answered question asked again because something changed, and what. */
+  questions?: { question: string; options?: { label: string; detail?: string; recommended?: boolean }[]; reopens?: string[]; reopen_reason?: string }[]
+  /** applied: where an adopted answer lands in this version. */
+  answer_outcomes?: { answer_id: number; adopted: boolean; reason?: string; applied?: string; text?: string }[]
+  /** Questions answered so far whose trade-off still holds: the answer in force and where it lands. */
+  resolved_questions?: { refs: string[]; question: string; answer_ids: number[]; answer: string; adopted: boolean; applied?: string; reason?: string }[]
+}
+
+export interface PlanRewriteFeedback {
+  planVersion: number
+  answers: { question: number; text: string }[]
 }
 
 /** One version of a plan task's plan. */
@@ -1135,4 +1151,17 @@ export interface PlanVersion {
   created: number
   /** Dev tasks created when this version was approved. */
   tasks?: string[]
+  /** Every stored answer of this plan task, all versions, oldest first (task detail only). */
+  answers?: PlanAnswer[]
+}
+
+/** One stored answer: typed under a question (question ≥ 1) or a chat reply / free note (question 0). */
+export interface PlanAnswer {
+  id: number
+  version: number
+  question: number
+  questionText?: string
+  text: string
+  /** The chat message it came from. */
+  messageId?: string
 }

@@ -24,7 +24,7 @@ export function PlanCard({ m, task, version, onTaskClick }: {
   const plan = current?.plan
   const state = detail.data?.state ?? task.state
   const created = !!current?.tasks?.length
-  const returned = !!current?.feedback?.trim()
+  const returned = !!current && (!!current.feedback?.trim() || state === 'ready' || state === 'designing')
   const pendingApproval = !historical && !created && !returned && state === 'awaiting_approval'
   const waiting = !!plan && pendingApproval && task.state === 'awaiting_approval'
   const risks = plan?.risks?.map(({ risk }) => risk.trim()).filter(Boolean) ?? []

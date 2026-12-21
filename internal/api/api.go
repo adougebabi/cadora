@@ -581,16 +581,33 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		}
 		return t, err
 	})
+	// Answers typed under a waiting plan's questions, saved without sending the plan back.
+	a("PUT /api/v1/tasks/{id}/plan-answers", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		var in struct {
+			PlanVersion int                    `json:"planVersion"`
+			Answers     []store.PlanCardAnswer `json:"answers"`
+		}
+		if err := decode(r, &in, 64<<10); err != nil {
+			return nil, err
+		}
+		return s.Store.SavePlanAnswers(r.PathValue("id"), in.PlanVersion, in.Answers)
+	})
 	a("POST /api/v1/tasks/{id}/feedback", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		var in struct {
-			Images []string `json:"images"`
-			Text   string   `json:"text"`
+			Images      []string               `json:"images"`
+			Text        string                 `json:"text"`
+			PlanVersion int                    `json:"planVersion"`
+			Answers     []store.PlanCardAnswer `json:"answers"`
 		}
 		if err := decode(r, &in, 16<<10); err != nil {
 			return nil, err
 		}
 		if t, err := s.Store.Task(r.PathValue("id")); err == nil && t.Kind == "plan" {
-			return s.Store.RevisePlan(t.ID, in.Text) // a technical plan sent back: the next version
+			revised, err := s.Store.RevisePlanWithAnswers(t.ID, in.PlanVersion, in.Text, in.Answers)
+			if err == nil {
+				s.wakeSpaces()
+			}
+			return revised, err
 		}
 		return s.Store.PrototypeFeedback(r.PathValue("id"), in.Text, in.Images...)
 	})

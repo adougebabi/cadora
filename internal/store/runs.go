@@ -65,6 +65,8 @@ type RunSpec struct {
 	Files []RunFile `json:"files,omitempty"`
 	// Writes are knowledge files a knowledge run commits (path → content).
 	Writes map[string]string `json:"writes,omitempty"`
+	// PlanAnswerThrough fixes which stored answers this run received, even if more arrive while it runs.
+	PlanAnswerThrough int64 `json:"planAnswerThrough,omitempty"`
 }
 
 type RunFile struct {
@@ -1305,13 +1307,21 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			if c.kind == "plan" {
 				sp.Engine.ReadOnly = true
 				sp.Engine.MaxMinutes = max(sp.Engine.MaxMinutes, PlanMinutes)
-				var feedback string
-				tx.QueryRow("SELECT last_report FROM tasks WHERE id=?", c.taskID).Scan(&feedback)
-				var prev *model.TechPlan
-				if v := latestPlan(tx, c.taskID); v != nil {
-					prev = &v.Plan
+				var rewrite planRewrite
+				prev := latestPlan(tx, c.taskID)
+				if prev != nil {
+					if err := tx.QueryRow("SELECT COALESCE(MAX(id),0) FROM plan_answers WHERE task_id=?", c.taskID).Scan(&sp.PlanAnswerThrough); err != nil {
+						return err
+					}
+					if sp.PlanAnswerThrough > 0 {
+						var err error
+						rewrite, err = loadPlanRewrite(tx, c.taskID, sp.PlanAnswerThrough)
+						if err != nil {
+							return err
+						}
+					}
 				}
-				sp.Brief = renderPlanBrief(c.taskID, c.title, c.brief, criteria, c.target, feedback, prev)
+				sp.Brief = renderPlanBrief(c.taskID, c.title, c.brief, criteria, c.target, c.lastReport, prev, rewrite)
 				// The plan bot gets the rules meant for it (e.g. how to split a hot shared file), like dev and design.
 				var areas []string
 				decodeJSON(c.areas, &areas)
@@ -2115,6 +2125,15 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			return f.finishInvestigation(outcome, r, botID, summary, &after)
 		case "plan":
 			if outcome == "succeeded" && r.Plan != nil {
+				// Spaces normally log this when reading plan.json. Also accept older or direct reporters.
+				if issue := r.Plan.QuestionsError; issue != nil {
+					after = func() {
+						line := fmt.Sprintf("警告：忽略不合法的方案 questions（%v）", issue)
+						if err := s.appendLog(runID, []string{line}); err != nil {
+							log.Printf("run %s: %s（写入运行日志失败：%v）", runID, line, err)
+						}
+					}
+				}
 				// The model and effort it ran with: the bot's large rung (RunTier), or the engine's default.
 				var raw string
 				tx.QueryRow("SELECT tiers FROM bots WHERE id=?", botID).Scan(&raw)

@@ -796,17 +796,24 @@ type InvestigationQuestion struct {
 // change later: the decisions, what changes, the risks, and the dev tasks it breaks into. The person
 // approves it, and approving creates the dev tasks, each with its criteria and checks.
 type TechPlan struct {
-	Summary      string            `json:"summary"`
-	Goal         string            `json:"goal,omitempty"`
-	NonGoals     []string          `json:"non_goals,omitempty"`
-	Approach     string            `json:"approach"`
-	Alternatives []PlanAlternative `json:"alternatives,omitempty"`
-	API          []PlanAPIChange   `json:"api,omitempty"`
-	Data         []PlanDataChange  `json:"data,omitempty"`
-	Areas        []string          `json:"areas,omitempty"`
-	Risks        []PlanRisk        `json:"risks,omitempty"`
-	Tasks        []PlanTask        `json:"tasks"`
-	Questions    []PlanQuestion    `json:"questions,omitempty"`
+	Summary        string              `json:"summary"`
+	Goal           string              `json:"goal,omitempty"`
+	NonGoals       []string            `json:"non_goals,omitempty"`
+	Approach       string              `json:"approach"`
+	Alternatives   []PlanAlternative   `json:"alternatives,omitempty"`
+	API            []PlanAPIChange     `json:"api,omitempty"`
+	Data           []PlanDataChange    `json:"data,omitempty"`
+	Areas          []string            `json:"areas,omitempty"`
+	Risks          []PlanRisk          `json:"risks,omitempty"`
+	Tasks          []PlanTask          `json:"tasks"`
+	Questions      []PlanQuestion      `json:"questions"`
+	AnswerOutcomes []PlanAnswerOutcome `json:"answer_outcomes,omitempty"`
+	// ResolvedQuestions are the questions answered in earlier versions whose trade-off still holds,
+	// with the decision in force and where this version carries it out (server-computed).
+	ResolvedQuestions []PlanResolvedQuestion `json:"resolved_questions,omitempty"`
+
+	// QuestionsError records a recoverable decode error for the caller's run log.
+	QuestionsError error `json:"-"`
 }
 
 type PlanAlternative struct {
@@ -853,12 +860,38 @@ type PlanCheck struct {
 }
 
 type PlanQuestion struct {
-	Question string `json:"question"`
-	Options  []struct {
-		Label       string `json:"label"`
-		Detail      string `json:"detail,omitempty"`
-		Recommended bool   `json:"recommended,omitempty"`
-	} `json:"options,omitempty"`
+	Question string       `json:"question"`
+	Options  []PlanOption `json:"options"`
+	// Reopens names answered questions ("v1:q2") asked again because something changed; ReopenReason says what.
+	Reopens      []string `json:"reopens,omitempty"`
+	ReopenReason string   `json:"reopen_reason,omitempty"`
+}
+
+// PlanResolvedQuestion is a question the person answered and the plan no longer asks.
+type PlanResolvedQuestion struct {
+	Refs      []string `json:"refs"` // the question in each version that asked it, e.g. v1:q2, v2:q1
+	Question  string   `json:"question"`
+	AnswerIDs []int64  `json:"answer_ids"`
+	Answer    string   `json:"answer"` // the latest answer, which is the one in force
+	Adopted   bool     `json:"adopted"`
+	Applied   string   `json:"applied,omitempty"` // where this version carries the decision out
+	Reason    string   `json:"reason,omitempty"`  // why it was not adopted
+}
+
+// PlanAnswerOutcome records the bot's disposition of one stored user answer.
+type PlanAnswerOutcome struct {
+	AnswerID          int64    `json:"answer_id"`
+	AnsweredQuestions []string `json:"answered_questions"`
+	Adopted           *bool    `json:"adopted"`
+	Reason            string   `json:"reason,omitempty"`
+	Applied           string   `json:"applied,omitempty"` // where an adopted answer lands in this version
+	Text              string   `json:"text,omitempty"`    // server-provided original for a declined answer
+}
+
+type PlanOption struct {
+	Label       string `json:"label"`
+	Detail      string `json:"detail,omitempty"`
+	Recommended bool   `json:"recommended"`
 }
 
 // PlanVersion is one version of a task's plan as stored, with who wrote it and what he said about it.
@@ -873,4 +906,16 @@ type PlanVersion struct {
 	Created  int64    `json:"created"`
 	// Tasks are the dev tasks approving this version created.
 	Tasks []string `json:"tasks,omitempty"`
+	// Answers are every answer stored for this plan task, all versions, oldest first (task detail only).
+	Answers []PlanAnswer `json:"answers,omitempty"`
+}
+
+// PlanAnswer is one stored answer: typed under a question on the plan, or a chat reply / free note (Question 0).
+type PlanAnswer struct {
+	ID           int64  `json:"id"`
+	Version      int    `json:"version"`
+	Question     int    `json:"question"` // 1-based in that version's questions; 0 = not tied to one
+	QuestionText string `json:"questionText,omitempty"`
+	Text         string `json:"text"`
+	MessageID    string `json:"messageId,omitempty"` // the chat message it came from
 }
