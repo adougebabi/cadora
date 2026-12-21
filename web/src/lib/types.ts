@@ -1147,4 +1147,17 @@ export interface PlanVersion {
   created: number
   /** Dev tasks created when this version was approved. */
   tasks?: string[]
+  /** Every stored answer of this plan task, all versions, oldest first (task detail only). */
+  answers?: PlanAnswer[]
+}
+
+/** One stored answer: typed under a question (question ≥ 1) or a chat reply / free note (question 0). */
+export interface PlanAnswer {
+  id: number
+  version: number
+  question: number
+  questionText?: string
+  text: string
+  /** The chat message it came from. */
+  messageId?: string
 }

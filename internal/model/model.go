@@ -888,4 +888,16 @@ type PlanVersion struct {
 	Created  int64    `json:"created"`
 	// Tasks are the dev tasks approving this version created.
 	Tasks []string `json:"tasks,omitempty"`
+	// Answers are every answer stored for this plan task, all versions, oldest first (task detail only).
+	Answers []PlanAnswer `json:"answers,omitempty"`
+}
+
+// PlanAnswer is one stored answer: typed under a question on the plan, or a chat reply / free note (Question 0).
+type PlanAnswer struct {
+	ID           int64  `json:"id"`
+	Version      int    `json:"version"`
+	Question     int    `json:"question"` // 1-based in that version's questions; 0 = not tied to one
+	QuestionText string `json:"questionText,omitempty"`
+	Text         string `json:"text"`
+	MessageID    string `json:"messageId,omitempty"` // the chat message it came from
 }
