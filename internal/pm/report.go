@@ -362,10 +362,13 @@ func (a *Agent) AutoDecisions() {
 }
 
 // triageTools are the tools PM may change things with while triaging a stuck verification.
-var triageTools = []string{"update_task_criteria", "task_action"}
+var triageTools = []string{"update_task_criteria", "task_action", "reassign_task", "start_investigation"}
 
 // triageNote asks PM to decide why a verification keeps failing before the person is asked (store/triage.go).
 func (a *Agent) triageNote(r *store.Report, t *model.Task) string {
+	if kind := strings.TrimPrefix(r.Key, "triage:"); kind != "" && (kind[0] < '0' || kind[0] > '9') {
+		return a.engineeringTriageNote(r, t, kind)
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s%s「%s」的验收卡住了：%s。\n\n", ReportMarker, t.ID, t.Title, firstOr(t.ParkedReason, "多次没过"))
 	b.WriteString("这是系统通知，不是他新发的消息。系统没有直接找他，先交给你判断：是验收标准本身有问题，还是做法不对。\n")
@@ -413,5 +416,36 @@ func (a *Agent) mergeReviewNote(r *store.Report, t *model.Task) string {
 - 没问题就用 sign_merge（merge），summary 一句话写看了什么、为什么可以合并；合并后系统会告诉他是你签的字、可以让你回滚，你只回复 SKIP。
 - 截图里能看出明显不对（和要求对不上、样式乱了、另一端坏了）就用 sign_merge（back），notes 逐条写清；也只回复 SKIP。
 - 截图看不出来、拿不准（动效、交互、要他取舍的）就什么都不签，一两句说清你看到了什么、哪里拿不准，系统会把合并交给他。`)
+	return b.String()
+}
+
+// engineeringTriageNote asks PM to deal with an engineering stop (a merge that keeps conflicting, a merge
+// check, a verification that cannot start…) before he is asked (store/triage.go).
+func (a *Agent) engineeringTriageNote(r *store.Report, t *model.Task, kind string) string {
+	what := map[string]string{
+		"merge_conflict_cap": "合并冲突交回开发处理到上限了，还是合不进去",
+		"merge_check":        "合并前的检查没过，空间不会自己重试",
+		"merge_failed":       "合并连续几次都没成功",
+		"verify_failed":      "验收还没执行就中断了（多半是验收环境的问题，不是代码的问题）",
+		"knowledge_failed":   "知识更新没能写进仓库",
+		"plan_failed":        "技术方案没写出来",
+		"design_failed":      "设计停下来了，不能自动重试",
+	}[kind]
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s%s「%s」%s。\n\n", ReportMarker, t.ID, t.Title, firstOr(what, "停下来了"))
+	b.WriteString("这是系统通知，不是他新发的消息。这是工程上的问题，他也只能点「重试」，所以先交给你处理。\n")
+	if t.ParkedReason != "" {
+		fmt.Fprintf(&b, "\n停下的原因：%s\n", truncate(t.ParkedReason, 600))
+	}
+	if t.LastReport != "" {
+		fmt.Fprintf(&b, "\n最近的报告：\n%s\n", truncate(t.LastReport, 1200))
+	}
+	b.WriteString(`
+怎么做（先用 task_runs、task_log、diagnose 看清楚原因再决定）：
+1. 一次性的（网络抖动、目标分支刚好在动、空间刚重启）：用 task_action retry 再跑这一步，note 写清你看到的原因。
+2. 这个 bot 或引擎处理不了（冲突反复解不开、引擎一直报错）：用 reassign_task 换一个 bot，再 task_action retry。
+3. 环境或仓库本身有问题（验收环境起不来、检查命令坏了、目标分支有问题）：用 start_investigation 让 bot 去现场查，question 写清楚现象。
+4. 都不合适、或者要他取舍（要不要放弃这个改动）：什么都不做，回复一两句说清卡在哪、你的建议，系统会把决定交给他。
+回复：做了 1～3 时一句话说做了什么；他不需要知道的只回复 SKIP。`)
 	return b.String()
 }

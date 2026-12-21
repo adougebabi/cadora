@@ -47,7 +47,8 @@ func (s *Store) PendingReports() ([]Report, error) {
 		COALESCE((SELECT p.kind FROM tasks p WHERE p.id=t.parent_id), ''),
 		CASE WHEN t.kind='parent' AND t.state NOT IN ('done','canceled') THEN COALESCE((SELECT group_concat(c.id || '=' || c.state, ',')
 			FROM (SELECT id, state FROM tasks WHERE parent_id=t.id AND state IN ('canceled','parked')
-				AND NOT EXISTS(SELECT 1 FROM json_each(tasks.flags) WHERE value='pm_triage') ORDER BY id) c), '') ELSE '' END
+				AND NOT EXISTS(SELECT 1 FROM json_each(tasks.flags) WHERE value='pm_triage') ORDER BY id) c), '') ELSE '' END,
+		EXISTS(SELECT 1 FROM json_each(t.flags) WHERE value='pm_triage')
 		FROM tasks t WHERE (t.origin_msg<>'' OR t.kind='parent')
 		AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.project_id=t.project_id AND d.report_key<>'' AND d.report_key='task:'||t.id)
 		ORDER BY t.updated`)
@@ -59,7 +60,8 @@ func (s *Store) PendingReports() ([]Report, error) {
 	for rows.Next() {
 		var r Report
 		var state, kind, parent, reported, decision, parentOrigin, parentKind, stuck string
-		if err := rows.Scan(&r.TaskID, &r.ProjectID, &r.Conversation, &r.MessageID, &state, &kind, &parent, &reported, &decision, &parentOrigin, &parentKind, &stuck); err != nil {
+		var inTriage bool // read in this query: the store has one connection, a query inside this loop would hang
+		if err := rows.Scan(&r.TaskID, &r.ProjectID, &r.Conversation, &r.MessageID, &state, &kind, &parent, &reported, &decision, &parentOrigin, &parentKind, &stuck, &inTriage); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -83,7 +85,7 @@ func (s *Store) PendingReports() ([]Report, error) {
 		case state == "done" && (parent == "" || parentOrigin == ""):
 			r.Key = "done"
 		case (state == "parked" || state == "canceled") && kind != "parent":
-			if state == "parked" && s.InTriage(r.TaskID) {
+			if state == "parked" && inTriage {
 				continue // PM triages it first (pendingTriageReports)
 			}
 			if parentKind == "parent" {
@@ -127,7 +129,8 @@ func (s *Store) PendingReports() ([]Report, error) {
 func (s *Store) pendingPrototypeReports() ([]Report, error) {
 	rows, err := s.db.Query(`SELECT t.id, t.project_id, t.prototype_id, t.reported,
 		COALESCE(NULLIF(t.origin_conv,''), (SELECT d.origin_conv FROM tasks d WHERE d.origin_msg<>'' AND d.deps LIKE '%"'||t.id||'"%' ORDER BY d.id LIMIT 1), ''),
-		COALESCE(NULLIF(t.origin_msg,''), (SELECT d.origin_msg FROM tasks d WHERE d.origin_msg<>'' AND d.deps LIKE '%"'||t.id||'"%' ORDER BY d.id LIMIT 1), '')
+		COALESCE(NULLIF(t.origin_msg,''), (SELECT d.origin_msg FROM tasks d WHERE d.origin_msg<>'' AND d.deps LIKE '%"'||t.id||'"%' ORDER BY d.id LIMIT 1), ''),
+		COALESCE((SELECT p.pm_gate FROM prototypes p WHERE p.id=t.prototype_id), '')
 		FROM tasks t WHERE t.kind='design' AND t.state='awaiting_approval' AND t.prototype_id<>'' ORDER BY t.updated`)
 	if err != nil {
 		return nil, err
@@ -136,8 +139,8 @@ func (s *Store) pendingPrototypeReports() ([]Report, error) {
 	var out []Report
 	for rows.Next() {
 		var r Report
-		var proto, reported string
-		if err := rows.Scan(&r.TaskID, &r.ProjectID, &proto, &reported, &r.Conversation, &r.MessageID); err != nil {
+		var proto, reported, gate string
+		if err := rows.Scan(&r.TaskID, &r.ProjectID, &proto, &reported, &r.Conversation, &r.MessageID, &gate); err != nil {
 			return nil, err
 		}
 		r.Key = "prototype:" + proto
@@ -146,8 +149,6 @@ func (s *Store) pendingPrototypeReports() ([]Report, error) {
 		}
 		if r.MessageID == "" {
 			// No message of his to answer, but a prototype held for PM still needs PM's verdict.
-			var gate string
-			s.db.QueryRow("SELECT pm_gate FROM prototypes WHERE id=?", proto).Scan(&gate)
 			if gate != gatePending {
 				continue
 			}

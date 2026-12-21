@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -70,5 +71,50 @@ func TestStaleTriageGoesToHim(t *testing.T) {
 	// Retried by him: the next failure of the same criterion is not triaged again at this count.
 	if _, err := s.Decide(ds[0].ID, "continue"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The store has one database connection: reading the pending reports must not query again while it reads
+// its rows. A task in triage that came from his message used to hang the PM patrol (and the server) here.
+func TestPendingReportsWithTriagedTaskDoesNotHang(t *testing.T) {
+	s, _, sp, _ := spaceSetup(t)
+	s.AssignSpace("demo", sp)
+	task, _ := s.CreateTask("demo", store.NewTask{Title: "按钮", Bot: "demo-dev-1", Criteria: []model.Criterion{{Text: "当打开设置页时，应有保存按钮"}}})
+	if err := s.SetTaskOrigin("demo", []string{task.ID}, "pm:demo", "m1"); err != nil {
+		t.Fatal(err)
+	}
+	failTwice(t, s, sp, task.ID)
+	done := make(chan []store.Report, 1)
+	go func() { reps, _ := s.PendingReports(); done <- reps }()
+	select {
+	case reps := <-done:
+		for _, r := range reps {
+			if r.TaskID == task.ID && r.Key == "parked" {
+				t.Fatalf("a task in triage was reported as stopped: %+v", reps)
+			}
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("PendingReports hung on a task in triage")
+	}
+}
+
+// The dev bot disputes a criterion it could not meet: the first failure of that criterion goes to PM's
+// triage at once, with the dispute, instead of another dev round.
+func TestDisputedCriterionGoesToPM(t *testing.T) {
+	s, _, sp, _ := spaceSetup(t)
+	s.AssignSpace("demo", sp)
+	task, _ := s.CreateTask("demo", store.NewTask{Title: "按钮", Bot: "demo-dev-1", Criteria: []model.Criterion{{Text: "当打开设置页时，应保存按钮宽 120px"}}})
+	dev, _ := s.NextRun(sp)
+	if dev == nil || !strings.Contains(dev.Brief, store.DisputeMark) {
+		t.Fatalf("the brief does not say how to dispute a criterion: %+v", dev)
+	}
+	s.FinishRun(sp, dev.RunID, store.RunResult{Outcome: "succeeded", Commits: 1, FilesChanged: 1, HeadSHA: "abc1234",
+		Summary: "按钮做好了。\n标准异议 C1：中文字体下 120px 放不下「保存草稿」四个字"})
+	ver, _ := s.NextRun(sp)
+	s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "succeeded",
+		Checks: []flow.CheckResult{{ID: "ai-C1", Status: "fail", Summary: "按钮宽 132px", Criteria: []string{"C1"}, AI: true}}})
+	got, _ := s.Task(task.ID)
+	if got.State != "parked" || !s.InTriage(task.ID) || !strings.Contains(got.LastReport, "放不下") {
+		t.Fatalf("dispute not triaged: %s %q", got.State, got.LastReport)
 	}
 }
