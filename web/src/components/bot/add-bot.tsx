@@ -1,12 +1,21 @@
-import { useState } from 'react'
+import { useState, type ComponentType } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { ClipboardList, Code2, Compass, Palette, ShieldCheck } from 'lucide-react'
 import { ActionRow, Control, Field, FormOverlay } from '@/components/patterns'
 import { Chip } from '@/components/ui/chip'
 import { useAddBot, useTeam, useEngines, useSpaces } from '@/lib/queries'
 import { Combobox } from '@/components/ui/combobox'
 import { unavailable } from '@/lib/types'
 import type { BotEngineBinding, EngineChoice, Role } from '@/lib/types'
+
+const roleIcons: Record<Role, ComponentType<{ className?: string; 'aria-hidden'?: boolean }>> = {
+  dev: Code2,
+  design: Palette,
+  plan: Compass,
+  verify: ShieldCheck,
+  pm: ClipboardList,
+}
 
 /** The spaces of a project that report an engine as usable. */
 export function engineSpaces(e: EngineChoice | undefined, projectSpaces: string[]) {
@@ -106,7 +115,18 @@ export function AddBotSheet({ projectId, open, onOpenChange }: { projectId: stri
             value={role}
             onChange={setRole}
             flow="wrap"
-            items={(['dev', 'design', 'plan', 'verify', 'pm'] as const).map((r) => ({ value: r, label: t(`role.${r}`) }))}
+            items={(['dev', 'design', 'plan', 'verify', 'pm'] as const).map((r) => {
+              const Icon = roleIcons[r]
+              return {
+                value: r,
+                label: (
+                  <>
+                    <Icon aria-hidden />
+                    <span>{t(`role.${r}`)}</span>
+                  </>
+                ),
+              }
+            })}
           />
         </div>
         <Field id="bot-name" label={t('addBot.name')}>
