@@ -174,7 +174,7 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 			Branches []string          `json:"branches"` // the repository's branches (newer spaces)
 			Facts    *store.RepoFacts  `json:"facts"`    // what the space saw in the repository (newer spaces)
 		}
-		if err := decode(r, &in, store.RepositoryPathsMaxBytes+(256<<10)); err != nil {
+		if err := decode(r, &in, store.RepositoryPathsMaxBytes+store.CheckExecutablesMaxBytes+(256<<10)); err != nil {
 			return nil, err
 		}
 		return map[string]bool{"ok": true}, s.Store.SaveCheck(id, r.PathValue("p"), in.Items, in.Branches, in.Facts)

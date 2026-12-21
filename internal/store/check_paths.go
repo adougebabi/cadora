@@ -1,6 +1,8 @@
 package store
 
 import (
+	"context"
+	"database/sql"
 	"path"
 	"regexp"
 	"slices"
@@ -133,4 +135,102 @@ func repositoryPathExists(paths []string, name string) bool {
 	}
 	i, _ := slices.BinarySearch(paths, rel+"/")
 	return i < len(paths) && strings.HasPrefix(paths[i], rel+"/")
+}
+
+// CheckCommandPaths lists the repository paths a check command reads, without running it.
+func CheckCommandPaths(command string) []string { return checkRepositoryPaths(command) }
+
+// RepositoryPathExists tells whether name (relative to the repository root) is a tracked file or a directory
+// holding one. paths must be sorted.
+func RepositoryPathExists(paths []string, name string) bool { return repositoryPathExists(paths, name) }
+
+// TargetPaths is the complete tracked-file inventory of a project's target branch, as a space reported it.
+type TargetPaths struct {
+	Branch string
+	Head   string
+	Space  string
+	At     int64
+	Paths  []string // sorted
+}
+
+// TargetRepositoryPaths returns the newest complete, current inventory of the project's target branch, or nil
+// when no space has reported one for the branch's latest known head.
+func (s *Store) TargetRepositoryPaths(projectID string) (*TargetPaths, error) {
+	p, err := s.Project(projectID)
+	if err != nil {
+		return nil, err
+	}
+	var rawHeads string
+	if err := s.db.QueryRow("SELECT target_heads FROM projects WHERE id=?", p.ID).Scan(&rawHeads); err != nil {
+		return nil, err
+	}
+	var heads []string
+	decodeJSON(rawHeads, &heads)
+	var best *TargetPaths
+	for _, spaceID := range projectSpaces(s.db, p.ID, p.Settings) {
+		var raw string
+		var at int64
+		err := s.db.QueryRow("SELECT facts, at FROM project_checks WHERE project_id=? AND space_id=? AND stale=0", p.ID, spaceID).Scan(&raw, &at)
+		if err == sql.ErrNoRows {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		var facts RepoFacts
+		decodeJSON(raw, &facts)
+		if len(heads) > 0 && facts.TargetHead != heads[0] {
+			continue
+		}
+		if facts.Target != p.TargetBranch || facts.Error != "" || facts.RepositoryPaths == nil || (best != nil && at <= best.At) {
+			continue
+		}
+		name := spaceID
+		s.db.QueryRow("SELECT name FROM spaces WHERE id=?", spaceID).Scan(&name)
+		slices.Sort(facts.RepositoryPaths)
+		best = &TargetPaths{Branch: facts.Target, Head: facts.TargetHead, Space: name, At: at, Paths: facts.RepositoryPaths}
+	}
+	return best, nil
+}
+
+// VerificationToolReport is the tool availability observed on one space that can run verification.
+type VerificationToolReport struct {
+	Space       string
+	At          int64
+	Executables []string
+	Items       []CheckItem // older spaces only report individual environment checks
+}
+
+// VerificationToolReports returns fresh reports only when every eligible space has checked in.
+func (s *Store) VerificationToolReports(ctx context.Context, projectID string) ([]VerificationToolReport, error) {
+	p, err := s.Project(projectID)
+	if err != nil {
+		return nil, err
+	}
+	ids := p.Settings.VerifySpaces
+	if len(ids) == 0 {
+		ids = projectSpaces(s.db, p.ID, p.Settings)
+	}
+	cutoff := s.now() - CheckRefresh.Milliseconds()
+	var reports []VerificationToolReport
+	for _, id := range ids {
+		var report VerificationToolReport
+		var executables, items string
+		err := s.db.QueryRowContext(ctx, `SELECT spaces.name, c.at,
+			COALESCE(CASE WHEN json_valid(c.facts) THEN json_extract(c.facts, '$.checkExecutables') END, 'null'),
+			c.result
+			FROM project_checks c JOIN spaces ON spaces.id=c.space_id
+			WHERE c.project_id=? AND c.space_id=? AND c.stale=0 AND c.at>?`,
+			p.ID, id, cutoff).Scan(&report.Space, &report.At, &executables, &items)
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		decodeJSON(executables, &report.Executables)
+		decodeJSON(items, &report.Items)
+		reports = append(reports, report)
+	}
+	return reports, nil
 }
