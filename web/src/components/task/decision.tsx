@@ -5,9 +5,9 @@ import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { AlertTriangle, Check, ChevronDown, CircleCheck, Plus, Trash2 } from 'lucide-react'
-import { Action, Badge, Chip, Control, Field } from '@/components/patterns'
+import { Action, Badge, Chip, Control, Field, FormOverlay } from '@/components/patterns'
 import { Chip as ChipGroup } from '@/components/ui/chip'
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { Combobox } from '@/components/ui/combobox'
 import { InlineMarkdown } from '@/components/chat/markdown'
 import { TimeAgo } from '@/components/common'
 import { api } from '@/lib/backend'
@@ -257,40 +257,47 @@ export function RejectDialog({ task, open, onOpenChange, prototype }: { task: Ta
     })
   }
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90dvh] min-w-0 overflow-y-auto">
-        <DialogTitle>{prototype ? '提修改意见' : '打回修改'} · {task.id}</DialogTitle>
-        <DialogDescription>一次写全，下一轮会逐条处理并逐条回应。不指向验收标准的意见会变成新的验收标准，下次验收逐条核对。</DialogDescription>
-        <form className="grid gap-4" onSubmit={e => { e.preventDefault(); if (ready.length) send() }}>
-          {notes.map((n, i) => (
-            <fieldset key={i} data-reject-note className="grid gap-2 rounded-xl border p-3">
-              <div className="flex items-center justify-between">
-                <legend className="text-[13px] font-medium">第 {i + 1} 条</legend>
-                {notes.length > 1 && <Action size="compact" variant="destructive" iconOnly className="ms-auto" aria-label={`删除第 ${i + 1} 条`} onClick={() => setNotes(list => list.filter((_, j) => j !== i))}><Trash2 /></Action>}
-              </div>
-              <div role="group" aria-label="问题类型" className="flex flex-wrap gap-1.5">
-                {rejectCategories.map(c => <Chip key={c.value} pressed={n.category === c.value} onPressedChange={() => set(i, { category: c.value })}>{c.label}</Chip>)}
-              </div>
-              <Field id={`reject-note-${i}`} label="哪里不对、改成什么">
-                <Control kind="textarea" value={n.text} rows={2} onChange={e => set(i, { text: e.target.value })} placeholder="比如：375px 下插图压住了登记按钮，按钮要始终可点" />
+    <FormOverlay
+      open={open}
+      onOpenChange={onOpenChange}
+      size="md"
+      title={`${prototype ? '提修改意见' : '打回修改'} · ${task.id}`}
+      description="一次写全，下一轮会逐条处理并逐条回应。不指向验收标准的意见会变成新的验收标准，下次验收逐条核对。"
+    >
+      <form className="grid gap-4" onSubmit={e => { e.preventDefault(); if (ready.length) send() }}>
+        {notes.map((n, i) => (
+          <fieldset key={i} data-reject-note className="grid gap-2 rounded-xl border p-3">
+            <div className="flex items-center justify-between">
+              <legend className="text-xs font-medium">第 {i + 1} 条</legend>
+              {notes.length > 1 && <Action size="compact" variant="destructive" iconOnly className="ms-auto" aria-label={`删除第 ${i + 1} 条`} onClick={() => setNotes(list => list.filter((_, j) => j !== i))}><Trash2 /></Action>}
+            </div>
+            <div role="group" aria-label="问题类型" className="flex flex-wrap gap-1.5">
+              {rejectCategories.map(c => <Chip key={c.value} pressed={n.category === c.value} onPressedChange={() => set(i, { category: c.value })}>{c.label}</Chip>)}
+            </div>
+            <Field id={`reject-note-${i}`} label="哪里不对、改成什么">
+              <Control kind="textarea" value={n.text} rows={2} onChange={e => set(i, { text: e.target.value })} placeholder="比如：375px 下插图压住了登记按钮，按钮要始终可点" />
+            </Field>
+            {criteria.length > 0 && (
+              <Field id={`reject-criterion-${i}`} label="针对哪条验收标准（选填）">
+                <Combobox
+                  id={`reject-criterion-${i}`}
+                  value={n.criterion}
+                  onChange={criterion => set(i, { criterion })}
+                  options={[
+                    { value: '', label: '不针对某一条' },
+                    ...criteria.map(c => ({ value: c.id, label: `${c.id} ${c.text.slice(0, 40)}`, keywords: c.text })),
+                  ]}
+                />
               </Field>
-              {criteria.length > 0 && (
-                <Field id={`reject-criterion-${i}`} label="针对哪条验收标准（选填）">
-                  <Control kind="select" native value={n.criterion} onChange={e => set(i, { criterion: e.target.value })}>
-                    <option value="">不针对某一条</option>
-                    {criteria.map(c => <option key={c.id} value={c.id}>{c.id} {c.text.slice(0, 40)}</option>)}
-                  </Control>
-                </Field>
-              )}
-            </fieldset>
-          ))}
-          <Action size="responsive" onClick={() => setNotes(list => [...list, { category: 'visual', text: '', criterion: '' }])} disabled={notes.length >= 20}><Plus />再加一条</Action>
-          <Action variant="primary" type="submit" busy={reject.isPending} disabled={!ready.length}>
-            {prototype ? '提修改意见' : '打回'}（{ready.length} 条）
-          </Action>
-        </form>
-      </DialogContent>
-    </Dialog>
+            )}
+          </fieldset>
+        ))}
+        <Action size="responsive" onClick={() => setNotes(list => [...list, { category: 'visual', text: '', criterion: '' }])} disabled={notes.length >= 20}><Plus />再加一条</Action>
+        <Action variant="primary" type="submit" busy={reject.isPending} disabled={!ready.length}>
+          {prototype ? '提修改意见' : '打回'}（{ready.length} 条）
+        </Action>
+      </form>
+    </FormOverlay>
   )
 }
 
@@ -312,18 +319,24 @@ export function SteerDialog({ task, botId, botName, open, onOpenChange }: { task
     }
   }
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="min-w-0">
-        <DialogTitle>插话给 @{botName} · {task.id}</DialogTitle>
-        <DialogDescription>它正在干活。用 Claude Code 的 bot 这一轮就会看到；其他引擎下一轮带上。只用来补充，不要改方向。</DialogDescription>
-        <form className="grid gap-3" onSubmit={e => { e.preventDefault(); if (text.trim()) send() }}>
-          <Field id="steer-text" label="补充什么">
-            <Control kind="textarea" rows={3} value={text} onChange={e => setText(e.target.value)} placeholder="比如：按钮也改成灰色" />
-          </Field>
-          <Action variant="primary" type="submit" busy={busy} disabled={!text.trim()}>发送</Action>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <FormOverlay
+      open={open}
+      onOpenChange={onOpenChange}
+      title={`插话给 @${botName} · ${task.id}`}
+      description="它正在干活。用 Claude Code 的 bot 这一轮就会看到；其他引擎下一轮带上。只用来补充，不要改方向"
+      footer={
+        <>
+          <Action variant="ghost" size="responsive" disabled={busy} onClick={() => onOpenChange(false)}>取消</Action>
+          <Action variant="primary" size="responsive" type="submit" form={`steer-${task.id}`} busy={busy} disabled={!text.trim()}>发送</Action>
+        </>
+      }
+    >
+      <form id={`steer-${task.id}`} className="grid gap-3" onSubmit={e => { e.preventDefault(); if (text.trim()) send() }}>
+        <Field id="steer-text" label="补充什么">
+          <Control kind="textarea" rows={3} value={text} onChange={e => setText(e.target.value)} placeholder="比如：按钮也改成灰色" />
+        </Field>
+      </form>
+    </FormOverlay>
   )
 }
 

@@ -1,7 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { UsersRound, ChevronDown, ChevronRight, Ellipsis, Plus, Search, Server } from 'lucide-react'
-import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
 import { PageContainer } from '@/components/layout/page-container'
 import { Button } from '@/components/ui/button'
 import { PageTopBar, PageTopBarAction } from '@/components/layout/page-top-bar'
@@ -98,9 +97,13 @@ function Workbench({ desktop, sidebar }: { desktop: boolean; sidebar: boolean })
 
   return (
     <div className="workbench min-h-svh lg:min-h-full">
-      {desktop ? (
-        <div className="sticky top-0 z-20 bg-background">
-          <DesktopPageHeader title="工作台" subtitle="查看项目、智能体与最近消息" actions={
+      <div className={desktop ? 'sticky top-0 z-20 bg-background' : undefined}>
+        <PageTopBar
+          desktop={desktop || sidebar}
+          title="工作台"
+          project={desktop ? undefined : 'Cadora'}
+          subtitle={desktop ? '查看项目、智能体与最近消息' : undefined}
+          action={desktop ? (
             <div className="flex items-center gap-2">
               <Button variant="ghost" size="sm" nativeButton={false} render={<Link to="/spaces" />}>
                 <Server />空间
@@ -112,16 +115,14 @@ function Workbench({ desktop, sidebar }: { desktop: boolean; sidebar: boolean })
                 <Plus />
               </Button>
             </div>
-          } />
-          {searching && <div className="reading-width flex items-center gap-2 border-b py-2">
-            {search}
-            <Button variant="ghost" size="sm" onClick={closeSearch}>取消</Button>
-          </div>}
-        </div>
-      ) : (
-        <PageTopBar desktop={sidebar} title="工作台" project="Cadora"
-          action={sidebar && searching ? <>{search}{action}</> : action} search={sidebar ? undefined : search} />
-      )}
+          ) : (sidebar && searching ? <>{search}{action}</> : action)}
+          search={desktop || sidebar ? undefined : search}
+        />
+        {desktop && searching && <div className="reading-width flex items-center gap-2 border-b py-2">
+          {search}
+          <Button variant="ghost" size="sm" onClick={closeSearch}>取消</Button>
+        </div>}
+      </div>
       <PageContainer variant="reading" className="space-y-5">
         {conversations.isPending && <ListSkeleton rows={4} />}
         {conversations.isError && conversations.data === undefined && <ErrorState onRetry={() => conversations.refetch()} />}

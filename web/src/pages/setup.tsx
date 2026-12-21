@@ -5,8 +5,7 @@ import { CheckCircle2, CircleDashed, Loader2, Plus, RotateCw, Server, XCircle } 
 import { Button } from '@/components/ui/button'
 import { PageContainer } from '@/components/layout/page-container'
 import { CopyCommand, EmptyState, Pill, QueryView, Section, StatusDot, useTimeAgo } from '@/components/common'
-import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
-import { MobilePageHeader } from '@/components/layout/mobile-page-header'
+import { PageTopBar } from '@/components/layout/page-top-bar'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { Action, Card, EmptyState as PatternEmptyState } from '@/components/patterns'
 import { AddBotSheet, engineSpaces } from '@/components/bot/add-bot'
@@ -32,20 +31,15 @@ export default function SetupPage() {
   )
   return (
     <div className="min-h-svh pb-10">
-      {desktop ? (
-        <DesktopPageHeader
-          project={project.data?.name}
-          title={t('onboard.setupTitle')}
-          actions={recheckButton}
-        />
-      ) : (
-        <MobilePageHeader
-          testId="setup-bar"
-          title={t('onboard.setupTitle')}
-          subtitle={project.data?.name}
-          actions={recheckButton}
-        />
-      )}
+      <PageTopBar
+        desktop={desktop}
+        testId="setup-bar"
+        project={project.data?.name}
+        title={t('onboard.setupTitle')}
+        mobileSubtitle={project.data?.name}
+        back="previous"
+        action={recheckButton}
+      />
       <QueryView query={project} empty={<EmptyState title="—" />}>
         {(p) => <SetupBody project={p!} />}
       </QueryView>

@@ -1,8 +1,7 @@
 import { useId, useState, type ReactNode } from 'react'
 import { Check, RotateCcw, Shuffle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
-import { ActionRow } from '@/components/patterns'
+import { ActionRow, ModalDialog } from '@/components/patterns'
 import { Chip } from '@/components/ui/chip'
 import type { Bot } from '@/lib/types'
 import { Pill } from '@/components/common'
@@ -83,15 +82,30 @@ export function AvatarDialog({ bot, close }: { bot: Bot; close: () => void }) {
   const layerValues = [roles[base] + '底色', hairNames[look.hair], `${faces[look.face]} · ${skins[look.skin][0]}`, `${eyes[look.eye]} · ${blushes[look.blush ?? 0][0]}`, hairNames[look.hair], items[look.item]]
 
   return (
-    <Dialog open onOpenChange={open => { if (!open && !update.isPending) close() }}>
-      <DialogContent className="flex max-h-[96dvh] max-w-[calc(100%-1rem)] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-[calc(100%-2rem)] md:max-w-[880px] [&_[data-slot=dialog-close]]:size-11">
-        <div className="flex min-h-15 items-center gap-3 border-b px-4 pr-14 md:px-6">
-          <DialogTitle className="text-base md:text-lg">智能体形象搭配</DialogTitle>
+    <ModalDialog
+      open
+      onOpenChange={open => { if (!open && !update.isPending) close() }}
+      size="xl"
+      className="flex max-h-[96dvh] flex-col gap-0 overflow-hidden p-0 [&_[data-slot=dialog-header]]:border-b [&_[data-slot=dialog-header]]:px-4 [&_[data-slot=dialog-header]]:py-3.5 [&_[data-slot=dialog-header]]:md:px-6 [&_[data-slot=dialog-close]]:size-11"
+      bodyClassName="min-h-0 flex-1 overflow-y-auto overscroll-contain space-y-0"
+      title={
+        <span className="flex flex-wrap items-center gap-3">
+          <span>智能体形象搭配</span>
           <Pill tone="neutral" className="bg-primary/10 text-primary-ink">{roles[base]} · {descriptions[base]}</Pill>
+        </span>
+      }
+      footer={
+        <div className="w-full space-y-2 px-4 py-3 md:px-6">
+          {update.isError && <p role="alert" className="text-sm text-destructive">头像保存失败，请重试</p>}
+          <ActionRow
+            others={[{ disabled: update.isPending, onClick: close, children: '取消' }]}
+            primary={{ busy: update.isPending, onClick: save, children: '保存并应用' }}
+          />
         </div>
-        {/* A fieldset cannot reliably scroll inside a flex column (Chrome), so a div does the scrolling. */}
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <fieldset disabled={update.isPending} className="min-w-0 space-y-4 p-3 sm:p-4 md:space-y-5 md:px-6 md:pb-6">
+      }
+    >
+      {/* A fieldset cannot reliably scroll inside a flex column (Chrome), so a div does the scrolling. */}
+      <fieldset disabled={update.isPending} className="min-w-0 space-y-4 p-3 sm:p-4 md:space-y-5 md:px-6 md:pb-6">
           <section aria-labelledby="avatar-presets">
             <div className="mb-2 flex items-center justify-between gap-2">
               <h3 id="avatar-presets" className="text-sm font-medium">默认搭配</h3>
@@ -239,14 +253,6 @@ export function AvatarDialog({ bot, close }: { bot: Bot; close: () => void }) {
           </div>
           <p className="text-xs text-muted-foreground">保存后，群聊、看板和任务详情里的头像会一起更新。</p>
         </fieldset>
-        </div>
-        {update.isError && <p role="alert" className="px-4 pb-2 text-sm text-destructive md:px-6">头像保存失败，请重试</p>}
-        <ActionRow
-          className="border-t px-4 py-3 md:px-6"
-          others={[{ disabled: update.isPending, onClick: close, children: '取消' }]}
-          primary={{ busy: update.isPending, onClick: save, children: '保存并应用' }}
-        />
-      </DialogContent>
-    </Dialog>
+    </ModalDialog>
   )
 }

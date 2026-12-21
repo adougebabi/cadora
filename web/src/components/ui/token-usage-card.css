@@ -1,0 +1,41 @@
+@layer components {
+  .token-usage-chart {
+    position: relative;
+    inline-size: 100%;
+    touch-action: none;
+    user-select: none;
+    outline: none;
+  }
+
+  .token-usage-chart:focus-visible {
+    outline: var(--ui-focus-width) solid var(--ui-focus);
+    outline-offset: var(--ui-focus-width);
+    border-radius: var(--ui-radius-control);
+  }
+
+  .token-usage-tooltip {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    pointer-events: none;
+    min-inline-size: 7.5rem;
+    padding: var(--ui-space-8) var(--ui-space-10);
+    border-radius: var(--ui-radius-control);
+    border: 1px solid var(--ui-border-card);
+    background-color: var(--ui-surface-2);
+    box-shadow: var(--shadow-md, 0 4px 12px color-mix(in srgb, var(--ui-ink-1) 10%, transparent));
+    opacity: 0;
+    transition: opacity 150ms ease;
+    will-change: transform, opacity;
+  }
+
+  .token-usage-tooltip[data-visible="true"] {
+    opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .token-usage-tooltip {
+      transition: none;
+    }
+  }
+}

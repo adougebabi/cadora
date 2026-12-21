@@ -1,9 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Check, ChevronRight, CircleHelp, CornerDownRight, Hourglass, Minus, X } from 'lucide-react'
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
-import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { Action, ModalDialog } from '@/components/patterns'
+import { DialogTrigger } from '@/components/ui/dialog'
 import { useProjects, useTask, useTaskAction } from '@/lib/queries'
-import { Action } from '@/components/patterns'
 import { api } from '@/lib/backend'
 import { ApiError } from '@/lib/http'
 import { commitHref } from '@/lib/repo-links'
@@ -162,23 +162,25 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick,
   )
   const dialogs = (
     <>
-      <Dialog handle={reportDialog}>
-        <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-xl">
-          <DialogTitle>{m.taskId} · {passed ? '验收报告' : '截图对比'}</DialogTitle>
-          <p>{result.summary} {formatElapsed(result.elapsedSec)}</p>
-          {checks}
-          {m.acceptance?.checks.map(c => <p key={c.id}>{c.id} · {c.status} {c.summary}</p>)}
-          {decisionAuthor && m.evidence?.filter(e => e.kind === 'screenshotIssue').map(e => <p key={e.label} className="text-warning-ink">{e.label}</p>)}
-          {!passed && !screenshots?.length && <p>本次验收未提供截图</p>}
-          {screenshots?.map(e => <figure key={e.artifactId}><figcaption>{e.label}</figcaption><img src={api.artifactUrl(e.artifactId!)} alt={e.label} className="mt-1 w-full rounded-lg border" /></figure>)}
-        </DialogContent>
-      </Dialog>
-      <Dialog handle={logDialog}>
-        <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-xl">
-          <DialogTitle>{result.runId} · 运行日志 Trace</DialogTitle>
-          {result.runId ? <RunLog id={result.runId} /> : '暂无运行日志'}
-        </DialogContent>
-      </Dialog>
+      <ModalDialog
+        handle={reportDialog}
+        title={`${m.taskId} · ${passed ? '验收报告' : '截图对比'}`}
+        size="lg"
+      >
+        <p>{result.summary} {formatElapsed(result.elapsedSec)}</p>
+        {checks}
+        {m.acceptance?.checks.map(c => <p key={c.id}>{c.id} · {c.status} {c.summary}</p>)}
+        {decisionAuthor && m.evidence?.filter(e => e.kind === 'screenshotIssue').map(e => <p key={e.label} className="text-warning-ink">{e.label}</p>)}
+        {!passed && !screenshots?.length && <p>本次验收未提供截图</p>}
+        {screenshots?.map(e => <figure key={e.artifactId}><figcaption>{e.label}</figcaption><img src={api.artifactUrl(e.artifactId!)} alt={e.label} className="mt-1 w-full rounded-lg border" /></figure>)}
+      </ModalDialog>
+      <ModalDialog
+        handle={logDialog}
+        title={`${result.runId} · 运行日志 Trace`}
+        size="lg"
+      >
+        {result.runId ? <RunLog id={result.runId} /> : '暂无运行日志'}
+      </ModalDialog>
     </>
   )
 

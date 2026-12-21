@@ -88,13 +88,11 @@ for (const width of [375, 390, 500, 768, 1280, 1440]) {
     const mobile = width <= 768
     const page = await newPage(width)
     try {
-      const inboxReference = mobile ? await headerGeometry(await openPage(page, group)) : undefined
       const headers = []
       for (const [index, target] of pages.entries()) {
         const header = await openPage(page, target)
         const geometry = await headerGeometry(header)
-        if (index === 1 && inboxReference) assert.deepEqual(geometry, inboxReference)
-        else headers.push(geometry)
+        headers.push(geometry)
         if (mobile) {
           const back = header.getByRole('button', { name: '返回', exact: true })
           await expect(back).toHaveCount(index === 0 ? 0 : 1)
@@ -196,8 +194,9 @@ for (const width of [375, 390, 768, 1280]) {
       for (const target of projectPages) {
         const header = await openPage(page, target)
         const standardDesktop = !mobile
-        await expect(header, target.path).toHaveCSS('height', standardDesktop ? '56px' : width === 768 ? '46px' : '48px')
-        await expect(header).toHaveCSS('border-bottom-width', standardDesktop ? '1px' : '0px')
+        const legacyMobileHeader = mobile && target.path === '/#/p/cadora/group'
+        await expect(header, target.path).toHaveCSS('height', standardDesktop ? '56px' : (legacyMobileHeader && width === 768) ? '46px' : '48px')
+        await expect(header).toHaveCSS('border-bottom-width', legacyMobileHeader ? '0px' : '1px')
         if (mobile) await expect(header.getByRole('button', { name: /^返回/ })).toBeVisible()
         assert.ok(await header.evaluate(el => el.scrollWidth <= el.clientWidth), `${target.path}: header actions are not clipped`)
         if (target.path === '/#/spaces') {

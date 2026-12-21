@@ -1,5 +1,4 @@
-import { MobilePageHeader } from '@/components/layout/mobile-page-header'
-import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
+import { PageTopBar } from '@/components/layout/page-top-bar'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { InstanceOptions } from '@/components/api-engines'
 import { MemberAvatar } from '@/components/bot/avatar'
@@ -8,8 +7,8 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { Bot, CornerDownRight } from 'lucide-react'
-import { Action, Control, Field, Inset } from '@/components/patterns'
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { Action, Control, Field, FormOverlay, Inset } from '@/components/patterns'
+import { Combobox } from '@/components/ui/combobox'
 import { DrawerClose } from '@/components/ui/drawer'
 import { TaskStateBadge, TimeAgo } from '@/components/common'
 import { useBots, useReassignTask, useRunLog, useTaskAction } from '@/lib/queries'
@@ -95,45 +94,44 @@ export function TaskToolbar({ projectName, task, pid, latest, decide }: { projec
   )
   return (
     <>
-      {desktop ? (
-        <DesktopPageHeader
-          project={<Link to="/p/$pid/group" params={{ pid }} search={{}}>{projectName}</Link>}
-          title="任务详情"
-          subtitle={
-            <nav aria-label="任务导航" className="flex items-center gap-1.5">
-              <Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }} className="hover:underline">任务看板</Link>
-              <span>/</span>
-              <Link to="/p/$pid/task/$tid" params={{ pid, tid: task.id }} aria-current="page" className="hover:underline">{task.id}</Link>
-            </nav>
-          }
-          actions={actions}
-        />
-      ) : (
-        <>
-          <MobilePageHeader title={`${projectName.split(' · ')[0]} · 任务详情`}
-            subtitle={`${task.id} · ${task.title}`}
-            back={{ label: '返回任务看板', onClick: () => navigate({ to: '/p/$pid/group', params: { pid }, search: { tab: 'board' } }) }}
-          />
-          {actions}
-        </>
-      )}
-      <Dialog open={dialog === 'cancel'} onOpenChange={open => !open && setDialog(null)}>
-        <DialogContent className="min-w-0">
-          <DialogTitle>取消任务 {task.id}</DialogTitle>
-          <form className="grid gap-3" onSubmit={e => { e.preventDefault(); action('cancel') }}>
-            <Field id="cancel-task-reason" label="取消原因（选填）">
-              <Control kind="input" value={reason} onChange={e => setReason(e.target.value)} placeholder="用户主动取消" />
-            </Field>
-            <Action variant="destructive" busy={act.isPending} type="submit">确认取消</Action>
-          </form>
-        </DialogContent>
-      </Dialog>
-      <Dialog open={dialog === 'assign'} onOpenChange={open => !open && setDialog(null)}>
-        <DialogContent className="max-h-[90dvh] min-w-0 overflow-y-auto">
-          <DialogTitle>{task.id} · 重新指派</DialogTitle>
-          <Assignee task={task} pid={pid} onAssigned={() => setDialog(null)} />
-        </DialogContent>
-      </Dialog>
+      <PageTopBar
+        desktop={desktop}
+        project={<Link to="/p/$pid/group" params={{ pid }} search={{}}>{projectName}</Link>}
+        title="任务详情"
+        mobileTitle={`${projectName.split(' · ')[0]} · 任务详情`}
+        subtitle={
+          <nav aria-label="任务导航" className="flex items-center gap-1.5">
+            <Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }} className="hover:underline">任务看板</Link>
+            <span>/</span>
+            <Link to="/p/$pid/task/$tid" params={{ pid, tid: task.id }} aria-current="page" className="hover:underline">{task.id}</Link>
+          </nav>
+        }
+        mobileSubtitle={`${task.id} · ${task.title}`}
+        back={{ label: '返回任务看板', onClick: () => navigate({ to: '/p/$pid/group', params: { pid }, search: { tab: 'board' } }) }}
+        action={actions}
+        mobileAction={null}
+      />
+      {!desktop && actions}
+      <FormOverlay
+        open={dialog === 'cancel'}
+        onOpenChange={open => !open && setDialog(null)}
+        title={`取消任务 ${task.id}`}
+        footer={
+          <>
+            <Action variant="ghost" size="responsive" disabled={act.isPending} onClick={() => setDialog(null)}>保留任务</Action>
+            <Action variant="destructive" size="responsive" busy={act.isPending} type="submit" form={`cancel-${task.id}`}>确认取消</Action>
+          </>
+        }
+      >
+        <form id={`cancel-${task.id}`} className="grid gap-3" onSubmit={e => { e.preventDefault(); action('cancel') }}>
+          <Field id="cancel-task-reason" label="取消原因（选填）">
+            <Control kind="input" value={reason} onChange={e => setReason(e.target.value)} placeholder="用户主动取消" />
+          </Field>
+        </form>
+      </FormOverlay>
+      <FormOverlay open={dialog === 'assign'} onOpenChange={open => !open && setDialog(null)} title={`${task.id} · 重新指派`}>
+        <Assignee task={task} pid={pid} onAssigned={() => setDialog(null)} />
+      </FormOverlay>
     </>
   )
 }
@@ -150,12 +148,18 @@ function Assignee({ task, pid, onAssigned }: { task: Task; pid: string; onAssign
   return (
     <div className="flex flex-wrap items-center gap-2">
       <label htmlFor={`assignee-${task.id}`} className="text-[13px] text-muted-foreground">{t('task.assignee')}</label>
-      <select
+      <Combobox
         id={`assignee-${task.id}`}
         value={task.instanceId ? 'instance' : value}
         disabled={reassign.isPending}
-        onChange={(e) => {
-          const botId = e.target.value
+        className="min-w-0 flex-1 sm:max-w-xs"
+        options={[
+          ...(task.instanceId ? [{ value: 'instance', label: `${current?.name ?? t('task.assigneeAuto')} · ${task.instanceName}` }] : []),
+          { value: 'auto', label: task.botPinned === false && current ? t('task.assigneeAutoNow', { name: current.name }) : t('task.assigneeAuto') },
+          ...team.map((b) => ({ value: b.id, label: `${b.name} · ${b.engine}` })),
+        ]}
+        onChange={(botId) => {
+          if (botId === 'instance') return
           reassign.mutate(
             { taskId: task.id, botId },
             {
@@ -167,14 +171,7 @@ function Assignee({ task, pid, onAssigned }: { task: Task; pid: string; onAssign
             },
           )
         }}
-        className="h-11 min-w-0 flex-1 rounded-lg border bg-card px-3 text-[15px] outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:max-w-xs"
-      >
-        {task.instanceId && <option value="instance" disabled>{current?.name ?? t('task.assigneeAuto')} · {task.instanceName}</option>}
-        <option value="auto">{task.botPinned === false && current ? t('task.assigneeAutoNow', { name: current.name }) : t('task.assigneeAuto')}</option>
-        {team.map((b) => (
-          <option key={b.id} value={b.id}>{b.name} · {b.engine}</option>
-        ))}
-      </select>
+      />
       <InstanceOptions value={task.instanceId ?? ''} select={instanceId => {
         if (reassign.isPending) return
         reassign.mutate({ taskId: task.id, botId: value, instanceId }, {

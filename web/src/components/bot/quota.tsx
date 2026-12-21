@@ -1,6 +1,7 @@
 import { Chip } from '@/components/ui/chip'
 import { useId, useState } from 'react'
-import { Tokens } from '@/components/quota'
+import { Tokens, buildUsagePoints } from '@/components/quota'
+import { TokenUsageCard } from '@/components/ui/token-usage-card'
 import { useTranslation } from 'react-i18next'
 import { Check, ChevronDown, RotateCw, TriangleAlert } from 'lucide-react'
 import { EngineLimit, ResetButton } from '@/components/engine-limit'
@@ -230,7 +231,15 @@ export function BotQuotaCard({ bot }: { bot: Bot }) {
         {data => q.isPlaceholderData ? <Loading /> : (
           <>
             {q.isError && <QuotaError error={q.error} onRetry={() => q.refetch()} />}
-            <BotTotals usage={data.usage} window={data.window} noQuota={data.noQuota} />
+            {data.noQuota ? (
+              <BotTotals usage={data.usage} window={data.window} noQuota />
+            ) : (
+              <TokenUsageCard
+                rangeLabel={`${at(data.window.start)} – ${at(data.window.end)}`}
+                points={buildUsagePoints(data.window, win, data.usage.input + data.usage.output, data.usage.cached, data.usage.runs)}
+                totals={{ total: data.usage.input + data.usage.output, cached: data.usage.cached, runs: data.usage.runs }}
+              />
+            )}
             <section className="space-y-2 border-t pt-3">
               <h3 className="font-semibold">同账号各 Bot 消耗</h3>
               {data.noQuota ? <p className="text-sm text-muted-foreground">{t('quota.noQuota')}</p>

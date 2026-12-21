@@ -2,8 +2,7 @@ import { Tabs } from '@/components/ui/tabs'
 import { Chip as FilterChips } from '@/components/ui/chip'
 import { useId, useState } from 'react'
 import { Archive, FileText, Folder, FolderOpen, History, Pencil, Tag } from 'lucide-react'
-import { Action, Badge, Chip, EmptyState, Inset, ListRow } from '@/components/patterns'
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
+import { Action, Badge, Chip, EmptyState, Inset, ListRow, SideSheet } from '@/components/patterns'
 import { TimeAgo } from '@/components/common'
 import { cn } from '@/lib/utils'
 import type { KnowledgeDoc, KnowledgeView } from '@/lib/types'
@@ -146,16 +145,17 @@ function Detail({doc,k,error,edit}:{doc:KnowledgeDoc;k:KnowledgeView;error?:stri
           <RuleText text={doc.body.replace(/^#\s+.*\n*/, '') || doc.body}/>
         </div>}
     </article>
-    <Sheet open={history} onOpenChange={setHistory}>
-      <SheetContent className="overflow-y-auto p-5">
-        <SheetTitle>版本历史</SheetTitle>
-        <SheetDescription className="[overflow-wrap:anywhere]">{doc.path} 的已批准提案</SheetDescription>
-        {!versions.length && <p className={meta}>没有可查看的审批记录</p>}
-        {versions.map(p => <details key={p.id} className="border-t text-sm">
-          <summary className="min-h-11 py-3 select-none">{p.title} · {p.reviewer} {!!p.reviewed && <TimeAgo at={p.reviewed}/>}</summary>
-          <RuleText text={p.content}/>
-        </details>)}
-      </SheetContent>
-    </Sheet>
+    <SideSheet
+      open={history}
+      onOpenChange={setHistory}
+      title="版本历史"
+      description={`${doc.path} 的已批准提案`}
+    >
+      {!versions.length && <p className={meta}>没有可查看的审批记录</p>}
+      {versions.map(p => <details key={p.id} className="border-t text-sm">
+        <summary className="min-h-11 py-3 select-none">{p.title} · {p.reviewer} {!!p.reviewed && <TimeAgo at={p.reviewed}/>}</summary>
+        <RuleText text={p.content}/>
+      </details>)}
+    </SideSheet>
   </>
 }

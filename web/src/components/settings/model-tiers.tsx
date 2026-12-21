@@ -1,4 +1,7 @@
 import { Chip } from '@/components/ui/chip'
+import { Combobox } from '@/components/ui/combobox'
+import { ClampedFillSlider } from '@/components/ui/clamped-fill-slider'
+import { Select, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
@@ -109,25 +112,36 @@ export function ModelTiersSettings() {
               const effort = efforts.includes(tier.effort) ? tier.effort : ''
               return (
                 <fieldset key={size} aria-labelledby={`tier-label-${size}`}
-                  className="grid min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,1fr)] items-end gap-x-(--ui-space-8) gap-y-(--ui-space-8) @min-[560px]:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_minmax(0,0.75fr)] @min-[560px]:items-center @min-[560px]:gap-x-(--ui-space-16)">
-                  <div className="col-span-2 min-w-0 @min-[560px]:col-span-1">
+                  className="grid min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,1fr)] items-end gap-x-(--ui-space-8) gap-y-(--ui-space-8) @xl:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_minmax(0,0.75fr)] @xl:items-center @xl:gap-x-(--ui-space-16)">
+                  <div className="col-span-2 min-w-0 @xl:col-span-1">
                     <h3 id={`tier-label-${size}`} className="font-semibold text-foreground">{label}</h3>
                     <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
                   </div>
                   <Field id={`${family}-model-${size}`} label="模型">
-                    <Control kind="select" native aria-label={`${familyLabel} ${label}模型`} value={tier.model} disabled={busy}
-                      onChange={event => updateTier(size, { model: event.target.value })}>
-                      {!models.includes(tier.model) && <option value={tier.model}>{tier.model}</option>}
-                      {models.map(model => <option key={model} value={model}>{model}</option>)}
-                    </Control>
+                    <Combobox
+                      id={`${family}-model-${size}`}
+                      aria-label={`${familyLabel} ${label}模型`}
+                      value={tier.model}
+                      disabled={busy}
+                      options={[
+                        ...(models.includes(tier.model) ? [] : [{ value: tier.model, label: tier.model }]),
+                        ...models.map(model => ({ value: model, label: model })),
+                      ]}
+                      onChange={model => updateTier(size, { model })}
+                    />
                   </Field>
-                  <Field id={`${family}-effort-${size}`} label="思考强度" className="mt-0!">
-                    <Control kind="select" native aria-label={`${familyLabel} ${label}思考强度`} value={effort}
+                  <Field id={`${family}-effort-${size}`} label="思考强度">
+                    <ClampedFillSlider
+                      id={`${family}-effort-${size}`}
+                      aria-label={`${familyLabel} ${label}思考强度`}
+                      value={effort}
                       disabled={busy || !efforts.length}
-                      onChange={event => updateTier(size, { effort: event.target.value })}>
-                      <option value="">{efforts.length ? '引擎默认' : '自动'}</option>
-                      {efforts.map(value => <option key={value} value={value}>{effortLabels[value] ?? value}</option>)}
-                    </Control>
+                      steps={[
+                        { value: '', label: efforts.length ? '引擎默认' : '自动' },
+                        ...efforts.map(value => ({ value, label: effortLabels[value] ?? value })),
+                      ]}
+                      onChange={next => updateTier(size, { effort: next })}
+                    />
                   </Field>
                 </fieldset>
               )
@@ -165,22 +179,39 @@ function AssistEngine() {
           <Link to="/settings" search={{ section: 'engines' }} className="ml-1 font-medium text-primary-ink">{t('settings.manageApiEngines')}</Link>
         </p>
         <Field id="assist-engine" label={t('settings.assist')} hint={t('settings.assistHint')}>
-          <Control kind="select" native
+          <Select
             value={current}
             disabled={!provider.data || save.isPending}
-            onChange={(ev) => save.mutate(ev.target.value, {
-              onSuccess: (v) => toast.success(v.assist.active ? t('settings.assistSaved', { name: v.assist.active }) : t('settings.assistSavedPm')),
-              onError: (err) => toast.error(err.message),
-            })}
+            onValueChange={(next) => {
+              if (next === null) return
+              save.mutate(next, {
+                onSuccess: (v) => toast.success(v.assist.active ? t('settings.assistSaved', { name: v.assist.active }) : t('settings.assistSavedPm')),
+                onError: (err) => toast.error(err.message),
+              })
+            }}
           >
-            <option value="">{t('settings.assistPm')}</option>
-            {options.map((i) => (
-              <option key={i.key} value={i.key} disabled={!i.enabled}>
-                {i.name}{i.model ? ` · ${i.model}` : ''}{!i.enabled ? `（${t('settings.assistOff')}）` : ''}
-              </option>
-            ))}
-            {current && !options.some((i) => i.key === current) && <option value={current}>{provider.data?.assist.active || current}</option>}
-          </Control>
+            <Control kind="select" id="assist-engine">
+              <SelectValue>
+                {current
+                  ? (() => {
+                      const hit = options.find((i) => i.key === current)
+                      return hit ? `${hit.name}${hit.model ? ` · ${hit.model}` : ''}` : (provider.data?.assist.active || current)
+                    })()
+                  : t('settings.assistPm')}
+              </SelectValue>
+            </Control>
+            <SelectContent align="start">
+              <SelectItem value="">{t('settings.assistPm')}</SelectItem>
+              {options.map((i) => (
+                <SelectItem key={i.key} value={i.key} disabled={!i.enabled}>
+                  {i.name}{i.model ? ` · ${i.model}` : ''}{!i.enabled ? `（${t('settings.assistOff')}）` : ''}
+                </SelectItem>
+              ))}
+              {current && !options.some((i) => i.key === current) && (
+                <SelectItem value={current}>{provider.data?.assist.active || current}</SelectItem>
+              )}
+            </SelectContent>
+          </Select>
         </Field>
       </Card>
     </details>

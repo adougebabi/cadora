@@ -1,6 +1,5 @@
 import { ChevronRight, Search } from 'lucide-react'
-import { Action } from '@/components/patterns'
-import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { Action, ModalDialog } from '@/components/patterns'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { TaskDrawer, type TaskOverlayProps } from './drawer'
 
@@ -8,13 +7,14 @@ export function TraceOverlay(props: TaskOverlayProps) {
   const desktop = useIsDesktop()
   if (!desktop) return <TaskDrawer {...props} />
   return (
-    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogTrigger render={props.trigger} />
-      <DialogContent className="min-w-0">
-        <DialogTitle>{props.title}</DialogTitle>
-        {props.children}
-      </DialogContent>
-    </Dialog>
+    <ModalDialog
+      open={props.open}
+      onOpenChange={props.onOpenChange}
+      trigger={props.trigger}
+      title={props.title}
+    >
+      {props.children}
+    </ModalDialog>
   )
 }
 

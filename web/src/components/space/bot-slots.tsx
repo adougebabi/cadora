@@ -6,9 +6,7 @@ import { formatBeijingTime } from '@/lib/wait-reason'
 import type { Bot, Space } from '@/lib/types'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { EngineLimit } from '@/components/engine-limit'
-import { Action } from '@/components/patterns'
-import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
+import { Action, ModalDialog, SideSheet } from '@/components/patterns'
 
 export function BotSlots(props: BotSlotsProps) {
   return <SlotPanel key={props.pid} {...props} />
@@ -80,31 +78,32 @@ export function MobileBotSlots({ pid, title, spaces, bots, allowPageScroll, stan
   const count = `运行中 ${running ?? '未知'} · 排队 ${queued ?? '未知'}`
 
   return (
-    <Sheet modal={allowPageScroll ? 'trap-focus' : true} open={open} onOpenChange={setOpen}>
-      <SheetTrigger
-        aria-label={`${title} Bot 槽位，${count}${limited ? '，额度受限' : ''}`}
-        className="flex min-h-11 shrink-0 items-center rounded-lg active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <span className="rail-count inline-flex items-center gap-1.5 tabular-nums">
-          Bot 槽位 · {count}
-          {limited && <span aria-hidden className="size-1.5 rounded-full bg-warning" />}
-        </span>
-      </SheetTrigger>
-      <SheetContent
-        side="bottom"
-        overlayClassName={allowPageScroll ? 'pointer-events-none' : undefined}
-        className="max-h-[85dvh] gap-0 rounded-t-2xl pb-safe"
-      >
-        <SheetHeader className="pr-14">
-          <SheetTitle className="truncate">{title} · Bot 槽位</SheetTitle>
-          <p className="text-xs text-muted-foreground tabular-nums">{count}</p>
-        </SheetHeader>
-        <div className="overflow-y-auto overscroll-contain pb-2 text-[13px] tabular-nums">
-          {rows?.length ? <SlotRows rows={rows} mobile standardAction={standardAction} /> :
-            <p className="px-4 pb-4 text-muted-foreground">{bots ? '暂无可用的 Bot' : '正在加载 Bot…'}</p>}
-        </div>
-      </SheetContent>
-    </Sheet>
+    <SideSheet
+      modal={allowPageScroll ? 'trap-focus' : true}
+      open={open}
+      onOpenChange={setOpen}
+      side="bottom"
+      overlayClassName={allowPageScroll ? 'pointer-events-none' : undefined}
+      title={`${title} · Bot 槽位`}
+      description={count}
+      trigger={
+        <button
+          type="button"
+          aria-label={`${title} Bot 槽位，${count}${limited ? '，额度受限' : ''}`}
+          className="flex min-h-11 shrink-0 items-center rounded-lg active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <span className="rail-count inline-flex items-center gap-1.5 tabular-nums">
+            Bot 槽位 · {count}
+            {limited && <span aria-hidden className="size-1.5 rounded-full bg-warning" />}
+          </span>
+        </button>
+      }
+    >
+      <div className="text-xs tabular-nums">
+        {rows?.length ? <SlotRows rows={rows} mobile standardAction={standardAction} /> :
+          <p className="text-muted-foreground">{bots ? '暂无可用的 Bot' : '正在加载 Bot…'}</p>}
+      </div>
+    </SideSheet>
   )
 }
 
@@ -145,15 +144,12 @@ function SlotRows({ rows, updatedAt = 0, mobile, standardAction }: {
             <div className="mt-1 text-xs">
               <div className="flex flex-wrap items-center gap-x-2 text-warning-ink">
                 <span>额度受限</span>
-                <Dialog>
-                  <DialogTrigger render={<Action variant="ghost" size="responsive" />} aria-label={bot.name + ' 解除额度限制'}>
-                    解除限制
-                  </DialogTrigger>
-                  <DialogContent>
-                    <DialogTitle>{bot.name} · 额度受限</DialogTitle>
-                    <dl className="text-sm"><EngineLimit engine={engine} spaceId={space.id} spaceName={space.name} standardAction={standardAction} /></dl>
-                  </DialogContent>
-                </Dialog>
+                <ModalDialog
+                  trigger={<Action variant="ghost" size="responsive" aria-label={bot.name + ' 解除额度限制'}>解除限制</Action>}
+                  title={`${bot.name} · 额度受限`}
+                >
+                  <dl className="text-sm"><EngineLimit engine={engine} spaceId={space.id} spaceName={space.name} standardAction={standardAction} /></dl>
+                </ModalDialog>
               </div>
               <p className="text-muted-foreground">{until && until > updatedAt ? formatBeijingTime(until) + ' 预计恢复' : '恢复时间未知'}</p>
             </div>

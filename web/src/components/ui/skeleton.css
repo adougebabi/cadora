@@ -1,0 +1,30 @@
+@layer components {
+  [data-slot="skeleton"] {
+    background-color: var(--ui-surface-3);
+    background-image: linear-gradient(
+      90deg,
+      var(--ui-surface-3) 0%,
+      var(--ui-surface-2) 45%,
+      var(--ui-surface-3) 90%
+    );
+    background-size: 200vw 100%;
+    background-attachment: fixed;
+    animation: ui-skeleton-shimmer 1.8s linear infinite;
+  }
+
+  @keyframes ui-skeleton-shimmer {
+    from {
+      background-position-x: 100vw;
+    }
+    to {
+      background-position-x: -100vw;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-slot="skeleton"] {
+      background-image: none;
+      animation: none;
+    }
+  }
+}

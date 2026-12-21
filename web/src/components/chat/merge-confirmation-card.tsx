@@ -1,7 +1,6 @@
 import { Check, CornerUpLeft, Loader2, TriangleAlert } from 'lucide-react'
 import { Pill, TimeAgo } from '@/components/common'
-import { Action, Text } from '@/components/patterns'
-import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { Action, ModalDialog, Text } from '@/components/patterns'
 import { readAcceptance, unverifiedItems } from '@/lib/acceptance'
 import { useTaskAction } from '@/lib/queries'
 import type { AcceptanceItem, ResultCardMessage, Task } from '@/lib/types'
@@ -57,28 +56,30 @@ export function MergeConfirmationCard({ m, task, onTaskClick }: {
   })
 
   const report = (
-    <Dialog>
-      <DialogTrigger render={<Action variant={state === 'pending' ? 'ghost' : 'secondary'} />}>
-        {state !== 'pending' ? '查看检查报告' : total === undefined ? '查看完整检查报告 ▸' : `查看完整 ${total} 项检查报告 ▸`}
-      </DialogTrigger>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
-        <DialogTitle className="pr-11">检查报告</DialogTitle>
-        <DialogDescription className="[overflow-wrap:anywhere]">{m.taskId} {title}</DialogDescription>
-        {items?.length ? (
-          <ol className="divide-y border-y">
-            {items.map((item, i) => (
-              <li key={i} className="flex min-w-0 items-start justify-between gap-3 py-2 [overflow-wrap:anywhere]">
-                <div className="min-w-0">
-                  <p>{item.description}</p>
-                  {item.reason && <p className="mt-1 text-xs text-muted-foreground">{item.reason}</p>}
-                </div>
-                <span className={cn('shrink-0 text-xs', item.status === 'unverified' ? 'text-warning-ink' : 'text-muted-foreground')}>{checkLabel(item)}</span>
-              </li>
-            ))}
-          </ol>
-        ) : <p className="text-muted-foreground">这条消息没有保存完整的检查明细</p>}
-      </DialogContent>
-    </Dialog>
+    <ModalDialog
+      trigger={
+        <Action variant={state === 'pending' ? 'ghost' : 'secondary'}>
+          {state !== 'pending' ? '查看检查报告' : total === undefined ? '查看完整检查报告 ▸' : `查看完整 ${total} 项检查报告 ▸`}
+        </Action>
+      }
+      title="检查报告"
+      description={`${m.taskId} ${title}`}
+      size="lg"
+    >
+      {items?.length ? (
+        <ol className="divide-y border-y">
+          {items.map((item, i) => (
+            <li key={i} className="flex min-w-0 items-start justify-between gap-3 py-2 [overflow-wrap:anywhere]">
+              <div className="min-w-0">
+                <p>{item.description}</p>
+                {item.reason && <p className="mt-1 text-xs text-muted-foreground">{item.reason}</p>}
+              </div>
+              <span className={cn('shrink-0 text-xs', item.status === 'unverified' ? 'text-warning-ink' : 'text-muted-foreground')}>{checkLabel(item)}</span>
+            </li>
+          ))}
+        </ol>
+      ) : <p className="text-muted-foreground">这条消息没有保存完整的检查明细</p>}
+    </ModalDialog>
   )
 
   if (state !== 'pending') {
