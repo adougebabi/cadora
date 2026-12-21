@@ -97,7 +97,6 @@ export function TaskToolbar({ projectName, task, pid, latest, decide }: { projec
     <>
       {desktop ? (
         <DesktopPageHeader
-          compact
           project={<Link to="/p/$pid/group" params={{ pid }} search={{}}>{projectName}</Link>}
           title="任务详情"
           subtitle={

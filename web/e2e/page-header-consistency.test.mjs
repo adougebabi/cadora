@@ -195,7 +195,7 @@ for (const width of [375, 390, 768, 1280]) {
     try {
       for (const target of projectPages) {
         const header = await openPage(page, target)
-        const standardDesktop = !mobile && !target.path.includes('/task/')
+        const standardDesktop = !mobile
         await expect(header, target.path).toHaveCSS('height', standardDesktop ? '56px' : width === 768 ? '46px' : '48px')
         await expect(header).toHaveCSS('border-bottom-width', standardDesktop ? '1px' : '0px')
         if (mobile) await expect(header.getByRole('button', { name: /^返回/ })).toBeVisible()
