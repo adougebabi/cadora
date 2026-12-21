@@ -1,6 +1,8 @@
 @layer components {
   [data-pattern-field] {
     display: grid;
+    align-content: start;
+    align-self: start;
     gap: var(--ui-space-4);
     min-inline-size: 0;
   }
