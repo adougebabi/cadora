@@ -920,7 +920,7 @@ function TextBubble({ m, task, lookup, onTaskClick, compact, highlighted }: Mess
       data-decision-card={draftCardId}
       data-draft-highlighted={highlighted || undefined}
       className={cn(
-        compact ? 'rounded-none border-0 bg-transparent text-[15px] overflow-visible' : 'rounded-2xl rounded-es-md border-0 bg-muted text-[15px]',
+        compact ? 'rounded-none border-0 bg-transparent text-(length:--ui-text-2) overflow-visible' : 'rounded-2xl rounded-es-md border-0 bg-muted text-(length:--ui-text-2)',
         m.conversationId.startsWith('group:') && '[&_[data-task-chip]]:border [&_[data-task-chip]]:border-border [&_[data-task-chip]]:bg-accent [&_ul]:pl-2 [&_ul>li>span:first-child]:text-center [&_ul>li>span:first-child]:text-foreground',
         draftCardId && draftHighlightBase,
         highlighted && cn('rounded-2xl', draftHighlightActive),
