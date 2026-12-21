@@ -18,14 +18,14 @@ function PlanQuestions({ questions, answer, children }: {
   const headingId = useId()
 
   return (
-    <section aria-labelledby={headingId} className="grid min-w-0 gap-(--ui-space-12) pt-(--ui-space-4)">
+    <section aria-labelledby={headingId} className="grid min-w-0 gap-(--ui-space-8) md:gap-(--ui-space-12) md:pt-(--ui-space-4)">
       <h3 id={headingId} className="font-medium text-(--ui-ink-1)">{answer ? '已回答的问题' : '待拍板问题'}</h3>
-      <ol className="grid min-w-0 list-decimal gap-(--ui-space-12) ps-(--ui-space-20) [overflow-wrap:anywhere]">
+      <ol className="grid min-w-0 list-decimal gap-(--ui-space-8) ps-(--ui-space-20) [overflow-wrap:anywhere] md:gap-(--ui-space-12)">
         {questions.map(({ question, options }, index) => (
           <li key={index}>
             <p className="font-medium text-(--ui-ink-1)">{question}</p>
             {!!options?.length && (
-              <ul className="mt-(--ui-space-4) grid min-w-0 grid-cols-1 list-disc gap-(--ui-space-4) ps-(--ui-space-16)">
+              <ul className="mt-(--ui-space-4) grid min-w-0 grid-cols-1 list-disc ps-(--ui-space-16) md:gap-(--ui-space-4)">
                 {options.map(({ label, detail, recommended }, optionIndex) => (
                   <li key={optionIndex} className="min-w-0">
                     {label}
@@ -99,7 +99,7 @@ export function PlanCard({ m, task, version, onTaskClick }: {
       : detail.isError ? '方案详情暂时无法读取。' : '任务详情未提供此版本的方案。'
   const status = historical ? '历史方案'
     : created ? '已确认并创建任务'
-      : returned ? (answer ? '重写已派发' : '已退回修改')
+      : returned ? (answer ? '待重写' : '已退回修改')
         : pendingApproval ? '待确认'
           : t(`taskState.${state}`, { defaultValue: '任务未提供方案处理状态' })
   const documentLabel = historical ? '查看最新方案'
@@ -117,7 +117,7 @@ export function PlanCard({ m, task, version, onTaskClick }: {
   }
 
   return (
-    <ChatCard className="w-full scroll-my-(--ui-space-8) gap-(--ui-space-12) max-md:gap-(--ui-space-8) max-md:px-(--ui-space-16) max-md:py-(--ui-space-12)">
+    <ChatCard className="w-full scroll-my-(--ui-space-8) gap-(--ui-space-8) max-md:px-(--ui-space-16) max-md:py-(--ui-space-8) md:gap-(--ui-space-12)">
       <ChatCardText>
         <ChatCardMeta className="min-w-0 justify-between gap-x-(--ui-space-4) text-(--ui-ink-2)">
           <div className="flex min-w-0 flex-wrap items-center gap-(--ui-space-4)">
@@ -170,7 +170,7 @@ export function PlanCard({ m, task, version, onTaskClick }: {
       {(canAnswer || answer) && (
         <PlanQuestions questions={questions} answer={answer}>
           {canAnswer && (
-            <form id={formId} onSubmit={submitAnswer} className="grid min-w-0 gap-(--ui-space-8)">
+            <form id={formId} onSubmit={submitAnswer} className="grid min-w-0 gap-(--ui-space-4) md:gap-(--ui-space-8)">
               <Field
                 id={inputId}
                 label="回答待拍板问题"
@@ -199,7 +199,7 @@ export function PlanCard({ m, task, version, onTaskClick }: {
         </PlanQuestions>
       )}
       {waiting && (
-        <footer data-plan-actions="" className="flex min-w-0 flex-wrap items-center gap-(--ui-space-8)">
+        <footer data-plan-actions="" className="flex min-w-0 flex-wrap items-center gap-(--ui-space-4) md:gap-(--ui-space-8)">
           <Text kind="meta" className="text-(--ui-ink-2)">{count ? `确认后自动创建 ${count} 个开发任务` : count === 0 ? '本版方案未列出可创建的开发任务。' : '方案未附任务清单，无法显示拆解数量。'}</Text>
           <div className="ms-auto flex max-w-full flex-wrap justify-end gap-(--ui-space-8)">
             {canAnswer ? (

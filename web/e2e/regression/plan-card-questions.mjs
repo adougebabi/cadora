@@ -20,7 +20,7 @@ async function expectInMessageArea(locator) {
 
 try {
   for (const width of [375, 1280]) {
-    const height = width === 375 ? 900 : 960
+    const height = width === 375 ? 812 : 960
     const page = await browser.newPage({ viewport: { width, height }, hasTouch: width === 375, serviceWorkers: 'block' })
     try {
       if (!preview) {
@@ -35,10 +35,6 @@ try {
       const card = message.locator('article')
       const section = card.getByRole('region', { name: '待拍板问题', exact: true })
       await expect(section).toBeVisible({ timeout: 15_000 })
-      await message.evaluate(el => {
-        const scroller = el.closest('#group-chat-scroll')
-        scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'instant' })
-      })
       await expectInMessageArea(card)
       for (const label of ['T-60', '待确认', '方案文档']) {
         const headerItem = card.getByText(label, { exact: true })
@@ -87,6 +83,8 @@ try {
       await expect(noQuestions.locator('[data-plan-actions]').getByRole('link', { name: '退回修改' })).toBeVisible()
       await expect(rewrite).toBeDisabled()
       if (screenshotDir) {
+        await message.evaluate(el => el.scrollIntoView({ block: 'nearest', behavior: 'instant' }))
+        await expectInMessageArea(card)
         await page.screenshot({ path: join(screenshotDir, `plan-card-${width}.png`), timeout: 15_000 })
       }
 
