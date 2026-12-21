@@ -221,7 +221,7 @@ func rawOf(q *engine.QuotaReport) string {
 }
 
 // sayRecovered: the bot that was paused says in its project groups that it is back and which tasks it
-// picks up again (rule chat-message-voice). Nothing is said when nothing was waiting.
+// picks up again (rule web-copy-chat-speaker-voice). Nothing is said when nothing was waiting.
 func (s *Store) sayRecovered(tx *sql.Tx, now int64, spaceID, engineName, botID string, resumed []resumedRun) error {
 	byProject := map[string][]resumedRun{}
 	var order []string

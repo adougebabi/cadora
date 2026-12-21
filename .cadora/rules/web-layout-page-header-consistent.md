@@ -1,0 +1,15 @@
+---
+domain: web/layout
+roles: [design, dev, verify]
+paths: ["web/src/components/layout/", "web/src/pages/"]
+assert: >-
+  同一层级的页面之间，页头的高度、左右内边距、标题字号、底部分割线的 y 坐标完全相等（PC 在 1024/1280/1440 比较
+  DesktopPageHeader，手机在 375 比较 MobilePageHeader）；手机顶栏高度 ≤ 48px；标题和副标题单行，不换行
+check: todo
+origin: [T-439, T-440, T-613, T-618]
+---
+# 页头跨页面一致
+
+- PC 所有页面共用 `DesktopPageHeader`，手机所有页面共用 `MobilePageHeader`，不自写页头。
+- 页头下的可选子栏统一用 `SubHeaderBar`，没有子栏的页面直接进内容区。
+- 标题、副标题过长时单行省略（文本块 `min-w-0 flex-1`，右侧操作 `shrink-0`），不挤压右侧图标。

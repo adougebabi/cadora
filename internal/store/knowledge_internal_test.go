@@ -1,6 +1,8 @@
 package store
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -108,4 +110,33 @@ func TestDesignNotesProposal(t *testing.T) {
 func sectionText(b *knowledge.Base, areas []string, role string) string {
 	s, _ := knowledgeSection(b, areas, role)
 	return s
+}
+
+// Every rule that applies reaches the brief as its assertion, however many there are: the budget limits
+// full text only. Per-task design notes stay out.
+func TestKnowledgeSectionMapsEveryRule(t *testing.T) {
+	fsys := fstest.MapFS{
+		".cadora/design/t-12.md":    {Data: []byte("# 第 12 号任务的设计说明\n\n按钮放右边。")},
+		".cadora/design/ui-spec.md": {Data: []byte("# 设计规范\n\n主色是靛蓝。")},
+	}
+	for i := 0; i < 30; i++ {
+		fsys[fmt.Sprintf(".cadora/rules/w%02d.md", i)] = &fstest.MapFile{Data: []byte(fmt.Sprintf(
+			"---\nroles: [dev]\npaths: [web/src/]\ndomain: web/layout\nassert: 断言%02d：页面没有横向溢出\ncheck: todo\n---\n# 规则 %02d\n\n%s", i, i, strings.Repeat("做法。", 120)))}
+	}
+	b, err := knowledge.LoadFS(fsys)
+	if err != nil || len(b.Issues) > 0 {
+		t.Fatal(err, b.Issues)
+	}
+	s, use := knowledgeSection(b, []string{"web/src/pages/a.tsx"}, "dev")
+	for i := 0; i < 30; i++ {
+		if !strings.Contains(s, fmt.Sprintf("rule/w%02d：断言%02d", i, i)) {
+			t.Fatalf("rule w%02d missing from the map:\n%s", i, s)
+		}
+	}
+	if len(use.Full) == 0 || len(use.Full) == 30 || len(use.Full)+len(use.Listed) != 31 {
+		t.Errorf("budget should cut full text only: full=%d listed=%d", len(use.Full), len(use.Listed))
+	}
+	if strings.Contains(s, "第 12 号任务") || slices.Contains(use.Listed, ".cadora/design/t-12.md") {
+		t.Errorf("per-task design note in the brief:\n%s", s)
+	}
 }

@@ -133,11 +133,14 @@ env_failure 是网络、引擎进程、工作区这类环境故障，不是任�
 	}
 	if len(j.Checkup) > 0 {
 		fmt.Fprintf(&b, "\n最后单独一段「规则体检」。下面是代码统计的结果：最近两周 %d 次 bot 运行的简报各带了哪些规则（full 是带了全文的次数，listed 是只带了标题的次数），以及每条规则的问题（note）。\n", j.CheckupRuns)
-		b.WriteString(`每周最多挑两条最值得改的，用 propose_knowledge 改写对应的规则文件（path 用它原来的路径，content 写完整的新文件，保留原来的 front matter 并按需修改）：
-- 退休：front matter 里加 status: retired，正文开头补一句为什么退休（比如「由 internal/store/devgate.go 保证」「这类问题已经两个月没再出现」）。文件留在仓库里作记录，不再进任何简报。
-- 太大：拆成几条按 roles 或 paths 分开的小规则（每条一个文件），或者删掉背景故事、只留做法。
-- 挤不进去或没人用：收窄或改对 roles、paths；说的事确实不会再发生就退休。
-reason 里写清是规则体检提的、改了什么。其余的一句话带过，不要逐条念。
+		b.WriteString(`每周最多挑两条最值得改的，用 propose_knowledge 改写对应的规则文件（path 用它原来的路径；只改要改的字段，其余沿用）：
+- repeat（多个任务撞上、还没有检查）：建任务把它的断言写成机器检查，检查合并后把 check 改成检查的路径。这是最值得做的一类。
+- overlap（同一领域规则太多）：找出说同一件事的几条，合并成一条，origin 并到留下的那条，其余退休。
+- unshaped（旧写法）：改写成 domain + 一句客观断言 + check 或 judgment；写不成断言、又不是核心体验红线的，直接退休。
+- enforced（代码已经在做）：退休，或者改写成那段代码的说明。
+- 太大：删掉背景故事，只留做法；说了几件事就拆成几条。
+- 没人用：说的事确实不会再发生就退休，否则改对 roles、paths。
+退休用 status: retired，正文开头补一句为什么。reason 里写清是规则体检提的、改了什么。其余的一句话带过，不要逐条念。
 `)
 		fmt.Fprintf(&b, "checkup：%s\n", jsonText(j.Checkup))
 	}

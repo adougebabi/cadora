@@ -12,7 +12,7 @@ import (
 //
 // A merge that conflicts used to send the task back to development as a rework: a full dev round, a
 // full verification, the person's merge click again, and the back of the queue. Now the conflict stays
-// in the merge flow (rule merge-strategy):
+// in the merge flow (spec cadora/merge-strategy):
 //
 //  1. the space settles mechanical conflicts by script while merging (rerere, lockfiles, go.sum,
 //     insertions on both sides — see space.autoResolve); most conflicts end here;

@@ -14,7 +14,7 @@ import (
 	"cadora/internal/model"
 )
 
-// Proactive PM progress updates (T-157 C1/C2, rule pm-proactive-patrol):
+// Proactive PM progress updates (T-157 C1/C2):
 //   - C1: when a batch of tasks (a parent container's sub-tasks, or a standalone wave of 2+ tasks
 //     draining the queue) is completely merged, PM proactively posts a short first-person update.
 //   - C2: when a project's queue gets stuck (stalled runs or queued tasks all blocked with 0 running)

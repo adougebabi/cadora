@@ -13,7 +13,7 @@ import (
 	"cadora/internal/model"
 )
 
-// PM patrol (T-154, rule pm-proactive-patrol). A pass looks for five kinds of trouble and records each
+// PM patrol (T-154). A pass looks for five kinds of trouble and records each
 // one as a structured anomaly with a stable fingerprint. It only reads the scheduler's tables and only
 // writes patrol_runs / patrol_anomalies: it takes no slot, starts or stops nothing and never touches the
 // queue order. Self-healing and reporting build on the records (and dedupe on the fingerprint).

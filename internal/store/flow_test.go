@@ -478,7 +478,7 @@ func TestVerifyWithoutBranchRetriesDev(t *testing.T) {
 	if err := s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "failed", Summary: "准备验收失败：任务分支 cadora/T-1 不存在（开发还没推送过）"}); err != nil {
 		t.Fatal(err)
 	}
-	// Recheck before verify (rule dev-output-gate): back to dev, never a decision stuck in verification.
+	// Recheck before verify (spec cadora/dev-output-gate): back to dev, never a decision stuck in verification.
 	if got, _ := s.Task(task.ID); got.State != "ready" {
 		t.Fatalf("state %s", got.State)
 	}

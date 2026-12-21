@@ -151,15 +151,21 @@ func (t *tools) defs() []provider.Tool {
 		}, "text")),
 		fn("recall", "按关键词查项目记忆里的事实（上下文里只列了最近的几条）。他说到「线上」「那台机器」「上次说的」这类指代时用", obj(map[string]any{"query": map[string]any{"type": "string"}}, "query")),
 		fn("read_knowledge", "读一份项目知识的全文（方向、规范、设计规范、决策、规则）", obj(map[string]any{"id": map[string]any{"type": "string", "description": "知识的 id（如 spec/api、rule/xxx）或路径"}}, "id")),
-		fn("propose_knowledge", "提议新增或修改一份项目知识，他批准后提交到仓库", obj(map[string]any{
-			"path":    map[string]any{"type": "string", "description": "相对知识目录的路径：direction.md、specs/<名>.md、design/<名>.md、decisions/<日期>-<名>.md、rules/<名>.md"},
-			"content": map[string]any{"type": "string", "description": "完整的 markdown 内容，第一行是 # 标题"},
-			"reason":  map[string]any{"type": "string", "description": "一句话说明为什么要写这份"},
-			"task_id": map[string]any{"type": "string", "description": "这份知识是从哪个任务里得出的（如 T-12），没有就不填"},
-			"roles":   map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []string{"pm", "plan", "design", "dev", "verify"}}, "description": "rules/ 必填：这条规则写给谁。pm=你自己（派工、写验收标准、巡检），plan=方案 bot，design=设计 bot，dev=开发 bot，verify=验收。只填真正要照着做的角色，bot 的简报只带写给它的规则"},
-			"paths":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "rules/ 选填：只在改这些文件或目录时才相关的规则写上路径（如 internal/store/inbox.go、web/src/），不填就是不论改哪里都适用"},
+		fn("propose_knowledge", "提议新增或修改一份项目知识，他批准后提交到仓库。规则（rules/）必须是一条带检查的客观断言；先看同领域已有的规则，是其中一条没守住就改那一条（task_id 会记进它的 origin），不要再写一条", obj(map[string]any{
+			"path":     map[string]any{"type": "string", "description": "相对知识目录的路径：direction.md、specs/<名>.md、design/<名>.md、decisions/<日期>-<名>.md、rules/<名>.md"},
+			"content":  map[string]any{"type": "string", "description": "完整的 markdown 内容，第一行是 # 标题"},
+			"reason":   map[string]any{"type": "string", "description": "一句话说明为什么要写这份"},
+			"task_id":  map[string]any{"type": "string", "description": "这份知识是从哪个任务里得出的（如 T-12），没有就不填"},
+			"roles":    map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []string{"pm", "plan", "design", "dev", "verify"}}, "description": "rules/ 必填：这条规则写给谁。pm=你自己（派工、写验收标准、巡检），plan=方案 bot，design=设计 bot，dev=开发 bot，verify=验收。只填真正要照着做的角色，bot 的简报只带写给它的规则"},
+			"paths":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "rules/ 选填：只在改这些文件或目录时才相关的规则写上路径（如 internal/store/inbox.go、web/src/），不填就是不论改哪里都适用"},
+			"domain":   map[string]any{"type": "string", "description": "rules/ 必填：规则归哪个领域，优先用已有的：" + knowledge.DomainList()},
+			"assert":   map[string]any{"type": "string", "description": "rules/ 必填：一句客观断言，写明作用域和能测量的指标或 DOM 属性。例：「≤768px 视口下，所有可点击元素的命中区域 ≥ 44×44px」，不要写「按钮要足够大」。尺寸写成约束（≥、≤、不溢出、跨页面一致、随容器缩放），不写「= N px」"},
+			"check":    map[string]any{"type": "string", "description": "rules/：验证这条断言的检查脚本或测试的路径；断言能测但检查还没写，填 todo 并建任务去写。和 judgment 二选一"},
+			"judgment": map[string]any{"type": "string", "description": "rules/：只有机器确实判断不了时才填：为什么判断不了，由谁怎么判。和 check 二选一"},
+			"status":   map[string]any{"type": "string", "enum": []string{"retired"}, "description": "rules/：退休 path 上这条规则时填 retired（代码已经保证，或说的事不会再发生），正文开头写一句为什么"},
+			"nearest":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "rules/ 新建时：你看过的同领域已有规则编号（rule/…），说明这次的问题不是它们没守住。同领域有规则而不填，会被退回"},
 		}, "path", "content", "reason")),
-		fn("retro", "复盘：他说「复盘一下」「最近老出什么问题」「总结下这周」时用。只读、立即返回，不调用模型、不进队列。返回这段时间按类型归好的问题清单（每条带任务编号、证据、他打回时的原话、花费），以及总数和一次就过的任务。拿到后你来写复盘，按四部分：1. 做错了什么、原因是什么（按花费从高到低，每条说清属于流程、任务安排、需求理解、能力边界还是 PM 把关，带任务编号）；2. 做得好的；3. 可以怎么改（以后都要遵守的做法用 propose_knowledge 提成 rules/ 下的规则，流程或任务安排的建议直接说）；4. 同一目标反复失败时，直接判断是不是超出了 bot 的能力，给出替代做法。数字只用清单里的，不要自己估算", obj(map[string]any{
+		fn("retro", "复盘：他说「复盘一下」「最近老出什么问题」「总结下这周」时用。只读、立即返回，不调用模型、不进队列。返回这段时间按类型归好的问题清单（每条带任务编号、证据、他打回时的原话、花费），以及总数和一次就过的任务。拿到后你来写复盘，按四部分：1. 做错了什么、原因是什么（按花费从高到低，每条说清属于流程、任务安排、需求理解、能力边界还是 PM 把关，带任务编号）；2. 做得好的；3. 可以怎么改（要防止再犯的：先归到领域，看同领域已有的规则是不是其中一条没守住，是就改那一条（task_id 记进它的 origin）；能由代码或检查保证的建任务去做；都不行才提新规则。流程或任务安排的建议直接说）；4. 同一目标反复失败时，直接判断是不是超出了 bot 的能力，给出替代做法。数字只用清单里的，不要自己估算", obj(map[string]any{
 			"days": map[string]any{"type": "integer", "description": "看最近几天，默认 7，最多 90"},
 		})),
 		fn("project_status", "看项目现在的整体情况：空间和槽位上在跑什么（多久没动静）、引擎额度、今天花费和预算、等他处理的事（及上限）、实际排队的运行数（queuedRuns）、排队任务各自为什么没开始、每个空间领活是否正常（dispatch：连续领活失败是派工异常，和引擎限额分开看）、最近 24 小时失败或失联的运行。回答进度、卡住、为什么没动之类的问题前先调用", nil),
@@ -549,7 +555,7 @@ func (t *tools) run(name, args string) (string, string) {
 		}
 		if in.FollowUp == "" {
 			// An investigation is a queued run: when the question is about dispatch itself, or dispatch is
-			// stalled right now, it would never start. Look directly instead (rule pm-self-diagnosis).
+			// stalled right now, it would never start. Look directly instead (PM prompt rule 17).
 			if d, err := t.st.DiagnoseDispatch(t.projectID); err == nil && (d.Stalled || DispatchQuestion(in.Question)) {
 				return jsonText(map[string]any{"direct": true, "note": "这是派工/队列的问题，调查要排队派工才能跑，我直接查了，没有建调查任务", "diagnosis": d}), ""
 			}
@@ -610,12 +616,14 @@ func (t *tools) run(name, args string) (string, string) {
 	case "propose_knowledge":
 		var in struct {
 			Path, Content, Reason string
-			TaskID                string   `json:"task_id"`
-			Roles                 []string `json:"roles"`
-			Paths                 []string `json:"paths"`
+			ruleInput
 		}
 		json.Unmarshal([]byte(args), &in)
-		content, err := ruleFrontMatter(in.Path, in.Content, in.Roles, in.Paths)
+		var base *knowledge.Base
+		if k, err := t.st.Knowledge(t.projectID); err == nil {
+			base = k.Base
+		}
+		content, err := ruleFile(in.Path, in.Content, in.ruleInput, base)
 		if err != nil {
 			return fail(err)
 		}
@@ -1132,28 +1140,4 @@ func DispatchQuestion(q string) bool {
 		}
 	}
 	return false
-}
-
-// ruleFrontMatter puts the roles and paths of a proposed rule into its front matter, so the rule reaches
-// only the briefs it is meant for. A rule must say who it is for; other knowledge passes through unchanged,
-// and so does a rule whose content already starts with front matter.
-func ruleFrontMatter(path, content string, roles, paths []string) (string, error) {
-	rel := strings.TrimPrefix(strings.TrimPrefix(path, knowledge.Dir+"/"), "/")
-	if !strings.HasPrefix(rel, "rules/") || strings.HasPrefix(strings.TrimSpace(content), "---") {
-		return content, nil
-	}
-	if len(roles) == 0 {
-		return "", fmt.Errorf("规则要写明给谁（roles）：pm、plan、design、dev、verify 里选真正要照着做的角色")
-	}
-	var b strings.Builder
-	b.WriteString("---\nroles: [" + strings.Join(roles, ", ") + "]\n")
-	if len(paths) > 0 {
-		quoted := make([]string, len(paths))
-		for i, p := range paths {
-			quoted[i] = strconv.Quote(p)
-		}
-		b.WriteString("paths: [" + strings.Join(quoted, ", ") + "]\n")
-	}
-	b.WriteString("---\n")
-	return b.String() + strings.TrimLeft(content, "\n"), nil
 }

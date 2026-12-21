@@ -82,7 +82,8 @@ func recipeBrief(raw string) string {
 }
 
 // checksAdvice is the part of the verification brief that does not depend on the recipe.
-const checksAdvice = "每条能用机器判断的验收标准都配一个 check：run 在仓库根目录执行、退出码 0 算通过（比如跑这次要加的测试 go test ./internal/xxx -run TestYyy，或 curl \"$BASE_URL/api/...\" | grep ...）；url + contains 请求服务并检查返回里有这些文字。看不出机器怎么判断的标准（界面观感、交互顺不顺）可以不配，验收 bot 会对照代码和页面逐条判断；没有检查、验收 bot 也判断不了的标准会标成「未验证」，不算通过。\n\n"
+const checksAdvice = "每条能用机器判断的验收标准都配一个 check：run 在仓库根目录执行、退出码 0 算通过（比如跑这次要加的测试 go test ./internal/xxx -run TestYyy，或 curl \"$BASE_URL/api/...\" | grep ...）；url + contains 请求服务并检查返回里有这些文字。看不出机器怎么判断的标准（界面观感、交互顺不顺）可以不配，验收 bot 会对照代码和页面逐条判断；没有检查、验收 bot 也判断不了的标准会标成「未验证」，不算通过。\n" +
+	"写检查时：范围只覆盖标准点名的对象，范围外的合法写法要放过；断言判断语义而不是某种字面写法（接受等价写法，界面尺寸、溢出这类改成在页面上实测）；失败时打印命中的文件和行号或实际值，不要只留退出码；派出去前先在目标分支上跑一遍，确认它在做对的实现上能通过。同一条检查连续失败两次，先怀疑检查本身：用 update_task_criteria 改检查并写明原检查为什么不对，不能靠删掉检查或放宽要求让任务通过。\n\n"
 
 // envName is how the space names a service in environment variables: "api" → "API", "web-ui" → "WEB_UI".
 func envName(name string) string {
