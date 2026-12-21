@@ -66,6 +66,7 @@ func (s *Store) PostUserMessageWithImages(conversationID, text, to string, image
 
 // PostUserReply is PostUserMessageWithImages quoting another message of the same conversation (replyTo, "" for none).
 func (s *Store) PostUserReply(conversationID, text, to string, images []string, replyTo string) (*model.Message, error) {
+	original := text
 	text = strings.TrimSpace(text)
 	if !validConversation(conversationID) {
 		return nil, fail(404, "NOT_FOUND", "conversation %s not found", conversationID)
@@ -97,6 +98,9 @@ func (s *Store) PostUserReply(conversationID, text, to string, images []string, 
 		m, err = insertMessage(tx, s.now(), conversationID, "user", "text", body)
 		if err == nil {
 			err = setReplyTo(tx, &m, replyTo)
+		}
+		if err == nil {
+			err = recordPlanDM(tx, m, original, replyTo)
 		}
 		if err != nil || len(images) == 0 {
 			return err

@@ -39,7 +39,11 @@ func (n *Node) plan(ctx context.Context, spec store.RunSpec, rep *reporter) stor
 	if err := os.MkdirAll(out, 0o700); err != nil {
 		return failed("%v", err)
 	}
-	brief := strings.ReplaceAll(spec.Brief, store.OutPlaceholder, out)
+	// Only substitute the delivery instruction so the user answers stay verbatim.
+	brief := strings.Replace(spec.Brief, "\n写 "+store.PlanOutputPath, "\n写 "+filepath.Join(out, "plan.json"), 1)
+	if spec.PlanAnswerThrough == 0 {
+		brief = strings.ReplaceAll(brief, store.OutPlaceholder, out)
+	}
 	rep.activity("写技术方案")
 	res, quotaReset, err := n.runEngine(ctx, eng, spec, work, brief, map[string]string{investigationDirEnv: out}, rep)
 	if res.QuotaHit {
