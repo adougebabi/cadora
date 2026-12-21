@@ -1145,6 +1145,7 @@ export interface PlanRewriteFeedback {
 
 /** One version of a plan task's plan. */
 export interface PlanVersion {
+  approval?: { openQuestions: number; pendingAnswers: number; message?: string }
   version: number
   runId: string
   plan: TechPlan

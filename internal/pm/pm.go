@@ -753,8 +753,12 @@ func (a *Agent) noteToBot(projectID, conv, botID, text string, m *model.Message)
 	// A reply filed under a plan (the quoted plan card, or the bot's only waiting plan) belongs to that plan:
 	// it waits with the plan's other answers until the plan is sent back, and never lands on another task.
 	if r := a.Store.PlanReplyOf(m.ID); r != nil {
+		next := fmt.Sprintf("可在方案详情点「按答复完善方案」，一起交给 @%s", b.Name)
+		if task, err := a.Store.Task(r.TaskID); err == nil && (task.State == "ready" || task.State == "designing") {
+			next = "请等新版发出后，在方案详情查看是否还需交给方案 bot 处理"
+		}
 		_, err := a.Store.PostMessage(conv, "pm", "event", map[string]any{
-			"text": fmt.Sprintf("我把这条记为 %s 方案 v%d 的回复，在方案详情里点「退回修改」时会一起交给 @%s", r.TaskID, r.Version, b.Name), "taskId": r.TaskID, "to": botID})
+			"text": fmt.Sprintf("我把这条记为 %s 方案 v%d 的回复，%s。", r.TaskID, r.Version, next), "taskId": r.TaskID, "to": botID})
 		return err
 	}
 	tasks, _ := a.Store.Tasks(projectID)

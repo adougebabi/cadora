@@ -816,6 +816,11 @@ export const messages: Message[] = [
       evidence: [{ file: 'demo-ui/board/batch-filter.tsx', note: '批次选择存在全局状态里，没有按项目分开' }] },
     routed: { tasks: ['T-91247'], decisions: [], memories: [] } },
   batchFilterCommit('pm:cadora'),
+  { id: 'cad-pm-plan-old', conversationId: 'pm:cadora', author: 'pm', at: min(0.004), kind: 'result',
+    taskId: 'T-60', phase: 'result', outcome: 'info', headline: 'T-60 消息摘录 方案 v1 好了：等你确认', detail: '新增消息摘录表和接口。',
+    actions: [{ id: 'approve', label: '按方案开工', primary: true }] },
+  { id: 'cad-pm-plan-current', conversationId: 'pm:cadora', author: 'pm', at: min(0.003), kind: 'result',
+    taskId: 'T-60', phase: 'result', outcome: 'info', headline: '方案 v2 写好了，等你拍板', detail: cueClipsPlanSummary, planVersion: 2 },
   { id: 'cad-p4', conversationId: 'pm:cadora', author: 'pm', at: min(1), kind: 'text', text: '我会盯着 T-91048 的验收结果，归档索引的草案在 KP-12 里。' },
   {
     id: 'cad-progress-done', conversationId: 'pm:cadora', author: 'pm', at: min(0.16), kind: 'progress', done: true,

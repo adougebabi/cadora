@@ -23,10 +23,10 @@ try {
       const section = page.locator('#technical-plan')
       const refine = section.getByRole('button', { name: '按答复完善方案', exact: true })
       await expect(refine).toBeVisible({ timeout: 15_000 })
-      // C1: one answer saved earlier is enough; the ordinary send-back and approve stay available.
+      // C1: one answer saved earlier is enough; send-back stays available and approval waits for refinement.
       await expect(refine).toBeEnabled()
       await expect(section.getByRole('button', { name: '退回修改', exact: true })).toBeEnabled()
-      await expect(section.getByRole('button', { name: '按方案开工', exact: true })).toBeEnabled()
+      await expect(section.getByRole('button', { name: '按方案开工', exact: true })).toHaveCount(0)
 
       // Clearing the only answer leaves nothing to refine with.
       const q1 = section.locator('[data-plan-question="1"]')

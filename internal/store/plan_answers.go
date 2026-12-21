@@ -27,23 +27,23 @@ type planAnswer struct {
 // recordPlanDM files a chat reply as an answer to the plan it is about. In the PM chat an unquoted reply
 // answers the last plan card; in the group chat only a quoted plan message, or an @ to a plan bot with a
 // single plan waiting, says which plan it is.
-func recordPlanDM(tx *sql.Tx, m model.Message, text, replyTo string) error {
+func recordPlanDM(tx *sql.Tx, m model.Message, text, replyTo string) (bool, error) {
 	project, pm := strings.CutPrefix(m.ConversationID, "pm:")
 	if !pm {
 		var group bool
 		if project, group = strings.CutPrefix(m.ConversationID, "group:"); !group {
-			return nil
+			return false, nil
 		}
 	}
 	if strings.TrimSpace(text) == "" {
-		return nil
+		return false, nil
 	}
 	var taskID string
 	var version int
 	if replyTo != "" {
 		err := tx.QueryRow("SELECT task_id, version FROM plan_answers WHERE message_id=?", replyTo).Scan(&taskID, &version)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
+			return false, err
 		}
 	}
 	if taskID == "" && (pm || replyTo != "") {
@@ -71,7 +71,7 @@ func recordPlanDM(tx *sql.Tx, m model.Message, text, replyTo string) error {
 				AND (?='' OR card.id=?) AND (?='' OR p.task_id=?)
 			ORDER BY card.seq DESC LIMIT 1`, m.ConversationID, m.ID, replyTo, replyTo, namedTask, namedTask).Scan(&taskID, &version)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
+			return false, err
 		}
 	}
 	if taskID == "" && replyTo != "" {
@@ -81,47 +81,51 @@ func recordPlanDM(tx *sql.Tx, m model.Message, text, replyTo string) error {
 			FROM messages q JOIN tasks t ON t.id=json_extract(q.body,'$.taskId')
 			WHERE q.id=? AND t.kind='plan' AND EXISTS (SELECT 1 FROM plans WHERE task_id=t.id)`, replyTo).Scan(&taskID, &version)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
+			return false, err
 		}
 	}
 	if taskID == "" && !pm && replyTo == "" {
 		// An @ to a plan bot names the plan only when that bot has exactly one waiting for approval.
 		to, _ := m.Body["to"].(string)
 		if to == "" {
-			return nil
+			return false, nil
 		}
 		rows, err := tx.Query(`
 			SELECT t.id, (SELECT MAX(version) FROM plans WHERE task_id=t.id)
 			FROM tasks t WHERE t.project_id=? AND t.kind='plan' AND t.bot_id=? AND t.state='awaiting_approval'
 				AND EXISTS (SELECT 1 FROM plans WHERE task_id=t.id) LIMIT 2`, project, to)
 		if err != nil {
-			return err
+			return false, err
 		}
 		n := 0
 		for rows.Next() {
 			n++
 			if err := rows.Scan(&taskID, &version); err != nil {
 				rows.Close()
-				return err
+				return false, err
 			}
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
-			return err
+			return false, err
 		}
 		if n != 1 {
-			return nil
+			return false, nil
 		}
 	}
 	if taskID == "" {
-		return nil
+		return false, nil
 	}
-	_, err := tx.Exec(`
+	result, err := tx.Exec(`
 		INSERT INTO plan_answers(task_id,version,text,message_id)
 		SELECT id,?,?,? FROM tasks WHERE id=? AND project_id=? AND kind='plan'
 			AND state IN ('awaiting_approval','ready','designing','parked')
 		ON CONFLICT(message_id) DO NOTHING`, version, text, m.ID, taskID, project)
-	return err
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n > 0, err
 }
 
 // PlanReply is the plan a chat message was filed under as an answer.
@@ -258,13 +262,6 @@ func planStateText(state string) string {
 	return state
 }
 
-// planCardAnswerCount counts the answers typed under the questions of a version.
-func planCardAnswerCount(tx *sql.Tx, taskID string, version int) (n int, err error) {
-	err = tx.QueryRow("SELECT COUNT(DISTINCT question) FROM plan_answers WHERE task_id=? AND version=? AND question>0 AND message_id IS NULL AND trim(text)<>''",
-		taskID, version).Scan(&n)
-	return n, err
-}
-
 // planAnswers lists every stored answer of a task with the question text it answered, oldest first.
 func planAnswers(q *sql.Tx, taskID string) ([]model.PlanAnswer, error) {
 	questions := map[int][]model.PlanQuestion{}
@@ -328,7 +325,7 @@ func backfillPlanDM(tx *sql.Tx) error {
 		if err := rows.Scan(&m.ID, &m.ConversationID, &text, &replyTo); err != nil {
 			return err
 		}
-		if err := recordPlanDM(tx, m, text, replyTo); err != nil {
+		if _, err := recordPlanDM(tx, m, text, replyTo); err != nil {
 			return err
 		}
 	}

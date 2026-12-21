@@ -90,6 +90,7 @@ func (s *Store) PostUserReply(conversationID, text, to string, images []string, 
 		body["to"] = to
 	}
 	var m model.Message
+	var filedPlanReply bool
 	err := s.write([]string{TopicMessages}, func(tx *sql.Tx) error {
 		if err := checkReplyTo(tx, conversationID, replyTo); err != nil {
 			return err
@@ -100,7 +101,7 @@ func (s *Store) PostUserReply(conversationID, text, to string, images []string, 
 			err = setReplyTo(tx, &m, replyTo)
 		}
 		if err == nil {
-			err = recordPlanDM(tx, m, original, replyTo)
+			filedPlanReply, err = recordPlanDM(tx, m, original, replyTo)
 		}
 		if err != nil || len(images) == 0 {
 			return err
@@ -109,6 +110,9 @@ func (s *Store) PostUserReply(conversationID, text, to string, images []string, 
 	})
 	if err != nil {
 		return nil, err
+	}
+	if filedPlanReply {
+		s.OnChange(TopicTasks)
 	}
 	s.expandImages(&m)
 	return &m, nil
@@ -477,12 +481,18 @@ func (s *Store) TaskActionByUser(id, action, reason, user string, acceptanceRun 
 	return s.taskAction(id, action, "user", reason, firstNonEmpty(user, "user"), opt)
 }
 
+// ApproveTaskByUser binds a plan approval to the version shown to the person.
+func (s *Store) ApproveTaskByUser(id, user string, planVersion int) (*model.Task, error) {
+	return s.taskAction(id, "approve", "user", "", firstNonEmpty(user, "user"), actionOpt{planVersion: &planVersion})
+}
+
 // actionOpt carries what a send-back with notes adds to the plain "back" action (see RejectTask).
 type actionOpt struct {
 	report        string   // replaces the generic send-back report the next round starts from
 	images        []string // his images, claimed by the dispatch line
 	extra         func(tx *sql.Tx, now int64, t *model.Task) error
 	acceptanceRun string
+	planVersion   *int
 }
 
 func (s *Store) taskAction(id, action, by, reason, actor string, opts ...actionOpt) (*model.Task, error) {
@@ -491,10 +501,10 @@ func (s *Store) taskAction(id, action, by, reason, actor string, opts ...actionO
 		opt = opts[0]
 	}
 	if action == "approve" {
-		// Approving a technical plan creates its dev tasks (in transactions of their own).
+		// Plan approval creates the development batch in the approval transaction.
 		var kind string
 		if s.db.QueryRow("SELECT kind FROM tasks WHERE id=?", id).Scan(&kind) == nil && kind == "plan" {
-			return s.ApprovePlan(id)
+			return s.approvePlan(id, opt.planVersion)
 		}
 	}
 	reason = strings.TrimSpace(reason)

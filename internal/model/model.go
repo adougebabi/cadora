@@ -908,7 +908,15 @@ type PlanVersion struct {
 	// Tasks are the dev tasks approving this version created.
 	Tasks []string `json:"tasks,omitempty"`
 	// Answers are every answer stored for this plan task, all versions, oldest first (task detail only).
-	Answers []PlanAnswer `json:"answers,omitempty"`
+	Answers  []PlanAnswer  `json:"answers,omitempty"`
+	Approval *PlanApproval `json:"approval,omitempty"` // present on the version waiting for approval
+}
+
+// PlanApproval reports what must be addressed before the version can be approved.
+type PlanApproval struct {
+	OpenQuestions  int    `json:"openQuestions"`
+	PendingAnswers int    `json:"pendingAnswers"`
+	Message        string `json:"message,omitempty"`
 }
 
 // PlanAnswer is one stored answer: typed under a question on the plan, or a chat reply / free note (Question 0).

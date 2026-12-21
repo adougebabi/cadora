@@ -265,14 +265,19 @@ func (f *flowTx) recordPlan(runID, botID string, r RunResult, model_, effort str
 	if _, err := f.tx.Exec("UPDATE tasks SET state='awaiting_approval', summary=?, last_report='', updated=? WHERE id=?", note, f.now, f.t.ID); err != nil {
 		return err
 	}
-	headline := fmt.Sprintf("%s %s 方案 v%d 好了：拆成 %d 个开发任务，等你确认", f.t.ID, strings.TrimPrefix(f.t.Title, "方案："), version, len(plan.Tasks))
-	body := map[string]any{"taskId": f.t.ID, "phase": "result", "outcome": "info", "headline": headline, "detail": plan.Summary, "questions": plan.Questions, "planVersion": version,
-		"actions": []map[string]any{{"id": "approve", "label": "按方案开工", "primary": true}}}
+	next := "等你确认"
+	if len(plan.Questions) > 0 {
+		next = "等你拍板"
+	}
+	headline := fmt.Sprintf("%s %s 方案 v%d 好了：拆成 %d 个开发任务，%s", f.t.ID, strings.TrimPrefix(f.t.Title, "方案："), version, len(plan.Tasks), next)
+	body := map[string]any{"taskId": f.t.ID, "phase": "result", "outcome": "info", "headline": headline, "detail": plan.Summary, "questions": plan.Questions, "planVersion": version}
 	if _, err := insertMessage(f.tx, f.now, "pm:"+f.t.ProjectID, "pm", "result", body); err != nil {
 		return err
 	}
-	_, err := insertMessage(f.tx, f.now, "group:"+f.t.ProjectID, "bot:"+botID, "result", map[string]any{"taskId": f.t.ID, "phase": "result", "outcome": "info",
-		"headline": fmt.Sprintf("方案 v%d 写好了，等他确认", version), "detail": plan.Summary, "questions": plan.Questions, "planVersion": version})
+	_, err := insertMessage(f.tx, f.now, "group:"+f.t.ProjectID, "bot:"+botID, "result", map[string]any{
+		"taskId": f.t.ID, "phase": "result", "outcome": "info", "headline": fmt.Sprintf("方案 v%d 写好了，%s", version, next),
+		"detail": plan.Summary, "questions": plan.Questions, "planVersion": version,
+	})
 	return err
 }
 
@@ -319,54 +324,130 @@ func planTaskInputs(planTask *model.Task, p *model.TechPlan, bot string) []NewTa
 
 // ApprovePlan creates the dev tasks of a plan task's latest plan and finishes the plan task.
 func (s *Store) ApprovePlan(id string) (*model.Task, error) {
+	return s.approvePlan(id, nil)
+}
+
+func planApproval(v *model.PlanVersion, answers []model.PlanAnswer) *model.PlanApproval {
+	handled := map[int64]bool{}
+	for _, outcome := range v.Plan.AnswerOutcomes {
+		handled[outcome.AnswerID] = outcome.Adopted != nil
+	}
+	answered := map[int]bool{}
+	approval := &model.PlanApproval{}
+	for _, answer := range answers {
+		if strings.TrimSpace(answer.Text) == "" {
+			continue
+		}
+		if !handled[answer.ID] {
+			approval.PendingAnswers++
+		}
+		if answer.Version == v.Version && answer.Question > 0 && answer.Question <= len(v.Plan.Questions) {
+			answered[answer.Question] = true
+		}
+	}
+	approval.OpenQuestions = len(v.Plan.Questions) - len(answered)
+	switch {
+	case approval.OpenQuestions > 0 && approval.PendingAnswers > 0:
+		approval.Message = fmt.Sprintf("还有 %d 个问题待拍板，%d 条答复待处理。请继续答复，或先按已有答复完善方案。", approval.OpenQuestions, approval.PendingAnswers)
+	case approval.OpenQuestions > 0:
+		approval.Message = fmt.Sprintf("还有 %d 个问题待拍板。请先回答待拍板问题。", approval.OpenQuestions)
+	case approval.PendingAnswers > 0:
+		approval.Message = fmt.Sprintf("有 %d 条答复待方案 bot 处理。请先按答复完善方案。", approval.PendingAnswers)
+	}
+	return approval
+}
+
+func checkPlanApproval(t *model.Task, v *model.PlanVersion, expectedVersion *int) error {
+	if t.Kind != "plan" || v == nil {
+		return fail(409, "CONFLICT", "%s 还没有可确认的方案，请查看方案任务。", t.ID)
+	}
+	if expectedVersion != nil && *expectedVersion != 0 && *expectedVersion != v.Version {
+		return fail(409, "PLAN_VERSION_CHANGED", "当前是方案 v%d，请查看最新方案及待办事项。", v.Version)
+	}
+	switch t.State {
+	case "ready", "designing":
+		return fail(409, "PLAN_REWRITING", "方案 v%d 已交给方案 bot 完善（%s），请等待新版。", v.Version, planStateText(t.State))
+	case "awaiting_approval":
+	default:
+		return fail(409, "CONFLICT", "方案 v%d 当前状态为「%s」，请查看方案任务。", v.Version, planStateText(t.State))
+	}
+	if v.Approval.Message != "" {
+		return fail(409, "PLAN_NEEDS_REFINEMENT", "%s", v.Approval.Message)
+	}
+	if expectedVersion != nil && *expectedVersion == 0 {
+		return fail(409, "PLAN_VERSION_CHANGED", "请打开当前方案 v%d，再确认按此版本开工。", v.Version)
+	}
+	return nil
+}
+
+func (s *Store) approvePlan(id string, expectedVersion *int) (*model.Task, error) {
 	t, err := s.Task(id)
 	if err != nil {
 		return nil, err
 	}
-	if t.Kind != "plan" || t.State != "awaiting_approval" {
-		return nil, fail(409, "CONFLICT", "%s has no plan waiting for approval", id)
-	}
-	v := latestPlan(s.db, id)
-	if v == nil {
-		return nil, fail(409, "CONFLICT", "%s has no plan", id)
-	}
-	// Claim it, so a second click does not create the tasks twice.
-	res, err := s.db.Exec("UPDATE tasks SET state='developing', updated=? WHERE id=? AND state='awaiting_approval'", s.now(), id)
-	if err != nil {
+	if err := checkPlanApproval(t, t.Plan, expectedVersion); err != nil {
 		return nil, err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return nil, fail(409, "CONFLICT", "%s is being approved already", id)
-	}
+	v := t.Plan
 	var dev string
-	s.db.QueryRow("SELECT id FROM bots WHERE project_id=? AND role='dev' AND enabled=1 AND deleted=0 ORDER BY position LIMIT 1", t.ProjectID).Scan(&dev)
+	if err := s.db.QueryRow("SELECT id FROM bots WHERE project_id=? AND role='dev' AND enabled=1 AND deleted=0 ORDER BY position LIMIT 1", t.ProjectID).Scan(&dev); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, fail(409, "CONFLICT", "请先为项目启用开发 bot，再确认方案。")
+		}
+		return nil, err
+	}
 	title := ""
 	if len(v.Plan.Tasks) > 1 && t.ParentID == "" {
 		title = strings.TrimPrefix(t.Title, "方案：")
 	}
-	created, err := s.CreatePMTasks(t.ProjectID, title, planTaskInputs(t, &v.Plan, dev))
+	batch, parent, err := s.prepareTasks(t.ProjectID, planTaskInputs(t, &v.Plan, dev))
 	if err != nil {
-		s.db.Exec("UPDATE tasks SET state='awaiting_approval' WHERE id=? AND state='developing'", id)
 		return nil, err
 	}
-	var ids []string
-	for _, c := range created {
-		ids = append(ids, c.ID)
-	}
 	err = s.write([]string{TopicTasks, TopicMessages}, func(tx *sql.Tx) error {
+		task, err := taskTx(tx, id)
+		if err != nil {
+			return err
+		}
+		current := latestPlan(tx, id)
+		if current != nil && task.State == "awaiting_approval" {
+			answers, err := planAnswers(tx, id)
+			if err != nil {
+				return err
+			}
+			current.Approval = planApproval(current, answers)
+		}
+		// Recheck against the version used to prepare the tasks, including versionless internal callers.
+		if err := checkPlanApproval(task, current, &v.Version); err != nil {
+			return err
+		}
 		now := s.now()
+		if _, err := insertMessage(tx, now, "group:"+t.ProjectID, "user", "text", map[string]any{
+			"taskId": id, "text": fmt.Sprintf("%s 我确认按方案 v%d 开工。", id, v.Version),
+		}); err != nil {
+			return err
+		}
+		if err := s.insertTasks(tx, t.ProjectID, title, parent, batch, true); err != nil {
+			return err
+		}
+		ids := make([]string, 0, len(batch))
+		for _, task := range batch {
+			ids = append(ids, task.id)
+		}
 		if _, err := tx.Exec("UPDATE plans SET tasks=? WHERE task_id=? AND version=?", encodeJSON(ids), id, v.Version); err != nil {
 			return err
 		}
 		if _, err := tx.Exec("UPDATE tasks SET state='done', updated=? WHERE id=?", now, id); err != nil {
 			return err
 		}
-		_, err := insertMessage(tx, now, "pm:"+t.ProjectID, "pm", "text", map[string]any{"text": fmt.Sprintf("%s 的方案 v%d 确认了，已经按方案建好 %s 开始排队", id, v.Version, strings.Join(ids, "、"))})
+
+		_, err = insertMessage(tx, now, "pm:"+t.ProjectID, "pm", "text", map[string]any{"text": fmt.Sprintf("%s 的方案 v%d 确认了，已经按方案建好 %s 开始排队", id, v.Version, strings.Join(ids, "、"))})
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
+	s.signalQueueChange()
 	return s.Task(id)
 }
 
@@ -381,7 +462,7 @@ func (s *Store) RevisePlanWithAnswers(id string, version int, feedback string, a
 }
 
 // RefinePlanWithAnswers hands the answers given so far to the plan bot to refine the plan: like
-// RevisePlanWithAnswers, but at least one question of the version must be answered once saved.
+// RevisePlanWithAnswers, but at least one answer must be waiting to be processed after saving.
 func (s *Store) RefinePlanWithAnswers(id string, version int, feedback string, answers []PlanCardAnswer) (*model.Task, error) {
 	return s.revisePlan(id, version, feedback, answers, true)
 }
@@ -410,14 +491,20 @@ func (s *Store) revisePlan(id string, version int, feedback string, answers []Pl
 		}
 		note := fmt.Sprintf("%s 我把方案 v%d 退回修改。", id, v.Version)
 		if refine {
-			n, err := planCardAnswerCount(tx, id, v.Version)
+			stored, err := planAnswers(tx, id)
 			if err != nil {
 				return err
 			}
-			if n == 0 {
-				return fail(400, "INVALID", "还没有答复，先回答至少一个问题再交给方案 bot 完善")
+			approval := planApproval(v, stored)
+			if approval.PendingAnswers == 0 {
+				return fail(400, "INVALID", "还没有待处理的答复，请先回答至少一个问题或在聊天中回复方案")
 			}
-			note = fmt.Sprintf("%s 我回答了方案 v%d 的 %d / %d 个问题，请按答复完善方案。", id, v.Version, n, len(v.Plan.Questions))
+			n := len(v.Plan.Questions) - approval.OpenQuestions
+			if n == approval.PendingAnswers {
+				note = fmt.Sprintf("%s 我回答了方案 v%d 的 %d / %d 个问题，请按答复完善方案。", id, v.Version, n, len(v.Plan.Questions))
+			} else {
+				note = fmt.Sprintf("%s 我把 %d 条答复交给方案 bot 完善方案 v%d。", id, approval.PendingAnswers, v.Version)
+			}
 		}
 		if strings.TrimSpace(feedback) != "" {
 			if _, err := tx.Exec("INSERT INTO plan_answers(task_id,version,text) VALUES(?,?,?)", id, v.Version, feedback); err != nil {

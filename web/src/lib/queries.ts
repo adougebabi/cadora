@@ -681,13 +681,13 @@ export function useTaskAction(projectId?: string) {
   const qc = useQueryClient()
   const project = useContext(OverviewContext)?.projectId
   return useMutation({
-    mutationFn: ({ taskId, action, reason, echo = true, acceptanceRun }: {
-      taskId: string; action: string; reason?: string; echo?: boolean; acceptanceRun?: string
+    mutationFn: ({ taskId, action, reason, echo = true, acceptanceRun, planVersion }: {
+      taskId: string; action: string; reason?: string; echo?: boolean; acceptanceRun?: string; planVersion?: number
     }) =>
       withActionEcho(qc, {
         projectId: projectId ?? qc.getQueryData<Task>(['task', taskId])?.projectId ?? project,
         taskId, line: echo ? actionLines[action] : undefined,
-      }, () => api.act(taskId, action, reason, acceptanceRun)),
+      }, () => api.act(taskId, action, reason, acceptanceRun, planVersion)),
     onSuccess: (task, { action }) => {
       if (action === 'skip') showSkip(task?.stepSkips?.at(-1))
     },
