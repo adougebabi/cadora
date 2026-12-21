@@ -3,10 +3,9 @@ import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronDown, RotateCw, TriangleAlert } from 'lucide-react'
 import { EngineLimit, ResetButton } from '@/components/engine-limit'
-import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Pill, QueryView, TimeAgo } from '@/components/common'
-import { Card } from '@/components/patterns'
+import { Action, Card } from '@/components/patterns'
 import { TokenUsageCard, type TokenUsagePoint } from '@/components/ui/token-usage-card'
 import { useAllBots, useSpaces, useProjectQuota } from '@/lib/queries'
 import { formatBeijingDateTime, replaceUtcWithBeijing } from '@/lib/wait-reason'
@@ -45,7 +44,7 @@ function QuotaError({ error, onRetry }: { error: unknown; onRetry: () => void })
     <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
       <TriangleAlert className="size-4 shrink-0 text-warning-ink" aria-hidden />
       <span className="min-w-0 flex-1 wrap-anywhere">{error instanceof Error && error.message ? error.message : t('quota.loadFailed')}</span>
-      <Button variant="outline" size="touch" onClick={onRetry}><RotateCw />{t('quota.retry')}</Button>
+      <Action variant="secondary" size="responsive" onClick={onRetry}><RotateCw />{t('quota.retry')}</Action>
     </div>
   )
 }

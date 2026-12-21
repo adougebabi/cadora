@@ -132,7 +132,7 @@ function ApiEngines() {
   const [editing, edit] = useState<ApiInstance | 'new' | null>(null)
   return (
     <EngineSection title="API 引擎" hint="通过远程 API 调用模型"
-      action={<Action variant="primary" onClick={() => edit('new')}><Plus data-icon="inline-start" />添加 API 引擎</Action>}>
+      action={<Action variant="secondary" size="responsive" onClick={() => edit('new')}><Plus data-icon="inline-start" />添加 API 引擎</Action>}>
       <QueryView
         query={instances}
         error={retry => (
@@ -313,9 +313,15 @@ function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }
   useEffect(() => {
     if (error) errorRef.current?.scrollIntoView({ block: 'nearest' })
   }, [error])
+  const [name, setName] = useState(item?.name ?? '')
   const [protocol, setProtocol] = useState<ApiInstance['protocol']>(item?.protocol ?? 'openai')
+  const [baseUrl, setBaseUrl] = useState(item?.baseUrl ?? '')
+  const [secret, setSecret] = useState('')
+  const [model, setModel] = useState(item?.model ?? '')
+  const [concurrency, setConcurrency] = useState(String(item?.concurrency ?? 1))
   const [vision, setVision] = useState(item?.vision ?? false)
   const [thinking, setThinking] = useState(item?.thinking ?? false)
+  const canSave = Boolean(name.trim() && baseUrl.trim() && model.trim() && (item?.hasKey || secret.trim()) && concurrency.trim())
   return (
     <FormOverlay
       open
@@ -345,7 +351,7 @@ function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }
         })
       }}>
         <Field id="api-name" label="名称">
-          <Control kind="input" required name="name" maxLength={40} defaultValue={item?.name} />
+          <Control kind="input" required name="name" maxLength={40} value={name} onChange={e => setName(e.target.value)} />
         </Field>
         <Field id="api-protocol" label="接口协议">
           <Select value={protocol} onValueChange={next => { if (next) setProtocol(next as ApiInstance['protocol']) }}>
@@ -359,17 +365,18 @@ function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }
           </Select>
         </Field>
         <Field id="api-url" label="接口地址">
-          <Control kind="input" required name="url" type="url" defaultValue={item?.baseUrl} />
+          <Control kind="input" required name="url" type="url" value={baseUrl} onChange={e => setBaseUrl(e.target.value)} />
         </Field>
         <Field id="api-secret" label="密钥">
           <Control kind="input" name="secret" required={!item?.hasKey} type="password" autoComplete="new-password"
+            value={secret} onChange={e => setSecret(e.target.value)}
             placeholder={item?.hasKey ? `已保存${item.keyMasked ? ' ' + item.keyMasked : ''}，留空则保留原密钥` : undefined} />
         </Field>
         <Field id="api-model" label="模型">
-          <Control kind="input" required name="model" defaultValue={item?.model} />
+          <Control kind="input" required name="model" value={model} onChange={e => setModel(e.target.value)} />
         </Field>
         <Field id="api-concurrency" label="并发上限">
-          <Control kind="input" required name="concurrency" type="number" min={1} max={64} step={1} defaultValue={item?.concurrency ?? 1} />
+          <Control kind="input" required name="concurrency" type="number" min={1} max={64} step={1} value={concurrency} onChange={e => setConcurrency(e.target.value)} />
         </Field>
         <SwitchField id="api-vision" label="能看图片"
           hint="勾选后，聊天里发的图片会一起交给这个模型。模型不支持图片时不要勾。"
@@ -395,8 +402,8 @@ function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }
         </fieldset>
         {error && <p ref={errorRef} role="alert" className="text-destructive [overflow-wrap:anywhere]">{error}</p>}
         <ActionRow
-          others={[{ variant: 'ghost', size: 'responsive', disabled: save.isPending, onClick: close, children: '取消' }]}
-          primary={{ type: 'submit', busy: save.isPending, children: '保存' }}
+          others={[{ variant: 'secondary', size: 'responsive', disabled: save.isPending, onClick: close, children: '取消' }]}
+          primary={{ type: 'submit', busy: save.isPending, disabled: !canSave, children: '保存' }}
         />
       </form>
     </FormOverlay>
