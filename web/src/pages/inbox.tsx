@@ -1,6 +1,6 @@
 import { Chip } from '@/components/ui/chip'
 import { PageTopBar, PageTopBarAction } from '@/components/layout/page-top-bar'
-import { Action, ActionRow, Badge, ListRow, Text } from '@/components/patterns'
+import { Action, Badge, ListRow, Text } from '@/components/patterns'
 import { Markdown } from '@/components/chat/markdown'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { useQuotaResetAction } from '@/lib/use-quota-reset-action'
@@ -478,6 +478,8 @@ function InboxCard({ item, unread, desktop, alignActionsToEnd }: { item: InboxIt
   const viewLabel = item.kind === 'prototype' && item.prototypeId ? '查看原型'
     // Quota cards expand to the tasks they hold up (each linked), so they read 查看任务 too.
     : issue && ((hasTaskLink && !inlineView) || (!!item.quotaTarget && affected.length > 0)) ? '查看任务' : '查看详情'
+  const proposalSecondary = canView ? [{ id: 'view', label: viewLabel }, ...secondary] : secondary
+  const proposalActions = primary && (alignActionsToEnd ? [...proposalSecondary, primary] : [primary, ...proposalSecondary])
 
   const label = (actionId: string) => options.find(a => a.id === actionId)?.label
   const run = async (actionId: string) => {
@@ -556,17 +558,18 @@ function InboxCard({ item, unread, desktop, alignActionsToEnd }: { item: InboxIt
       )}
       <div className="inbox-card-end">
         {desktop && summary && <p className="inbox-card-summary" title={summary}>{summary}</p>}
-        {investigationProposal && primary ? (
-          <ActionRow className="inbox-card-actions w-auto" data-size="compact" align={alignActionsToEnd ? 'end' : 'start'}
-            primary={{ children: primary.label, size: 'compact', busy: busy && decide.variables?.optionId === primary.id, disabled: busy, onClick: () => run(primary.id) }}
-            others={[
-              ...(canView ? [{ id: 'view', children: viewLabel, size: 'compact' as const, onClick: () => run('view') }] : []),
-              ...secondary.map(action => ({
-                id: action.id, children: action.label, size: 'compact' as const, disabled: busy,
-                busy: busy && decide.variables?.optionId === action.id, onClick: () => run(action.id),
-              })),
-            ]}
-          />
+        {investigationProposal && proposalActions ? (
+          <div className="inbox-card-actions" data-proposal-align={alignActionsToEnd ? 'end' : 'start'}>
+            {proposalActions.map(action => {
+              const view = action.id === 'view'
+              return (
+                <Action key={action.id} size="responsive" variant={action === primary ? 'primary' : 'secondary'}
+                  disabled={!view && busy} busy={!view && decide.isPending && decide.variables?.optionId === action.id}
+                  aria-expanded={view && inlineView ? detailsOpen : undefined} aria-controls={view && inlineView && detailsOpen ? detailsId : undefined}
+                  onClick={() => run(action.id)}>{action.label}</Action>
+              )
+            })}
+          </div>
         ) : (canView || showPrimary || item.quotaTarget) && (
           <div className="inbox-card-actions">
             {canView && (
