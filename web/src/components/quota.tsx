@@ -212,7 +212,7 @@ function InstanceCard({ account, projectId, bots }: { account: AccountQuota; pro
   )
 }
 
-function buildUsagePoints(window: QuotaWindowView, win: QuotaWindowKey, totalTokens: number, totalCached: number, totalRuns: number): TokenUsagePoint[] {
+export function buildUsagePoints(window: QuotaWindowView, win: QuotaWindowKey, totalTokens: number, totalCached: number, totalRuns: number): TokenUsagePoint[] {
   const bucketCount = win === '5h' ? 5 : win === '24h' ? 12 : 7
   const span = Math.max(1, window.end - window.start)
   const stepMs = span / bucketCount
