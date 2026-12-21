@@ -84,7 +84,7 @@ export function Combobox({
         aria-haspopup="listbox"
         aria-expanded={open}
         className={cn(
-          'flex min-h-(--ui-control-h) w-full min-w-0 items-center justify-between gap-2 rounded-(--ui-radius-control) border border-(--ui-border-card) bg-(--ui-surface-2) px-3 text-start text-(length:--ui-text-2) text-(--ui-ink-1) transition-colors outline-none focus-visible:border-(--ui-focus) focus-visible:outline-2 focus-visible:outline-(--ui-focus) disabled:cursor-not-allowed disabled:opacity-50',
+          'flex h-(--ui-control-h) w-full min-w-0 items-center justify-between gap-2 rounded-(--ui-radius-control) border border-(--ui-border-card) bg-(--ui-surface-2) px-3 text-start text-(length:--ui-text-2) text-(--ui-ink-1) transition-colors outline-none focus-visible:border-(--ui-focus) focus-visible:outline-2 focus-visible:outline-(--ui-focus) disabled:cursor-not-allowed disabled:opacity-50',
           className,
         )}
       >

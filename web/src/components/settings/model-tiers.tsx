@@ -112,8 +112,8 @@ export function ModelTiersSettings() {
               const effort = efforts.includes(tier.effort) ? tier.effort : ''
               return (
                 <fieldset key={size} aria-labelledby={`tier-label-${size}`}
-                  className="grid min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,1fr)] items-end gap-x-(--ui-space-8) gap-y-(--ui-space-8) @min-[560px]:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_minmax(0,0.75fr)] @min-[560px]:items-center @min-[560px]:gap-x-(--ui-space-16)">
-                  <div className="col-span-2 min-w-0 @min-[560px]:col-span-1">
+                  className="grid min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,1fr)] items-end gap-x-(--ui-space-8) gap-y-(--ui-space-8) @xl:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_minmax(0,0.75fr)] @xl:items-center @xl:gap-x-(--ui-space-16)">
+                  <div className="col-span-2 min-w-0 @xl:col-span-1">
                     <h3 id={`tier-label-${size}`} className="font-semibold text-foreground">{label}</h3>
                     <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
                   </div>

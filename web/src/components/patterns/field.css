@@ -5,7 +5,7 @@
     min-inline-size: 0;
   }
 
-  :is([data-pattern-field], [data-pattern-switch-field]) + :is([data-pattern-field], [data-pattern-switch-field]) {
+  :not(.grid) > :is([data-pattern-field], [data-pattern-switch-field]) + :is([data-pattern-field], [data-pattern-switch-field]) {
     margin-block-start: var(--ui-space-24);
   }
 

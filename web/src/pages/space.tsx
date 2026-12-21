@@ -14,7 +14,7 @@ import { toast } from 'sonner'
 import { Link } from '@tanstack/react-router'
 import { Settings, Check, Copy, Cpu, Lightbulb, MemoryStick, Plus, Trash2 } from 'lucide-react'
 import { CopyCommand, QueryView, useTimeAgo } from '@/components/common'
-import { Action, ActionRow, Badge, Card, Control, EmptyState, Field, Inset, ListRow, Text } from '@/components/patterns'
+import { Action, ActionRow, Badge, Card, Control, EmptyState, Field, Inset, ListRow, ModalDialog, Text } from '@/components/patterns'
 import { ButtonPreview } from '@/components/patterns/button-preview'
 import { useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useAllBots } from '@/lib/queries'
 import { formatBytes, hasByteCount } from '@/lib/utils'
@@ -92,13 +92,14 @@ export default function SpacesPage() {
                   <Lightbulb className="mt-1 size-4 shrink-0 text-warning-ink" aria-hidden />
                   <span>系统定期为空间体检，统计磁盘资源与工作目录用量。</span>
                 </p>
-                <Action variant="ghost" size="compact" onClick={() => document.getElementById('join-space-section')?.focus()}>
-                  {t('spaces.join')}
-                </Action>
+                <ModalDialog
+                  title={t('spaces.join')}
+                  size="md"
+                  trigger={<Action variant="ghost" size="compact">{t('spaces.join')}</Action>}
+                >
+                  <JoinCommand />
+                </ModalDialog>
               </aside>
-              <Card as="section" width="wide" heading={t('spaces.join')} id="join-space-section" tabIndex={-1}>
-                <JoinCommand />
-              </Card>
             </>
           )}
         </QueryView>
