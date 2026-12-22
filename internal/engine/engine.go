@@ -26,6 +26,7 @@ type Invocation struct {
 	// the previous run (Result.SessionCostUSD). Claude reports a resumed session's cost cumulatively; this
 	// is subtracted so Result.Usage.CostUSD is this run's own cost.
 	SessionCostUSD float64
+	Kind           string            // run kind, such as "dev", "plan" or "investigate"
 	Dir            string            // working directory (the run's worktree)
 	Prompt         string            // the rendered brief
 	Model          string            // optional model override

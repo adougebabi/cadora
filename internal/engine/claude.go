@@ -33,11 +33,14 @@ func (Claude) Args(inv Invocation) []string {
 		args = []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"}
 	}
 	if inv.ReadOnly {
-		// dontAsk refuses every tool not on the allow-list, so the investigation can read and run the
-		// listed commands, and write only into its output directory.
+		// dontAsk requires explicit tool rules. Plans need Bash for self-checks.
 		allow := []string{"Read", "Grep", "Glob", "WebFetch", "WebSearch", "TodoWrite"}
-		for _, c := range InvestigateCommands {
-			allow = append(allow, "Bash("+c+" *)", "Bash("+c+")")
+		if inv.Kind == "plan" {
+			allow = append(allow, "Bash")
+		} else {
+			for _, c := range InvestigateCommands {
+				allow = append(allow, "Bash("+c+" *)", "Bash("+c+")")
+			}
 		}
 		if inv.OutDir != "" {
 			// Edit rules cover every file-writing tool (Write(path) rules are not matched; checked on 2.1.327).
@@ -45,7 +48,7 @@ func (Claude) Args(inv Invocation) []string {
 		}
 		args = append(args, "--permission-mode", "dontAsk", "--allowedTools", strings.Join(allow, ","))
 	} else {
-		args = append(args, "--permission-mode", "bypassPermissions")
+		args = append(args, "--permission-mode", "bypassPermissions", "--allowedTools", "Bash")
 	}
 	if inv.SessionID != "" {
 		args = append(args, "--resume", inv.SessionID)
