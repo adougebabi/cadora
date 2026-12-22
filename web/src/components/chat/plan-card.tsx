@@ -229,7 +229,7 @@ export function PlanCard({ m, task, version, onTaskClick }: {
               : draft.trim() ? '请先把填写的答复交给方案 bot。'
                 : approvalHint || '审批状态未知，暂未读取到方案审批信息。'}
           </Text>
-          <div className="ms-auto flex max-w-full flex-wrap justify-end gap-(--ui-space-8) max-md:ms-0 max-md:basis-full max-md:min-w-0">
+          <div className="ms-auto flex max-w-full flex-wrap justify-end gap-(--ui-space-8) max-md:min-w-0">
             {!canAnswer && returnAction}
             {canAnswer && (draft.trim() || !approval?.pendingAnswers) && (
               <Action type="submit" form={formId} variant="primary" size="compact" busy={rewrite.isPending} disabled={!draft.trim()} className="max-md:shrink-0 max-md:whitespace-nowrap">
