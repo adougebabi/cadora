@@ -9,8 +9,8 @@ let browser
 before(async () => { browser = await chromium.launch() })
 after(async () => { await browser?.close() })
 
-async function withPage(run) {
-  const page = await browser.newPage({ viewport: { width: 1024, height: 800 }, reducedMotion: 'reduce' })
+async function withPage(run, colorScheme) {
+  const page = await browser.newPage({ viewport: { width: 1024, height: 800 }, reducedMotion: 'reduce', colorScheme })
   try {
     await run(page)
   } finally {
@@ -101,7 +101,7 @@ test('C1 添加 API 引擎在接口地址失焦时显示错误，修正后可保
   await expect(dialog).toBeHidden()
 }))
 
-async function expectDisabledHint(button, input, text) {
+async function expectDisabledHint(button, input, text, colorScheme) {
   await expect(button).toBeDisabled()
   await expect(button).toHaveAccessibleDescription(text)
   const hintId = await button.getAttribute('aria-describedby')
@@ -118,7 +118,7 @@ async function expectDisabledHint(button, input, text) {
   assert.equal(hintStyle.tag, 'P', '禁用原因在独立提示文字中')
   assert.notEqual(hintStyle.color, 'rgb(71, 85, 105)', '禁用提示与原来的灰色文字区分')
   assert.notEqual(hintStyle.color, await input.evaluate(element => getComputedStyle(element, '::placeholder').color))
-  const contrasts = await hint.evaluate(element => {
+  await expect.poll(() => hint.evaluate(element => {
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = 1
     const ctx = canvas.getContext('2d')
@@ -130,52 +130,45 @@ async function expectDisabledHint(button, input, text) {
       })
       return 0.2126 * r + 0.7152 * g + 0.0722 * b
     }
-    const root = document.documentElement
-    const originalDark = root.classList.contains('dark')
-    try {
-      return [false, true].map(dark => {
-        root.classList.toggle('dark', dark)
-        const layers = []
-        for (let layer = element; layer; layer = layer.parentElement) {
-          layers.unshift(getComputedStyle(layer).backgroundColor)
-        }
-        ctx.clearRect(0, 0, 1, 1)
-        for (const color of layers) {
-          ctx.fillStyle = color
-          ctx.fillRect(0, 0, 1, 1)
-        }
-        const background = luminance()
-        ctx.fillStyle = getComputedStyle(element).color
-        ctx.fillRect(0, 0, 1, 1)
-        const foreground = luminance()
-        return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05)
-      })
-    } finally {
-      root.classList.toggle('dark', originalDark)
+    const layers = []
+    for (let layer = element; layer; layer = layer.parentElement) {
+      layers.unshift(getComputedStyle(layer).backgroundColor)
     }
-  })
-  assert.ok(contrasts.every(ratio => ratio >= 4.5), '亮色和暗色的禁用提示对比度均需 ≥ 4.5:1，实测 ' + contrasts.join(' / '))
+    for (const color of layers) {
+      ctx.fillStyle = color
+      ctx.fillRect(0, 0, 1, 1)
+    }
+    const background = luminance()
+    ctx.fillStyle = getComputedStyle(element).color
+    ctx.fillRect(0, 0, 1, 1)
+    const foreground = luminance()
+    return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05)
+  }), { message: `${colorScheme} 模式下「${text}」与实际背景的对比度` }).toBeGreaterThanOrEqual(4.5)
   const hintBox = await hint.boundingBox()
   const buttonBox = await button.boundingBox()
   assert.ok(hintBox.y + hintBox.height <= buttonBox.y && buttonBox.y - hintBox.y - hintBox.height <= 32,
     '禁用提示紧邻提交按钮')
 }
 
-test('C2 必填项为空时，项目和引擎的提交操作旁均有独立提示', () => withPage(async page => {
-  await page.goto(base + '/#/projects/new')
-  const repo = page.getByLabel('仓库地址')
-  const submit = page.getByRole('button', { name: '建好，去检查' })
-  // Wait for the mock online spaces so the only remaining prerequisite is the repository.
-  await expect(page.locator('[aria-labelledby="np-spaces"] button[aria-pressed="true"]').first()).toBeVisible()
-  await expectDisabledHint(submit, repo, '请填写仓库地址。')
-  await repo.fill('https://github.com/you/app.git')
-  await expect(submit).toBeEnabled()
-  await expect(page.getByText('请填写仓库地址。', { exact: true })).toHaveCount(0)
+for (const colorScheme of ['light', 'dark']) {
+  test(`C2 必填项为空时，项目和引擎的提交操作旁均有独立提示 · ${colorScheme}`, () => withPage(async page => {
+    await page.goto(base + '/#/projects/new')
+    await expect(page.locator('html')).toHaveCSS('color-scheme', colorScheme)
+    const repo = page.getByLabel('仓库地址')
+    const submit = page.getByRole('button', { name: '建好，去检查' })
+    // Wait for the mock online spaces so the only remaining prerequisite is the repository.
+    await expect(page.locator('[aria-labelledby="np-spaces"] button[aria-pressed="true"]').first()).toBeVisible()
+    await expectDisabledHint(submit, repo, '请填写仓库地址。', colorScheme)
+    await repo.fill('https://github.com/you/app.git')
+    await expect(submit).toBeEnabled()
+    await expect(page.getByText('请填写仓库地址。', { exact: true })).toHaveCount(0)
 
-  const dialog = await openEngine(page)
-  const name = dialog.getByLabel('名称', { exact: true })
-  const save = dialog.getByRole('button', { name: '保存', exact: true })
-  await expectDisabledHint(save, name, '请填写名称、接口地址、密钥、模型后保存。')
-  await name.fill('示例引擎')
-  await expectDisabledHint(save, name, '请填写接口地址、密钥、模型后保存。')
-}))
+    const dialog = await openEngine(page)
+    await expect(page.locator('html')).toHaveCSS('color-scheme', colorScheme)
+    const name = dialog.getByLabel('名称', { exact: true })
+    const save = dialog.getByRole('button', { name: '保存', exact: true })
+    await expectDisabledHint(save, name, '请填写名称、接口地址、密钥、模型后保存。', colorScheme)
+    await name.fill('示例引擎')
+    await expectDisabledHint(save, name, '请填写接口地址、密钥、模型后保存。', colorScheme)
+  }, colorScheme))
+}
