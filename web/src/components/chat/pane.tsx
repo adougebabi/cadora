@@ -29,7 +29,7 @@ export function ChatPane({
   return (
     <ChatDropZone
       conversationId={conversationId}
-      className={cn('flex h-full min-h-0 flex-1 flex-col lg:@container', className)}
+      className={cn('flex min-h-0 flex-1 flex-col lg:@container', !isGroup && 'h-full', className)}
     >
       {isGroup && topSlot ? <div className="group-chat-chrome shrink-0 empty:hidden">{topSlot}</div> : topSlot}
       {isGroup ? (

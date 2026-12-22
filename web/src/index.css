@@ -261,8 +261,19 @@
 .board-card-list > [data-pattern-card] + [data-pattern-card] { margin-block-start: 0; }
 
 main:has([data-scroll-header="primary"]) {
-  scroll-padding-block-start: calc(var(--scroll-header-height, 0px) + var(--scroll-subheader-height, 0px) + var(--ui-space-12));
+  --pinned-rows-height: calc(var(--scroll-header-height, 0px) + var(--scroll-subheader-height, 0px));
+  /* Let the top of the chrome scroll away when a short scrollport needs room for content. */
+  --pinned-rows-offset: min(0px, calc(var(--scrollport-height, 100dvh) - var(--pinned-rows-height) - 2 * var(--ui-control-h-touch)));
+  scroll-padding-block-start: max(var(--ui-space-12), calc(var(--pinned-rows-height) + var(--pinned-rows-offset) + var(--ui-space-12)));
   scroll-padding-block-end: var(--ui-space-12);
+}
+
+[data-scroll-header="primary"] {
+  inset-block-start: var(--pinned-rows-offset, 0px);
+}
+
+[data-scroll-header="secondary"] {
+  inset-block-start: calc(var(--scroll-header-height, 0px) + var(--pinned-rows-offset, 0px));
 }
 .board-tint { background: color-mix(in oklch, var(--primary) 7%, var(--card)); }
 .board-btn {

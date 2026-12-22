@@ -673,7 +673,10 @@ function BoardHeader({
       <div role="group" aria-label="筛选任务" data-testid="status-filters" className="filter-row @min-[66rem]:flex-none">
         {filters.map(({ key, label, icon: Icon }, i) => (
           <ChipButton fill key={label} data-status-filter={key} pressed={filter === i} disabled={!onFilter} onPressedChange={() => onFilter?.(i)}>
-            {Icon && <Icon aria-hidden />}{label}<span data-testid={`status-filter-count-${key}`}>({key === 'running' ? runningLabel(runningCount) : statusFilterCount(counts, key)})</span>
+            {Icon && <Icon aria-hidden />}{label}<span data-testid={`status-filter-count-${key}`}
+              className={key === 'running' ? 'w-(--ui-slot-count-width) truncate text-center tabular-nums' : undefined}>
+              ({key === 'running' ? runningLabel(runningCount) : statusFilterCount(counts, key)})
+            </span>
           </ChipButton>
         ))}
       </div>
@@ -935,10 +938,12 @@ export function TaskBoardError({ onRetry, headerAction }: { onRetry: () => void;
   )
 }
 
+const EMPTY_BOTS: Bot[] = []
+
 export function TaskBoard({
   projectId,
   tasks,
-  bots,
+  bots: botRecords,
   toolbar,
   headerAction,
   emptyAction,
@@ -947,7 +952,7 @@ export function TaskBoard({
 }: {
   projectId: string
   tasks: Task[]
-  bots: Bot[]
+  bots?: Bot[]
   toolbar?: 'search' | 'filter'
   headerAction?: ReactNode
   emptyAction?: ReactNode
@@ -955,6 +960,7 @@ export function TaskBoard({
   onLabelChange?: (label?: string) => void
 }) {
   const { t } = useTranslation()
+  const bots = botRecords ?? EMPTY_BOTS
   const spaces = useSpaces()
   const limitedImpacts = useMemo(() => collectLimitedEngineImpacts(spaces.data, tasks), [spaces.data, tasks])
   const limitNotice = limitedImpacts.length > 0
@@ -1624,7 +1630,7 @@ export function TaskBoard({
           handleSelectMobileTab(open ? 'canceled' : 'todo')
         }} tabs={lanesMap} counts={boardCounts} active={activeKey} onSelect={handleSelectMobileTab} subtasks={subtasks} limitNotice={limitNotice} />}
         <div className="mx-(--ui-space-12) pb-(--ui-space-8) lg:mx-0">
-          <BotSlots updatedAt={slots.dataUpdatedAt} spaces={slots.data} bots={bots} pid={projectId} />
+          <BotSlots updatedAt={slots.dataUpdatedAt} spaces={slots.data} bots={botRecords} pid={projectId} />
         </div>
       </ScrollHeader>
       <p className="sr-only" id="board-keyboard-help">

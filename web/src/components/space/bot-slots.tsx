@@ -111,7 +111,7 @@ function SlotRows({ rows, updatedAt = 0, mobile, standardAction }: {
   }
   return (
     <ul className={mobile ? "grid gap-4 px-4 pb-3" : "grid gap-(--ui-space-12) px-(--ui-space-16) @xs:grid-cols-2 @2xl:grid-cols-4"}>
-      {rows.map(({ bot, space, used, queued, engine, limited, until }) => (
+      {rows.map(({ bot, space, used, slotLimit, queued, engine, limited, until }) => (
         <li key={bot.id} className={mobile ? "flex min-w-0 flex-wrap items-center justify-between gap-2" : "min-w-0"}>
           <div className="flex min-h-7 flex-wrap items-center gap-x-1.5">
             <MemberAvatar bot={bot} size={24} />
@@ -131,6 +131,8 @@ function SlotRows({ rows, updatedAt = 0, mobile, standardAction }: {
                 运行 {used ?? '未知'}
               </span>
             </span>
+            <span aria-hidden className="text-muted-foreground/50">·</span>
+            <span>槽位上限 {slotLimit ?? '未知'}</span>
             <span aria-hidden className="text-muted-foreground/50">·</span>
             <span className={cn('inline-flex items-center gap-1', queued && queued > 0 ? 'font-medium text-warning-ink' : 'text-muted-foreground')}>
               {queued && queued > 0 && <Hourglass aria-hidden className="size-3 shrink-0" />}

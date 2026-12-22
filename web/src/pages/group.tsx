@@ -99,7 +99,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
       toolbar={toolbar}
       label={label}
       onLabelChange={setLabel}
-      bots={onRecord.data ?? []}
+      bots={onRecord.data}
       headerAction={createTask}
       emptyAction={<Action variant="primary" nativeButton={false} render={<Link to="/p/$pid/pm" params={{ pid }} />}>{t('group.goPm')}</Action>}
     />
@@ -255,7 +255,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
               </PopoverContent>
             </Popover>
           )}
-          {tab === 'chat' && <TabsContent value="chat" data-chat-layout="group" className="min-h-0">
+          {tab === 'chat' && <TabsContent value="chat" data-chat-layout="group" className="flex min-h-0 flex-col">
             <ChatPane
               layout="group"
               conversationId={`group:${pid}`}
