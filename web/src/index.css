@@ -263,6 +263,7 @@
   min-width: 44px;
   transition: opacity var(--interaction-duration) var(--ui-motion-standard), scale var(--interaction-duration) var(--ui-motion-standard), background-color var(--interaction-duration) var(--ui-motion-standard), color var(--interaction-duration) var(--ui-motion-standard);
 }
+.board-btn:active { background: var(--muted); }
 .board-handle[data-pattern-action] { cursor: grab; user-select: none; -webkit-touch-callout: none; }
 .board-handle[data-holding='true'] { background: color-mix(in oklch, var(--primary) 10%, var(--card)); color: var(--primary); }
 .board-moving {
