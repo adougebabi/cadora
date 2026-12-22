@@ -104,6 +104,9 @@ func (s *Store) DueRetros() ([]RetroJob, error) {
 }
 
 func (s *Store) dueWeekly(projectID string, now time.Time) (*RetroJob, error) {
+	if enabled, err := s.AutomationEnabled(projectID, model.AutomationRetroWeekly); err != nil || !enabled {
+		return nil, err
+	}
 	start := weekStart(now)
 	key := start.Format("2006-01-02")
 	var n int
