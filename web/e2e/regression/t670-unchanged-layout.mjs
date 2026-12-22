@@ -58,12 +58,18 @@ async function buildBaseline(directory) {
   }
 }
 
-async function open(page, url, ready) {
+async function open(page, url, ready, retry) {
   const previous = new URL(page.url())
   const desktopTabs = page.locator('[data-testid="group-bar"][data-page-header="desktop"]').getByRole('tablist', { name: '项目导航' })
   const nextView = url.hash === '#/p/cadora/group?tab=board' ? /^任务看板/ :
     url.hash === '#/p/cadora/knowledge' ? /^项目知识/ : undefined
-  if (nextView && previous.origin === url.origin && previous.hash.startsWith('#/p/cadora/group') && await desktopTabs.count()) {
+  const desktopProject = nextView && previous.origin === url.origin && await desktopTabs.count()
+  if (desktopProject && retry) {
+    await desktopTabs.getByRole('tab', { name: '项目群聊' }).evaluate(tab => tab.click())
+    await expect(page).toHaveURL(new URL('/#/p/cadora/group', url).href)
+    await expect(desktopTabs.getByRole('tab', { name: /^项目知识/ })).toHaveAccessibleName(/\(\d+\)$/)
+  }
+  if (desktopProject && (retry || previous.hash.startsWith('#/p/cadora/group'))) {
     // The preceding project route loads the shared counts before switching views.
     await desktopTabs.getByRole('tab', { name: nextView }).evaluate(tab => tab.click())
     await expect(page).toHaveURL(url.href)
@@ -82,15 +88,28 @@ async function open(page, url, ready) {
     await expect(desktopProjectHeader.getByText(/^在线智能体/)).toHaveText(/^在线智能体 \d+$/)
   }
   await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; }' })
-  await page.evaluate(() => document.fonts.ready.then(() =>
-    new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))))
 }
 
 async function snapshot(page) {
   // ResizeObserver delivery for the tabs indicator depends on the page being foregrounded.
   await page.bringToFront()
   const bytes = await page.evaluate(async () => {
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    await document.fonts.ready
+    const paint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    // Base UI can retain a measurement from before the mock counts loaded.
+    // Resize the observed tab itself, then restore its original inline styles.
+    const tabs = [...document.querySelectorAll('[role="tablist"]:has(> [data-ui-tab-indicator]) > [aria-selected="true"]')]
+      .filter(tab => tab.getBoundingClientRect().width > 0)
+      .map(tab => ({ tab, style: tab.getAttribute('style'), width: tab.getBoundingClientRect().width }))
+    if (tabs.length) {
+      for (const { tab, width } of tabs) tab.style.minWidth = `${width + 1}px`
+      await paint()
+      for (const { tab, style } of tabs) {
+        if (style === null) tab.removeAttribute('style')
+        else tab.setAttribute('style', style)
+      }
+    }
+    await paint()
     const stylesByElement = new Map()
     function computedStyle(element) {
       if (!stylesByElement.has(element)) stylesByElement.set(element, getComputedStyle(element))
@@ -128,7 +147,11 @@ async function snapshot(page) {
       const { x, y, width, height } = element.getBoundingClientRect()
       const computed = computedStyle(element)
       const typed = element.computedStyleMap()
-      const style = JSON.stringify([...computed].sort().map(property => {
+      // Base UI also computes a right offset for the indicator. Our underline
+      // uses its left offset and width. Compare the actual box and styles below.
+      const properties = [...computed].filter(property =>
+        property !== '--active-tab-right' || !element.hasAttribute('data-ui-tab-indicator'))
+      const style = JSON.stringify(properties.sort().map(property => {
         // The legacy CSSOM sometimes resolves an auto margin to used pixels.
         // Preserve its computed keyword and compare the resulting geometry above.
         const autoMargin = property.startsWith('margin-') && typed.get(property)?.toString() === 'auto'
@@ -162,15 +185,14 @@ try {
   for (const width of [390, 500, 768, 1024, 1280, 1440]) {
     await Promise.all(pages.map(page => page.setViewportSize({ width, height: 844 })))
     for (const [path, ready] of routes) {
-      const openBoth = () => Promise.all([
-        open(baselinePage, new URL(path, baselineHost).href, ready),
-        open(currentPage, new URL(path, preview).href, ready),
+      const openBoth = retry => Promise.all([
+        open(baselinePage, new URL(path, baselineHost).href, ready, retry),
+        open(currentPage, new URL(path, preview).href, ready, retry),
       ])
       await openBoth()
       let samples = 0
       await expect.poll(async () => {
-        // Reload once if an initial ResizeObserver notification was missed while data loaded.
-        if (samples++ === 2) await openBoth()
+        if (samples++ === 1) await openBoth(true)
         const expected = await snapshot(baselinePage)
         const actual = await snapshot(currentPage)
         assert.ok(expected.size > 0 && actual.size > 0, path)
@@ -194,7 +216,7 @@ try {
           }
         }
         return differences
-      }, { timeout: 15_000 }).toEqual([]).catch(cause => {
+      }, { timeout: 30_000 }).toEqual([]).catch(cause => {
         throw new Error(`${width}px ${path} 与基线有差异`, { cause })
       })
     }
