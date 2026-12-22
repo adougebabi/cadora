@@ -350,6 +350,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	spent, continues, stepsUsed := 0, 0, 0
 	turnStart := time.Now()
 	var modelTime, toolTime time.Duration
+	var toolNames []string // the tools this turn called, in order: which lookups the steps go to
 	for i := 0; i < MaxSteps; i++ {
 		stepsUsed = i + 1
 		if i > 0 && j.more != nil {
@@ -466,6 +467,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 			writing = false
 			show()
 			toolStart := time.Now()
+			toolNames = append(toolNames, tc.Function.Name)
 			out, summary := tools.run(tc.Function.Name, tc.Function.Arguments)
 			toolTime += time.Since(toolStart)
 			if summary != "" {
@@ -494,7 +496,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	// How long he waited and where the time went (1a): kept on the progress card, so slow replies can be
 	// looked into from the data instead of guessed at.
 	final["timing"] = map[string]any{"waitMs": turnTiming(j.queued, turnStart), "turnMs": time.Since(turnStart).Milliseconds(),
-		"modelMs": modelTime.Milliseconds(), "toolMs": toolTime.Milliseconds(), "steps": stepsUsed, "messages": len(batch)}
+		"modelMs": modelTime.Milliseconds(), "toolMs": toolTime.Milliseconds(), "steps": stepsUsed, "messages": len(batch), "tools": toolNames}
 	w.annotate(final)
 	finished = true
 	a.Store.UpdateMessage(progress.ID, final)
