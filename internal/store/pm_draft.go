@@ -81,10 +81,11 @@ func (s *Store) CreatePMDraftTasks(projectID, title, draftID, conversation, sour
 				return err
 			}
 		}
-		ids, names, origins := []string{}, []string{}, []string{}
+		ids, names, origins, existing := []string{}, []string{}, []string{}, []string{}
 		i := 0
 		for j := range entries {
 			if entries[j].Existing != nil {
+				existing = append(existing, entries[j].Existing.ID)
 				continue
 			}
 			item, err := s.pmDraftTask(tx, batch[i])
@@ -103,12 +104,12 @@ func (s *Store) CreatePMDraftTasks(projectID, title, draftID, conversation, sour
 			return err
 		}
 		if decision != "" {
-			if err := finishPMDraft(tx, s.now(), projectID, decision, ids, names); err != nil {
+			if err := finishPMDraft(tx, s.now(), projectID, decision, ids, names, existing); err != nil {
 				return err
 			}
 		}
 		_, err = tx.Exec(`UPDATE messages SET body=json_patch(body, ?) WHERE id=?`, encodeJSON(map[string]any{
-			"draftState": "created", "draftResult": entries, "taskIds": ids, "botNames": names,
+			"draftState": "created", "draftResult": entries, "taskIds": ids, "botNames": names, "existingTaskIds": existing,
 		}), draftID)
 		return err
 	})
