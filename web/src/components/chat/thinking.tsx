@@ -6,6 +6,7 @@ import { BotAvatar } from '@/components/bot/avatar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { Bot, Task } from '@/lib/types'
 import { displayState } from '@/lib/queue'
+import { stageBotId, stageLabel } from '@/lib/stage-bot'
 
 /** The current step on the chat background, shared by PM and project chats (design T-365). */
 export function ThinkingLine({ step, bot, name, group }: { step?: string; bot?: Bot; name: string; group?: boolean }) {
@@ -51,7 +52,9 @@ export function TaskChip({ id, task, bot, onClick, onOpenChange, plain }: { plai
   const { t } = useTranslation()
   const tone = task ? taskStateMeta[displayState(task)]?.tone ?? 'neutral' : 'neutral'
   const state = task ? t(`taskState.${displayState(task)}`) : t('chat.taskChipUnknown')
-  const who = task ? (task.botId ? t('chat.taskChipBot', { bot: bot?.name ?? task.botId }) : t('chat.taskChipNoBot')) : ''
+  const stageBot = task && stageBotId(task)
+  const stage = task && stageLabel(task)
+  const who = task ? (stageBot ? (stage ? `${stage} · ${bot?.name ?? stageBot}` : t('chat.taskChipBot', { bot: bot?.name ?? stageBot })) : t('chat.taskChipNoBot')) : ''
   const label = [id, state, who].filter(Boolean).join(' · ')
   return (
     <Tooltip onOpenChange={onOpenChange}>

@@ -275,6 +275,11 @@ type Task struct {
 	StepSkips       []StepSkip       `json:"stepSkips,omitempty"`
 	CriteriaChanges []CriteriaChange `json:"criteriaChanges,omitempty"`
 	CurrentRunKind  string           `json:"-"`
+	// RunBotID / RunKind: the bot and kind of the task's latest unfinished (queued or running) run, so
+	// cards can show who is working on the current step (a verify bot during verifying). Empty when no
+	// run is queued or running; BotID stays the owning bot for reassignment, quota and slots.
+	RunBotID string `json:"runBotId,omitempty"`
+	RunKind  string `json:"runKind,omitempty"`
 
 	QuotaTarget *QuotaTarget `json:"quotaTarget,omitempty"`
 	// EngineKey is "api" when the task's bot runs on the API engine (empty otherwise).
