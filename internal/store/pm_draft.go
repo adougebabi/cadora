@@ -58,11 +58,12 @@ func (s *Store) CreatePMDraftTasks(projectID, title, draftID, conversation, sour
 			return err
 		}
 		var state, decision, saved string
+		var partiallyLinked bool
 		err := tx.QueryRow(`SELECT json_extract(body,'$.draftState'), COALESCE(json_extract(body,'$.decisionId'),''),
-			COALESCE(json_extract(body,'$.draftResult'),'') FROM messages
+			COALESCE(json_extract(body,'$.draftResult'),''), json_type(body,'$.draftTaskIds') IS NOT NULL FROM messages
 			WHERE id=? AND conversation_id IN (?,?) AND author='pm' AND kind='text'
 			AND json_extract(body,'$.draftState') IN ('open','created')`,
-			draftID, "pm:"+projectID, "group:"+projectID).Scan(&state, &decision, &saved)
+			draftID, "pm:"+projectID, "group:"+projectID).Scan(&state, &decision, &saved, &partiallyLinked)
 		if errors.Is(err, sql.ErrNoRows) {
 			return notFound("draft", draftID)
 		}
@@ -73,18 +74,19 @@ func (s *Store) CreatePMDraftTasks(projectID, title, draftID, conversation, sour
 			replay = true
 			return json.Unmarshal([]byte(saved), &entries)
 		}
-		if state != "open" {
-			return fail(409, "STATE", "草案 %s 已处理，请刷新后重试", draftID)
+		if state != "open" || partiallyLinked {
+			return fail(409, "STATE", "草案 %s 已更新，请刷新后重试", draftID)
 		}
 		if len(batch) > 0 {
 			if err := s.insertTasks(tx, projectID, title, parent, batch, true); err != nil {
 				return err
 			}
 		}
-		ids, names, origins := []string{}, []string{}, []string{}
+		ids, names, origins, existing := []string{}, []string{}, []string{}, []string{}
 		i := 0
 		for j := range entries {
 			if entries[j].Existing != nil {
+				existing = append(existing, entries[j].Existing.ID)
 				continue
 			}
 			item, err := s.pmDraftTask(tx, batch[i])
@@ -103,12 +105,12 @@ func (s *Store) CreatePMDraftTasks(projectID, title, draftID, conversation, sour
 			return err
 		}
 		if decision != "" {
-			if err := finishPMDraft(tx, s.now(), projectID, decision, ids, names); err != nil {
+			if err := finishPMDraft(tx, s.now(), projectID, decision, ids, names, existing); err != nil {
 				return err
 			}
 		}
 		_, err = tx.Exec(`UPDATE messages SET body=json_patch(body, ?) WHERE id=?`, encodeJSON(map[string]any{
-			"draftState": "created", "draftResult": entries, "taskIds": ids, "botNames": names,
+			"draftState": "created", "draftResult": entries, "taskIds": ids, "botNames": names, "existingTaskIds": existing,
 		}), draftID)
 		return err
 	})

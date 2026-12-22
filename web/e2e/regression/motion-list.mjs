@@ -23,7 +23,8 @@ try {
         [reducedMotion === 'reduce' ? 'none' : 'ui-skeleton-shimmer'])
       if (reducedMotion !== 'reduce') {
         const sweep = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ui-motion-sweep').trim())
-        assert.ok(styles.every(block => parseFloat(block.duration) * 1000 === parseFloat(sweep)))
+        const ms = value => parseFloat(value) * (value.trim().endsWith('ms') ? 1 : 1000)
+        assert.ok(styles.every(block => ms(block.duration) === ms(sweep)), `skeleton ${styles[0].duration} vs --ui-motion-sweep ${sweep}`)
       }
 
       const old = page.locator('#inbox-group-decisions')

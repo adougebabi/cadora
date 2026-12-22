@@ -50,7 +50,7 @@ function fromWireTask<T extends WireTask | null>(t: T): T {
   if (!t) return t
   const { apiInstanceId, apiInstance, ...rest } = t
   const quotaTarget = rest.quotaTarget && { ...rest.quotaTarget, instanceId: rest.quotaTarget.instanceId ?? apiInstanceKeyOf(rest.quotaTarget.name) }
-  return { ...rest, quotaTarget, instanceId: apiInstanceId ? 'api:' + apiInstanceId : undefined, instanceName: apiInstanceId ? apiInstance || undefined : undefined } as T
+  return { ...rest, quotaTarget, runBotId: rest.runBotId || undefined, runKind: rest.runKind || undefined, instanceId: apiInstanceId ? 'api:' + apiInstanceId : undefined, instanceName: apiInstanceId ? apiInstance || undefined : undefined } as T
 }
 const fromWireSpace = (space: Space): Space => ({
   ...space, engines: space.engines.map(e => ({ ...e, instanceId: e.instanceId ?? apiInstanceKeyOf(e.name) })),

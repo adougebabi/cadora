@@ -41,6 +41,8 @@
 
   [data-motion-fold] {
     display: grid;
+    /* The single column never grows past the container, so long rows truncate instead of widening <main>. */
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 0fr;
     transition: grid-template-rows var(--ui-motion-exit) var(--ui-motion-ease-out);
   }
@@ -55,6 +57,7 @@
     visibility: hidden;
     transition: visibility var(--ui-motion-exit) var(--ui-motion-ease-out);
     min-block-size: 0;
+    min-inline-size: 0;
     overflow: clip;
   }
 

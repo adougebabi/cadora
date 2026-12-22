@@ -139,10 +139,7 @@ func (t *tools) propose(args string) (string, string) {
 	if conv == "pm:"+t.projectID {
 		t.addDraftFields(body, in)
 	}
-	q := fmt.Sprintf("先按这 %d 个任务开工吗？", len(in.Tasks))
-	if in.Title != "" {
-		q = fmt.Sprintf("「%s」先按这 %d 个任务开工吗？", in.Title, len(in.Tasks))
-	}
+	q := draftQuestion(in.Title, len(in.Tasks))
 	d, err := t.st.AskPMDecision(t.projectID, "", q, "", []model.Option{
 		{ID: draftOptBuild, Label: "没问题，开工吧", Recommended: true},
 		{ID: draftOptEdit, Label: "再调整一下"},
@@ -233,7 +230,21 @@ func (t *tools) buildDraft(m *model.Message) (string, string) {
 	}
 	raw, _ := m.Body[draftKey].(string)
 	build := *t
-	build.confirmed, build.draftID, build.conv = true, m.ID, m.ConversationID
+	build.confirmed, build.conv = true, m.ConversationID
+	if m.Body["draftTaskIds"] == nil {
+		build.draftID = m.ID
+	} else {
+		d, err := readDraftDispatch(*m)
+		if err != nil {
+			return draftRetry("读取草案任务关联失败", err)
+		}
+		d.confirm = true
+		d.matches = make([]int, len(d.tasks))
+		for i := range d.matches {
+			d.matches[i] = i
+		}
+		build.buildingDraft = d
+	}
 	if s, _ := m.Body["draftSource"].(string); s != "" {
 		build.sourceMsg = s
 	}
@@ -255,11 +266,14 @@ func draftResult(entries []store.PMDraftEntry, replay bool) (string, string) {
 			existing = append(existing, *e.Existing)
 		}
 	}
-	return taskCreationResult(created, existing, nil, replay)
+	return taskCreationResult(created, existing, nil, nil, replay)
 }
 
-func taskCreationResult(created []store.PMCreatedTask, existing []store.PMExistingTask, errs []string, replay bool) (string, string) {
+func taskCreationResult(created []store.PMCreatedTask, existing []store.PMExistingTask, errs, linked []string, replay bool) (string, string) {
 	res := map[string]any{"created": created}
+	if len(linked) > 0 {
+		res["alreadyLinked"] = linked
+	}
 	if len(existing) > 0 {
 		res["notCreated"] = existing
 		res["notCreatedWhy"] = "已有相似的未完成任务，没有重复建。要重做或重派就对原任务用 task_action（retry，可带 note）；他明确要再建一个时才传 duplicate_ok"
@@ -300,6 +314,13 @@ func (t *tools) findDraft(conv, id string) (*model.Message, error) {
 		}
 	}
 	return nil, nil
+}
+
+func draftQuestion(title string, count int) string {
+	if title != "" {
+		return fmt.Sprintf("「%s」先按这 %d 个任务开工吗？", title, count)
+	}
+	return fmt.Sprintf("先按这 %d 个任务开工吗？", count)
 }
 
 // draftDetail is the task list the person reads under the summary.
@@ -348,5 +369,54 @@ func (a *Agent) draftState(conv string) string {
 	}
 	text, _ := m.Body["text"].(string)
 	detail, _ := m.Body["detail"].(string)
-	return fmt.Sprintf("\n## 等他确认的任务草案（%s）\n%s\n%s\n他同意（点了「没问题，开工吧」或口头说可以）就调用 confirm_draft；他要改，就按他的意见重新 propose_tasks。\n", m.ID, truncate(text, 200), truncate(detail, 800))
+	return fmt.Sprintf("\n## 等他确认的任务草案（%s）\n%s\n%s\n他同意（点了「没问题，开工吧」或口头说可以）就调用 confirm_draft；如果他明确要求直接派工且指向这份草案，调用 create_tasks 时填 draft 草案编号，并沿用对应条目的说明、设计要求和验收标准。他要改，就按他的意见重新 propose_tasks。\n", m.ID, truncate(text, 200), truncate(detail, 800))
+}
+
+// draftOutcome turns a create_tasks result into PM's reply after the person
+// confirmed a draft: what was created, which items matched tasks that already
+// exist, and why nothing was built. The tool JSON (and its hints for the model,
+// such as task_action and duplicate_ok) never reaches the chat.
+// summary is the tool's one-line summary, kept when every item was created.
+func draftOutcome(out, summary string) (text, detail string) {
+	var res struct {
+		Error      string
+		Created    []struct{ ID string }
+		NotCreated []struct{ ID string }
+	}
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		return "我这次没能读到建单结果，可以在任务列表里核对。", ""
+	}
+	ids := func(items []struct{ ID string }) string {
+		var s []string
+		for _, it := range items {
+			if it.ID != "" {
+				s = append(s, it.ID)
+			}
+		}
+		return strings.Join(s, "、")
+	}
+	created, existing := ids(res.Created), ids(res.NotCreated)
+	var parts []string
+	switch {
+	case created != "" && existing != "":
+		parts = append(parts, fmt.Sprintf("我新建了 %s 并派工；另外 %d 项已经建过，这次没有重复建：%s", created, len(res.NotCreated), existing))
+	case created != "" && summary != "":
+		parts = append(parts, "我"+summary)
+	case created != "":
+		parts = append(parts, fmt.Sprintf("我建了 %s 并派工", created))
+	case existing != "":
+		parts = append(parts, fmt.Sprintf("这 %d 项已经建过，这次没有重复建：%s", len(res.NotCreated), existing))
+	}
+	if res.Error != "" {
+		if len(parts) == 0 {
+			parts = append(parts, "我这次没能建任务，原因见下方")
+		} else {
+			parts = append(parts, "还有部分没建成，原因见下方")
+		}
+		detail = res.Error
+	}
+	if len(parts) == 0 {
+		parts = append(parts, "我这次没有新建任务")
+	}
+	return strings.Join(parts, "；") + "。", detail
 }

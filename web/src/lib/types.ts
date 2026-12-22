@@ -222,6 +222,10 @@ export interface Task {
   /** Why a queued task has not started yet ("马上开始" when it starts at the next poll). */
   waiting?: string
   botId?: string
+  /** Bot of the latest queued/running run (the verify bot while verifying); absent with no unfinished run.
+   * Display only: reassignment, quota and slots stay on botId. */
+  runBotId?: string
+  runKind?: Run['kind']
   criteria: Criterion[]
   checks?: TaskCheck[]
   criteriaChanges?: CriteriaChange[]
@@ -665,6 +669,8 @@ interface PMChoice {
   chosenAt?: number
   taskIds?: string[]
   botNames?: string[]
+  /** Open tasks a confirmed draft matched instead of creating them again. */
+  existingTaskIds?: string[]
   resolved?: boolean
 }
 
@@ -673,6 +679,7 @@ export interface TextMessage extends MessageBase, PMChoice, ReplyStatus, StatusU
   draft?: string
   replyToMessageId?: string
   draftState?: 'open' | 'created' | 'superseded'
+  draftTaskIds?: string[]
   summary?: string
   tasks?: { title: string; side: '前端' | '后端'; botName: string; criteria: string[] }[]
   criteriaCount?: number

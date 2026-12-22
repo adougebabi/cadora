@@ -3,12 +3,12 @@ import { ApiError } from '@/lib/http'
 import { staggerItem } from '@/lib/motion'
 import { Chip } from '@/components/ui/chip'
 import { PageTopBar, PageTopBarAction } from '@/components/layout/page-top-bar'
-import { Action, Badge, ListRow, Text } from '@/components/patterns'
+import { Action, ListRow, Text } from '@/components/patterns'
 import { Markdown } from '@/components/chat/markdown'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { useQuotaResetAction } from '@/lib/use-quota-reset-action'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Bell, Check, CheckCheck, ChevronDown, ChevronRight, CircleAlert, ClipboardCheck, GitMerge } from 'lucide-react'
@@ -18,6 +18,7 @@ import { replaceUtcWithBeijing } from '@/lib/wait-reason'
 import type { InboxItem, InboxKind, Message } from '@/lib/types'
 import { inboxHistoryStorageKey } from '@/mock/config'
 import { demoInboxHistory } from '@/lib/backend'
+import type { InboxFilter } from '@/router'
 import './inbox.css'
 
 // 需你拍板 = 待审提案、决策卡、待确认的原型/合并；异常与卡住 = 失败（重试上限、已回退、卡住）、额度受限、
@@ -87,10 +88,9 @@ function useHandled() {
 }
 
 const newestFirst = (a: { at: number }, b: { at: number }) => b.at - a.at
-type InboxFilter = 'all' | 'decisions' | 'exceptions' | 'notices' | 'handled'
 type CardTone = 'danger' | 'success' | 'warning' | 'neutral'
 
-const DRAFT_QUESTION_RE = /^(?:「([^」]+)」)?按这个草案建\s*(\d+)\s*个任务吗[？?]?$/
+const DRAFT_QUESTION_RE = /^(?:「([^」]+)」)?(?:按这个草案建\s*(\d+)\s*个任务|先按这\s*(\d+)\s*个任务开工)吗[？?]?$/
 
 interface DraftTaskItem {
   title: string
@@ -110,7 +110,7 @@ interface DraftInfo {
 function parseDraftQuestion(title: string): { titleFromQuestion?: string; count: number } | null {
   const m = DRAFT_QUESTION_RE.exec(title.trim())
   if (!m) return null
-  return { titleFromQuestion: m[1]?.trim() || undefined, count: Number(m[2]) }
+  return { titleFromQuestion: m[1]?.trim() || undefined, count: Number(m[2] ?? m[3]) }
 }
 
 function parseRawDraft(raw?: string): { title?: string; tasks?: { title?: string; side?: string; bot?: string; criteria?: string[] }[] } | null {
@@ -151,7 +151,7 @@ function resolveDraftInfo(
     summary = (textDraft.summary || textDraft.text || '').trim() || undefined
     detail = textDraft.detail?.trim() || undefined
     if (textDraft.tasks?.length) {
-      tasks = textDraft.tasks.map((task) => ({
+      tasks = textDraft.tasks.filter((_, i) => !textDraft.draftTaskIds?.[i]).map((task) => ({
         title: task.title,
         side: task.side,
         assignee: task.botName,
@@ -159,6 +159,7 @@ function resolveDraftInfo(
       }))
     } else if (raw?.tasks?.length) {
       tasks = raw.tasks
+        .filter((_, i) => !textDraft.draftTaskIds?.[i])
         .filter((task): task is { title: string; side?: string; bot?: string; criteria?: string[] } => !!task?.title)
         .map((task) => ({ title: task.title, side: task.side, assignee: task.bot, criteria: task.criteria }))
     }
@@ -188,8 +189,11 @@ export default function InboxPage() {
   const desktopHeader = useIsDesktop('(min-width: 769px)')
   const inbox = useInbox()
   const storedHistory = useHandled()
-  const [selectedFilter, setSelectedFilter] = useState<InboxFilter>('all')
-  const [filter, setFilter] = useState<InboxFilter>('all')
+  const { filter = 'all' } = useSearch({ from: '/inbox' })
+  const navigate = useNavigate({ from: '/inbox' })
+  // The chip switches at once; the URL filter follows only after fresh data arrives.
+  const [requestedFilter, setRequestedFilter] = useState<InboxFilter>()
+  const selectedFilter = requestedFilter ?? filter
   const filterRequest = useRef(0)
   const filterPending = selectedFilter !== filter
   const [demoHistory] = useState(() => demoInboxHistory?.() ?? [])
@@ -276,16 +280,19 @@ export default function InboxPage() {
   async function selectFilter(next: InboxFilter) {
     if (selectedFilter === next) return
     const request = ++filterRequest.current
-    setSelectedFilter(next)
-    if (next === filter) return
+    if (next === filter) {
+      setRequestedFilter(undefined)
+      return
+    }
+    setRequestedFilter(next)
     const result = await inbox.refetch({ cancelRefetch: false })
     if (request !== filterRequest.current) return
+    setRequestedFilter(undefined)
     if (result.isError) {
-      setSelectedFilter(filter)
       toast.error('无法获取筛选结果，请稍后再试')
       return
     }
-    setFilter(next)
+    void navigate({ search: { filter: next === 'all' ? undefined : next }, replace: true })
     filterRail.current?.closest('main')?.scrollTo({ top: 0 })
   }
 
@@ -429,6 +436,15 @@ function HandledSection({ entries, desktop, open, onToggle, staggerOffset }: { e
   )
 }
 
+function InboxCardTitle({ title, unread }: { title: string; unread?: boolean }) {
+  return (
+    <div className="inbox-card-title-row">
+      <h3 className="inbox-card-title" title={title}>{title}</h3>
+      {unread && <span className="inbox-unread">未读</span>}
+    </div>
+  )
+}
+
 function MobileCardHeading({ title, project, summary, status, at, unread, icon }: {
   title: string
   project?: string
@@ -442,14 +458,13 @@ function MobileCardHeading({ title, project, summary, status, at, unread, icon }
     <div className="inbox-card-heading">
       <span className="inbox-card-icon" aria-hidden>{icon}</span>
       <div className="inbox-card-copy">
-        <h3 className="inbox-card-title" title={title}>{title}</h3>
+        <InboxCardTitle title={title} unread={unread} />
         {project && <p className="inbox-card-source" title={project}>{project}</p>}
         {summary && <p className="inbox-card-summary" title={summary}>{summary}</p>}
       </div>
       <div className="inbox-card-status">
         {status && <span title={status} className="inbox-mobile-status">{status}</span>}
         <div className="inbox-card-time">
-          {unread && <span className="inbox-unread" role="img" aria-label="未读" />}
           {validTime(at) && <TimeAgo at={at} />}
         </div>
       </div>
@@ -573,14 +588,13 @@ function InboxCard({ item, unread, desktop, alignActionsToEnd }: { item: InboxIt
       {desktop ? (
         <>
           <div className="inbox-card-meta">
-            {projectName && <Badge tone="neutral" className="inbox-project" title={projectName}><span>{projectName}</span></Badge>}
-            {status && <Badge tone={tone} dot className="inbox-status">{status}</Badge>}
+            {projectName && <span className="inbox-project" title={projectName}>{projectName}</span>}
+            {status && <span className="inbox-status"><Icon aria-hidden />{status}</span>}
             <div className="inbox-card-time">
-              {unread && <span className="inbox-unread" role="img" aria-label="未读" />}
               {validTime(item.at) && <TimeAgo at={item.at} />}
             </div>
           </div>
-          <h3 className="inbox-card-title" title={title}>{title || '有一项需要查看的事项'}</h3>
+          <InboxCardTitle title={title || '有一项需要查看的事项'} unread={unread} />
         </>
       ) : (
         <MobileCardHeading title={title || '有一项需要查看的事项'} project={source}
@@ -603,14 +617,14 @@ function InboxCard({ item, unread, desktop, alignActionsToEnd }: { item: InboxIt
         ) : (canView || showPrimary || item.quotaTarget) && (
           <div className="inbox-card-actions">
             {canView && (
-              <Action size="compact" onClick={() => run('view')} aria-expanded={inlineView ? detailsOpen : undefined} aria-controls={inlineView ? detailsId : undefined}>
+              <Action size="compact" variant="ghost" onClick={() => run('view')} aria-expanded={inlineView ? detailsOpen : undefined} aria-controls={inlineView ? detailsId : undefined}>
                 {viewLabel}
               </Action>
             )}
             {item.quotaTarget ? (
               <Action size="compact" variant="primary" busy={reset.busy} disabled={busy} onClick={reset.onClick}>{reset.children}</Action>
             ) : showPrimary && primary && (
-              <Action size="compact" variant={primary.id === 'cancel' || primary.id === 'disable' ? 'destructive' : 'primary'}
+              <Action size="compact" variant={primary.id === 'cancel' || primary.id === 'disable' ? 'destructive' : group ? 'primary' : 'secondary'}
                 busy={busy} onClick={() => run(primary.id)}>{primaryLabel}</Action>
             )}
           </div>
