@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { Cable, Check, ChevronRight, CircleAlert, CircleMinus, Pencil, Plus, Terminal, Trash2 } from 'lucide-react'
+import { Cable, Check, ChevronRight, CircleAlert, CircleMinus, Info, Pencil, Plus, Terminal, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
 import { Pill, QueryView } from '@/components/common'
@@ -353,8 +353,9 @@ function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }
       footer={
         <div className="w-full space-y-(--ui-space-8)">
           {missingFields.length > 0 && (
-            <p id={hintId} className="text-(length:--ui-text-3) text-(--ui-ink-2)">
-              请填写{missingFields.join('、')}后保存。
+            <p id={hintId} className="flex items-start gap-(--ui-space-4) text-(length:--ui-text-3) font-medium text-(--ui-primary-ink)">
+              <Info aria-hidden="true" className="size-(--ui-text-2) shrink-0" />
+              <span>请填写{missingFields.join('、')}后保存。</span>
             </p>
           )}
           <ActionRow

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { CircleAlert, Server } from 'lucide-react'
+import { CircleAlert, Info, Server } from 'lucide-react'
 import { Action, Card, Chip, Control, EmptyState, Field, Text } from '@/components/patterns'
 import { Chip as ChipGroup } from '@/components/ui/chip'
 import { PageTopBar } from '@/components/layout/page-top-bar'
@@ -171,8 +171,9 @@ export default function NewProjectPage() {
 
         <div className="space-y-(--ui-space-8)">
           {disabledReason && (
-            <p id="np-submit-hint" className="text-(length:--ui-text-3) text-(--ui-ink-2)">
-              {disabledReason}。
+            <p id="np-submit-hint" className="flex items-start gap-(--ui-space-4) text-(length:--ui-text-3) font-medium text-(--ui-primary-ink)">
+              <Info aria-hidden="true" className="size-(--ui-text-2) shrink-0" />
+              <span>{disabledReason}。</span>
             </p>
           )}
           <Action type="submit" variant="primary" disabled={!!disabledReason} busy={create.isPending}
