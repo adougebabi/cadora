@@ -3,8 +3,10 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium, expect } from '@playwright/test'
+import { previewBase } from '../preview-base.mjs'
 
-const base = (process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
+const preview = await previewBase()
+const { base } = preview
 const limit = 6
 const src = new URL('../../src/', import.meta.url).pathname
 
@@ -115,4 +117,5 @@ try {
   console.log('ok t716-motion-list')
 } finally {
   await browser.close()
+  preview.close()
 }
