@@ -2,9 +2,53 @@
 // Board pin is optimistic: the card moves to the top before the server answers, a failed save puts the
 // previous order back with a readable toast, and a conflict shows the server's order (same as a reload).
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { createServer } from 'node:net'
+import { fileURLToPath } from 'node:url'
 import { chromium, expect } from '@playwright/test'
 
-const base = (process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
+const webDir = fileURLToPath(new URL('../..', import.meta.url))
+
+async function reachable(url) {
+  try {
+    return (await fetch(url, { signal: AbortSignal.timeout(3000) })).ok
+  } catch {
+    return false
+  }
+}
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer().once('error', reject).listen(0, '127.0.0.1', () => {
+      const { port } = server.address()
+      server.close(() => resolve(port))
+    })
+  })
+}
+
+// Address from the argument or BASE_URL_PREVIEW; when neither answers, start a mock dev server so the
+// check does not depend on a preview being up on a fixed port.
+async function previewBase() {
+  const given = [process.argv[2], process.env.BASE_URL_PREVIEW, 'http://127.0.0.1:4173'].filter(Boolean)
+  for (const url of given) if (await reachable(url)) return { url: url.replace(/\/$/, ''), stop: () => {} }
+  const port = await freePort()
+  const vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
+    cwd: webDir, env: { ...process.env, VITE_DATA: 'mock' }, stdio: 'ignore',
+  })
+  const url = `http://127.0.0.1:${port}`
+  const deadline = Date.now() + 60_000
+  while (!(await reachable(url))) {
+    if (vite.exitCode !== null || Date.now() > deadline) {
+      vite.kill()
+      throw new Error(`无法连接预览（试过 ${given.join('、')}），自行启动的 mock 预览也没有就绪`)
+    }
+    await new Promise(resolve => setTimeout(resolve, 300))
+  }
+  return { url, stop: () => vite.kill() }
+}
+
+const preview = await previewBase()
+const base = preview.url
 const browser = await chromium.launch()
 const toasts = {
   success: id => `${id} 已置顶`,
@@ -106,4 +150,5 @@ try {
   console.log('ok motion-optimistic-board')
 } finally {
   await browser.close()
+  preview.stop()
 }
