@@ -694,6 +694,8 @@ type PMAnswer struct {
 	ChosenAt    int64    `json:"chosenAt"`
 	TaskIDs     []string `json:"taskIds"`
 	BotNames    []string `json:"botNames"`
+	// ExistingTaskIDs are open tasks a confirmed draft matched instead of creating again.
+	ExistingTaskIDs []string `json:"existingTaskIds,omitempty"`
 }
 
 type Decision struct {

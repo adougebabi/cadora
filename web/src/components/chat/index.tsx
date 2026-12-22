@@ -48,6 +48,7 @@ import { useUi } from '@/store/ui'
 import { displayState } from '@/lib/queue'
 import type { Author, Bot, Task, DecisionCardMessage, DispatchItem, Message, PrototypeCardMessage, ResultCardMessage, TextMessage } from '@/lib/types'
 import { stageBotId } from '@/lib/stage-bot'
+import { readableDraftOutcome } from '@/lib/draft-outcome'
 
 // ---------- authors ----------
 
@@ -563,7 +564,7 @@ function MessageRow({
     return <UnavailableMessage />
   }
   const group = message.conversationId?.startsWith('group:')
-  const source = message.kind === 'event' && (group || message.conversationId.startsWith('pm:')) ? eventBubble(message) : message
+  const source = message.kind === 'event' && (group || message.conversationId.startsWith('pm:')) ? eventBubble(message) : readableDraftOutcome(message)
   const m = source.kind === 'text' && source.author !== 'user'
     ? { ...source, text: formatChatStatusText(readableSpace(source.text)), detail: source.detail && replaceUtcWithBeijing(readableSpace(source.detail)) }
     : source
@@ -1253,6 +1254,8 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
   const created = m.createdTasks ?? (direct && (draft || m.draftId) ? m.taskIds?.map((id, i) => ({
     id, assignee: m.botNames?.[i] || '未知',
   })) : undefined) ?? []
+  // Draft items that matched open tasks: nothing new was built for them, the card links the originals.
+  const existing = direct ? (m.existingTaskIds ?? []).filter(id => !created.some(task => task.id === id)) : []
   if (direct && (chosen || m.chosenLabel || m.resolved)) {
     const first = created[0]?.id ?? m.taskId ?? m.taskIds?.[0]
     return (
@@ -1273,7 +1276,7 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
               {chosen || m.chosenLabel ? `已选择：${m.chosenLabel || choice?.label || chosen}` : '已处理（未记录选项）'}
             </Pill>
           </TaskCardHead>
-          {created.length > 0 && <span className="ms-auto">草案已执行</span>}
+          {(created.length > 0 || existing.length > 0) && <span className="ms-auto">{created.length > 0 ? '草案已执行' : '未重复建任务'}</span>}
           {!chosen && !m.chosenLabel && <span>{m.question}</span>}
         </div>
         {created.length > 0 && <div className="flex flex-wrap items-center justify-between gap-x-2 border-t border-border/60 py-1">
@@ -1291,6 +1294,13 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
           {expanded && <div className="w-full divide-y">{created.map(task => (
             <button key={task.id} className={cardRowClass} onClick={() => onTaskClick?.(task.id)}>{task.id} · {task.assignee}</button>
           ))}</div>}
+        </div>}
+        {existing.length > 0 && <div data-existing-tasks className="flex min-w-0 items-start gap-2 border-t border-border/60 py-3 leading-5">
+          <CornerDownRight className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            已有任务（此前已建，本次未重复创建）：
+            {existing.map((id, i) => <span key={id}>{i > 0 && '、'}<TaskRef id={id} own onClick={onTaskClick} /></span>)}
+          </span>
         </div>}
       </ChatCard>
     )
