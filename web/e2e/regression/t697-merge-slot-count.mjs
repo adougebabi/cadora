@@ -1,4 +1,6 @@
-// cadora: T-697 C1, C2, C3
+// cadora: T-697 C1
+// cadora: T-697 C2
+// cadora: T-697 C3
 import assert from 'node:assert/strict'
 import { chromium, expect } from '@playwright/test'
 
