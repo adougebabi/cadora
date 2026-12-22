@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"cadora/internal/store"
@@ -74,7 +75,15 @@ func TestReadyPlanWithoutRunIsQueuedOnce(t *testing.T) {
 		}
 		return task.ID
 	}
-	lostA, lostB, queued, waiting, parked := mk("A"), mk("B"), mk("C"), mk("D"), mk("E")
+	lostA, lostB, queued, waiting, parked, paused := mk("A"), mk("B"), mk("C"), mk("D"), mk("E"), mk("F")
+	// B once failed on quota after a manual reset; that run is history, a later one got lost.
+	quotaFailed := "UPDATE runs SET state='failed', quota_reset_id=1, result='{\"outcome\":\"quota\"}' WHERE task_id=? AND state='queued'"
+	if err := store.ExecForTest(s, quotaFailed, lostB); err != nil {
+		t.Fatal(err)
+	}
+	store.ExecForTest(s, "INSERT INTO runs(id,task_id,kind,bot_id,space_id,engine,state,started,created,attempt,summary) VALUES(?||'-2',?,'plan','','','claude','queued',0,5,1,'排队中')", lostB, lostB)
+	// F's latest run is that quota failure: it waits for the quota and resumes by itself.
+	store.ExecForTest(s, quotaFailed, paused)
 	for _, id := range []string{lostA, lostB, waiting, parked} {
 		if err := store.ExecForTest(s, "UPDATE runs SET state='canceled' WHERE task_id=? AND state='queued'", id); err != nil {
 			t.Fatal(err)
@@ -104,7 +113,7 @@ func TestReadyPlanWithoutRunIsQueuedOnce(t *testing.T) {
 	if err := s.Sweep(); err != nil {
 		t.Fatal(err)
 	}
-	for id, want := range map[string]int{lostA: 1, lostB: 1, queued: 1, waiting: 0, parked: 0} {
+	for id, want := range map[string]int{lostA: 1, lostB: 1, queued: 1, waiting: 0, parked: 0, paused: 0} {
 		if n, _ := liveRuns(t, s, id); n != want {
 			t.Errorf("%s: %d live runs, want %d", id, n, want)
 		}
@@ -123,42 +132,80 @@ func TestReadyPlanWithoutRunIsQueuedOnce(t *testing.T) {
 func TestLegacyReassignedPlanRepaired(t *testing.T) {
 	s, sp := planRewriteSetup(t)
 	other, _ := s.AddBoundBot("demo", "plan", "方案二", sp, "claude")
-	legacy, _ := s.CreatePlanTask("demo", store.NewPlan{Title: "旧改派", Brief: "b"})
-	unknown, _ := s.CreatePlanTask("demo", store.NewPlan{Title: "来历不明", Brief: "b"})
-	broken, _ := s.CreatePlanTask("demo", store.NewPlan{Title: "修不了", Brief: "b"})
-	var pos int
-	store.QueryRowForTest(s, "SELECT queue_pos FROM tasks WHERE id=?", legacy.ID).Scan(&pos)
-	// What the old code left: the running run canceled by the reassignment, the task bound to the new
-	// bot with an empty state.
-	for _, id := range []string{legacy.ID, broken.ID} {
-		store.ExecForTest(s, "UPDATE runs SET state='canceled', cancel=1, started=1, summary='改派给 方案二' WHERE task_id=?", id)
-		store.ExecForTest(s, "UPDATE tasks SET state='', bot_id=? WHERE id=?", other.ID, id)
+	mk := func(title string) string {
+		task, err := s.CreatePlanTask("demo", store.NewPlan{Title: title, Brief: "b"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return task.ID
 	}
-	store.ExecForTest(s, "UPDATE tasks SET bot_id='' WHERE id=?", broken.ID)
-	store.ExecForTest(s, "UPDATE runs SET state='canceled', summary='已取消' WHERE task_id=?", unknown.ID)
-	store.ExecForTest(s, "UPDATE tasks SET state='' WHERE id=?", unknown.ID)
+	direct, swept, unknown, broken := mk("旧改派后直接巡检"), mk("旧改派后已被旧巡检取消"), mk("来历不明"), mk("修不了")
+	var pos int
+	store.QueryRowForTest(s, "SELECT queue_pos FROM tasks WHERE id=?", direct).Scan(&pos)
+	// What the old reassignment did to a running plan: cancel the run, queue a new one for the new bot,
+	// then write the state from a map without "plan" (an empty state).
+	legacy := func(id, bot string) {
+		t.Helper()
+		for _, q := range []string{
+			"UPDATE runs SET state='canceled', cancel=1, started=1, ended=2, summary='改派给 方案二' WHERE task_id=?",
+			"INSERT INTO runs(id,task_id,kind,bot_id,space_id,engine,state,started,created,attempt,summary) VALUES(?||'-q',?,'plan',?,'','claude','queued',0,3,1,'排队中')",
+			"UPDATE tasks SET state='', bot_id=? WHERE id=?",
+		} {
+			var err error
+			switch {
+			case strings.HasPrefix(q, "INSERT"):
+				err = store.ExecForTest(s, q, id, id, bot)
+			case strings.HasPrefix(q, "UPDATE tasks"):
+				err = store.ExecForTest(s, q, bot, id)
+			default:
+				err = store.ExecForTest(s, q, id)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	legacy(direct, other.ID)
+	legacy(swept, other.ID)
+	legacy(broken, "")
+	// An older sweep (releaseEndedRuns) already canceled the queued run nobody could take.
+	store.ExecForTest(s, "UPDATE runs SET state='canceled', cancel=1, ended=4, summary='已取消' WHERE task_id=? AND state='queued'", swept)
+	store.ExecForTest(s, "UPDATE runs SET state='canceled', summary='已取消' WHERE task_id=?", unknown)
+	store.ExecForTest(s, "UPDATE tasks SET state='' WHERE id=?", unknown)
 
 	if err := s.Sweep(); err != nil {
 		t.Fatal(err)
 	}
-	got, _ := s.Task(legacy.ID)
+	for _, id := range []string{direct, swept} {
+		got, _ := s.Task(id)
+		if got.State != "ready" || got.BotID != other.ID {
+			t.Errorf("%s: %+v", id, got)
+		}
+		if n, bot := liveRuns(t, s, id); n != 1 || bot != other.ID {
+			t.Errorf("%s: live runs = %d on %q", id, n, bot)
+		}
+		if runs, _ := s.Runs(id); len(runs) < 2 {
+			t.Errorf("%s: history not kept: %+v", id, runs)
+		}
+	}
 	var after int
-	store.QueryRowForTest(s, "SELECT queue_pos FROM tasks WHERE id=?", legacy.ID).Scan(&after)
-	if got.State != "ready" || got.BotID != other.ID || after != pos {
-		t.Fatalf("legacy plan: %+v pos %d→%d", got, pos, after)
+	store.QueryRowForTest(s, "SELECT queue_pos FROM tasks WHERE id=?", direct).Scan(&after)
+	if after != pos {
+		t.Errorf("queue_pos %d→%d", pos, after)
 	}
-	if n, bot := liveRuns(t, s, legacy.ID); n != 1 || bot != other.ID {
-		t.Fatalf("live runs = %d on %q", n, bot)
-	}
-	if runs, _ := s.Runs(legacy.ID); len(runs) != 2 {
-		t.Fatalf("history not kept: %+v", runs)
-	}
-	for _, id := range []string{unknown.ID, broken.ID} {
+	for _, id := range []string{unknown, broken} {
 		if got, _ := s.Task(id); got.State != "" {
 			t.Errorf("%s repaired without evidence or after a failure: %q", id, got.State)
 		}
 		if n, _ := liveRuns(t, s, id); n != 0 {
 			t.Errorf("%s got a run", id)
 		}
+	}
+	// A second sweep changes nothing more.
+	if err := s.Sweep(); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := liveRuns(t, s, direct); n != 1 {
+		t.Errorf("second sweep: %d live runs", n)
 	}
 }

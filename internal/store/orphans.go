@@ -10,7 +10,8 @@ import (
 //
 // The scheduler's sweep (requeueOrphans) and the self-heal PM or the person can trigger (HealDispatch)
 // recognise the same tasks: ready to start, of a kind that starts with an agent step, and with no run
-// queued or running, nor one paused until its engine's quota comes back (that run resumes by itself). A plan already queued, awaiting approval or parked is not ready-without-run, so it
+// queued or running, nor is its latest run one paused until its engine's quota comes back (that run resumes by itself; an older
+// quota failure in its history does not count). A plan already queued, awaiting approval or parked is not ready-without-run, so it
 // is never queued twice; only a run is added, the plan's answers and limits stay as they are.
 
 // orphanKinds are the task kinds whose first step is queued when they become ready.
@@ -21,7 +22,9 @@ type orphanTask struct{ id, kind, bot string }
 // readyWithoutRun lists them in queue order; projectID "" means every project.
 func readyWithoutRun(tx *sql.Tx, projectID string) ([]orphanTask, error) {
 	rows, err := tx.Query(`SELECT t.id, t.kind, t.bot_id FROM tasks t WHERE (?='' OR t.project_id=?) AND t.state='ready' AND t.kind IN `+orphanKinds+`
-		AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.task_id=t.id AND (r.state IN ('queued','running') OR `+quotaWaitingRun+`)) ORDER BY t.queue_pos, t.id`, projectID, projectID)
+		AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.task_id=t.id AND (r.state IN ('queued','running')
+			OR (`+quotaWaitingRun+` AND NOT EXISTS (SELECT 1 FROM runs n WHERE n.task_id=r.task_id AND n.rowid>r.rowid))))
+		ORDER BY t.queue_pos, t.id`, projectID, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -41,15 +44,16 @@ func readyWithoutRun(tx *sql.Tx, projectID string) ([]orphanTask, error) {
 
 // repairReassignedPlans gives a legal state back to plan tasks an old reassignment left with an empty
 // state (T-671: the running plan run was canceled, the task's state looked up in a map without "plan").
-// Only when the run history proves it: the last plan run that ever started was canceled by a
-// reassignment, and nothing started after it. The task goes back to ready on the bot it is bound to now,
+// Only when the run history proves it: a plan run was canceled by a reassignment, and every run after it
+// is a plan run that never started (the one the reassignment queued, still queued or since canceled by
+// the sweep's releaseEndedRuns because the task's state took no runs). The task goes back to ready on the bot it is bound to now,
 // keeping its queue position and history; it has exactly one queued plan run afterwards. Each task is
 // repaired in its own savepoint: a failed query or update rolls that task back, is logged, and the
 // others still go on.
 func repairReassignedPlans(tx *sql.Tx, now int64) error {
 	rows, err := tx.Query(`SELECT t.id, t.bot_id FROM tasks t WHERE t.kind='plan' AND t.state=''
 		AND EXISTS (SELECT 1 FROM runs r WHERE r.task_id=t.id AND r.kind='plan' AND r.state='canceled' AND r.cancel=1 AND r.summary LIKE '改派给 %'
-			AND NOT EXISTS (SELECT 1 FROM runs l WHERE l.task_id=t.id AND l.kind='plan' AND l.state<>'queued' AND l.rowid>r.rowid))
+			AND NOT EXISTS (SELECT 1 FROM runs l WHERE l.task_id=t.id AND l.rowid>r.rowid AND (l.kind<>'plan' OR l.started>0)))
 		ORDER BY t.queue_pos, t.id`)
 	if err != nil {
 		// Logged, not fatal: the rest of the sweep must not stop over this repair.
