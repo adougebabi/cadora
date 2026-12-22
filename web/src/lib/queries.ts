@@ -44,6 +44,9 @@ export function useBots(projectId: string, pollMs?: number) {
 const onTeam = (list: Bot[]) => list.filter((b) => !b.deleted)
 /** A project's team: the bots that are not deleted. */
 export const useTeam = (projectId: string) => useQuery({ queryKey: ['bots', projectId], queryFn: () => api.bots(projectId), select: onTeam })
+/** On-duty bots available to @mention in a project's group chat. */
+export const useMentionCandidates = (projectId: string) =>
+  useQuery({ queryKey: ['mentionCandidates', projectId], queryFn: () => api.mentionCandidates(projectId), enabled: !!projectId })
 export const useBranches = (projectId: string, enabled: boolean) =>
   useQuery({ queryKey: ['branches', projectId], queryFn: () => api.branches(projectId), enabled, staleTime: 0 })
 export function useDeleteBot() {
@@ -518,13 +521,13 @@ export function useMarkRead() {
 }
 
 const topicKeys: Record<string, readonly (readonly string[])[]> = {
-  messages: [['messages'], ['conversations']],
+  messages: [['messages'], ['conversations'], ['mentionCandidates']],
   tasks: [['tasks'], ['task'], ['taskLabelChoices'], ['runs'], ['taskUsage'], ['verification'], ['prototypeInfo'], ['rejections'], ['botDetail'], [OVERVIEW_KEY]],
-  bots: [['bots'], ['botDetail']],
+  bots: [['bots'], ['botDetail'], ['mentionCandidates']],
   projects: [['projects'], ['project'], ['spend'], ['knowledge'], ['checks'], ['docs'], [OVERVIEW_KEY]],
   inbox: [['inbox'], ['conversations'], [OVERVIEW_KEY]],
-  spaces: [['spaces'], [OVERVIEW_KEY]],
-  engines: [['engines'], ['bots']],
+  spaces: [['spaces'], ['mentionCandidates'], [OVERVIEW_KEY]],
+  engines: [['engines'], ['bots'], ['mentionCandidates']],
 }
 
 /** Query families a set of topics touches; null means everything (a reconnect, or a topic this build does not know). */
@@ -683,7 +686,7 @@ function sendTransport(qc: QueryClient) {
 export function useSend() {
   const qc = useQueryClient()
   return useCallback(
-    (params: { conversationId: string; text: string; to?: string; images?: ChatImage[]; replyToMessageId?: string }) => {
+    (params: { conversationId: string; text: string; to?: string; images?: ChatImage[]; replyToMessageId?: string; intent?: 'mention' }) => {
       sendOptimistic(qc, params, sendTransport(qc))
     },
     [qc],

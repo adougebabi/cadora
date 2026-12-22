@@ -46,6 +46,8 @@ type Agent struct {
 	// Nil uses Provider for every project (tests).
 	Models   func(projectID string) provider.Provider
 	Provider provider.Provider
+	// AutomationModel resolves the primary model for scheduled turns.
+	AutomationModel func(projectID string) provider.Provider
 	// AssistModel is the helper model for summaries and failure explanations; nil, or returning nil, means
 	// "use the project's PM model". Assist is the same for tests (a Switch holding nil: none).
 	AssistModel func() provider.Provider
@@ -67,6 +69,7 @@ type job struct {
 	message      *model.Message
 	report       *store.Report // set for a report-back turn (§7.6) instead of message
 	retro        *store.RetroJob
+	automation   *store.AutomationJob
 	// batch is every message of his this turn answers, oldest first (message is the newest): several sent
 	// in a row are one turn, answered message by message (quoted) when there is more than one.
 	batch []*model.Message
@@ -140,6 +143,11 @@ func (a *Agent) enqueue(j job) {
 	default:
 		a.pending.Done()
 		a.Log.Printf("pm: queue for %s is full", conv)
+		if j.automation != nil {
+			if err := a.Store.FinishAutomationRun(j.automation.Run.ID, model.AutomationRunFailed, "pm: queue for "+conv+" is full", ""); err != nil {
+				a.Log.Printf("pm: %s: finish automation run: %v", conv, err)
+			}
+		}
 		if j.message != nil {
 			w := replyWriter{store: a.Store, conv: conv, retryOf: j.message.ID, status: "error", notice: "我会在队列有空位时接受重试。"}
 			if err := w.finish("我的消息队列已满，原消息已保留。", ""); err != nil {
@@ -296,6 +304,13 @@ func (a *Agent) recordUsage(projectID string, p provider.Provider, res provider.
 	}
 }
 
+func (a *Agent) postDraftRetry(j job, detail string) error {
+	_, err := a.Store.PostMessage(j.conversation, "pm", "text", map[string]any{
+		"text": "我这次没能处理完草案，可以重试。", "detail": detail, "retryOf": j.message.ID, "replyStatus": "error",
+	})
+	return err
+}
+
 func (a *Agent) turn(ctx context.Context, j job) error {
 	kind, projectID, _ := strings.Cut(j.conversation, ":")
 	if kind == "inbox" {
@@ -307,6 +322,9 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	if j.retro != nil {
 		return a.retroTurn(ctx, j.retro)
 	}
+	if j.automation != nil {
+		return a.automationTurn(ctx, j.conversation, j.automation)
+	}
 	text, _ := j.message.Body["text"].(string)
 	if to, _ := j.message.Body["to"].(string); !a.toPM(j.conversation, to) {
 		return a.noteToBot(projectID, j.conversation, to, text, j.message)
@@ -314,16 +332,32 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	// Card clicks are explicit instructions. Never let a later message or the
 	// model's choice of draft redirect them to another open proposal.
 	if id, _ := j.message.Body["decisionId"].(string); id != "" && j.message.Body["optionId"] == draftOptBuild {
-		m, err := a.Store.OpenPMDraft(projectID, id)
-		if err != nil || m == nil {
-			return err
+		m, err := a.Store.PMDraftByDecision(projectID, id)
+		if err != nil {
+			return a.postDraftRetry(j, err.Error())
+		}
+		if m == nil {
+			return nil
 		}
 		t := toolset(a.Store, projectID, j.message.ID)
 		t.conv = m.ConversationID
 		out, summary := t.buildDraft(m)
-		body := map[string]any{"text": "我" + summary + "。"}
-		if summary == "" {
-			body = map[string]any{"text": "我这次没有新建任务。", "detail": out}
+		var result struct {
+			Error     string
+			Retryable bool
+		}
+		if json.Unmarshal([]byte(out), &result) == nil && result.Retryable {
+			return a.postDraftRetry(j, result.Error)
+		}
+		if summary == "" && m.Body["draftTaskIds"] != nil {
+			if err := a.Store.ReopenPMDraftBuild(projectID, id, j.message.At); err != nil {
+				return err
+			}
+		}
+		text, detail := draftOutcome(out, summary)
+		body := map[string]any{"text": text}
+		if detail != "" {
+			body["detail"] = detail
 		}
 		_, err = a.Store.PostMessage(j.conversation, "pm", "text", body)
 		return err
@@ -685,11 +719,11 @@ func saveReasoning(body map[string]any, name string, value *string) {
 
 func stepFor(tool string) int {
 	switch tool {
-	case "list_tasks", "get_task", "list_constraints", "view_prototype", "review_prototype", "view_images", "project_status", "task_runs", "recall", "diagnose", "engine_quota", "task_log", "diagnose_dispatch":
+	case "list_tasks", "get_task", "list_constraints", "view_prototype", "review_prototype", "view_images", "project_status", "task_runs", "recall", "diagnose", "engine_quota", "task_log", "diagnose_dispatch", "list_automations":
 		return 1
 	case "create_tasks", "update_task_criteria", "confirm_draft", "move_task", "task_action", "send_back", "set_deps", "reassign_task", "start_investigation", "heal_dispatch", "request_plan":
 		return 3
-	case "record_constraint", "ask_decision", "remember", "propose_tasks":
+	case "record_constraint", "ask_decision", "remember", "propose_tasks", "create_automation", "update_automation":
 		return 2
 	}
 	return 1

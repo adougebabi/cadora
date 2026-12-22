@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode, type RefObject } from 'react'
+import { readableDraftOutcome } from '@/lib/draft-outcome'
 import { Copy, ListPlus, Quote, Reply, UserRound, X } from 'lucide-react'
 import { create } from 'zustand'
 import { BotAvatar } from '@/components/bot/avatar'
@@ -71,7 +72,10 @@ export function firstCoreSentence(text: string) {
 /** Plain text of the whole message, for 复制 and 转任务. */
 export function messagePlainText(message: Message) {
   switch (message.kind) {
-    case 'text': return toPlainText(message.text || '') + (message.detail ? '\n' + toPlainText(message.detail) : '')
+    case 'text': {
+      const m = readableDraftOutcome(message)
+      return toPlainText(m.text || '') + (m.detail ? '\n' + toPlainText(m.detail) : '')
+    }
     case 'event': return toPlainText(message.text)
     case 'dispatch': return [message.taskId, message.title].filter(Boolean).join(' ')
     case 'dispatch_batch': return message.items?.map((item) => `${item.taskId} ${item.title}`).join('\n') ?? ''

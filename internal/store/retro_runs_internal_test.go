@@ -3,6 +3,8 @@ package store
 import (
 	"testing"
 	"time"
+
+	"cadora/internal/model"
 )
 
 func TestWeekStart(t *testing.T) {
@@ -52,6 +54,53 @@ func TestDueWeeklyOncePerWeek(t *testing.T) {
 	f.s.Now = func() time.Time { return f.now }
 	if w := dueOf(t, f.s, RetroWeekly); len(w) != 1 || w[0].Key != "2026-12-14" {
 		t.Fatalf("next week = %+v", w)
+	}
+}
+
+func TestWeeklyAutomationToggleLeavesOtherRetrosDue(t *testing.T) {
+	f := newRetroFix(t)
+	f.s.Now = func() time.Time { return f.now }
+	task := f.task("反复打回的任务", nil, nil, -5)
+	for i := 0; i < RetroReworkHot; i++ {
+		f.back(task, "被你打回，请重新检查", -4+i)
+	}
+	for i, fingerprint := range []string{"f1", "f2", "f3", "f4"} {
+		at := f.at(-24 * (i + 1))
+		f.exec(`INSERT INTO patrol_anomalies(fingerprint,kind,project_id,first_seen,last_seen) VALUES(?,?,?,?,?)`,
+			fingerprint, AnomalyIdleQueue, "demo", at, at)
+	}
+	items, err := f.s.ListAutomations("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var weeklyID string
+	for _, item := range items {
+		if item.BuiltinKey == model.AutomationRetroWeekly {
+			weeklyID = item.ID
+		}
+	}
+	setEnabled := func(enabled bool) {
+		t.Helper()
+		if _, err := f.s.UpdateAutomation("demo", weeklyID, UpdateAutomationInput{Enabled: &enabled}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setEnabled(false)
+	jobs, err := f.s.DueRetros()
+	if err != nil || len(jobs) != 2 || jobs[0].Kind != RetroHotspotRun || jobs[1].Kind != RetroSignalRun {
+		t.Fatalf("disabled weekly: jobs = %+v, %v", jobs, err)
+	}
+
+	if _, err := f.s.SaveSettings("demo", []byte(`{"retroWindows":[{"start":"00:30","end":"08:30"}]}`)); err != nil {
+		t.Fatal(err)
+	}
+	setEnabled(true)
+	if w := dueOf(t, f.s, RetroWeekly); len(w) != 0 {
+		t.Fatalf("weekly ran outside the review hours: %+v", w)
+	}
+	f.now = f.now.Add(5 * time.Hour)
+	if w := dueOf(t, f.s, RetroWeekly); len(w) != 1 || w[0].Key != "2026-12-07" {
+		t.Fatalf("weekly did not resume during the review hours: %+v", w)
 	}
 }
 

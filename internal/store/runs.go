@@ -3013,7 +3013,7 @@ func shortSHA(sha string) string {
 // requeued (up to MaxAttempts), engine accounts whose reset time passed become usable, and runs suspended
 // on quota go back to the queue. Every state therefore has an automatic way out (design §3.3).
 func (s *Store) Sweep() error {
-	err := s.sweep()
+	err := errors.Join(s.sweep(), s.FailStaleAutomationRuns())
 	// The dispatch watch runs even when the rest of the tick failed: a broken tick is exactly when
 	// dispatch stops, and the person must hear about it (T-171).
 	if werr := s.WatchDispatch(); werr != nil {

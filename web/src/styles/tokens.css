@@ -10,6 +10,7 @@
   --ui-space-card: 20px;
   --ui-card-w-min: 240px;
   --ui-card-accent-width: 3px;
+  --ui-slot-count-width: max(4ic, 8ch); /* Reserve room for the running count and the unknown state. */
   --ui-shadow-card: 0 1px 2px color-mix(in oklch, var(--ui-scrim) 4%, transparent);
   --ui-card-w-compact: 360px;
   --ui-card-w-standard: 560px;
@@ -54,6 +55,8 @@
   --ui-ink-3: #94a3b8;
   --ui-border-card: rgba(226, 232, 240, 0.85);
   --ui-border-control: #737780;
+  --ui-seam: var(--ui-border-card);
+  --ui-field-surface: var(--ui-surface-2);
   --ui-primary: #4f46e5;
   --ui-primary-hover: #4338ca;
   --ui-primary-active: color-mix(in oklch, var(--ui-primary-hover) 82%, var(--ui-scrim));
@@ -150,10 +153,15 @@
   --bg-avatar-cloud: #eff4f7;
 }
 
+/* Settings hints use auxiliary ink on light cards and inset surfaces. */
+:root:not(.dark) .settings-page {
+  --ui-ink-3: #626d7e;
+}
+
 .dark {
   --ui-surface-1: oklch(0.17 0.01 253);
   --ui-surface-2: oklch(0.22 0.01 253);
-  --ui-surface-3: oklch(0.27 0.01 253);
+  --ui-surface-3: oklch(0.285 0.01 253);
   --ui-surface-4: oklch(0.32 0.01 253);
   --ui-user-bubble: oklch(0.28 0.055 277);
   --ui-popover: var(--ui-surface-4);
@@ -162,6 +170,8 @@
   --ui-ink-3: #a5b0c1;
   --ui-border-card: #ffffff1f;
   --ui-border-control: #858b97;
+  --ui-seam: oklch(0.48 0.018 253);
+  --ui-field-surface: var(--ui-surface-3);
   --ui-border-primary: #a5b4fc;
   --ui-primary-ink: oklch(0.8 0.12 277);
 

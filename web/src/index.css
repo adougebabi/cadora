@@ -3,6 +3,7 @@
 @import "shadcn/tailwind.css";
 @import "./styles/tokens.css";
 @import "./components/ui/button.css";
+@import "./styles/tap-targets.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -259,6 +260,7 @@
 /* Keep drop slots and cards on the same list gap. */
 .board-card-list { row-gap: var(--ui-space-20); }
 .board-card-list > [data-pattern-card] + [data-pattern-card] { margin-block-start: 0; }
+
 .board-tint { background: color-mix(in oklch, var(--primary) 7%, var(--card)); }
 .board-btn {
   min-height: 44px;
@@ -524,16 +526,18 @@
   }
   /* Inline task chips (C-22), task id refs (T-398), message references (T-105) and quote blocks (≤42px, T-467) sit in running text and get their 44px hit area from a transparent ::after. */
   :is(button, a[href], summary, [role=button], [role=menuitem], [role=option]):not([data-button-variant], [data-ui-tab], [data-ui-chip], [role=switch], [data-slot=radio-group-item], [data-remove], [data-task-chip], [data-task-ref], [data-inline-ref], [data-quote-block], [data-board-limit-trigger], [data-compact-header-action], .min-h-12, .min-h-14, .min-h-16) {
-    min-height: 44px;
+    min-height: var(--ui-control-h-touch);
   }
-  :is([data-icon-only], button:not([data-remove]):has(> svg:only-child)):not([data-button-variant]) { min-width: 44px; }
+  :is([data-icon-only], button:not([data-remove]):has(> svg:only-child)):not([data-button-variant]) {
+    min-width: var(--ui-control-h-touch);
+  }
   :is([role=switch], [data-slot=radio-group-item])::after {
     content: "";
     position: absolute;
     inset: 50% auto auto 50%;
     translate: -50% -50%;
-    min-width: 44px;
-    min-height: 44px;
+    min-width: var(--ui-control-h-touch);
+    min-height: var(--ui-control-h-touch);
   }
   /* Compact action groups, including tab lists and filters. */
   :is(.flex, .inline-flex, .grid):has(> :is(button, a[href]) ~ :is(button, a[href])):not(.rail-sidebar *, [data-ui-tabs] *, .gap-3, .gap-4) {
