@@ -8,7 +8,7 @@ import { Popover, PopoverContent } from '@/components/ui/popover'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { BookOpen, ClipboardList, SlidersHorizontal, Ellipsis, Moon, Search, Settings, Sun, UsersRound } from 'lucide-react'
+import { SlidersHorizontal, Ellipsis, Moon, Search, Settings, Sun, UsersRound } from 'lucide-react'
 import { Action, Control, EmptyState } from '@/components/patterns'
 import { ListSkeleton, QueryView } from '@/components/common'
 import { TabsRoot, TabsContent } from '@/components/ui/tabs'
@@ -188,6 +188,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
                         <Icon className="text-muted-foreground" />
                         <span className="group-hover/view-option:opacity-(--ui-press-opacity)">{label}</span>
                         {value === 'board' && boardTotal !== undefined && <span className="text-xs text-muted-foreground tabular-nums">{boardTotal}</span>}
+                        {value === 'knowledge' && hasPendingKnowledge && <span className="text-(length:--ui-text-3) text-muted-foreground">待审</span>}
                       </DropdownMenuRadioItem>
                     ))}
                   </DropdownMenuRadioGroup>
@@ -195,16 +196,6 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
               }}
               back={tab === 'chat' ? 'home' : { label: '返回群聊', onClick: () => setTab('chat') }}
               actions={<>
-                {tab === 'chat' && <>
-                  <Action variant="ghost" iconOnly className="relative" aria-label={boardTotal === undefined ? '看板' : `看板（${boardTotal}）`} onClick={() => setTab('board')}>
-                    <ClipboardList />
-                    {boardTotal !== undefined && <span aria-hidden className="pointer-events-none absolute top-0 end-0 min-w-4 rounded-full bg-primary px-1 text-[10px] leading-4 text-primary-foreground">{boardTotal}</span>}
-                  </Action>
-                  <Action variant="ghost" iconOnly className="relative" aria-label={hasPendingKnowledge ? '项目知识，有待审提案' : '项目知识'} onClick={() => setTab('knowledge')}>
-                    <BookOpen />
-                    {hasPendingKnowledge && <span className="pointer-events-none absolute top-1.5 end-1.5 size-2 rounded-full bg-warning" aria-hidden />}
-                  </Action>
-                </>}
                 {tab === 'board' && <Action variant="ghost" iconOnly aria-label="搜索" aria-expanded={toolbar === 'search'} onClick={() => setToolbar(toolbar === 'search' ? undefined : 'search')}><Search /></Action>}
                 {tab === 'knowledge' && <div ref={setKnowledgeBar} className="contents" />}
                 <DropdownMenu>

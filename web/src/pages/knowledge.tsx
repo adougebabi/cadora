@@ -84,7 +84,10 @@ export default function KnowledgePanel({ pid, toolbar, scrollInMain }: { pid: st
     setSearch('')
     void navigate({search: {tab: next === 'overview' ? undefined : next}, hash:initial.group ?? ''})
   }
-  const refresh = <Action variant="ghost" iconOnly aria-label="刷新知识" disabled={query.isFetching} aria-busy={query.isFetching} onClick={() => query.refetch()}>
+  const renderRefresh = (inHeader = false) => <Action variant="ghost" iconOnly
+    aria-label={inHeader && query.isFetching ? '正在刷新知识' : '刷新知识'}
+    disabled={query.isFetching} aria-busy={query.isFetching} onClick={() => query.refetch()}
+    className={inHeader ? '[--button-background:var(--ui-transparent)] [--button-hover:var(--ui-transparent)] [--button-active:var(--ui-transparent)] enabled:hover:opacity-(--ui-press-opacity) enabled:active:opacity-(--ui-press-opacity) data-touch-pressed:opacity-(--ui-press-opacity)' : undefined}>
     <RefreshCw className={cn(query.isFetching && 'animate-spin motion-reduce:animate-none')} />
   </Action>
   const sync = k && <div className={cn('flex items-center gap-1.5 whitespace-nowrap',meta)}>
@@ -92,12 +95,12 @@ export default function KnowledgePanel({ pid, toolbar, scrollInMain }: { pid: st
       <span className="size-2 rounded-full bg-success"/>.cadora/ · <code>{k.sha.slice(0,7)}</code>
       {k.at > 0 ? <span>· <TimeAgo at={k.at}/>同步</span> : '未返回同步时间'}
     </> : '仓库尚未同步'}
-    {refresh}
+    {renderRefresh()}
   </div>
   return <TabsRoot ref={panel} value={tab} onValueChange={next => change(next)}
     className={cn('@container gap-0 [overflow-wrap:anywhere]', scrollInMain ? '[&_.overflow-y-auto]:overflow-y-visible' : 'h-full')}>
     {toolbar && createPortal(<>
-      {refresh}
+      {renderRefresh(true)}
       <Action variant="ghost" iconOnly aria-label="新增规则" onClick={() => setWriting('new')}><Plus/></Action>
     </>,toolbar)}
     <SubHeaderBar className="shrink-0">

@@ -319,3 +319,48 @@ test('390px: project view switcher keeps its surface clear and shows keyboard fo
     await page.close()
   }
 })
+
+test('390px: group chat uses the title menu as its only project view switcher', async () => {
+  const page = await newPage(390, 844)
+  try {
+    const header = await openPage(page, projectViews[0])
+    const switcher = header.getByTestId('group-view-switcher')
+    await expect(header.locator('[data-mobile-header-actions]').getByRole('button')).toHaveCount(1)
+    await expect(header.getByRole('button', { name: '更多' })).toBeVisible()
+    await switcher.evaluate(button => button.click())
+    const menu = page.getByRole('menu')
+    await expect(menu.getByRole('menuitemradio')).toHaveCount(3)
+    await expect(menu.getByRole('menuitemradio', { name: /^任务看板 \d+$/ })).toBeVisible()
+    await menu.getByRole('menuitemradio', { name: /^项目知识 待审$/ }).evaluate(item => item.click())
+    await expect(page.getByTestId('group-bar').getByRole('heading', { name: projectViews[2].title })).toBeVisible()
+  } finally {
+    await page.close()
+  }
+})
+
+test('390px: knowledge refresh stays transparent and announces when refreshing', async () => {
+  const page = await newPage(390, 844)
+  try {
+    const header = await openPage(page, projectViews[2])
+    const refresh = header.getByRole('button', { name: '刷新知识', exact: true })
+    const transparent = 'rgba(0, 0, 0, 0)'
+    await expect(refresh).toBeEnabled()
+    await expect(refresh).toHaveCSS('background-color', transparent)
+    await refresh.dispatchEvent('pointerdown', { pointerType: 'touch', isPrimary: true, button: 0, bubbles: true })
+    await expect(refresh).toHaveAttribute('data-touch-pressed', '')
+    await expect(refresh).toHaveCSS('background-color', transparent)
+    await refresh.dispatchEvent('pointercancel', { pointerType: 'touch', isPrimary: true, bubbles: true })
+
+    await page.clock.install()
+    await page.clock.pauseAt(new Date(Date.now() + 1000))
+    await refresh.evaluate(button => button.click())
+    await page.clock.runFor(30)
+    const busy = header.getByRole('button', { name: '正在刷新知识' })
+    await expect(busy).toHaveAttribute('aria-busy', 'true')
+    await expect(busy).toHaveCSS('background-color', transparent)
+    await page.clock.runFor(300)
+    await expect(refresh).toBeEnabled()
+  } finally {
+    await page.close()
+  }
+})
