@@ -228,7 +228,14 @@ export function MessageList({
   const taskById = new Map(tasks?.map(task => [task.id, task]))
   const references = useMessageReferences({ taskById, lookup, projectId, onTaskClick })
   const retrySend = useRetrySend()
-  const messages = conversationMessages.filter(m => m.kind !== 'progress' || isThinking(m))
+  const visibleMessages = conversationMessages.filter(m => m.kind !== 'progress' || isThinking(m))
+  // Live thinking rows are pinned after the conversation timeline. Keep every
+  // ordinary message in its existing order, and preserve the relative order
+  // of concurrent bot rows.
+  const messages = [
+    ...visibleMessages.filter(m => m.kind !== 'progress'),
+    ...visibleMessages.filter(isThinking),
+  ]
   const end = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLOListElement>(null)
   const [highlightedDecision, setHighlightedDecision] = useState<string | null>(null)
