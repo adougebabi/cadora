@@ -696,11 +696,11 @@ func saveReasoning(body map[string]any, name string, value *string) {
 
 func stepFor(tool string) int {
 	switch tool {
-	case "list_tasks", "get_task", "list_constraints", "view_prototype", "review_prototype", "view_images", "project_status", "task_runs", "recall", "diagnose", "engine_quota", "task_log", "diagnose_dispatch":
+	case "list_tasks", "get_task", "list_constraints", "view_prototype", "review_prototype", "view_images", "project_status", "task_runs", "recall", "diagnose", "engine_quota", "task_log", "diagnose_dispatch", "list_automations":
 		return 1
 	case "create_tasks", "update_task_criteria", "confirm_draft", "move_task", "task_action", "send_back", "set_deps", "reassign_task", "start_investigation", "heal_dispatch", "request_plan":
 		return 3
-	case "record_constraint", "ask_decision", "remember", "propose_tasks":
+	case "record_constraint", "ask_decision", "remember", "propose_tasks", "create_automation", "update_automation":
 		return 2
 	}
 	return 1
