@@ -166,6 +166,7 @@ func serve(args []string) error {
 	models := &chatmodel.Resolver{Store: st}
 	agent := pm.New(st, nil)
 	agent.Models = models.PM
+	agent.AutomationModel = models.PMForAutomation
 	agent.AssistModel = models.Assist
 	st.ExplainFailure = agent.ExplainFailure
 	if _, name := models.AssistName(); name != "" {

@@ -124,6 +124,11 @@ func (s *Store) ListAutomations(projectID string) ([]model.Automation, error) {
 	if err := s.EnsureBuiltinAutomations(projectID); err != nil {
 		return nil, err
 	}
+	return s.ListStoredAutomations(projectID)
+}
+
+// ListStoredAutomations reads the project automations without initializing built-ins.
+func (s *Store) ListStoredAutomations(projectID string) ([]model.Automation, error) {
 	rows, err := s.db.Query("SELECT "+automationCols+" FROM automations WHERE project_id=? ORDER BY builtin_key='', created, builtin_key, id", projectID)
 	if err != nil {
 		return nil, err
