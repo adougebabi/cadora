@@ -46,6 +46,8 @@ type Agent struct {
 	// Nil uses Provider for every project (tests).
 	Models   func(projectID string) provider.Provider
 	Provider provider.Provider
+	// AutomationModel resolves the primary model for scheduled turns.
+	AutomationModel func(projectID string) provider.Provider
 	// AssistModel is the helper model for summaries and failure explanations; nil, or returning nil, means
 	// "use the project's PM model". Assist is the same for tests (a Switch holding nil: none).
 	AssistModel func() provider.Provider
@@ -67,6 +69,7 @@ type job struct {
 	message      *model.Message
 	report       *store.Report // set for a report-back turn (§7.6) instead of message
 	retro        *store.RetroJob
+	automation   *store.AutomationJob
 	// batch is every message of his this turn answers, oldest first (message is the newest): several sent
 	// in a row are one turn, answered message by message (quoted) when there is more than one.
 	batch []*model.Message
@@ -140,6 +143,11 @@ func (a *Agent) enqueue(j job) {
 	default:
 		a.pending.Done()
 		a.Log.Printf("pm: queue for %s is full", conv)
+		if j.automation != nil {
+			if err := a.Store.FinishAutomationRun(j.automation.Run.ID, model.AutomationRunFailed, "pm: queue for "+conv+" is full", ""); err != nil {
+				a.Log.Printf("pm: %s: finish automation run: %v", conv, err)
+			}
+		}
 		if j.message != nil {
 			w := replyWriter{store: a.Store, conv: conv, retryOf: j.message.ID, status: "error", notice: "我会在队列有空位时接受重试。"}
 			if err := w.finish("我的消息队列已满，原消息已保留。", ""); err != nil {
@@ -306,6 +314,9 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	}
 	if j.retro != nil {
 		return a.retroTurn(ctx, j.retro)
+	}
+	if j.automation != nil {
+		return a.automationTurn(ctx, j.conversation, j.automation)
 	}
 	text, _ := j.message.Body["text"].(string)
 	if to, _ := j.message.Body["to"].(string); !a.toPM(j.conversation, to) {

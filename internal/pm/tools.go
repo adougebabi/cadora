@@ -103,6 +103,7 @@ func createTasksParams(extra map[string]any, required ...string) map[string]any 
 
 func (t *tools) defs() []provider.Tool {
 	return []provider.Tool{
+		fn("list_automations", "查看当前项目的定时自动化、启停状态和上下次运行时间", nil),
 		fn("list_tasks", "列出这个项目的任务（编号、标题、状态、优先级、标签、队列位置）", nil),
 		fn("get_task", "看一个任务的详情：验收标准、状态、最近的失败原因，以及它的运行用了多少 token（usage：input 含缓存读写，cost 是按 API 价格折算的美元，只用来比较任务之间的消耗）", obj(map[string]any{"id": map[string]any{"type": "string"}}, "id")),
 		fn("update_task_criteria", "修正尚未合并的开发任务的验收标准或写错的机器检查。先用 get_task 查看现有标准和检查编号，保留原来的验收要求。修改与失败检查会一并记入任务详情", updateCriteriaParams()),
@@ -256,6 +257,12 @@ func unavailable(what string, err error) (string, string) {
 func (t *tools) run(name, args string) (string, string) {
 	fail := func(err error) (string, string) { return jsonText(map[string]string{"error": err.Error()}), "" }
 	switch name {
+	case "list_automations":
+		items, err := t.st.ListStoredAutomations(t.projectID)
+		if err != nil {
+			return fail(err)
+		}
+		return jsonText(items), ""
 	case "list_tasks":
 		tasks, err := t.st.Tasks(t.projectID)
 		if err != nil {
