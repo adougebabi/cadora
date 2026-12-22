@@ -349,6 +349,11 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		if json.Unmarshal([]byte(out), &result) == nil && result.Retryable {
 			return a.postDraftRetry(j, result.Error)
 		}
+		if summary == "" && m.Body["draftTaskIds"] != nil {
+			if err := a.Store.ReopenPMDraftBuild(projectID, id, j.message.At); err != nil {
+				return err
+			}
+		}
 		text, detail := draftOutcome(out, summary)
 		body := map[string]any{"text": text}
 		if detail != "" {

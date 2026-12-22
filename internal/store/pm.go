@@ -308,13 +308,17 @@ func (s *Store) SystemNotices(projectID string, n int) (stuck string, recent []s
 // the original options for auditing, but answered messages expose none.
 func updatePMCards(tx *sql.Tx, project, id string, fields map[string]any) error {
 	fields["options"] = []model.Option{}
+	return patchPMCards(tx, project, id, fields)
+}
+
+func patchPMCards(tx *sql.Tx, project, id string, fields map[string]any) error {
 	_, err := tx.Exec(`UPDATE messages SET body=json_patch(body,?)
  WHERE conversation_id IN (?,?) AND author='pm' AND kind IN ('text','decision')
  AND json_extract(body,'$.decisionId')=?`, encodeJSON(fields), "pm:"+project, "group:"+project, id)
 	return err
 }
 
-func answerPMCard(tx *sql.Tx, d *model.Decision, chosen model.Option, at int64) error {
+func answerPMCard(tx *sql.Tx, d *model.Decision, chosen model.Option, at int64, draft bool) error {
 	ids, names := []string{}, []string{}
 	if d.TaskID != "" {
 		ids = append(ids, d.TaskID)
@@ -329,7 +333,11 @@ func answerPMCard(tx *sql.Tx, d *model.Decision, chosen model.Option, at int64) 
 	}
 	d.PMAnswer = &model.PMAnswer{ChosenLabel: chosen.Label, ChosenAt: at, TaskIDs: ids, BotNames: names}
 	d.Options = []model.Option{}
-	return updatePMCards(tx, d.ProjectID, d.ID, map[string]any{"chosen": chosen.ID, "chosenLabel": chosen.Label, "chosenAt": at, "taskIds": ids, "botNames": names})
+	fields := map[string]any{"chosen": chosen.ID, "chosenLabel": chosen.Label, "chosenAt": at}
+	if !draft {
+		fields["taskIds"], fields["botNames"] = ids, names
+	}
+	return updatePMCards(tx, d.ProjectID, d.ID, fields)
 }
 
 // finishPMDraft also closes the inbox entry for verbal approval.
