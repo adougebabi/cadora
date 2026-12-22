@@ -83,8 +83,41 @@ func New(st *store.Store, p provider.Provider) *Agent {
 }
 
 // Handle is called after the person posts a message. It returns at once; PM works in the background.
+// A group chat @ to a bot other than the PM never reaches PM's queue: the bot acknowledges it at once
+// (store.AckMention), or PM says at once why it cannot.
 func (a *Agent) Handle(m *model.Message) {
+	if a.mentionOfBot(m) {
+		if _, err := a.Store.AckMention(m.ID); err != nil {
+			a.Log.Printf("pm: ack mention %s: %v", m.ID, err)
+		}
+		return
+	}
 	a.enqueue(job{conversation: m.ConversationID, message: m})
+}
+
+// mentionOfBot: a group chat @ (intent mention) to a bot that is not the project's PM.
+func (a *Agent) mentionOfBot(m *model.Message) bool {
+	if m == nil || m.Author != "user" {
+		return false
+	}
+	if intent, _ := m.Body["intent"].(string); intent != store.MentionIntent {
+		return false
+	}
+	to, _ := m.Body["to"].(string)
+	return !a.toPM(m.ConversationID, to)
+}
+
+// toPM: a message addressed to nobody, to "pm" or to the project's PM bot is for PM itself.
+func (a *Agent) toPM(conversation, to string) bool {
+	if to == "" || to == "pm" {
+		return true
+	}
+	_, projectID, _ := strings.Cut(conversation, ":")
+	pm, err := a.Store.IsPMBot(projectID, to)
+	if err != nil {
+		a.Log.Printf("pm: is %s the PM bot: %v", to, err)
+	}
+	return pm
 }
 
 // enqueue hands a turn to the conversation's worker, so turns in one conversation never overlap.
@@ -142,7 +175,7 @@ func (a *Agent) worker(q chan job) {
 		rest := held[:0]
 		blocked := false
 		for _, h := range held {
-			if !blocked && plainMessage(h) && h.conversation == conv {
+			if !blocked && a.plainMessage(h) && h.conversation == conv {
 				out = append(out, h.message)
 				a.pending.Done() // answered in the running turn
 				continue
@@ -180,7 +213,7 @@ func (a *Agent) worker(q chan job) {
 		j := held[pick]
 		held = slices.Delete(held, pick, pick+1)
 		switch {
-		case plainMessage(j):
+		case a.plainMessage(j):
 			// Several messages of his waiting at once are one turn: the turn reads the chat up to now, so
 			// answering each of them separately would answer the later ones again and again.
 			j.batch = append([]*model.Message{j.message}, takePlain(j.conversation)...)
@@ -220,7 +253,7 @@ func isPrototypeReport(r *store.Report) bool {
 
 // plainMessage is a message he typed (not a card click, a note to a bot, a report or a retrospective),
 // the kind several of which can be answered in one turn.
-func plainMessage(j job) bool {
+func (a *Agent) plainMessage(j job) bool {
 	if j.message == nil || j.message.Author != "user" {
 		return false
 	}
@@ -228,7 +261,7 @@ func plainMessage(j job) bool {
 		return false
 	}
 	to, _ := j.message.Body["to"].(string)
-	return to == "" || to == "pm"
+	return a.toPM(j.conversation, to)
 }
 
 // Wait blocks until every queued turn has finished (tests).
@@ -275,7 +308,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		return a.retroTurn(ctx, j.retro)
 	}
 	text, _ := j.message.Body["text"].(string)
-	if to, _ := j.message.Body["to"].(string); to != "" && to != "pm" {
+	if to, _ := j.message.Body["to"].(string); !a.toPM(j.conversation, to) {
 		return a.noteToBot(projectID, j.conversation, to, text, j.message)
 	}
 	// Card clicks are explicit instructions. Never let a later message or the
@@ -796,7 +829,7 @@ func (a *Agent) noteToBot(projectID, conv, botID, text string, m *model.Message)
 		}
 	}
 	if target == nil {
-		_, err := a.Store.PostMessage(conv, "pm", "text", map[string]any{"text": fmt.Sprintf("%s 这会儿手上没活，这条我先记着。有新需求直接跟我说就行。", b.Name), "to": "user"})
+		_, err := a.Store.PostMessage(conv, "pm", "text", map[string]any{"text": fmt.Sprintf("@%s 这会儿没有在做的任务，这条没有转给它；要安排新活直接跟我说。", b.Name), "to": botID})
 		return err
 	}
 	// A bot working on it right now gets it in this run, if its engine takes input while it works.
