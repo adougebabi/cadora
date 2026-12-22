@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { TabsList } from '@/components/ui/tabs'
-import { BookOpen, ClipboardList, MessageSquare } from 'lucide-react'
+import { BookOpen, ClipboardList, Clock, MessageSquare } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useIsDesktop } from '@/lib/use-desktop'
 import type { GroupView } from '@/store/ui'
@@ -8,14 +8,17 @@ import { DesktopPageHeader } from './desktop-page-header'
 import { PageTopBar } from './page-top-bar'
 import { SubHeaderBar } from './sub-header-bar'
 
-export const PROJECT_VIEWS: { value: GroupView; label: string; icon: typeof MessageSquare }[] = [
+export type ProjectView = GroupView | 'automations'
+
+export const PROJECT_VIEWS: { value: ProjectView; label: string; icon: typeof MessageSquare }[] = [
   { value: 'chat', label: '群聊', icon: MessageSquare },
   { value: 'board', label: '任务看板', icon: ClipboardList },
   { value: 'knowledge', label: '项目知识', icon: BookOpen },
+  { value: 'automations', label: '自动化', icon: Clock },
 ]
 
 export function DesktopProjectBar({ name, view, boardCount, online, knowledgeCount, tabletStatus, actions }: {
-  name: string; view: GroupView
+  name: string; view: ProjectView
   boardCount?: number; online?: number; knowledgeCount?: number
   tabletStatus: { online: string; onlineCount?: number; board: string | number; knowledge: string | number; pendingKnowledge?: boolean }
   actions: ReactNode
@@ -23,19 +26,19 @@ export function DesktopProjectBar({ name, view, boardCount, online, knowledgeCou
   const wide = useIsDesktop()
   const status = !wide ? tabletStatus : undefined
   const counts = { board: status?.board ?? boardCount, knowledge: status?.knowledge ?? knowledgeCount }
-  const title = view === 'chat' ? '项目组' : view === 'board' ? '任务看板' : '项目知识'
+  const title = view === 'chat' ? '项目组' : PROJECT_VIEWS.find(item => item.value === view)!.label
   const subtitle = <span className="flex items-center gap-1.5">
     <span aria-hidden className={cn('size-1.5 rounded-full', status && 'shrink-0', (status ? status.onlineCount : online) ? 'bg-running-ink' : 'bg-muted-foreground')}/>
     {status ? <span className="truncate" title={status.online}>{status.online}</span> : <>在线智能体 {online ?? '未知'}</>}
   </span>
   const navigation = (
-    <nav aria-label="项目导航" data-project-subnav={status ? '' : undefined} className="min-w-0 flex-1 overflow-hidden">
+    <nav aria-label="项目导航" data-project-subnav className="min-w-0 flex-1 overflow-hidden">
       <TabsList label="项目导航" value={view}
-        className={cn('border-b-0', !wide && '[&_[role=tablist]]:gap-(--ui-space-8)')}
+        className="border-b-0 [&_[role=tablist]]:gap-(--ui-space-8) xl:[&_[role=tablist]]:gap-(--ui-space-16)"
         items={PROJECT_VIEWS.map(({ value, label, icon: Icon }) => ({
           value,
           label: <><Icon className="size-(--ui-space-16)" aria-hidden />{value === 'chat' ? '项目群聊' : label}
-            {value !== 'chat' && <span>({counts[value] ?? '未知'})</span>}
+            {(value === 'board' || value === 'knowledge') && <span>({counts[value] ?? '未知'})</span>}
             {value === 'knowledge' && status?.pendingKnowledge && <span className="text-(--ui-warning-ink)">待审</span>}</>,
         }))}
       />
