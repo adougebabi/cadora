@@ -763,10 +763,15 @@ func TestCodeDesignConfirmFeedbackAndDevHandoff(t *testing.T) {
 	if err != nil || pSpec == nil || pSpec.TaskID != protoDesignID || pSpec.DesignMode != model.DesignModePrototype {
 		t.Fatalf("prototype design spec = %+v, err=%v", pSpec, err)
 	}
+	notesID, err := s.AddArtifact(sp, pSpec.RunID, "notes.md", []byte("按卡片做。\n\n## 设计规范更新\n- 卡片圆角用 --ui-radius-2\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := s.FinishRun(sp, pSpec.RunID, RunResult{
 		Outcome:           "succeeded",
 		Summary:           "原型做好了",
 		PrototypeArtifact: "A-html-1",
+		NotesArtifact:     notesID,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -802,6 +807,15 @@ func TestCodeDesignConfirmFeedbackAndDevHandoff(t *testing.T) {
 	}
 	if !strings.Contains(protoDevSpec.Brief, "按原型实现") {
 		t.Fatalf("prototype-mode dev brief must keep 按原型实现:\n%s", protoDevSpec.Brief)
+	}
+	// The design's spec updates ride with the dev change into the one UI spec; no per-task spec proposal.
+	for _, want := range []string{"卡片圆角用 --ui-radius-2", "ui-spec.md", "不要另建规范文件"} {
+		if !strings.Contains(protoDevSpec.Brief, want) {
+			t.Errorf("prototype-mode dev brief missing %q:\n%s", want, protoDevSpec.Brief)
+		}
+	}
+	if open, _ := s.Proposals("open"); len(open) != 0 {
+		t.Errorf("approving a design must not open a spec proposal: %+v", open)
 	}
 }
 
