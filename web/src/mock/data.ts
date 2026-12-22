@@ -808,7 +808,7 @@ export const messages: Message[] = [
   { id: 'cad-plan-ready', conversationId: 'group:cadora', author: 'bot:cad-plan', at: now, kind: 'result',
     taskId: 'T-60', phase: 'result', outcome: 'info', planVersion: 2, headline: '技术方案已完成，待确认', detail: cueClipsPlanSummary },
   { id: 'cad-mention-sample', conversationId: 'group:cadora', author: 'user', at: now + 1, kind: 'text',
-    to: 'cad-dev', intent: 'mention', text: '@折纸 Bot 批次筛选的空状态文案我稍后发你。' },
+    to: 'cad-dev', intent: 'mention', text: '批次筛选的空状态文案我稍后发你。' },
   { id: 'cad-mention-ack', conversationId: 'group:cadora', author: 'bot:cad-dev', at: now + 2, kind: 'text',
     to: 'user', ackOf: 'cad-mention-sample', ack: true, replyToMessageId: 'cad-mention-sample',
     text: '收到，我看到了 👀 我手上正在做 T-91048，这条不会打断它，也不会让我去改东西；要我调整的话，请到任务页点「插话」，或者跟 PM 说。' },
