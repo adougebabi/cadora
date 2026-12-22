@@ -76,6 +76,12 @@ export function TokenUsageCard({
     () => buildStepGeo(safePoints.map((p) => p.cached), maxVal),
     [safePoints, maxVal],
   )
+  const pointsKey = safePoints.map((p) => `${p.label}:${p.total}:${p.cached}:${p.runs}`).join('|')
+  const geoRef = useRef({ totalGeo, cachedGeo })
+  useEffect(() => {
+    geoRef.current = { totalGeo, cachedGeo }
+  }, [totalGeo, cachedGeo])
+  const hasDrawnRef = useRef(false)
 
   const svgRef = useRef<SVGSVGElement>(null)
   const tipRef = useRef<HTMLDivElement>(null)
@@ -89,12 +95,15 @@ export function TokenUsageCard({
 
   useEffect(() => {
     const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    const skipIntro = reduced || hasDrawnRef.current
+    hasDrawnRef.current = true
     const startTs = performance.now()
+    const initGeo = geoRef.current
     const s = {
-      edge: reduced ? CHART_W : 0,
+      edge: skipIntro ? CHART_W : 0,
       gx: 0,
-      gy: totalGeo.ys[0] ?? CHART_H - 4,
-      by: cachedGeo.ys[0] ?? CHART_H - 4,
+      gy: initGeo.totalGeo.ys[0] ?? CHART_H - 4,
+      by: initGeo.cachedGeo.ys[0] ?? CHART_H - 4,
       tx: 0,
       ty: 0,
       muted: 0,
@@ -103,9 +112,10 @@ export function TokenUsageCard({
     let rafId = 0
 
     const tick = (now: number) => {
+      const { totalGeo: curTotal, cachedGeo: curCached } = geoRef.current
       const elapsed = now - startTs
-      const drawE = reduced ? 1 : clamp((elapsed - 120) / 900, 0, 1)
-      const blueW = reduced ? 1 : clamp((elapsed - 520) / 480, 0, 1)
+      const drawE = skipIntro ? 1 : clamp((elapsed - 120) / 900, 0, 1)
+      const blueW = skipIntro ? 1 : clamp((elapsed - 520) / 480, 0, 1)
       const blueScaleY = blueW >= 1 ? 1 : 1 + 2.4 * (blueW - 1) ** 3 + 1.4 * (blueW - 1) ** 2
 
       cachedGroupRef.current?.setAttribute(
@@ -116,7 +126,7 @@ export function TokenUsageCard({
       const idx = scrubRef.current
       const scrubbing = idx !== null && drawE >= 1 && blueW >= 1
       const drawEase = drawE < 0.5 ? 4 * drawE ** 3 : 1 - (-2 * drawE + 2) ** 3 / 2
-      const targetEdge = drawE < 1 ? CHART_W * drawEase : scrubbing ? (idx + 1) * totalGeo.stepW : CHART_W
+      const targetEdge = drawE < 1 ? CHART_W * drawEase : scrubbing ? (idx + 1) * curTotal.stepW : CHART_W
 
       s.edge = drawE < 1 || reduced ? targetEdge : lerp(s.edge, targetEdge, 0.24)
       s.muted = reduced ? (scrubbing ? 1 : 0) : lerp(s.muted, scrubbing ? 1 : 0, 0.24)
@@ -127,9 +137,9 @@ export function TokenUsageCard({
       mutedGroupRef.current?.setAttribute('opacity', (s.muted * 0.28).toFixed(3))
 
       if (scrubbing && svgRef.current) {
-        const targetX = (idx + 0.5) * totalGeo.stepW
-        const targetGy = totalGeo.ys[idx] ?? CHART_H - 4
-        const targetBy = cachedGeo.ys[idx] ?? CHART_H - 4
+        const targetX = (idx + 0.5) * curTotal.stepW
+        const targetGy = curTotal.ys[idx] ?? CHART_H - 4
+        const targetBy = curCached.ys[idx] ?? CHART_H - 4
         s.gx = reduced ? targetX : lerp(s.gx, targetX, 0.32)
         s.gy = reduced ? targetGy : lerp(s.gy, targetGy, 0.32)
         s.by = reduced ? targetBy : lerp(s.by, targetBy, 0.32)
@@ -168,7 +178,7 @@ export function TokenUsageCard({
 
     rafId = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(rafId)
-  }, [cachedGeo, totalGeo])
+  }, [pointsKey])
 
   const scrubByClientX = (clientX: number) => {
     const rect = svgRef.current?.getBoundingClientRect()
