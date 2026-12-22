@@ -4,7 +4,7 @@
 //   node web/e2e/regression/t715-motion-overlay.mjs [base-url]
 // Screenshots of two moments per motion go to $CADORA_EVIDENCE_DIR (or the system temp dir), never into the repo.
 import assert from 'node:assert/strict'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium, expect } from '@playwright/test'
@@ -12,8 +12,12 @@ import { motionServer } from './motion-server.mjs'
 
 const server = await motionServer()
 const { base } = server
-const evidence = join(process.env.CADORA_EVIDENCE_DIR || tmpdir(), 't715-motion')
+// Evidence lands at the top of $CADORA_EVIDENCE_DIR so it ships with the task; names say device and moment.
+const evidence = process.env.CADORA_EVIDENCE_DIR || join(tmpdir(), 't715-motion')
 mkdirSync(evidence, { recursive: true })
+const videoTmp = mkdtempSync(join(tmpdir(), 't715-video-'))
+const device = width => (width >= 1024 ? 'pc' : 'mobile')
+const shotPath = (width, name) => join(evidence, `t715-${device(width)}-${name}.png`)
 const browser = await chromium.launch()
 
 // Every transition that starts on a motion element is logged with its token duration and the
@@ -57,12 +61,12 @@ const center = locator => locator.evaluate(el => {
 })
 
 // Pauses every running animation in the document halfway, screenshots, then lets them finish.
-async function midFrame(page, file) {
+async function midFrame(page, path) {
   await page.evaluate(() => document.getAnimations().forEach(a => {
     const total = a.effect?.getComputedTiming().endTime
     if (typeof total === 'number' && Number.isFinite(total)) { a.pause(); a.currentTime = total / 2 }
   }))
-  await page.screenshot({ path: join(evidence, file) })
+  await page.screenshot({ path })
   await page.evaluate(() => document.getAnimations().forEach(a => a.play()))
 }
 
@@ -71,7 +75,7 @@ async function checkAnchorPopup(page, trigger, popup, slot, label, width) {
   const anchor = await center(trigger)
   await trigger.click()
   await expect(popup).toBeVisible()
-  await midFrame(page, `${width}-${label}-enter-mid.png`)
+  await midFrame(page, shotPath(width, `${label}-1-entering`))
   await frame(page, { kind: 'anchor', slot, property: 'transform', closing: false })
   const opening = await findFrame(page, { kind: 'anchor', slot, property: 'transform', closing: false })
   assert.ok(opening.duration >= 200 && opening.duration <= 240, `${label} enter ${opening.duration}ms in 200-240`)
@@ -95,7 +99,7 @@ async function checkAnchorPopup(page, trigger, popup, slot, label, width) {
     const near = Math.min(Math.abs(box.y - anchor.y), Math.abs(box.y + box.height - anchor.y), Math.abs(box.x - anchor.x), Math.abs(box.x + box.width - anchor.x))
     assert.ok(near < page.viewportSize().height / 3, `${label} is placed next to its trigger, not centred`)
   }
-  await page.screenshot({ path: join(evidence, `${width}-${label}-open.png`) })
+  await page.screenshot({ path: shotPath(width, `${label}-2-open`) })
   await page.keyboard.press('Escape')
   await expect.poll(async () => (await findFrame(page, { kind: 'anchor', slot, property: 'opacity', closing: true }))?.duration,
     { message: `${label} exit duration` }).toBe(150)
@@ -107,7 +111,7 @@ try {
     const desktop = width >= 1024
     const context = await browser.newContext({
       viewport: { width, height: 850 }, hasTouch: !desktop, serviceWorkers: 'block',
-      recordVideo: { dir: evidence, size: { width, height: 850 } },
+      recordVideo: { dir: videoTmp, size: { width, height: 850 } },
     })
     const page = await context.newPage()
     await recordTransitions(page)
@@ -126,7 +130,7 @@ try {
     await create.click()
     const form = page.locator('[data-slot="dialog-content"], [data-slot="sheet-content"]')
     await expect(form).toBeVisible()
-    await midFrame(page, `${width}-form-enter-mid.png`)
+    await midFrame(page, shotPath(width, `form-1-entering`))
     const kind = desktop ? 'dialog' : 'sheet'
     await frame(page, { kind, property: 'transform', closing: false })
     const opening = await findFrame(page, { kind, property: 'transform', closing: false })
@@ -136,7 +140,7 @@ try {
     const toTrigger = { x: from.x - width / 2, y: from.y - 425 }
     assert.ok(opening.x * toTrigger.x + opening.y * toTrigger.y > 0, `${kind} starts offset toward its trigger`)
     await expect(form).toHaveCSS('opacity', '1')
-    await page.screenshot({ path: join(evidence, `${width}-form-open.png`) })
+    await page.screenshot({ path: shotPath(width, `form-2-open`) })
 
     // C2 · disabled controls do not shrink.
     const submit = form.locator('button[type=submit]')
@@ -174,9 +178,10 @@ try {
     await chip.hover()
     await page.mouse.down()
     await expect.poll(() => scale(chip)).toBe(0.97)
-    await page.screenshot({ path: join(evidence, `${width}-press-down.png`) })
+    await page.screenshot({ path: shotPath(width, `press-1-down`) })
     await page.mouse.up()
     await expect.poll(() => scale(chip)).toBe(1)
+    await page.screenshot({ path: shotPath(width, `press-2-released`) })
     await chip.focus()
     await page.keyboard.down('Space')
     assert.equal(await scale(chip), 1, 'keyboard press keeps scale 1')
@@ -195,14 +200,14 @@ try {
     await target.click()
     await frame(page, { kind: 'tab', property: 'translate' })
     assert.ok((await findFrame(page, { kind: 'tab', property: 'translate' })).duration >= 200)
-    await midFrame(page, `${width}-tab-mid.png`)
+    await midFrame(page, shotPath(width, `tab-1-sliding`))
     const midX = await indicator.evaluate(el => {
       const [a] = el.getAnimations(); a.pause(); a.currentTime = a.effect.getComputedTiming().endTime / 2
       const x = el.getBoundingClientRect().x; a.play(); return x
     })
     assert.ok(midX > Math.min(startX, endX) + 1 && midX < Math.max(startX, endX) - 1, `indicator mid ${midX} between ${startX} and ${endX}`)
     await expect.poll(() => indicator.evaluate(el => Math.round(el.getBoundingClientRect().x))).toBe(Math.round(endX))
-    await page.screenshot({ path: join(evidence, `${width}-tab-end.png`) })
+    await page.screenshot({ path: shotPath(width, `tab-2-settled`) })
 
     // C4 · folds animate their height (150ms close, 220ms open) and show the full content once open.
     await page.goto(base)
@@ -234,11 +239,41 @@ try {
     assert.ok(Math.abs(await gapClosed()) <= 1, 'closed fold adds no gap')
     const cardClosed = await batch.evaluate(el => el.closest('[data-pattern-card]').getBoundingClientRect().height)
     await batch.click()
-    await midFrame(page, `${width}-fold-mid.png`)
+    await midFrame(page, shotPath(width, `fold-1-growing`))
     await expect.poll(() => panel.evaluate(el => el.clientHeight === el.firstElementChild.scrollHeight && el.clientHeight > 0)).toBe(true)
     await expect(panel.getByRole('button').first()).toBeVisible()
     assert.ok(await batch.evaluate(el => el.closest('[data-pattern-card]').getBoundingClientRect().height) > cardClosed)
-    await page.screenshot({ path: join(evidence, `${width}-fold-open.png`) })
+    await page.screenshot({ path: shotPath(width, `fold-2-open`) })
+
+    // C6 · slowed replay for the recording: every animation runs at 1/10 speed so each motion is
+    // visible frame by frame in the video; timings were already asserted above at normal speed.
+    const cdp = await context.newCDPSession(page)
+    await cdp.send('Animation.enable')
+    await cdp.send('Animation.setPlaybackRate', { playbackRate: 0.1 })
+    await page.goto(`${base}/#/p/mist-tide/group?tab=board`)
+    await page.locator('main header').getByRole('button', { name: '更多', exact: true }).click()
+    await page.waitForTimeout(2600)
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(1800)
+    await page.getByRole('button', { name: '新建任务', exact: true }).click()
+    await page.waitForTimeout(2600)
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(1800)
+    await page.goto(`${base}/#/settings`)
+    await page.getByRole('tab', { name: '引擎', exact: true }).click()
+    await page.waitForTimeout(2600)
+    await page.goto(base)
+    await toggle.click()
+    await page.waitForTimeout(1800)
+    await toggle.click()
+    await page.waitForTimeout(2600)
+    await page.goto(`${base}/#/inbox`)
+    await chip.hover()
+    await page.mouse.down()
+    await page.waitForTimeout(1200)
+    await page.mouse.up()
+    await page.waitForTimeout(1200)
+    await cdp.send('Animation.setPlaybackRate', { playbackRate: 1 })
 
     // C5 · reduced motion: no movement, no scale, content visible at once.
     await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -271,11 +306,14 @@ try {
     assert.ok(await fold.evaluate(el => el.clientHeight === el.firstElementChild.scrollHeight && el.clientHeight > 0))
     assert.equal(await fold.evaluate(el => el.getAnimations().length), 0)
 
+    const video = page.video()
     await context.close()
+    await video.saveAs(join(evidence, `t715-${device(width)}-recording.webm`))
     console.log(`ok t715-motion-overlay ${width}`)
   }
   console.log(`ok t715-motion-overlay (evidence: ${evidence})`)
 } finally {
   await browser.close()
   await server.close()
+  rmSync(videoTmp, { recursive: true, force: true })
 }
