@@ -1,3 +1,4 @@
+import { staggerItem } from '@/lib/motion'
 import { createPortal } from 'react-dom'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate, useSearch } from '@tanstack/react-router'
@@ -168,8 +169,8 @@ export default function KnowledgePanel({ pid, toolbar, scrollInMain }: {
         ) : filter === 'pending' ? (
           filteredPending.length > 0 ? (
             <div className="grid gap-3 @xl:grid-cols-2 @4xl:grid-cols-3">
-              {filteredPending.map(p => (
-                <div key={p.id} className="flex min-w-0">
+              {filteredPending.map((p, index) => (
+                <div key={p.id} {...staggerItem(index)} className="flex min-w-0">
                   <ProposalCard p={p} onOpen={() => openItem(p.id)} />
                 </div>
               ))}
@@ -191,8 +192,8 @@ export default function KnowledgePanel({ pid, toolbar, scrollInMain }: {
             ))}
             {filteredDocs.length > 0 ? (
               <div className="grid gap-3 @xl:grid-cols-2 @4xl:grid-cols-3">
-                {filteredDocs.map(d => (
-                  <div key={d.id} className="flex min-w-0">
+                {filteredDocs.map((d, index) => (
+                  <div key={d.id} {...staggerItem(index)} className="flex min-w-0">
                     <KnowledgeCard
                       badge={<RuleType doc={d} />}
                       path={shortPath(d.path)}

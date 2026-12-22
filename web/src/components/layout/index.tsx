@@ -288,7 +288,7 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
             <h2>项目与智能体</h2>
             <Action variant="ghost" iconOnly aria-label="新建项目" nativeButton={false} render={<Link to="/projects/new" />}><Plus /></Action>
           </div>}
-          {conversations.isPending && (compact ? <Skeleton className="mx-auto size-8" /> : <ListSkeleton rows={4} />)}
+          {conversations.isPending && (compact ? <Skeleton className="mx-auto w-(--ui-space-16)" /> : <ListSkeleton rows={4} />)}
           {coldError && (compact
             ? <Action variant="ghost" iconOnly aria-label="重新加载项目" busy={conversations.isFetching} onClick={() => conversations.refetch()}><RotateCw /></Action>
             : <p className="px-2 py-4 text-[13px] text-muted-foreground">{t('state.sidebarUnavailable')}</p>)}

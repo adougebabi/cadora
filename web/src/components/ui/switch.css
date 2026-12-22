@@ -4,7 +4,6 @@
     --track-h: 26px;
     --pad: 3px;
     --knob: 20px;
-    --stretch: 6px;
     position: relative;
     display: inline-flex;
     flex-shrink: 0;
@@ -18,7 +17,7 @@
     outline: none;
     touch-action: pan-y;
     user-select: none;
-    transition: background-color 200ms ease, border-color 200ms ease;
+    transition: background-color var(--ui-motion-press) var(--ui-motion-standard), border-color var(--ui-motion-press) var(--ui-motion-standard);
   }
 
   [data-slot="switch"].stretch-switch[data-size="sm"] {
@@ -26,7 +25,6 @@
     --track-h: 22px;
     --pad: 3px;
     --knob: 16px;
-    --stretch: 5px;
   }
 
   [data-slot="switch"].stretch-switch::after {
@@ -61,14 +59,7 @@
     box-shadow: 0 1px 3px color-mix(in oklch, var(--ui-scrim) 18%, transparent), 0 1px 1px color-mix(in oklch, var(--ui-scrim) 10%, transparent);
     pointer-events: none;
     transform: translate3d(0, 0, 0);
-    transition:
-      transform 240ms cubic-bezier(0.34, 1.45, 0.64, 1),
-      inline-size 160ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  /* Unchecked + pressed: left edge stays pinned, stretches right */
-  [data-slot="switch"].stretch-switch[data-pressed="true"]:not([data-checked]) [data-slot="switch-thumb"] {
-    inline-size: calc(var(--knob) + var(--stretch));
+    transition: transform var(--ui-motion-press) var(--ui-motion-standard);
   }
 
   /* Checked: slide to right edge */
@@ -76,17 +67,10 @@
     transform: translate3d(calc(var(--track-w) - var(--knob) - var(--pad) * 2), 0, 0);
   }
 
-  /* Checked + pressed: right edge stays pinned, stretches left */
-  [data-slot="switch"].stretch-switch[data-checked][data-pressed="true"] [data-slot="switch-thumb"] {
-    inline-size: calc(var(--knob) + var(--stretch));
-    transform: translate3d(calc(var(--track-w) - var(--knob) - var(--pad) * 2 - var(--stretch)), 0, 0);
-  }
-
   @media (prefers-reduced-motion: reduce) {
     [data-slot="switch"].stretch-switch,
     [data-slot="switch"].stretch-switch [data-slot="switch-thumb"] {
-      transition-duration: 1ms;
-      transition-timing-function: linear;
+      transition: none;
     }
   }
 }

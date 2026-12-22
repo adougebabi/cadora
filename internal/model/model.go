@@ -627,6 +627,14 @@ type InboxTask struct {
 	Title     string `json:"title"`
 }
 
+// InboxSource is the chat message that raised an inbox item: 查看详情 opens that conversation and
+// scrolls to that message. Kind is "proposal" (an investigation's suggestion) or "plan" (a PM draft).
+type InboxSource struct {
+	Kind           string `json:"kind"`
+	ConversationID string `json:"conversationId"`
+	MessageID      string `json:"messageId"`
+}
+
 type InboxItem struct {
 	Waiting bool `json:"waiting,omitempty"`
 	// Read: the person marked it read in the inbox (「全部标为已读」); it still waits on them.
@@ -634,6 +642,8 @@ type InboxItem struct {
 	AffectedTasks []InboxTask  `json:"affectedTasks,omitempty"`
 	QuotaTarget   *QuotaTarget `json:"quotaTarget,omitempty"`
 	DecisionKind  string       `json:"decisionKind,omitempty"`
+	// Source (suggestions and plans): the message the item was raised from.
+	Source *InboxSource `json:"source,omitempty"`
 	// AutoAt (decisions): when the recommended option is taken if he has not answered; 0 when it waits.
 	AutoAt      int64    `json:"autoAt,omitempty"`
 	ID          string   `json:"id"`

@@ -1,3 +1,4 @@
+import { presenceMotion, triggerDirection } from '@/lib/motion'
 import * as React from "react"
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog"
 import { cn } from "cn"
@@ -5,8 +6,26 @@ import { cn } from "cn"
 import { Button } from "@/components/ui/button"
 import { XIcon } from "lucide-react"
 
-function Dialog({ ...props }: DialogPrimitive.Root.Props) {
-  return <DialogPrimitive.Root data-slot="dialog" {...props} />
+const MotionAnchor = React.createContext<React.CSSProperties | undefined>(undefined)
+
+function Dialog({ onOpenChange, ...props }: DialogPrimitive.Root.Props) {
+  const [direction, setDirection] = React.useState(() =>
+    props.open && typeof document !== 'undefined'
+      ? triggerDirection(document.activeElement?.closest('button, a[href], [role="button"]') ?? undefined)
+      : undefined,
+  )
+  return (
+    <MotionAnchor.Provider value={direction}>
+      <DialogPrimitive.Root data-slot="dialog" {...props} onOpenChange={(open, details) => {
+        onOpenChange?.(open, details)
+        if (open && !details.isCanceled) setDirection(triggerDirection(details.trigger))
+      }} />
+    </MotionAnchor.Provider>
+  )
+}
+
+export function useOverlayTriggerMotion() {
+  return React.useContext(MotionAnchor)
 }
 
 function DialogTrigger({ ...props }: DialogPrimitive.Trigger.Props) {
@@ -28,8 +47,9 @@ function DialogOverlay({
   return (
     <DialogPrimitive.Backdrop
       data-slot="dialog-overlay"
+      {...presenceMotion("fade")}
       className={cn(
-        "fixed inset-0 isolate z-50 bg-(--ui-scrim)/10 duration-100 supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
+        "fixed inset-0 isolate z-50 bg-(--ui-scrim)/10 supports-backdrop-filter:backdrop-blur-xs",
         className
       )}
       {...props}
@@ -41,17 +61,21 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  style,
   ...props
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean
 }) {
+  const direction = useOverlayTriggerMotion()
   return (
     <DialogPortal>
       <DialogOverlay />
       <DialogPrimitive.Popup
         data-slot="dialog-content"
+        {...presenceMotion("dialog")}
+        style={typeof style === "function" ? state => ({ ...direction, ...style(state) }) : { ...direction, ...style }}
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground shadow-lg ring-1 ring-foreground/10 outline-none sm:max-w-sm dark:shadow-[inset_0_1px_0_rgb(255_255_255/0.07)] data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-open:duration-200 data-open:ease-[cubic-bezier(0.22,1,0.36,1)] data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 data-closed:duration-150 data-closed:ease-[cubic-bezier(0.4,0,1,1)]",
+          "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground shadow-lg ring-1 ring-foreground/10 outline-none sm:max-w-sm dark:shadow-[inset_0_1px_0_rgb(255_255_255/0.07)]",
           className
         )}
         {...props}

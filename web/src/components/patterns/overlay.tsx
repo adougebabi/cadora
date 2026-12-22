@@ -164,6 +164,7 @@ export function ConfirmDialog({
 export function FormOverlay({
   open,
   onOpenChange,
+  onOpenChangeComplete,
   trigger,
   title,
   description,
@@ -175,6 +176,7 @@ export function FormOverlay({
 }: {
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  onOpenChangeComplete?: (open: boolean) => void
   trigger?: ReactElement
   title: ReactNode
   description?: ReactNode
@@ -189,7 +191,7 @@ export function FormOverlay({
 
   if (useDialog) {
     return (
-      <Dialog open={open} onOpenChange={onOpenChange}>
+      <Dialog open={open} onOpenChange={onOpenChange} onOpenChangeComplete={onOpenChangeComplete}>
         {trigger && <DialogTrigger render={trigger} />}
         <DialogContent
           ref={fitFormPopup}
@@ -217,7 +219,7 @@ export function FormOverlay({
   }
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <Sheet open={open} onOpenChange={onOpenChange} onOpenChangeComplete={onOpenChangeComplete}>
       {trigger && <SheetTrigger render={trigger} />}
       <SheetContent
         ref={fitFormPopup}

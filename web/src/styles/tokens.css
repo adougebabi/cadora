@@ -3,6 +3,23 @@
 }
 
 :root {
+  /* Motion: the only source of durations/easings (rule C1); read in JS via web/src/lib/motion.ts.
+     Duration tiers: enter = expand/appear (200–240ms), exit = leave/collapse, press = press/micro feedback,
+     stagger = list step, sweep/spin = loading loops, instant = reduced motion / swipe tracking.
+     Easing tiers: standard = ordinary transitions, emphasis = overlays expanding, ease-out = leaving. */
+  --ui-motion-enter: 220ms;
+  --ui-motion-exit: 150ms;
+  --ui-motion-press: 100ms;
+  --ui-motion-stagger: 34ms;
+  --ui-motion-sweep: 1800ms;
+  --ui-motion-spin: 700ms;
+  --ui-motion-standard: cubic-bezier(0.2, 0, 0.2, 1);
+  --ui-motion-emphasis: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-motion-ease-out: cubic-bezier(0.4, 0, 1, 1);
+  --ui-motion-sweep-easing: linear;
+  --ui-motion-press-scale: 0.97;
+  --ui-motion-instant: 0ms;
+
   --ui-radius-card: 18px;
   --ui-radius-control: 8px;
   --ui-radius-pill: 999px;
@@ -214,11 +231,14 @@
   details::details-content {
     block-size: 0;
     overflow: clip;
-    transition: block-size 280ms cubic-bezier(0.32, 0.72, 0, 1), content-visibility 280ms allow-discrete;
+    transition: block-size var(--ui-motion-exit) var(--ui-motion-ease-out),
+      content-visibility var(--ui-motion-exit) allow-discrete;
   }
 
   details[open]::details-content {
     block-size: auto;
+    transition-duration: var(--ui-motion-enter);
+    transition-timing-function: var(--ui-motion-standard);
   }
 
   @media (prefers-reduced-motion: reduce) {

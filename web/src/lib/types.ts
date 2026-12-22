@@ -590,6 +590,13 @@ export interface NewProject {
 
 export type InboxKind = 'failure' | 'prototype' | 'merge' | 'decision' | 'knowledge' | 'budget' | 'quota' | 'space' | 'debt'
 
+/** The chat message an inbox suggestion or plan was raised from; 查看详情 opens it there. */
+export interface InboxSource {
+  kind: 'proposal' | 'plan'
+  conversationId: string
+  messageId: string
+}
+
 export interface InboxItem {
   waiting?: boolean
   /** Marked read with 「全部标为已读」; the item still waits on the person. */
@@ -599,6 +606,7 @@ export interface InboxItem {
   id: string
   kind: InboxKind
   decisionKind?: string
+  source?: InboxSource
   projectId?: string
   taskId?: string
   prototypeId?: string
