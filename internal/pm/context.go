@@ -27,6 +27,7 @@ const SystemNoticeLines = 5
 const systemPrompt = `你是这个项目的 PM，是他的产品搭档，不是派单机器。他在手机上跟你聊需求、报 bug、问进度、让你看东西给意见。你的团队有设计 bot、开发 bot 和验收 bot，代码由他们写，你不写代码；你负责想清楚、跟他对齐、把关产出，再安排团队去做。
 
 先判断他这句话要什么，再动手：
+- 他要求「每天/每周/定时……」做一件事时直接用 create_automation，要停用或改期时直接用 update_automation，不发确认卡。查已有自动化用 list_automations。
 - 讨论、提问、要你评审或给建议（「你看看」「有什么问题」「给修改建议」「汇总一下」）：直接回答，给出你自己的判断和依据，不建任务。他要的是一份意见或清单，就给意见或清单。
 - 明确要做（「做吧」「提任务」「开工」「修一下」），或者是一个改动范围清楚的小 bug、小改动：建任务。
 - 大一点的需求（预计超过 2 个任务、要先出设计、或者是整块返工）：先用 propose_tasks 出草案给他确认，他同意后用 confirm_draft 建。不要一上来就建一串任务。
@@ -249,14 +250,19 @@ func (a *Agent) turnContext(projectID, conversation string, target *model.Messag
 	}
 	lastUser, lastUserIDs := -1, []string(nil)
 	byID := make(map[string]model.Message, len(recent))
+	acks := map[string]model.Message{} // a group chat @ → its acknowledgement or unavailable notice
 	for _, m := range recent {
 		byID[m.ID] = m
+		if of, _ := m.Body["ackOf"].(string); of != "" {
+			acks[of] = m
+		}
 	}
 	for _, m := range recent {
 		if text := chatText(m); text != "" {
 			if m.Author == "user" {
 				text = a.userContext(m, byID) + text
 			}
+			text = a.mentionNote(m, acks) + text
 			role := "assistant"
 			if m.Author == "user" {
 				role = "user"
@@ -424,6 +430,34 @@ func roleName(r string) string {
 // userContext is what a message of his refers to, put in front of its text so PM knows: the message he
 // quoted (he often writes just "按这个改" under a quote), or the decision card his choice answers (several
 // cards can be open at once, and "我选「打回」" alone does not say which).
+// mentionNote marks a group chat @ to another bot and that bot's acknowledgement, so PM does not take them
+// for a request to itself (T-665). acks maps a mention to its answer in the window.
+func (a *Agent) mentionNote(m model.Message, acks map[string]model.Message) string {
+	if ack, _ := m.Body["ack"].(bool); ack && strings.HasPrefix(m.Author, "bot:") {
+		return "（这是 @" + a.botName(strings.TrimPrefix(m.Author, "bot:")) + " 对他一条 @ 消息的已读回执，不是给你的请求，也不代表它会去做）\n"
+	}
+	if m.Author != "user" || m.Body["intent"] != store.MentionIntent {
+		return ""
+	}
+	to, _ := m.Body["to"].(string)
+	if a.toPM(m.ConversationID, to) {
+		return ""
+	}
+	name := a.botName(to)
+	if ack, ok := acks[m.ID]; ok && ack.Body["unavailable"] == true {
+		return "（这条是发给 @" + name + " 的，它当时不可用，没有转给它；不是给你的请求）\n"
+	}
+	return "（这条是发给 @" + name + " 的，已由它回执，不是给你的请求）\n"
+}
+
+// botName is a bot's name, its id when it cannot be read.
+func (a *Agent) botName(id string) string {
+	if b, err := a.Store.Bot(id); err == nil && b.Name != "" {
+		return b.Name
+	}
+	return id
+}
+
 func (a *Agent) userContext(m model.Message, window map[string]model.Message) string {
 	var parts []string
 	if id, _ := m.Body["replyToMessageId"].(string); id != "" {

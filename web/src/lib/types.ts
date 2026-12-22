@@ -112,6 +112,18 @@ export interface Bot {
   tiers?: Partial<Record<TaskSize, ModelTier>>
 }
 
+/** An on-duty bot that can be @mentioned in a project's group chat. */
+export interface MentionCandidate {
+  botId: string
+  name: string
+  role: Role
+  isPM: boolean
+  avatar: Bot['avatar']
+  busy: boolean
+  taskId?: string
+  activity?: string
+}
+
 export interface Criterion {
   id: string
   text: string
@@ -691,6 +703,13 @@ export interface TextMessage extends MessageBase, PMChoice, ReplyStatus, StatusU
   streaming?: boolean
   /** Who the message is addressed to: a bot id or 'pm'. Rendered as an @mention. */
   to?: string
+  /** Set to 'mention' for group-chat @mentions (distinguished from task steer). */
+  intent?: 'mention'
+  /** Original user message id this read receipt or unavailability notice acknowledges. */
+  ackOf?: string
+  ack?: boolean
+  unavailable?: boolean
+  planVersion?: number
   taskId?: string
   retry?: { attempt: number; total: number; output: string; failure: string }
   /** Client-only optimistic delivery state for user messages; absent once confirmed by the server. */
@@ -738,6 +757,9 @@ export interface ProgressMessage extends MessageBase, ReplyStatus {
 export interface EventMessage extends MessageBase, StatusUpdateFields {
   quota?: TextMessage['quota']
   kind: 'event'
+  to?: string
+  ackOf?: string
+  unavailable?: boolean
   detail?: string
   handoff?: string
   taskId?: string

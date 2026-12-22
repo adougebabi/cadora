@@ -86,6 +86,11 @@ func Demo(s *store.Store, dataDir string) error {
 	if err := s.Import(in); err != nil {
 		return err
 	}
+	for _, project := range d.Projects {
+		if err := s.EnsureBuiltinAutomations(project.ID); err != nil {
+			return err
+		}
+	}
 	dir := filepath.Join(dataDir, "prototypes", "P-9")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err

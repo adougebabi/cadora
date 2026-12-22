@@ -111,6 +111,7 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 	})
 	s.providerRoutes(a)
 	s.modelTierRoutes(a)
+	s.automationRoutes(a)
 	a("GET /api/v1/projects", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) { return s.Store.Projects() })
 	a("GET /api/v1/projects/{p}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return s.Store.Project(r.PathValue("p"))
@@ -217,6 +218,10 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 			// Deleted bots too (marked deleted): past tasks and messages still show them. The team list filters them.
 			return s.Store.BotsOnRecord(p)
 		})
+	})
+	// Bots the group chat can @ now. Not cached: availability follows space heartbeats.
+	a("GET /api/v1/projects/{p}/mention-candidates", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return s.Store.MentionCandidates(r.PathValue("p"))
 	})
 	a("GET /api/v1/projects/{p}/tasks", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		if _, err := s.Store.Project(r.PathValue("p")); err != nil {
@@ -480,6 +485,9 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 			Images []string `json:"images"`
 			// ReplyTo is the id of the message this one quotes (T-444).
 			ReplyTo string `json:"replyToMessageId"`
+			// Intent "mention" is a group chat @: the bot only acknowledges it (T-665); without it a note
+			// to a bot reaches its task (the task page's 插话).
+			Intent string `json:"intent"`
 		}
 		if err := decode(r, &in, 64<<10); err != nil {
 			return nil, err
@@ -488,7 +496,7 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 			// Refused before anything is stored: the app keeps the text and the images and offers to send the text alone.
 			return nil, &store.Error{Status: 422, Code: "IMAGES_UNSUPPORTED", Message: fmt.Sprintf("PM 当前用的模型 %s 不支持图片（或还没开启看图片），消息没有发出，文字已保留。模型支持图片的话，到「设置 → 引擎」给这个 API 引擎打开「能看图片」", s.pmModel(r.PathValue("id")).Name())}
 		}
-		m, err := s.Store.PostUserReply(r.PathValue("id"), in.Text, in.To, in.Images, strings.TrimSpace(in.ReplyTo))
+		m, err := s.Store.PostUserIntent(r.PathValue("id"), in.Text, in.To, in.Images, strings.TrimSpace(in.ReplyTo), strings.TrimSpace(in.Intent))
 		if err == nil && s.OnUserMessage != nil {
 			s.OnUserMessage(m)
 		}

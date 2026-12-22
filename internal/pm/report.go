@@ -52,6 +52,7 @@ func (a *Agent) Watch(ctx context.Context, every time.Duration) {
 				a.retroChecked = time.Now()
 				a.RetroPending()
 			}
+			a.AutomationsDue()
 		}
 	}
 }
@@ -149,7 +150,7 @@ func (a *Agent) reportTurn(ctx context.Context, projectID string, reps ...*store
 			}
 		}()
 	}
-	reply, reasoning, err := a.lookTurn(ctx, projectID, r.Conversation, note+"\n\n"+extra, allowed)
+	reply, reasoning, err := a.lookTurn(ctx, projectID, r.Conversation, note+"\n\n"+extra, allowed, false)
 	if err != nil {
 		return fmt.Errorf("report %s: %w", r.TaskID, err)
 	}
@@ -169,18 +170,29 @@ func (a *Agent) reportTurn(ctx context.Context, projectID string, reps ...*store
 	return err
 }
 
-// lookTurn is a PM turn on a system note in which only the allowed tools run (all of PM's tools go in the
-// request, as in a normal turn, so the prompt prefix stays the same and the provider's cache applies).
-func (a *Agent) lookTurn(ctx context.Context, projectID, conv, note string, allowed []string) (string, *string, error) {
+// lookTurn runs only allowed tools. Report and retro requests keep the full tool catalog for prompt caching.
+func (a *Agent) lookTurn(ctx context.Context, projectID, conv, note string, allowed []string, automation bool) (string, *string, error) {
+	resolve := a.model
+	if automation && a.AutomationModel != nil {
+		resolve = a.AutomationModel
+	}
+	llm := resolve(projectID)
+	if llm == nil {
+		return "", nil, &provider.SetupError{Message: "PM 还没选模型。到 PM 的 bot 卡片里选一个 API 引擎实例。"}
+	}
 	msgs, err := a.context(projectID, conv)
 	if err != nil {
 		return "", nil, err
 	}
 	msgs = append(msgs, provider.Message{Role: "user", Content: note})
-	llm := a.model(projectID)
 	tools := toolset(a.Store, projectID, "")
 	tools.vision = provider.AcceptsImages(llm)
 	defs := tools.defs()
+	if automation {
+		defs = slices.DeleteFunc(defs, func(tool provider.Tool) bool {
+			return !slices.Contains(allowed, tool.Function.Name)
+		})
+	}
 	for i := 0; i < ReportSteps; i++ {
 		req := provider.Request{Messages: msgs, Tools: defs, MaxTokens: pmMaxOutputTokens, DisableThinking: true}
 		if i == ReportSteps-1 {
