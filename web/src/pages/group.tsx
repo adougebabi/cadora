@@ -45,6 +45,8 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
   const knowledge = useKnowledge(pid)
   const bots = useTeam(pid)
   const desktop = useIsDesktop('(min-width: 769px)')
+  const wide = useIsDesktop()
+  const scrollInMain = desktop && !wide && tab !== 'chat'
   // useBots shares the team cache and polls only while live updates are disconnected.
   const onRecord = useBots(pid, desktop ? 30_000 : undefined)
   const tasks = useTasks(pid)
@@ -151,11 +153,11 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
     : tab === 'chat' && onlineNames ? `${onlineLabel} · ${onlineNames}` : onlineLabel
   const hasPendingKnowledge = knowledge.data?.proposals.some(proposal => proposal.state === 'open')
   return (
-    <div className="flex h-full min-w-0 flex-col bg-sidebar lg:bg-background">
-      <section className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+    <div className={cn('flex min-w-0 flex-col bg-sidebar lg:bg-background', scrollInMain ? 'min-h-full' : 'h-full')}>
+      <section className={cn('relative flex min-h-0 flex-1 flex-col bg-background', !scrollInMain && 'overflow-hidden')}>
         <TabsRoot key={pid} value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
           {desktop ? (
-            <DesktopProjectBar online={onlineCount} name={name} view={tab} onChange={setTab} boardCount={boardTotal} knowledgeCount={knowledge.data?.docs.length}
+            <DesktopProjectBar online={onlineCount} name={name} view={tab} boardCount={boardTotal} knowledgeCount={knowledge.data?.docs.length}
               actions={<>
                 <Action variant="ghost" iconOnly aria-label="搜索" onClick={async () => {
                   if (tab === 'chat') toggleFilter(true)
@@ -286,7 +288,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
               </QueryView>
             </ChatPane>
           </TabsContent>}
-          {tab === 'board' && <TabsContent value="board" className="min-h-0 overflow-y-auto">
+          {tab === 'board' && <TabsContent value="board" className={cn('min-h-0', !scrollInMain && 'overflow-y-auto')}>
             <div className="min-w-0 lg:px-6">
               {tasks.data && <ButtonPreview className="px-3 lg:px-0" variants={['primary']} />}
               <QueryView
@@ -300,7 +302,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
             </div>
           </TabsContent>}
           <TabsContent value="knowledge" className="min-h-0">
-            {tab === 'knowledge' && <KnowledgePanel pid={pid} toolbar={knowledgeBar} />}
+            {tab === 'knowledge' && <KnowledgePanel pid={pid} toolbar={knowledgeBar} scrollInMain={scrollInMain} />}
           </TabsContent>
         </TabsRoot>
       </section>

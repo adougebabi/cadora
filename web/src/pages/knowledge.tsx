@@ -26,7 +26,7 @@ const tabs = [['overview','待审提案',Download],['library','生效知识库',
 type Tab = typeof tabs[number][0]
 const sourceName = { pm: 'PM', design: '设计 bot', person: '你' }
 
-export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar: HTMLElement | null }) {
+export default function KnowledgePanel({ pid, toolbar, scrollInMain }: { pid: string; toolbar: HTMLElement | null; scrollInMain: boolean }) {
   const panel = useRef<HTMLDivElement>(null)
   const [wide, setWide] = useState(false)
   // PC shows the section switch as capsule chips, the same control as the board and group chat second rows.
@@ -94,7 +94,8 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
     </> : '仓库尚未同步'}
     {refresh}
   </div>
-  return <TabsRoot ref={panel} value={tab} onValueChange={next => change(next)} className="@container h-full gap-0 [overflow-wrap:anywhere]">
+  return <TabsRoot ref={panel} value={tab} onValueChange={next => change(next)}
+    className={cn('@container gap-0 [overflow-wrap:anywhere]', scrollInMain ? '[&_.overflow-y-auto]:overflow-y-visible' : 'h-full')}>
     {toolbar && createPortal(<>
       {refresh}
       <Action variant="ghost" iconOnly aria-label="新增规则" onClick={() => setWriting('new')}><Plus/></Action>
