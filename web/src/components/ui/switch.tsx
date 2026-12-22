@@ -72,7 +72,6 @@ function Switch({
     <SwitchPrimitive.Root
       data-slot="switch"
       data-size={size}
-      data-pressed={pressed ? "true" : undefined}
       disabled={disabled}
       checked={checked}
       onCheckedChange={onCheckedChange}

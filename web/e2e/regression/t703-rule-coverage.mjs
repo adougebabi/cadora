@@ -37,6 +37,10 @@ async function checkActionPriority(group) {
 }
 
 async function checkContrast(text) {
+  // Measure the settled surface: wait for finite entry animations (list fade-in) before sampling.
+  await text.evaluateAll(() => Promise.all(document.getAnimations()
+    .filter(animation => Number.isFinite(animation.effect?.getComputedTiming().endTime))
+    .map(animation => animation.finished.catch(() => undefined))))
   const samples = await text.evaluateAll(elements => {
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = 1

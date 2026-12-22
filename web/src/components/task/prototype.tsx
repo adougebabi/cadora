@@ -33,7 +33,7 @@ async function earlierVersions(task: Task, latest: number, signal: AbortSignal) 
 }
 
 const previewWidths = ['375', '768', '1280'].map(value => ({ value, label: value }))
-const loading = <Skeleton className="h-[50svh] w-full rounded-lg" />
+const loading = <Skeleton className="w-full rounded-lg" />
 
 export function TaskPrototype({ task, currentId }: { task: Task; currentId: string }) {
   const { t } = useTranslation()

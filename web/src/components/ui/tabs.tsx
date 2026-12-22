@@ -68,7 +68,7 @@ export function TabsList<T extends string>({
           </TabsPrimitive.Tab>
         ))}
         <TabsPrimitive.Indicator data-ui-tab-indicator
-          className="pointer-events-none absolute bottom-0 left-0 h-0.5 w-(--active-tab-width) translate-x-(--active-tab-left) bg-(--ui-border-primary) motion-safe:transition-[translate,width] motion-safe:duration-200" />
+          className="pointer-events-none absolute bottom-0 left-0 h-0.5 w-(--active-tab-width) translate-x-(--active-tab-left) bg-(--ui-border-primary)" />
       </TabsPrimitive.List>
     </div>
   )
