@@ -7,7 +7,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioG
 import { Popover, PopoverContent } from '@/components/ui/popover'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
+import { Link, useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { SlidersHorizontal, Ellipsis, Moon, Search, Settings, Sun, UsersRound } from 'lucide-react'
 import { Action, Control, EmptyState } from '@/components/patterns'
 import { ListSkeleton, QueryView } from '@/components/common'
@@ -21,7 +21,9 @@ import { ButtonPreview } from '@/components/patterns/button-preview'
 import { NewTaskButton } from '@/components/task/new-task'
 import { MessageList } from '@/components/chat'
 import { ChatPane } from '@/components/chat/pane'
-import { useBots, useTeam, useKnowledge, useMarkRead, useMessages, useProject, useTasks } from '@/lib/queries'
+import { useBots, useTeam, useKnowledge, useLoadMessage, useMarkRead, useMessages, useProject, useTasks } from '@/lib/queries'
+import { focusedMessageId } from '@/lib/message-focus'
+import { toast } from 'sonner'
 import { groupDispatches, messageTasks } from '@/components/chat/group-message'
 import KnowledgePanel from './knowledge'
 import { applyTheme, rememberGroupView, useUi, type GroupView } from '@/store/ui'
@@ -79,6 +81,22 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
   const [filtering, setFiltering] = useState(false)
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false)
   const [query, setQuery] = useState('')
+  // 查看详情 from the inbox opens #message-<id>: show the whole timeline so a filter cannot hide it.
+  const hash = useLocation({ select: location => location.hash })
+  const focusMessageId = tab === 'chat' ? focusedMessageId(hash) : undefined
+  const clearFocusMessage = () => {
+    void navigate({ to: '/p/$pid/group', params: { pid }, search: { label }, hash: '', replace: true })
+  }
+  const [unfilteredFor, setUnfilteredFor] = useState<string>()
+  if (focusMessageId && unfilteredFor !== focusMessageId) {
+    setUnfilteredFor(focusMessageId)
+    setThread('')
+    setQuery('')
+  }
+  useLoadMessage(`group:${pid}`, focusMessageId, timeline.data, () => {
+    toast.error('这条消息已不在群聊记录里')
+    clearFocusMessage()
+  })
   if (desktop && mobileFilterOpen) setMobileFilterOpen(false)
   const toggleFilter = (open: boolean) => {
     setFiltering(open)
@@ -280,7 +298,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
                     const fields = m.kind === 'dispatch_batch' && Array.isArray(m.items) ? m.items.flatMap(item => Object.values(item ?? {})) : Object.values(m)
                     return fields.join(' ').toLowerCase().includes(term)
                   })
-                  return matches.length ? <MessageList key={current?.id} groupLayout autoScroll jumpOffset="bottom-2" messages={matches} tasks={tasks.data} projectId={pid} onTaskClick={goTask} /> : <EmptyState scope="section" reason="filtered" title="没有匹配的消息" detail="试试其他任务或关键词"
+                  return matches.length ? <MessageList key={current?.id} groupLayout autoScroll jumpOffset="bottom-2" messages={matches} tasks={tasks.data} projectId={pid} onTaskClick={goTask} focusMessageId={focusMessageId} onFocusMessageHandled={clearFocusMessage} /> : <EmptyState scope="section" reason="filtered" title="没有匹配的消息" detail="试试其他任务或关键词"
                     action={{ children: '清除筛选', size: 'compact', onClick: () => { setThread(''); setQuery('') } }} />
                 }}
               </QueryView>

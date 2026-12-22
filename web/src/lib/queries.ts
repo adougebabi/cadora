@@ -277,6 +277,50 @@ function hasRunningAcceptance(list: Message[] | undefined): boolean {
   return !!list?.some((m) => m.kind === 'result' && m.acceptanceResult?.state === 'running')
 }
 
+// Older pages loaded to reach a message the inbox points at. The chat query reads only the newest page,
+// so a refresh keeps these in front of it instead of dropping the message out from under the reader.
+const earlierPages = new Map<string, Message[]>()
+
+function withEarlier(conversationId: string, fresh: Message[]): Message[] {
+  const earlier = earlierPages.get(conversationId)
+  const first = fresh.find(m => !m.id.startsWith('local-'))
+  if (!earlier?.length || !first) return fresh
+  const ids = new Set(fresh.map(m => m.id))
+  const kept = earlier.filter(m => !ids.has(m.id) && m.at <= first.at)
+  return kept.length ? [...kept, ...fresh] : fresh
+}
+
+/**
+ * Pages back through a conversation until messageId is loaded (the chat starts with the newest page only).
+ * Calls onMissing when the whole history was read and the message is not there.
+ */
+export function useLoadMessage(conversationId: string, messageId: string | undefined, loaded: Message[] | undefined, onMissing?: () => void) {
+  const qc = useQueryClient()
+  const has = !!messageId && !!loaded?.some(m => m.id === messageId)
+  const oldest = loaded?.find(m => !m.id.startsWith('local-'))?.id
+  useEffect(() => {
+    if (!messageId || !loaded || has) return
+    const controller = new AbortController()
+    void (async () => {
+      const pages: Message[] = []
+      let before = oldest ?? ''
+      let found = false
+      for (let i = 0; before && i < 40 && !found; i++) {
+        const page = await api.messagePage(conversationId, before, controller.signal)
+        pages.unshift(...page.messages)
+        found = page.messages.some(m => m.id === messageId)
+        before = page.nextBefore
+      }
+      if (!found) return onMissing?.()
+      const seen = new Set<string>()
+      earlierPages.set(conversationId, [...pages, ...(earlierPages.get(conversationId) ?? [])].filter(m => !seen.has(m.id) && !!seen.add(m.id)))
+      qc.setQueryData<Message[]>(['messages', conversationId], prev => prev && withEarlier(conversationId, prev))
+    })().catch(() => { if (!controller.signal.aborted) onMissing?.() })
+    return () => controller.abort()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversationId, messageId, has, !loaded, oldest])
+}
+
 export function useMessages(conversationId: string, enabled = true) {
   const live = useLive((s) => s.live)
   const query = useQuery({
@@ -284,7 +328,7 @@ export function useMessages(conversationId: string, enabled = true) {
     queryFn: async () => {
       const messages = await api.messages(conversationId)
       const now = Date.now()
-      return messages.filter(m => !isThinking(m) || now - m.at <= PM_PROGRESS_MAX_AGE_MS)
+      return withEarlier(conversationId, messages.filter(m => !isThinking(m) || now - m.at <= PM_PROGRESS_MAX_AGE_MS))
     },
     select: withMessageDefaults,
     enabled,
