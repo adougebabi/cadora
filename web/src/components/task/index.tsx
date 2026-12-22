@@ -3,7 +3,7 @@ import { MotionFold } from '@/components/common/motion-fold'
 import { Chip, ChipButton } from '@/components/ui/chip'
 import { Tabs } from '@/components/ui/tabs'
 import { collectLimitedEngineImpacts } from '@/lib/engine-impact'
-import { BotSlots } from '@/components/space/bot-slots'
+import { BoardMergeSlots, BotSlots } from '@/components/space/bot-slots'
 import { projectRuns, useSlotSnapshot } from '@/lib/slots'
 import { BoardEngineLimitNotice } from '@/components/engine-limit'
 import { MemberAvatar } from '@/components/bot/avatar'
@@ -946,6 +946,7 @@ const EMPTY_BOTS: Bot[] = []
 
 export function TaskBoard({
   projectId,
+  mergeSpaceIds,
   tasks,
   bots: botRecords,
   toolbar,
@@ -955,6 +956,7 @@ export function TaskBoard({
   onFiltersChange,
 }: {
   projectId: string
+  mergeSpaceIds?: string[]
   tasks: Task[]
   bots?: Bot[]
   toolbar?: 'search' | 'filter'
@@ -1655,6 +1657,7 @@ export function TaskBoard({
         }} tabs={lanesMap} counts={boardCounts} active={activeKey} onSelect={handleSelectMobileTab} subtasks={subtasks} limitNotice={limitNotice} />}
         <div className="mx-(--ui-space-12) pb-(--ui-space-8) lg:mx-0">
           <BotSlots updatedAt={slots.dataUpdatedAt} spaces={slots.data} bots={botRecords} pid={projectId} />
+          <BoardMergeSlots pid={projectId} spaces={slots.data} cachedSpaces={spaces.data} mergeSpaceIds={mergeSpaceIds} />
         </div>
       </ScrollHeader>
       <p className="sr-only" id="board-keyboard-help">
