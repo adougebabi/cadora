@@ -1,6 +1,6 @@
 // cadora: T-715 C1 C2 C3 C4 C5 C6
 // Overlay enter/exit, press feedback, tab indicator slide and fold height motion on PC (1280) and phone (375).
-// Build with VITE_DATA=mock in web, serve with `pnpm preview --host 127.0.0.1 --port 4173`, then run:
+// Runs on its own: without a base URL it builds web with VITE_DATA=mock and serves it (see motion-server.mjs).
 //   node web/e2e/regression/t715-motion-overlay.mjs [base-url]
 // Screenshots of two moments per motion go to $CADORA_EVIDENCE_DIR (or the system temp dir), never into the repo.
 import assert from 'node:assert/strict'
@@ -8,8 +8,10 @@ import { mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium, expect } from '@playwright/test'
+import { motionServer } from './motion-server.mjs'
 
-const base = (process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
+const server = await motionServer()
+const { base } = server
 const evidence = join(process.env.CADORA_EVIDENCE_DIR || tmpdir(), 't715-motion')
 mkdirSync(evidence, { recursive: true })
 const browser = await chromium.launch()
@@ -275,4 +277,5 @@ try {
   console.log(`ok t715-motion-overlay (evidence: ${evidence})`)
 } finally {
   await browser.close()
+  await server.close()
 }

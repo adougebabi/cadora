@@ -1,8 +1,10 @@
 // cadora: T-713 C2 C4 C5 C6 C7 C8
 import assert from 'node:assert/strict'
 import { chromium, expect } from '@playwright/test'
+import { motionServer } from './motion-server.mjs'
 
-const base = (process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
+const server = await motionServer()
+const { base } = server
 const browser = await chromium.launch()
 
 async function recordTransitions(page) {
@@ -126,4 +128,5 @@ try {
   console.log('ok motion-overlay')
 } finally {
   await browser.close()
+  await server.close()
 }

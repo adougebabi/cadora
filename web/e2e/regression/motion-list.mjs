@@ -1,8 +1,10 @@
 // cadora: T-713 C10 C11 C12 C13
 import assert from 'node:assert/strict'
 import { chromium, expect } from '@playwright/test'
+import { motionServer } from './motion-server.mjs'
 
-const base = (process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
+const server = await motionServer()
+const { base } = server
 const browser = await chromium.launch()
 
 try {
@@ -61,4 +63,5 @@ try {
   console.log('ok motion-list')
 } finally {
   await browser.close()
+  await server.close()
 }
