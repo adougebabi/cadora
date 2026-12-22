@@ -321,6 +321,12 @@ export const tasks: Task[] = [
     priority: 'medium', size: 'small', deps: [], reworkCount: 0, branch: 'cadora/T-91247', updatedAt: min(0.5), flags: [],
   },
   {
+    // T-700: verifying on another verify bot; the card shows 「验收 · 验收-2」, reassignment stays on cad-dev.
+    id: 'T-91251', projectId: 'cadora', kind: 'dev', title: '交付批次导出补齐时区', state: 'verifying', botId: 'cad-dev', runBotId: 'cad-qa-2', runKind: 'verify',
+    criteria: ['导出文件的时间带时区', '跨日批次按本地日期分组'].map((text, i) => ({ id: 'C' + (i + 1), text })),
+    priority: 'low', size: 'small', deps: [], reworkCount: 0, branch: 'cadora/T-91251', updatedAt: min(0.6), flags: [],
+  },
+  {
     id: 'T-91050', projectId: 'cadora', kind: 'dev', title: '发布交付记录模板', state: 'done',
     criteria: [], deps: [], reworkCount: 0, branch: 'cadora/T-91050', commitSha: 'aa63645fa07b', pushed: true, pushedAt: min(8), updatedAt: min(8), flags: [],
   },

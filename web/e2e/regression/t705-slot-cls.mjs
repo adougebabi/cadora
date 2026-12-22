@@ -23,6 +23,7 @@ try {
     try {
       const page = await context.newPage()
       await page.goto(`${base}/#/p/cadora/group?tab=board`)
+      const main = page.getByRole('main')
       const board = page.getByTestId('kanban-board')
       const task = board.locator('.task-card').first()
       const summary = page.getByRole('region', { name: 'Bot 槽位', exact: true })
@@ -32,11 +33,17 @@ try {
       await expect(trigger).toContainText(/运行中 \d+/)
       const elements = [summary, board, task]
       if (width > 768) elements.push(page.getByTestId('status-filter-count-running'), page.locator('#board-search'))
+      const scrollPosition = await main.evaluate(el => {
+        el.scrollTop = el.scrollHeight
+        return el.scrollTop
+      })
+      assert.ok(scrollPosition > 0, `${width}px: the fixture must scroll`)
       const before = await geometry(elements)
 
       await trigger.click()
       await expect(detail.getByRole('listitem').first()).toBeVisible()
       await assertStable(elements, before, `${width}px · 展开`)
+      assert.equal(await main.evaluate(el => el.scrollTop), scrollPosition, `${width}px: opening details moved the board scroll position`)
 
       // Refresh the displayed counts in place while the floating details are open.
       await context.setOffline(true)
@@ -50,6 +57,7 @@ try {
       await page.keyboard.press('Escape')
       await expect(trigger).toHaveAttribute('aria-expanded', 'false')
       await assertStable(elements, before, `${width}px · 收起`)
+      assert.equal(await main.evaluate(el => el.scrollTop), scrollPosition, `${width}px: closing details moved the board scroll position`)
     } finally {
       await context.close()
     }

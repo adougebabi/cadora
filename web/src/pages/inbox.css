@@ -165,7 +165,14 @@
     font-weight: 500;
   }
 
+  .inbox-card[data-read="true"] .inbox-project,
+  .inbox-card[data-read="true"] .inbox-status,
+  .inbox-card[data-read="true"] .inbox-card-summary {
+    opacity: 0.78;
+  }
+
   .inbox-card-meta,
+  .inbox-card-title-row,
   .inbox-card-time,
   .inbox-card-end,
   .inbox-card-actions {
@@ -214,7 +221,16 @@
   }
 
   .inbox-unread {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ui-space-4);
     flex: none;
+    color: var(--ui-primary-ink);
+    font-size: var(--ui-text-compact-meta);
+  }
+
+  .inbox-unread::before {
+    content: "";
     inline-size: var(--ui-space-4);
     block-size: var(--ui-space-4);
     border-radius: var(--ui-radius-pill);
@@ -226,6 +242,10 @@
     font-weight: 600;
   }
 
+  .inbox-card[data-read="false"] .inbox-card-title {
+    color: var(--ui-ink-1);
+  }
+
   .inbox-card-summary {
     color: var(--ui-ink-2);
     font-size: var(--ui-text-3);
@@ -233,7 +253,8 @@
 
   .inbox-card-actions {
     justify-content: flex-end;
-    flex-wrap: wrap;
+    flex: none;
+    max-inline-size: 100%;
     margin-inline-start: auto;
   }
 
@@ -244,12 +265,8 @@
     flex-wrap: wrap-reverse;
   }
 
-  .inbox-card-actions[data-proposal-align] > button {
+  .inbox-card-actions > button {
     white-space: nowrap;
-  }
-
-  .inbox-card-actions > [data-button-size="sm"] {
-    --button-height: var(--ui-control-h-compact);
   }
 
   .inbox-card-actions > [data-button-variant="danger"]:not(:only-child) {

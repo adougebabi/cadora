@@ -153,6 +153,11 @@
   --bg-avatar-cloud: #eff4f7;
 }
 
+/* Settings hints use auxiliary ink on light cards and inset surfaces. */
+:root:not(.dark) .settings-page {
+  --ui-ink-3: #626d7e;
+}
+
 .dark {
   --ui-surface-1: oklch(0.17 0.01 253);
   --ui-surface-2: oklch(0.22 0.01 253);

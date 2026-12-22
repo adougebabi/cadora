@@ -78,6 +78,7 @@ try {
       await page.mouse.wheel(0, -100_000)
       await expect.poll(() => log.evaluate(el => el.scrollTop)).toBe(0)
       await revealText(messages.first(), log, bars)
+      assert.equal(await main.evaluate(el => el.scrollTop), 0, `${width}px: revealing a message moved the outer page`)
       await log.evaluate(el => { el.scrollTop = el.scrollHeight })
       const tail = await messages.last().boundingBox()
       const viewport = await log.boundingBox()

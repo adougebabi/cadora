@@ -1,3 +1,8 @@
+/* Only the message log scrolls, including when the browser reveals a focused message. */
+main:has(> [data-group-chat-page]) {
+  overflow: clip;
+}
+
 @layer components {
   [data-chat-layout="group"] {
     --chat-gutter: var(--ui-space-16);
@@ -40,6 +45,7 @@
   }
 
   .group-chat-scroll {
+    padding-block-start: var(--ui-space-12);
     scroll-padding-block: var(--ui-space-12);
     overscroll-behavior-block: contain;
   }

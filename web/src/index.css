@@ -3,6 +3,7 @@
 @import "shadcn/tailwind.css";
 @import "./styles/tokens.css";
 @import "./components/ui/button.css";
+@import "./styles/tap-targets.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -264,8 +265,12 @@ main:has([data-scroll-header="primary"]) {
   --pinned-rows-height: calc(var(--scroll-header-height, 0px) + var(--scroll-subheader-height, 0px));
   /* Let the top of the chrome scroll away when a short scrollport needs room for content. */
   --pinned-rows-offset: min(0px, calc(var(--scrollport-height, 100dvh) - var(--pinned-rows-height) - 2 * var(--ui-control-h-touch)));
-  scroll-padding-block-start: max(var(--ui-space-12), calc(var(--pinned-rows-height) + var(--pinned-rows-offset) + var(--ui-space-12)));
-  scroll-padding-block-end: var(--ui-space-12);
+  --pinned-content-inset: max(var(--ui-space-12), calc(var(--pinned-rows-height) + var(--pinned-rows-offset) + var(--ui-space-12)));
+}
+
+/* Apply the reveal inset to content targets so focusing a pinned control does not scroll the page. */
+:where([data-scroll-header-content], [data-scroll-header-content] *) {
+  scroll-margin-block: var(--pinned-content-inset, var(--ui-space-12)) var(--ui-space-12);
 }
 
 [data-scroll-header="primary"] {
@@ -540,16 +545,18 @@ main:has([data-scroll-header="primary"]) {
   }
   /* Inline task chips (C-22), task id refs (T-398), message references (T-105) and quote blocks (≤42px, T-467) sit in running text and get their 44px hit area from a transparent ::after. */
   :is(button, a[href], summary, [role=button], [role=menuitem], [role=option]):not([data-button-variant], [data-ui-tab], [data-ui-chip], [role=switch], [data-slot=radio-group-item], [data-remove], [data-task-chip], [data-task-ref], [data-inline-ref], [data-quote-block], [data-board-limit-trigger], [data-compact-header-action], .min-h-12, .min-h-14, .min-h-16) {
-    min-height: 44px;
+    min-height: var(--ui-control-h-touch);
   }
-  :is([data-icon-only], button:not([data-remove]):has(> svg:only-child)):not([data-button-variant]) { min-width: 44px; }
+  :is([data-icon-only], button:not([data-remove]):has(> svg:only-child)):not([data-button-variant]) {
+    min-width: var(--ui-control-h-touch);
+  }
   :is([role=switch], [data-slot=radio-group-item])::after {
     content: "";
     position: absolute;
     inset: 50% auto auto 50%;
     translate: -50% -50%;
-    min-width: 44px;
-    min-height: 44px;
+    min-width: var(--ui-control-h-touch);
+    min-height: var(--ui-control-h-touch);
   }
   /* Compact action groups, including tab lists and filters. */
   :is(.flex, .inline-flex, .grid):has(> :is(button, a[href]) ~ :is(button, a[href])):not(.rail-sidebar *, [data-ui-tabs] *, .gap-3, .gap-4) {

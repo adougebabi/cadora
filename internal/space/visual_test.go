@@ -26,7 +26,7 @@ func TestVisualEvidence(t *testing.T) {
 	vars := map[string]string{"BASE_URL": "http://localhost:4000"}
 	targets := []visualTarget{{Page: "/#/inbox", Component: "待合并卡", State: "缺图", Fix: true}, {Page: "/#/task", Component: "任务详情", State: "展开", Fix: true}}
 	for i, target := range targets {
-		for _, width := range []int{390, 500, 768, 1280, 1440} {
+		for _, width := range []int{390, 500, 768, 1024, 1280, 1440} {
 			for _, before := range []bool{false, true} {
 				im := visualImage{Width: width, Before: before, File: fmt.Sprintf("evidence/%d-%d-%t.png", i, width, before), Revision: "head", URL: vars["BASE_URL"] + target.Page}
 				if before {
@@ -49,7 +49,7 @@ func TestVisualEvidence(t *testing.T) {
 		shots, issue := n.visualEvidence(context.Background(), "R-402", dir, "head", "base", vars, targets)
 		return len(shots), issue
 	}
-	if count, issue := collect(); count != 20 || issue != "" {
+	if count, issue := collect(); count != 24 || issue != "" {
 		t.Fatalf("%d %s", count, issue)
 	}
 	ims := targets[0].Images
@@ -58,7 +58,8 @@ func TestVisualEvidence(t *testing.T) {
 	ims[2].File = ims[0].File
 	ims[3].File = "../old.png"
 	ims[4].URL = "http://localhost:5000/#/inbox"
-	if count, issue := collect(); count != 15 || !strings.Contains(issue, "待合并卡") || !strings.Contains(issue, "500px 改动前") || strings.Contains(issue, "任务详情") {
+	ims[7].Revision = "other" // 1024px before
+	if count, issue := collect(); count != 18 || !strings.Contains(issue, "待合并卡") || !strings.Contains(issue, "500px 改动前") || !strings.Contains(issue, "1024px 改动前") || strings.Contains(issue, "任务详情") {
 		t.Fatalf("%d %s", count, issue)
 	}
 }

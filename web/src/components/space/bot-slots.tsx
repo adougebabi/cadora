@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { ChevronDown, Hourglass } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { projectSlots } from '@/lib/slots'
@@ -17,13 +17,20 @@ export function BotSlots(props: BotSlotsProps) {
 function SlotPanel({ spaces, bots, pid, title, updatedAt }: BotSlotsProps) {
   const { rows, running, queued } = projectSlots(spaces, bots, pid)
   const [expanded, setExpanded] = useState(false)
+  const details = useRef<HTMLDivElement>(null)
   const limited = rows?.some(row => row.limited)
 
   return (
-    <section aria-label="Bot 槽位" className="@container h-(--ui-control-h-touch) rounded-(--ui-radius-card) bg-card text-(length:--ui-text-tab) tabular-nums">
+    <section aria-label="Bot 槽位" className="@container h-(--ui-control-h-touch) shrink-0 rounded-(--ui-radius-card) bg-card text-(length:--ui-text-tab) tabular-nums">
       <Popover open={expanded} onOpenChange={setExpanded}>
         <h3>
-          <PopoverTrigger render={<Action variant="ghost" className="flex h-(--ui-control-h-touch) w-full gap-(--ui-space-8) rounded-(--ui-radius-card) px-(--ui-space-12) text-start" />}>
+          <PopoverTrigger
+            onMouseDown={event => {
+              if (event.button !== 0) return
+              event.preventDefault()
+              event.currentTarget.focus({ preventScroll: true })
+            }}
+            render={<Action variant="ghost" className="flex h-(--ui-control-h-touch) w-full gap-(--ui-space-8) rounded-(--ui-radius-card) px-(--ui-space-12) text-start" />}>
             <span className="min-w-0 flex-1 truncate font-medium text-foreground">{title ?? 'Bot 槽位'}</span>
             <span className="hidden shrink-0 text-muted-foreground @sm:inline">每 3 秒更新</span>
             {limited && <span className="shrink-0 text-warning-ink">额度受限</span>}
@@ -33,7 +40,8 @@ function SlotPanel({ spaces, bots, pid, title, updatedAt }: BotSlotsProps) {
             <ChevronDown aria-hidden className={cn('size-(--ui-space-16) shrink-0 text-muted-foreground', expanded && 'rotate-180')} />
           </PopoverTrigger>
         </h3>
-        <PopoverContent aria-label={title ? `${title} · Bot 槽位` : 'Bot 槽位详情'}
+        <PopoverContent ref={details} initialFocus={details} positionMethod="fixed"
+          aria-label={title ? `${title} · Bot 槽位` : 'Bot 槽位详情'}
           className="@container w-(--anchor-width) max-w-(--available-width) px-0">
           <SlotRows rows={rows} updatedAt={updatedAt} standardAction />
         </PopoverContent>
