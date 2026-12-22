@@ -51,14 +51,14 @@ export function PageTopBar({
   if (desktop) {
     return (
       <header data-page-top-bar="desktop" data-testid={testId}
-        className={cn('sticky top-0 z-20 flex h-14 min-w-0 shrink-0 items-center justify-between gap-3 border-b border-(--border-default) bg-(--bg-surface) px-6', className)}>
-        <div className="min-w-0 flex-1">
+        className={cn('sticky top-0 z-20 flex min-h-14 min-w-0 shrink-0 flex-wrap items-center justify-between gap-x-(--ui-space-12) gap-y-(--ui-space-4) border-b border-(--border-default) bg-(--bg-surface) px-(--ui-space-24) py-(--ui-space-4)', className)}>
+        <div className="min-w-0 flex-1 basis-40">
           <h1 className="truncate text-base leading-5 font-semibold">
             {project ? <>{project} <span className="font-normal text-muted-foreground">/ {title}</span></> : title}
           </h1>
           {subtitle && <div className="truncate text-xs leading-4 text-muted-foreground">{subtitle}</div>}
         </div>
-        {action && <div className="flex shrink-0 items-center gap-2" data-page-top-bar-action>{action}</div>}
+        {action && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-(--ui-space-8)" data-page-top-bar-action>{action}</div>}
       </header>
     )
   }
