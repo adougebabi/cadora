@@ -53,6 +53,7 @@ type PatrolPlan struct {
 }
 
 func (s *Store) PlanPatrol(space string, in PatrolInventory) (PatrolPlan, error) {
+	s.cleanupPatrol.record(space, s.now())
 	states, err := s.TerminalProcessTasks(space, in.Processes)
 	plan := PatrolPlan{Processes: states, Caches: map[string]bool{}}
 	if err == nil {

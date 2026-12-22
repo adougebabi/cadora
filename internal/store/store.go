@@ -272,6 +272,8 @@ type Store struct {
 	diag diagState
 	// skips remembers why nextRun passed queued runs over, for the unclaimed-run patrol (dispatch_skips.go).
 	skips skipBook
+	// cleanupPatrol remembers when each space last requested a cleanup plan.
+	cleanupPatrol cleanupPatrolTimes
 	// PMGatesPrototypes holds new prototypes for PM's review before the person sees them (prototype_gate.go).
 	// The server turns it on when PM watches the projects; off, prototypes go straight to the person.
 	PMGatesPrototypes bool
