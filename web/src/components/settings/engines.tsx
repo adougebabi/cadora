@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { Cable, Check, ChevronRight, CircleMinus, Pencil, Plus, Terminal, Trash2 } from 'lucide-react'
+import { Cable, Check, ChevronRight, CircleAlert, CircleMinus, Pencil, Plus, Terminal, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
 import { Pill, QueryView } from '@/components/common'
@@ -8,6 +8,8 @@ import { Action, ActionRow, Card, Control, Field, FormOverlay, SwitchField } fro
 import { Select, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
 import { useAllBots, useApiEngines, useDeleteApiEngine, useDeleteEngine, useEngines, useSaveApiEngine, useSaveEngine, useSetApiEngineEnabled, useSpaces, useTestApiEngine } from '@/lib/queries'
 import { apiInstanceLabel, instanceStatus, type ApiInstance, type CustomEngine, type EngineChoice, type Space } from '@/lib/types'
+
+import './api-engine-dialog.css'
 
 const builtinKeys = ['claude', 'codex', 'antigravity']
 const visibleInstances = 2
@@ -306,6 +308,15 @@ function InstanceRow({ item, edit, reports, status, spaceNames }: {
   )
 }
 
+function apiAddressError(address: string) {
+  if (!address) return '请填写接口地址'
+  if (/^https?:\/\/[^/]/i.test(address) && URL.canParse(address)) {
+    const url = new URL(address)
+    if (!url.username && !url.password) return undefined
+  }
+  return '请输入不含登录信息的 HTTP 或 HTTPS 接口地址'
+}
+
 function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }) {
   const save = useSaveApiEngine()
   const [error, setError] = useState('')
@@ -316,27 +327,59 @@ function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }
   const [name, setName] = useState(item?.name ?? '')
   const [protocol, setProtocol] = useState<ApiInstance['protocol']>(item?.protocol ?? 'openai')
   const [baseUrl, setBaseUrl] = useState(item?.baseUrl ?? '')
+  const [addressTouched, setAddressTouched] = useState(false)
   const [secret, setSecret] = useState('')
   const [model, setModel] = useState(item?.model ?? '')
   const [concurrency, setConcurrency] = useState(String(item?.concurrency ?? 1))
   const [vision, setVision] = useState(item?.vision ?? false)
   const [thinking, setThinking] = useState(item?.thinking ?? false)
-  const canSave = Boolean(name.trim() && baseUrl.trim() && model.trim() && (item?.hasKey || secret.trim()) && concurrency.trim())
+  const formId = useId()
+  const hintId = useId()
+  const addressError = addressTouched ? apiAddressError(baseUrl.trim()) : undefined
+  const missingFields = [
+    !name.trim() && '名称',
+    !baseUrl.trim() && '接口地址',
+    !item?.hasKey && !secret.trim() && '密钥',
+    !model.trim() && '模型',
+    !concurrency.trim() && '并发上限',
+  ].filter(Boolean)
   return (
     <FormOverlay
       open
       onOpenChange={open => { if (!open && !save.isPending) close() }}
       mode="dialog"
+      className="api-engine-dialog"
       title={`${item ? '编辑' : '添加'} API 引擎`}
+      footer={
+        <div className="w-full space-y-(--ui-space-8)">
+          {missingFields.length > 0 && (
+            <p id={hintId} className="text-(length:--ui-text-3) text-(--ui-ink-2)">
+              请填写{missingFields.join('、')}后保存。
+            </p>
+          )}
+          <ActionRow
+            others={[{ variant: 'secondary', size: 'responsive', disabled: save.isPending, onClick: close, children: '取消' }]}
+            primary={{
+              type: 'submit', form: formId, busy: save.isPending, disabled: missingFields.length > 0, children: '保存',
+              'aria-describedby': missingFields.length > 0 ? hintId : undefined,
+            }}
+          />
+        </div>
+      }
     >
-      <form className="space-y-6" onSubmit={event => {
+      <form id={formId} className="space-y-(--ui-space-24)" onSubmit={event => {
         event.preventDefault()
         if (save.isPending) return
         const data = new FormData(event.currentTarget)
         const get = (key: string) => String(data.get(key) ?? '').trim()
         const baseUrl = get('url')
-        if (!URL.canParse(baseUrl) || !/^https?:\/\//i.test(baseUrl) || new URL(baseUrl).username || new URL(baseUrl).password) return setError('请输入不含登录信息的 HTTP 或 HTTPS 接口地址。')
-        if (!get('name') || !get('model') || (!item?.hasKey && !get('secret'))) return setError('请填写名称、密钥和模型。')
+        setAddressTouched(true)
+        if (apiAddressError(baseUrl)) {
+          const address = event.currentTarget.elements.namedItem('url')
+          if (address instanceof HTMLInputElement) address.focus()
+          return
+        }
+        if (missingFields.length > 0) return
         const concurrency = Number(get('concurrency'))
         if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 64) return setError('并发上限要在 1 到 64 之间。')
         // Blank price: 0, which bills by the built-in price table for the model name.
@@ -364,8 +407,16 @@ function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }
             </SelectContent>
           </Select>
         </Field>
-        <Field id="api-url" label="接口地址">
-          <Control kind="input" required name="url" type="url" value={baseUrl} onChange={e => setBaseUrl(e.target.value)} />
+        <Field id="api-url" label="接口地址" error={addressError ? (
+          <><CircleAlert aria-hidden="true" className="me-(--ui-space-4) inline size-(--ui-text-2)" />{addressError}</>
+        ) : undefined}>
+          <Control kind="input" required name="url" type="url" value={baseUrl} onChange={e => setBaseUrl(e.target.value)}
+            onBlur={() => setAddressTouched(true)}
+            onInvalid={event => {
+              event.preventDefault()
+              setAddressTouched(true)
+              event.currentTarget.focus()
+            }} />
         </Field>
         <Field id="api-secret" label="密钥">
           <Control kind="input" name="secret" required={!item?.hasKey} type="password" autoComplete="new-password"
@@ -401,10 +452,6 @@ function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }
           <p className="text-xs text-muted-foreground">留空时按模型名用内置价目表。</p>
         </fieldset>
         {error && <p ref={errorRef} role="alert" className="text-destructive [overflow-wrap:anywhere]">{error}</p>}
-        <ActionRow
-          others={[{ variant: 'secondary', size: 'responsive', disabled: save.isPending, onClick: close, children: '取消' }]}
-          primary={{ type: 'submit', busy: save.isPending, disabled: !canSave, children: '保存' }}
-        />
       </form>
     </FormOverlay>
   )
