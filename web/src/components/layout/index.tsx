@@ -1,5 +1,5 @@
 import { projectSlots, useSlotSnapshot } from '@/lib/slots'
-import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, trimPathRight, useParams, useRouterState } from '@tanstack/react-router'
 import { Group, Panel, Separator } from 'react-resizable-panels'
@@ -8,7 +8,7 @@ import { NavigationProvider } from './menu'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
 import { Action, Control, EmptyState } from '@/components/patterns'
-import { ListSkeleton, QueryView } from '@/components/common'
+import { ListSkeleton } from '@/components/common'
 import { BotSheet, MemberSheet } from '@/components/bot'
 import { DegradedNotice } from './degraded-notice'
 import { ContentErrorBoundary } from './content-error'
@@ -37,14 +37,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <OverviewContext.Provider value={{ projectId, waitingForProject: needsGlobalSegments && projects.isPending, query }}>
       <ShellLayout>
-        {demoProject ? (
-          <QueryView key={demoProject} query={projects} isEmpty={list => !list.some(p => p.id === demoProject)}
-            empty={<EmptyState scope="page" reason="new" title="此项目没有演示数据" detail="请选择其他项目"
-              action={{ variant: 'secondary', render: <Link to="/" />, nativeButton: false, children: '返回项目列表' }}
-            />}>
-            {() => children}
-          </QueryView>
-        ) : children}
+        {/* The demo checks the project only once the list is back; until then the page renders (header first) as usual. */}
+        {demoProject && projects.data && !projects.data.some(p => p.id === demoProject) ? (
+          <EmptyState key={demoProject} scope="page" reason="new" title="此项目没有演示数据" detail="请选择其他项目"
+            action={{ variant: 'secondary', render: <Link to="/" />, nativeButton: false, children: '返回项目列表' }}
+          />
+        ) : <Fragment key={demoProject || undefined}>{children}</Fragment>}
       </ShellLayout>
     </OverviewContext.Provider>
   )
