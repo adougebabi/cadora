@@ -1,0 +1,10 @@
+@media (width < 769px) {
+  :is(button, [role=button], [role=tab], a[href], input:not([type=hidden]), summary):not(
+    [data-compact-header-action],
+    [data-inline-ref], [data-task-chip], [data-task-ref], [data-quote-block], [data-remove],
+    [role=switch], [data-slot=radio-group-item], .sr-only
+  ) {
+    min-inline-size: var(--ui-control-h-touch);
+    min-block-size: var(--ui-control-h-touch);
+  }
+}
