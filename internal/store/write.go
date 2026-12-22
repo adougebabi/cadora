@@ -1093,8 +1093,8 @@ func (s *Store) MarkInboxRead(keys []string) error {
 }
 
 // inboxReads is the set of inbox item keys marked read.
-func (s *Store) inboxReads() (map[string]bool, error) {
-	rows, err := s.db.Query("SELECT item_key FROM inbox_reads")
+func (s DBReader) inboxReads() (map[string]bool, error) {
+	rows, err := s.query("SELECT item_key FROM inbox_reads")
 	if err != nil {
 		return nil, err
 	}

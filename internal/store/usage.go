@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"strings"
@@ -73,30 +74,42 @@ type Spend struct {
 }
 
 func spendTx(tx *sql.Tx, projectID, day string) Spend {
+	sp, _ := readSpend(tx, projectID, day)
+	return sp
+}
+
+func readSpend(tx *sql.Tx, projectID, day string) (Spend, error) {
 	sp := Spend{Day: day}
 	var secs int64
-	tx.QueryRow(`SELECT COALESCE(SUM(cost),0), COALESCE(SUM(CASE WHEN kind='run' THEN 1 ELSE 0 END),0), COALESCE(SUM(seconds),0),
+	err := tx.QueryRow(`SELECT COALESCE(SUM(cost),0), COALESCE(SUM(CASE WHEN kind='run' THEN 1 ELSE 0 END),0), COALESCE(SUM(seconds),0),
 		COALESCE(SUM(CASE WHEN kind='pm' THEN tokens_in+tokens_out ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN kind='assist' THEN tokens_in+tokens_out ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN kind='pm' THEN tokens_in ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN kind='pm' THEN tokens_cached ELSE 0 END),0) FROM usage_ledger WHERE project_id=? AND day=?`, projectID, day).
 		Scan(&sp.Cost, &sp.Runs, &secs, &sp.PMTokens, &sp.AssistTokens, &sp.PMInput, &sp.PMCached)
 	sp.Minutes = int((secs + 59) / 60)
-	return sp
+	return sp, err
 }
 
 // SpendToday returns today's usage for a project, with its budget.
 func (s *Store) SpendToday(projectID string) (*Spend, error) {
+	return s.ReadDB(context.Background(), "spend", projectID).SpendToday(projectID)
+}
+
+func (s DBReader) SpendToday(projectID string) (*Spend, error) {
 	p, err := s.Project(projectID)
 	if err != nil {
 		return nil, err
 	}
-	tx, err := s.db.Begin()
+	tx, finish, err := s.begin()
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
-	sp := spendTx(tx, projectID, s.day(s.now()))
+	sp, err := readSpend(tx, projectID, s.day(s.now()))
+	finish(err)
+	if err != nil {
+		return nil, err
+	}
 	sp.Budget = p.Settings.DailyBudget
 	return &sp, nil
 }

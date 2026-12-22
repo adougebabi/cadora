@@ -4,13 +4,14 @@ package store
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	_ "embed"
 	"errors"
 	"fmt"
 	"log"
 	"regexp"
+	"runtime"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -248,7 +249,8 @@ type Store struct {
 	db           *sql.DB
 	path         string // database file; "" for in-memory databases
 	queueChanged chan struct{}
-	mu           sync.Mutex
+	mu           writeMutex
+	dbTiming     *dbTiming
 	gen          atomic.Uint64 // bumped after every committed write (see Generation)
 	// nextHealth keeps each space's recent /space/v1/next outcomes (see RecordNext).
 	nextHealth nextBook
@@ -283,9 +285,11 @@ type Error struct {
 	Message string `json:"message"`
 	// Stage names the step that failed, when the caller should know where (dispatch reads, T-674).
 	Stage string `json:"stage,omitempty"`
+	cause error
 }
 
 func (e *Error) Error() string { return e.Message }
+func (e *Error) Unwrap() error { return e.cause }
 
 func fail(status int, code, format string, args ...any) error {
 	return &Error{Status: status, Code: code, Message: fmt.Sprintf(format, args...)}
@@ -322,6 +326,8 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	s.dbTiming = newDBTiming()
+	go s.dbTiming.monitoring()
 	return s, nil
 }
 
@@ -362,7 +368,12 @@ func (s *Store) backfillSpaceAssignments() error {
 	return nil
 }
 
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error {
+	if s.dbTiming != nil {
+		s.dbTiming.stopOnce.Do(func() { close(s.dbTiming.stop) })
+	}
+	return s.db.Close()
+}
 
 func (s *Store) migrate() error {
 	var v int
@@ -540,28 +551,98 @@ func atBeijing(ms int64, layout string) string {
 
 // write runs fn in a transaction and announces the topics it touched once the transaction commits.
 func (s *Store) write(topics []string, fn func(tx *sql.Tx) error) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	tx, err := s.db.BeginTx(context.Background(), nil)
+	// Use the Store method as the label for writes outside the scheduler.
+	name := "store.write"
+	pc, _, _, _ := runtime.Caller(1)
+	if caller := runtime.FuncForPC(pc); caller != nil {
+		name = strings.TrimPrefix(caller.Name(), "cadora/internal/store.(*Store).")
+	}
+	return s.writeNamed(name, topics, fn)
+}
+
+func (s *Store) writeNamed(name string, topics []string, fn func(*sql.Tx) error) error {
+	trace := s.dbTrace(name, "", "")
+	return s.writeDB(context.Background(), &trace, topics, func(tx *sql.Tx, _ *dbTrace) error {
+		return fn(tx)
+	})
+}
+
+func (s *Store) writeDB(ctx context.Context, trace *dbTrace, topics []string, fn func(*sql.Tx, *dbTrace) error) (err error) {
+	wait := trace.start("store_mu")
+	err = s.mu.lock(ctx)
+	wait.end(err)
+	if err != nil {
+		return err
+	}
+	defer s.mu.unlock()
+	conn, hold, err := s.acquire(ctx, trace)
+	if err != nil {
+		return err
+	}
+	release := func() {
+		if conn != nil {
+			conn.Close()
+			conn = nil
+			if err == nil && trace.holdResult != "" {
+				hold.result(trace.holdResult)
+			} else {
+				hold.end(err)
+			}
+		}
+	}
+	defer release()
+
+	begin := trace.start("begin")
+	// Once a write starts it stays atomic, even if the client disconnects.
+	// The request context bounds checkout, and we check it before starting.
+	err = ctx.Err()
+	if err != nil {
+		begin.end(err)
+		return err
+	}
+	tx, err := conn.BeginTx(context.Background(), nil)
+	begin.end(err)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if err := fn(tx); err != nil {
-		return err
+	work := trace.start("transaction")
+	if trace.target.Operation == "/next" {
+		err = fn(tx, trace)
+	} else {
+		execution := trace.start("execute")
+		err = fn(tx, trace)
+		execution.end(err)
 	}
-	if contains(topics, TopicTasks) || contains(topics, TopicBots) {
-		posted, err := checkDependencyChanges(tx, s.now())
-		if err != nil {
-			return err
-		}
+	if err == nil && (contains(topics, TopicTasks) || contains(topics, TopicBots)) {
+		deps := trace.start("dependency_updates")
+		var posted bool
+		posted, err = checkDependencyChanges(tx, s.now())
+		deps.end(err)
 		if posted && !contains(topics, TopicMessages) {
 			topics = append(topics, TopicMessages)
 		}
 	}
-	if err := tx.Commit(); err != nil {
+	work.end(err)
+	if err != nil {
 		return err
 	}
+	commit := trace.start("commit")
+	err = tx.Commit()
+	commit.end(err)
+	if err != nil {
+		// SQLite can leave the transaction open after a failed COMMIT. database/sql
+		// has already finished the Tx, so clean up on the still-checked-out Conn.
+		rollback := trace.start("rollback")
+		_, rollbackErr := conn.ExecContext(context.Background(), "ROLLBACK")
+		if rollbackErr != nil && !strings.Contains(rollbackErr.Error(), "no transaction is active") {
+			conn.Raw(func(any) error { return driver.ErrBadConn })
+			err = errors.Join(err, rollbackErr)
+		}
+		rollback.end(rollbackErr)
+		return err
+	}
+	release()
 	s.gen.Add(1)
 	s.OnChange(topics...)
 	return nil
@@ -572,7 +653,7 @@ func (s *Store) write(topics []string, fn func(tx *sql.Tx) error) error {
 func (s *Store) Generation() uint64 { return s.gen.Load() }
 
 // DBStats reports the connection pool: the database has one connection, so WaitCount and WaitDuration
-// say how long reads queued behind other reads and writes.
+// are cumulative across all operations using the pool.
 func (s *Store) DBStats() sql.DBStats { return s.db.Stats() }
 
 // backupBeforeMigrate copies the database next to itself and checks the copy

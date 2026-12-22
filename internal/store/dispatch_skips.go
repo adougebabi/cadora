@@ -123,7 +123,7 @@ func dispatchReadFail(stage string, err error) error {
 		return err
 	}
 	log.Printf("dispatch: %s failed: %v", stage, err)
-	return &Error{Status: 503, Code: "DISPATCH_READ", Stage: stage, Message: fmt.Sprintf("派工读取失败（%s）：%v", stage, err)}
+	return &Error{Status: 503, Code: "DISPATCH_READ", Stage: stage, cause: err, Message: fmt.Sprintf("派工读取失败（%s）：%v", stage, err)}
 }
 
 // UnclaimedRun is a queued run that could start but has not been taken.
