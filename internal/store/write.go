@@ -67,6 +67,16 @@ func (s *Store) PostUserMessageWithImages(conversationID, text, to string, image
 
 // PostUserReply is PostUserMessageWithImages quoting another message of the same conversation (replyTo, "" for none).
 func (s *Store) PostUserReply(conversationID, text, to string, images []string, replyTo string) (*model.Message, error) {
+	return s.PostUserIntent(conversationID, text, to, images, replyTo, "")
+}
+
+// MentionIntent marks a group chat @ (T-665): the bot named in to only acknowledges it, unlike a note to a
+// bot sent without an intent (the task page's 插话), which reaches its task.
+const MentionIntent = "mention"
+
+// PostUserIntent is PostUserReply with an intent ("" or MentionIntent). A mention must be sent in a group
+// chat to a bot of that project that is not deleted; anything else is refused before it is stored.
+func (s *Store) PostUserIntent(conversationID, text, to string, images []string, replyTo, intent string) (*model.Message, error) {
 	original := text
 	text = strings.TrimSpace(text)
 	if !validConversation(conversationID) {
@@ -78,7 +88,13 @@ func (s *Store) PostUserReply(conversationID, text, to string, images []string, 
 	if (text == "" && len(images) == 0) || utf8.RuneCountInString(text) > 4000 {
 		return nil, fail(400, "INVALID", "message must be 1 to 4000 characters")
 	}
+	if err := s.checkMention(conversationID, to, intent); err != nil {
+		return nil, err
+	}
 	body := map[string]any{"text": text}
+	if intent != "" {
+		body["intent"] = intent
+	}
 	if len(images) > 0 {
 		body["images"] = append([]string(nil), images...)
 	}

@@ -249,14 +249,19 @@ func (a *Agent) turnContext(projectID, conversation string, target *model.Messag
 	}
 	lastUser, lastUserIDs := -1, []string(nil)
 	byID := make(map[string]model.Message, len(recent))
+	acks := map[string]model.Message{} // a group chat @ → its acknowledgement or unavailable notice
 	for _, m := range recent {
 		byID[m.ID] = m
+		if of, _ := m.Body["ackOf"].(string); of != "" {
+			acks[of] = m
+		}
 	}
 	for _, m := range recent {
 		if text := chatText(m); text != "" {
 			if m.Author == "user" {
 				text = a.userContext(m, byID) + text
 			}
+			text = a.mentionNote(m, acks) + text
 			role := "assistant"
 			if m.Author == "user" {
 				role = "user"
@@ -424,6 +429,34 @@ func roleName(r string) string {
 // userContext is what a message of his refers to, put in front of its text so PM knows: the message he
 // quoted (he often writes just "按这个改" under a quote), or the decision card his choice answers (several
 // cards can be open at once, and "我选「打回」" alone does not say which).
+// mentionNote marks a group chat @ to another bot and that bot's acknowledgement, so PM does not take them
+// for a request to itself (T-665). acks maps a mention to its answer in the window.
+func (a *Agent) mentionNote(m model.Message, acks map[string]model.Message) string {
+	if ack, _ := m.Body["ack"].(bool); ack && strings.HasPrefix(m.Author, "bot:") {
+		return "（这是 @" + a.botName(strings.TrimPrefix(m.Author, "bot:")) + " 对他一条 @ 消息的已读回执，不是给你的请求，也不代表它会去做）\n"
+	}
+	if m.Author != "user" || m.Body["intent"] != store.MentionIntent {
+		return ""
+	}
+	to, _ := m.Body["to"].(string)
+	if a.toPM(m.ConversationID, to) {
+		return ""
+	}
+	name := a.botName(to)
+	if ack, ok := acks[m.ID]; ok && ack.Body["unavailable"] == true {
+		return "（这条是发给 @" + name + " 的，它当时不可用，没有转给它；不是给你的请求）\n"
+	}
+	return "（这条是发给 @" + name + " 的，已由它回执，不是给你的请求）\n"
+}
+
+// botName is a bot's name, its id when it cannot be read.
+func (a *Agent) botName(id string) string {
+	if b, err := a.Store.Bot(id); err == nil && b.Name != "" {
+		return b.Name
+	}
+	return id
+}
+
 func (a *Agent) userContext(m model.Message, window map[string]model.Message) string {
 	var parts []string
 	if id, _ := m.Body["replyToMessageId"].(string); id != "" {
