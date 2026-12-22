@@ -182,10 +182,10 @@ export type MentionPickerState = ReturnType<typeof useMentionPicker>
 type Place = { left: number; width: number; top: number }
 
 /** Tracks the composer's box so the panel can sit right above it (it is portaled: the composer clips overflow). */
-function useAnchorPlace(anchorRef: RefObject<HTMLElement | null>, open: boolean): Place | null {
+function useAnchorPlace(anchor: () => HTMLElement | null, open: boolean): Place | null {
   const [place, setPlace] = useState<Place | null>(null)
   useLayoutEffect(() => {
-    const el = anchorRef.current
+    const el = anchor()
     if (!open || !el) return
     const measure = () => {
       const r = el.getBoundingClientRect()
@@ -203,7 +203,7 @@ function useAnchorPlace(anchorRef: RefObject<HTMLElement | null>, open: boolean)
       window.removeEventListener('scroll', measure, true)
       window.visualViewport?.removeEventListener('resize', measure)
     }
-  }, [anchorRef, open])
+  }, [anchor, open])
   return open ? place : null
 }
 
@@ -211,12 +211,12 @@ function useAnchorPlace(anchorRef: RefObject<HTMLElement | null>, open: boolean)
  * The panel that floats right above the composer frame, as wide as the frame. It ends above the frame,
  * so it never covers the text or the send button.
  */
-export function MentionPanel({ picker, listId, anchorRef }: { picker: MentionPickerState; listId: string; anchorRef: RefObject<HTMLElement | null> }) {
+export function MentionPanel({ picker, listId, anchor }: { picker: MentionPickerState; listId: string; anchor: () => HTMLElement | null }) {
   const { t } = useTranslation()
   const bots = useAllBots().data
   const listRef = useRef<HTMLUListElement>(null)
   const { candidates, options, active, query } = picker
-  const place = useAnchorPlace(anchorRef, picker.open)
+  const place = useAnchorPlace(anchor, picker.open)
   useEffect(() => {
     listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
   }, [active])

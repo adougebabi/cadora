@@ -1536,7 +1536,7 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
   const isSending = waiting || sending
   const uploading = pending.some((p) => p.status === 'uploading')
   const taRef = useRef<HTMLTextAreaElement>(null)
-  const frameRef = useRef<HTMLDivElement>(null)
+  const composerFrame = useCallback(() => taRef.current?.closest<HTMLElement>('[data-testid=composer-frame]') ?? null, [])
   const fileRef = useRef<HTMLInputElement>(null)
   const composingRef = useRef(false)
   const [hasText, setHasText] = useState(() => storeDraft.trim() !== '')
@@ -1666,12 +1666,12 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
           submit()
         }}
       >
-        {group && <MentionPanel picker={mention} listId={mentionListId} anchorRef={frameRef} />}
+        {group && <MentionPanel picker={mention} listId={mentionListId} anchor={composerFrame} />}
         {quote && <ComposerQuote quote={quote} onRemove={() => {
           selectQuote(conversationId)
           focusInput()
         }} />}
-        <div ref={frameRef} data-testid="composer-frame" className="max-[769px]:rounded-[28px] max-[769px]:p-1 rounded-2xl border bg-card p-2 transition-shadow focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
+        <div data-testid="composer-frame" className="max-[769px]:rounded-[28px] max-[769px]:p-1 rounded-2xl border bg-card p-2 transition-shadow focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
           <AttachTray conversationId={conversationId} onFocusInput={focusInput} />
           <AttachNoticeBar conversationId={conversationId} onFocusInput={focusInput} />
           {group && <MentionCapsule picker={mention} />}
