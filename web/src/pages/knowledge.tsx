@@ -17,7 +17,11 @@ import { SubHeaderBar } from '@/components/layout/sub-header-bar'
 type FilterKey = 'all' | 'pending' | typeof groups[number][0] | 'archive'
 const sourceName = { pm: 'PM', design: '设计', person: '你' }
 
-export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar: HTMLElement | null }) {
+export default function KnowledgePanel({ pid, toolbar, scrollInMain }: {
+  pid: string
+  toolbar: HTMLElement | null
+  scrollInMain: boolean
+}) {
   const { doc: docId } = useSearch({ from: '/p/$pid/knowledge' })
   const navigate = useNavigate({ from: '/p/$pid/knowledge' })
   const query = useKnowledge(pid)
@@ -58,8 +62,11 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
     void navigate({ search: { tab: 'library' } })
   }
 
-  const refresh = (
-    <Action variant="ghost" iconOnly aria-label="刷新知识" disabled={query.isFetching} aria-busy={query.isFetching} onClick={() => query.refetch()}>
+  const renderRefresh = (inHeader = false) => (
+    <Action variant="ghost" iconOnly
+      aria-label={inHeader && query.isFetching ? '正在刷新知识' : '刷新知识'}
+      disabled={query.isFetching} aria-busy={query.isFetching} onClick={() => query.refetch()}
+      className={inHeader ? '[--button-background:var(--ui-transparent)] [--button-hover:var(--ui-transparent)] [--button-active:var(--ui-transparent)] enabled:hover:opacity-(--ui-press-opacity) enabled:active:opacity-(--ui-press-opacity) data-touch-pressed:opacity-(--ui-press-opacity)' : undefined}>
       <RefreshCw className={cn(query.isFetching && 'animate-spin motion-reduce:animate-none')} />
     </Action>
   )
@@ -71,7 +78,7 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
           {k.at > 0 ? <span>· <TimeAgo at={k.at} />同步</span> : '未返回同步时间'}
         </>
       ) : '仓库尚未同步'}
-      {refresh}
+      {renderRefresh()}
     </div>
   )
 
@@ -105,8 +112,8 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
   ]
 
   return (
-    <div className="@container flex h-full min-h-0 flex-col [overflow-wrap:anywhere]">
-      {toolbar && createPortal(refresh, toolbar)}
+    <div className={cn('@container flex min-h-0 flex-col [overflow-wrap:anywhere]', !scrollInMain && 'h-full')}>
+      {toolbar && createPortal(renderRefresh(true), toolbar)}
       <SubHeaderBar className="shrink-0">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-2 @3xl:px-5 lg:px-0 lg:py-0">
           <ChipGroup<FilterKey>
@@ -140,7 +147,7 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
           <Action disabled={query.isFetching} onClick={() => query.refetch()}>重试</Action>
         </PageContainer>
       )}
-      <PageContainer variant="fluid" className="min-h-0 flex-1 space-y-6 overflow-y-auto lg:px-0">
+      <PageContainer variant="fluid" className={cn('min-h-0 flex-1 space-y-6 lg:px-0', !scrollInMain && 'overflow-y-auto')}>
         {query.isError && !k ? null : isMock && k === null ? (
           <EmptyState scope="section" reason="new" title="此项目没有演示知识" detail="可在项目导航中查看其他项目的知识" />
         ) : !k || !activeDocs || !pending ? (
@@ -173,7 +180,8 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
             />
           )
         ) : (
-          <section className="space-y-4">
+          <section aria-labelledby="knowledge-directory-title" className="space-y-4">
+            <h2 id="knowledge-directory-title" className="sr-only">知识目录</h2>
             {k.issues.map(issue => !k.docs.some(d => d.path === issue.path) && (
               <p role="alert" key={issue.path} className="text-destructive">{issue.path} 读取失败，{issue.message}</p>
             ))}

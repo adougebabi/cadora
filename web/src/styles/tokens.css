@@ -19,6 +19,7 @@
   --ui-control-h-compact: 32px;
   --ui-control-h: 40px;
   --ui-control-h-touch: 44px;
+  --ui-page-header-mobile-h: 48px;
   --btn-sm-height: 32px;
   --btn-sm-px: 12px;
   --btn-sm-radius: 8px;
@@ -26,6 +27,7 @@
   --press-bg-subtle: rgba(15, 23, 42, 0.04);
 
   --ui-text-1: 20px; /* Heading: 600 weight, -0.025em tracking. */
+  --ui-text-page-header-mobile: 16px;
   --ui-text-2: 14px; /* Body: 1.5 line height. */
   --ui-text-tab: 13px;
   --ui-text-3: 12px; /* Metadata. */
