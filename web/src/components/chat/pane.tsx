@@ -31,9 +31,9 @@ export function ChatPane({
       conversationId={conversationId}
       className={cn('flex h-full min-h-0 flex-1 flex-col lg:@container', className)}
     >
-      {topSlot}
+      {isGroup && topSlot ? <div className="shrink-0 empty:hidden">{topSlot}</div> : topSlot}
       {isGroup ? (
-        <div id="group-chat-scroll" className="group-chat-scroll min-h-0 flex-1 overflow-y-auto">
+        <div id="group-chat-scroll" className="group-chat-scroll isolate min-h-0 flex-1 overflow-y-auto">
           {children}
         </div>
       ) : (
@@ -43,14 +43,8 @@ export function ChatPane({
           </div>
         </div>
       )}
-      <div className="contents lg:block lg:shrink-0 lg:border-t lg:border-(--border-default) lg:bg-(--bg-surface)">
-        <div
-          className={cn(
-            isGroup
-              ? 'sticky bottom-0 z-10 max-lg:shrink-0'
-              : cn(PM_COLUMN, 'chat-column-composer sticky bottom-0 z-10 max-lg:shrink-0 lg:[&>div]:bg-transparent'),
-          )}
-        >
+      <div className={isGroup ? 'shrink-0 border-t border-(--ui-seam) bg-card' : 'contents lg:block lg:shrink-0 lg:border-t lg:border-(--border-default) lg:bg-(--bg-surface)'}>
+        <div className={isGroup ? undefined : cn(PM_COLUMN, 'chat-column-composer sticky bottom-0 z-10 max-lg:shrink-0 lg:[&>div]:bg-transparent')}>
           <Composer conversationId={conversationId} placeholder={placeholder} onSent={onSent} />
         </div>
       </div>

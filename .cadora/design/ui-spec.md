@@ -16,9 +16,9 @@ token（值见 tokens.css，只按名字引用）：
 
 | 类别 | token | 用途 |
 |---|---|---|
-| 表面 | `--ui-surface-1..4` | 画布 / 卡片 / 卡内嵌区 / 次深表面；暗色逐级变浅 |
+| 表面 | `--ui-surface-1..4`、`--ui-field-surface` | 画布 / 卡片 / 卡内嵌区 / 次深表面；暗色逐级变浅。字段在亮色用卡片表面，暗色用卡内嵌区表面。 |
 | 文字 | `--ui-ink-1..3` | 主 / 次 / 辅助三级明度 |
-| 边框 | `--ui-border-card`、`--ui-border-control`、`--ui-focus`、`--ui-focus-width` | 静态卡片细描边、控件边框、焦点环 |
+| 边框 | `--ui-border-card`、`--ui-border-control`、`--ui-seam`、`--ui-focus`、`--ui-focus-width` | 静态卡片细描边、控件边框、页栏与内容接缝、焦点环 |
 | 语义色 | `--ui-primary`、`--ui-running`、`--ui-success`、`--ui-warning`、`--ui-danger`（各带 `-ink` 文字色） | 每个语义一个色值；`--ui-running` 只表示运行中 / 在线 |
 | 圆角 | `--ui-radius-card`、`--ui-radius-control`、`--ui-radius-pill` | 卡片、按钮与方角标签、胶囊 |
 | 间距 | `--ui-space-4..24`、`--ui-space-card` | 4 / 8 / 12 / 16 / 20 / 24 六档，卡片内边距 |
@@ -32,7 +32,7 @@ token（值见 tokens.css，只按名字引用）：
 
 **PC（≥1024）**
 - 外框固定不滚：左侧导航栏 + 右侧主区，主区画布统一 `--ui-surface-1`，页面不另加圆角外框。
-- 页头全站共用 `DesktopPageHeader`：左标题 + 一行状态副文案，右侧视图切换或操作；底部一条分割线（这是唯一允许的通栏线）。可选子栏用 `SubHeaderBar`，紧贴页头，无独立外框。见 web-layout-page-header-consistent。
+- 页头全站共用 `DesktopPageHeader`：左标题 + 一行状态副文案，右侧视图切换或操作；底部一条分割线。可选子栏用 `SubHeaderBar`，紧贴页头，无独立外框，和滚动内容的接缝用 `--ui-seam`。见 web-layout-page-header-consistent。
 - 内容区：看板、宽表流式铺满；PM 直连、群聊、收件箱、设置用阅读容器（最大宽 `--ui-card-w-wide`，居中）。聊天消息流、卡片右边缘和底部输入框共用同一宽度边界。
 - 侧栏只放导航入口与「N 运行中 · M 排队」计数，不放队列位置。
 
@@ -46,6 +46,8 @@ token（值见 tokens.css，只按名字引用）：
 - 按压反馈只做轻微透明度（`--ui-press-opacity`），不出现系统点击高亮。
 
 滚动与溢出：web-layout-single-vertical-scroller、web-layout-no-horizontal-overflow、web-layout-scroll-rows-single-line。修复方式：web-layout-fix-on-component-constraints、web-layout-other-device-unchanged。
+
+- 参与吸顶的页头与子栏按实际高度依次堆叠；主滚动区用整组实际高度预留定位空间，确保聚焦或跳转到的首行出现在栏组下方。群聊页头、筛选栏和输入区位于消息滚动区之外。
 
 ## 3. 设计语言
 
@@ -114,7 +116,7 @@ token（值见 tokens.css，只按名字引用）：
 
 **去 AI 味**
 - A-01 按钮按对齐边由重到轻：右对齐左轻右重，左对齐左重右轻，竖排上重下轻，全站不混排。
-- A-02 不用单侧彩色竖条做提示块、选中态或分区，改用全周细边 + 柔和底色。
+- A-02 提示块、选中态和分区用全周细边和柔和底色。收件箱条目用单层卡片外框，状态色条以直角内嵌在卡片左侧，并配同一条目内的状态文字或可访问名称。已处理历史列表使用一个外框，列表项共享容器表面。
 - A-03 删掉套话（「值得注意的是」「赋能」「无缝」）。
 - A-04 界面文案客观克制，不卖萌、不连用感叹号。
 - A-05 动词直说，不留内部黑话和未解释的字段名。
@@ -134,6 +136,7 @@ token（值见 tokens.css，只按名字引用）：
 - C-07 分页：管理列表、日志用分页；聊天历史可自动加载但保持阅读位置。
 - C-08 提示：主动操作的回执用 Toast；外部异步事件进收件箱；自动刷新失败在内容顶部持续显示行内提示。
 - C-09 Tooltip 只放只读短文字；有按钮或链接就用 Popover；手机上不靠 Tooltip 传达必要信息。
+- Bot 槽位摘要行固定为 `--ui-control-h-touch` 高；详情在摘要行旁的 Popover 中查看，详情列表的数量变化只改变浮层内容。
 - C-10 拨动即生效用 `Switch`（失败回滚并提示）；随表单保存的布尔项用 checkbox。
 - C-11 导航与筛选：切视图用下划线 Tabs，筛数据用 Chip，不用分段灰底容器（web-component-tabs-and-chips）。
 - C-12 标签四分：Badge 只读无悬停；Chip 可切换筛选（`aria-pressed`）；Pill 是高频胶囊动作；Tag 是可移除分类（带独立删除按钮）。

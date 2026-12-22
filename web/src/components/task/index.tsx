@@ -96,6 +96,7 @@ import {
 } from '@/lib/board-search'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { SubHeaderBar } from '@/components/layout/sub-header-bar'
+import { ScrollHeader } from '@/components/layout/scroll-header'
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { TaskChip } from '@/components/chat/thinking'
 import { MentionChip } from '@/components/chat/references'
@@ -205,9 +206,8 @@ function scrollMatchIntoViewIfNeeded(el: HTMLElement, boardEl: HTMLElement | nul
   const vRect = scroller
     ? scroller.getBoundingClientRect()
     : { top: 0, bottom: window.innerHeight, left: 0, right: window.innerWidth }
-  const stickyEl = boardEl?.querySelector<HTMLElement>('[data-lane-switcher]')
-  const stickyBottom = stickyEl ? stickyEl.getBoundingClientRect().bottom : 0
-  const topBound = Math.max(vRect.top, stickyBottom) + 8
+  const inset = scroller ? Number.parseFloat(getComputedStyle(scroller).scrollPaddingBlockStart) || 0 : 0
+  const topBound = vRect.top + inset
   const bottomBound = vRect.bottom - 8
   const hScroller = boardEl?.querySelector<HTMLElement>('[data-testid="kanban-board"]')
   const hRect = hScroller ? hScroller.getBoundingClientRect() : vRect
@@ -669,7 +669,7 @@ function BoardHeader({
   // Keep the primary action at the end as the toolbar wraps.
   // Narrow boards wrap controls naturally without horizontal overflow or layout shift when the limit hint disappears.
   return (
-    <SubHeaderBar data-testid="board-toolbar" className="board-toolbar flex flex-wrap items-center gap-2 border-b bg-toolbar px-2 py-2.5 max-lg:@sm:px-5 lg:px-0">
+    <SubHeaderBar data-testid="board-toolbar" className="board-toolbar flex flex-wrap items-center gap-2 border-b border-(--ui-seam) bg-toolbar px-2 py-2.5 max-lg:@sm:px-5 lg:px-0">
       <div role="group" aria-label="筛选任务" data-testid="status-filters" className="filter-row @min-[66rem]:flex-none">
         {filters.map(({ key, label, icon: Icon }, i) => (
           <ChipButton fill key={label} data-status-filter={key} pressed={filter === i} disabled={!onFilter} onPressedChange={() => onFilter?.(i)}>
@@ -765,7 +765,7 @@ function LaneSwitcher({ tabs, counts, active, onSelect, subtasks, showCanceled, 
   ).length
   const problems = TOGGLEABLE_LANES.reduce((sum, key) => sum + problemCount(key), 0)
   return (
-    <div data-lane-switcher className="sticky top-0 z-10 bg-toolbar px-2 py-1">
+    <div data-lane-switcher className="border-b border-(--ui-seam) px-2 py-1">
       <div className="flex items-center gap-1">
         <Tabs<MobileTab>
           size="compact"
@@ -1582,47 +1582,51 @@ export function TaskBoard({
 
   return (
     <div className={BOARD_WRAP} ref={boardRef}>
-      {desktop ? <BoardHeader
-        runningCount={runs?.length}
-        counts={boardCounts}
-        filter={filter}
-        query={query}
-        onQuery={setQuery}
-        onFilter={index => {
-          setFilter(index)
-          if (!desktop && index === 3) setActiveTab('done')
-        }}
-        headerAction={headerAction}
-        laneVisibility={laneVisibility}
-        onToggleLane={toggleLane}
-        laneProblems={laneProblems}
-        labelFilter={onLabelChange && (labels.length > 0 || label) && (
-          <LabelFilterButton labels={labels} label={label} onChange={onLabelChange} />
+      <ScrollHeader secondary>
+        {desktop ? <BoardHeader
+          runningCount={runs?.length}
+          counts={boardCounts}
+          filter={filter}
+          query={query}
+          onQuery={setQuery}
+          onFilter={index => {
+            setFilter(index)
+            if (!desktop && index === 3) setActiveTab('done')
+          }}
+          headerAction={headerAction}
+          laneVisibility={laneVisibility}
+          onToggleLane={toggleLane}
+          laneProblems={laneProblems}
+          labelFilter={onLabelChange && (labels.length > 0 || label) && (
+            <LabelFilterButton labels={labels} label={label} onChange={onLabelChange} />
+          )}
+          limitNotice={limitNotice}
+        /> : toolbar === 'search' ? (
+          <div className="px-3 pt-2">
+            <Control kind="input" autoFocus id="board-search" type="search" aria-label="搜索任务" placeholder="搜索任务、负责人或标签" value={query} onChange={e => setQuery(e.target.value)} />
+          </div>
+        ) : toolbar === 'filter' && (
+          <div data-testid="mobile-filter-toolbar" className="flex flex-wrap items-center gap-2 px-3 pt-2">
+            {filters.map(({ key, label }, index) => (
+              <ChipButton fill key={label} data-status-filter={key} pressed={filter === index}
+                onPressedChange={() => { setFilter(index); if (index === 2) setActiveTab('doing') }}>
+                {label}
+                <span data-testid={`status-filter-count-${key}`}>({key === 'running' ? runningLabel(runs?.length) : statusFilterCount(boardCounts, key)})</span>
+              </ChipButton>
+            ))}
+            {onLabelChange && <LabelFilterButton labels={labels} label={label} onChange={onLabelChange}/>}
+            <Action variant="ghost" size="compact" onClick={resetFilters}>清除筛选</Action>
+          </div>
         )}
-        limitNotice={limitNotice}
-      /> : toolbar === 'search' ? (
-        <div className="px-3 pt-2">
-          <Control kind="input" autoFocus id="board-search" type="search" aria-label="搜索任务" placeholder="搜索任务、负责人或标签" value={query} onChange={e => setQuery(e.target.value)} />
-        </div>
-      ) : toolbar === 'filter' && (
-        <div data-testid="mobile-filter-toolbar" className="flex flex-wrap items-center gap-2 px-3 pt-2">
-          {filters.map(({ key, label }, index) => (
-            <ChipButton fill key={label} data-status-filter={key} pressed={filter === index}
-              onPressedChange={() => { setFilter(index); if (index === 2) setActiveTab('doing') }}>
-              {label}
-              <span data-testid={`status-filter-count-${key}`}>({key === 'running' ? runningLabel(runs?.length) : statusFilterCount(boardCounts, key)})</span>
-            </ChipButton>
-          ))}
-          {onLabelChange && <LabelFilterButton labels={labels} label={label} onChange={onLabelChange}/>}
-          <Action variant="ghost" size="compact" onClick={resetFilters}>清除筛选</Action>
-        </div>
-      )}
-      {desktop && <div className="mx-3 mt-2 mb-1 lg:mx-0"><BotSlots updatedAt={slots.dataUpdatedAt} spaces={slots.data} bots={bots} pid={projectId} /></div>}
-      {!desktop && <LaneSwitcher showCanceled={activeKey === 'canceled'} onToggleCanceled={() => {
-        const open = activeKey !== 'canceled'
-        if (open !== laneVisibility.canceled) toggleLane('canceled')
-        handleSelectMobileTab(open ? 'canceled' : 'todo')
-      }} tabs={lanesMap} counts={boardCounts} active={activeKey} onSelect={handleSelectMobileTab} subtasks={subtasks} limitNotice={limitNotice} />}
+        {!desktop && <LaneSwitcher showCanceled={activeKey === 'canceled'} onToggleCanceled={() => {
+          const open = activeKey !== 'canceled'
+          if (open !== laneVisibility.canceled) toggleLane('canceled')
+          handleSelectMobileTab(open ? 'canceled' : 'todo')
+        }} tabs={lanesMap} counts={boardCounts} active={activeKey} onSelect={handleSelectMobileTab} subtasks={subtasks} limitNotice={limitNotice} />}
+      </ScrollHeader>
+      <div className="mx-(--ui-space-12) my-(--ui-space-8) lg:mx-0">
+        <BotSlots updatedAt={slots.dataUpdatedAt} spaces={slots.data} bots={bots} pid={projectId} />
+      </div>
       <p className="sr-only" id="board-keyboard-help">
         {t('board.keyboardHelp')}
       </p>
@@ -1630,7 +1634,7 @@ export function TaskBoard({
       <div
         data-testid="kanban-board"
         aria-label={t('board.ariaLabel')}
-        className={boardRowClass}
+        className={cn('isolate', boardRowClass)}
       >
         {displayedLanes.map((lane) => {
           const cards = lanesMap[lane.key]

@@ -7,6 +7,7 @@ import type { Bot, Space } from '@/lib/types'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { EngineLimit } from '@/components/engine-limit'
 import { Action, ModalDialog } from '@/components/patterns'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 
 export function BotSlots(props: BotSlotsProps) {
@@ -18,32 +19,26 @@ function SlotPanel({ spaces, bots, pid, title, updatedAt }: BotSlotsProps) {
   const storageKey = `cadora:bot-slots:${pid}`
   const [expanded, setExpanded] = useExpansion(storageKey)
   const limited = rows?.some(row => row.limited)
-  const toggle = () => setExpanded(!expanded)
 
   return (
-    <section aria-label="Bot 槽位" className="@container rounded-2xl bg-card text-[13px] tabular-nums">
-      <h3>
-        <button
-          type="button"
-          aria-expanded={expanded}
-          onClick={toggle}
-          className="flex min-h-11 w-full cursor-pointer items-center gap-1.5 rounded-2xl px-3 py-3 text-left select-none focus-visible:ring-2 focus-visible:ring-ring @sm:gap-2 @sm:px-4"
-        >
-          <span className="min-w-0 truncate text-sm font-medium">{title ?? 'Bot 槽位'}</span>
-          {expanded ? (
-            <span className="mr-auto hidden text-xs text-muted-foreground @sm:inline">每 3 秒更新</span>
-          ) : <span className="text-muted-foreground">·</span>}
-          <span className="inline-flex shrink-0 items-center gap-1.5">
-            {expanded && <span className={running ? 'size-2 rounded-full bg-running-ink' : 'size-2 rounded-full bg-muted-foreground/40'} />}
-            运行中 {running ?? '未知'}
-          </span>
-          {!expanded && <span className="text-muted-foreground">·</span>}
-          <span className="shrink-0 text-muted-foreground">排队 {queued ?? '未知'}</span>
-          {!expanded && limited && <span className="shrink-0 text-xs text-warning-ink">额度受限</span>}
-          <ChevronDown aria-hidden className={expanded ? 'ml-auto size-4 shrink-0 rotate-180 text-muted-foreground @sm:ml-0' : 'ml-auto size-4 shrink-0 text-muted-foreground'} />
-        </button>
-      </h3>
-      {expanded && <SlotRows rows={rows} updatedAt={updatedAt} standardAction />}
+    <section aria-label="Bot 槽位" className="@container rounded-(--ui-radius-card) bg-card text-(length:--ui-text-tab) tabular-nums">
+      <Popover open={expanded} onOpenChange={setExpanded}>
+        <h3>
+          <PopoverTrigger render={<Action variant="ghost" className="h-(--ui-control-h-touch) w-full gap-(--ui-space-8) rounded-(--ui-radius-card) px-(--ui-space-12) text-start" />}>
+            <span className="min-w-0 flex-1 truncate font-medium text-foreground">{title ?? 'Bot 槽位'}</span>
+            <span className="hidden shrink-0 text-muted-foreground @sm:inline">每 3 秒更新</span>
+            {limited && <span className="shrink-0 text-warning-ink">额度受限</span>}
+            <span className="min-w-0 truncate text-muted-foreground">
+              运行中 {running ?? '未知'} · 排队 {queued ?? '未知'}
+            </span>
+            <ChevronDown aria-hidden className={cn('size-(--ui-space-16) shrink-0 text-muted-foreground', expanded && 'rotate-180')} />
+          </PopoverTrigger>
+        </h3>
+        <PopoverContent aria-label={title ? `${title} · Bot 槽位` : 'Bot 槽位详情'}
+          className="@container w-(--anchor-width) max-w-(--available-width) px-0">
+          <SlotRows rows={rows} updatedAt={updatedAt} standardAction />
+        </PopoverContent>
+      </Popover>
     </section>
   )
 }
@@ -116,7 +111,7 @@ function SlotRows({ rows, updatedAt = 0, mobile, standardAction }: {
     return <p className="px-4 pb-4 text-muted-foreground">{rows ? '暂无可用的 Bot' : 'Bot 数据未知'}</p>
   }
   return (
-    <ul className={mobile ? "grid gap-4 px-4 pb-3" : "px-4 pb-3 grid grid-cols-2 gap-x-3 gap-y-3 @2xl:grid-cols-4"}>
+    <ul className={mobile ? "grid gap-4 px-4 pb-3" : "grid gap-(--ui-space-12) px-(--ui-space-16) @xs:grid-cols-2 @2xl:grid-cols-4"}>
       {rows.map(({ bot, space, used, queued, engine, limited, until }) => (
         <li key={bot.id} className={mobile ? "flex min-w-0 flex-wrap items-center justify-between gap-2" : "min-w-0"}>
           <div className="flex min-h-7 flex-wrap items-center gap-x-1.5">

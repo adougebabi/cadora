@@ -52,7 +52,7 @@
     padding: var(--ui-space-8) var(--ui-space-12);
     border: 1px solid var(--ui-border-control);
     border-radius: var(--ui-radius-control);
-    background: var(--ui-surface-2);
+    background: var(--ui-field-surface);
     color: var(--ui-ink-1);
     font-size: var(--ui-space-16);
     line-height: 1.25;
@@ -79,7 +79,7 @@
 
   [data-pattern-control][data-placeholder],
   [data-pattern-control]::placeholder {
-    color: var(--ui-ink-3);
+    color: var(--ui-ink-2);
   }
 
   [data-pattern-control][aria-invalid="true"] {
@@ -144,4 +144,9 @@
     min-inline-size: 0;
     overflow-wrap: anywhere;
   }
+}
+
+/* The shared field surface also takes precedence over the generated Input's dark tint. */
+.dark [data-pattern-control]:not(:disabled) {
+  background-color: var(--ui-field-surface);
 }

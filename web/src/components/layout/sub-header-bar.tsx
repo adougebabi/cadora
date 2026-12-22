@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils'
  * capsule chips (rule web-component-tabs-and-chips). Below lg it adds nothing, so
  * each page keeps its own mobile classes.
  */
-export const SUB_HEADER_BAR = 'lg:sticky lg:top-0 lg:z-20 lg:shrink-0 lg:border-b lg:border-[var(--border-default)] lg:bg-background lg:py-(--ui-space-8)'
+export const SUB_HEADER_BAR = 'lg:sticky lg:top-0 lg:z-20 lg:shrink-0 lg:border-b lg:border-(--ui-seam) lg:bg-background lg:py-(--ui-space-8)'
 
 export function SubHeaderBar({ className, ...props }: ComponentProps<'div'>) {
   return <div data-sub-header-bar {...props} className={cn(SUB_HEADER_BAR, className)} />

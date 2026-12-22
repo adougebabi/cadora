@@ -1635,7 +1635,7 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
   const canSend = hasContent && !isSending
   const sendLabel = waiting ? t('chat.sendWhenUploaded') : isSending ? t('chat.sending') : t('chat.send')
   return (
-    <div className={cn('pb-safe sticky bottom-0 z-10 bg-background', group && 'group-chat-composer max-[769px]:border-t')}>
+    <div className={cn('pb-safe', group ? 'group-chat-composer' : 'sticky bottom-0 z-10 bg-background')}>
       {top}
       <form
         className={cn('py-2 max-[769px]:pb-4 lg:pb-3', group ? 'group-chat-column lg:reading-width' : 'chat-column-inset max-[769px]:border-t')}

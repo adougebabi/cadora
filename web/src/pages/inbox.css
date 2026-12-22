@@ -31,6 +31,7 @@
   .inbox-filter-rail {
     position: relative;
     block-size: var(--inbox-filter-row);
+    border-block-end: 1px solid var(--ui-seam);
   }
 
   /* The row shows compact 32px capsules; touch-sized chips keep their 44px hit box, which hangs below
@@ -121,12 +122,11 @@
     gap: var(--ui-space-4);
     padding: var(--ui-space-12) var(--ui-space-16);
     border: 1px solid var(--ui-border-card);
-    border-inline-start-width: var(--ui-focus-width);
     border-radius: var(--ui-radius-card);
     background: var(--ui-surface-2);
   }
 
-  .inbox-card::before,
+  .inbox-card:not(.inbox-history .inbox-card)::before,
   .inbox-history > li::before {
     content: "";
     position: absolute;
@@ -134,8 +134,6 @@
     inset-inline-start: var(--ui-space-4);
     inline-size: var(--ui-card-accent-width);
     background: var(--inbox-status-accent, var(--ui-ink-3));
-    /* A straight inset bar with rounded ends, the same on every group. */
-    border-radius: var(--ui-radius-pill);
     pointer-events: none;
   }
 
@@ -151,20 +149,9 @@
     --inbox-status-accent: var(--ui-danger);
   }
 
-  .inbox-card[data-read="true"] {
-    background: var(--ui-surface-1);
-  }
-
   .inbox-card[data-read="true"] .inbox-card-title {
     color: var(--ui-ink-2);
     font-weight: 500;
-  }
-
-  .inbox-card[data-read="true"] .inbox-project,
-  .inbox-card[data-read="true"] .inbox-status,
-  .inbox-card[data-read="true"] .inbox-card-summary,
-  .inbox-card[data-read="true"] .inbox-card-time {
-    opacity: 0.78;
   }
 
   .inbox-card-meta,
@@ -177,13 +164,7 @@
     gap: var(--ui-space-8);
   }
 
-  .inbox-card .inbox-project {
-    min-inline-size: 0;
-    background: var(--ui-user-bubble);
-    color: var(--ui-primary-ink);
-  }
-
-  .inbox-project span,
+  .inbox-project,
   .inbox-card-title,
   .inbox-card-summary {
     min-inline-size: 0;
@@ -192,14 +173,29 @@
     white-space: nowrap;
   }
 
+  .inbox-project,
   .inbox-status {
-    flex: none;
-    white-space: nowrap;
+    color: var(--ui-ink-2);
+    font-size: var(--ui-text-3);
   }
 
-  .inbox-card[data-tone="danger"] .inbox-status {
-    background: var(--ui-danger-soft);
+  .inbox-status {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ui-space-4);
+    flex: none;
+    white-space: nowrap;
+    font-weight: 600;
   }
+
+  .inbox-status svg {
+    inline-size: var(--ui-space-12);
+    block-size: var(--ui-space-12);
+  }
+
+  .inbox-card[data-tone="warning"] :is(.inbox-status, .inbox-mobile-status) { color: var(--ui-warning-ink); }
+  .inbox-card[data-tone="success"] :is(.inbox-status, .inbox-mobile-status) { color: var(--ui-success-ink); }
+  .inbox-card[data-tone="danger"] :is(.inbox-status, .inbox-mobile-status) { color: var(--ui-danger-ink); }
 
   .inbox-card-time {
     flex: none;
@@ -254,7 +250,7 @@
     gap: var(--ui-space-8);
     margin-block-start: var(--ui-space-8);
     padding-block-start: var(--ui-space-8);
-    border-block-start: 1px solid var(--ui-border-card);
+    border-block-start: 1px solid var(--ui-seam);
     color: var(--ui-ink-2);
     font-size: var(--ui-text-2);
     overflow-wrap: anywhere;
@@ -295,10 +291,17 @@
 
   .inbox-history > li {
     position: relative;
+    padding-inline-start: var(--ui-space-4);
   }
 
-  .inbox-history li + li {
-    border-block-start: 1px solid var(--ui-border-card);
+  .inbox-history > li + li {
+    border-block-start: 1px solid var(--ui-seam);
+  }
+
+  .inbox-history .inbox-card {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
   }
 
   /* At 768px the shared shell still uses its tablet frame. */
@@ -376,11 +379,6 @@
       --inbox-column-gap: var(--ui-space-4);
       gap: var(--ui-space-4);
       padding: var(--ui-space-12);
-      border-inline-start: 1px solid var(--ui-border-card);
-    }
-
-    .inbox-card[data-read="true"] {
-      background: var(--ui-surface-2);
     }
 
     .inbox-card-heading {
@@ -430,10 +428,6 @@
       font-size: var(--ui-text-compact-meta);
       font-weight: 600;
     }
-
-    .inbox-card[data-tone="warning"] .inbox-mobile-status { color: var(--ui-warning-ink); }
-    .inbox-card[data-tone="success"] .inbox-mobile-status { color: var(--ui-success-ink); }
-    .inbox-card[data-tone="danger"] .inbox-mobile-status { color: var(--ui-danger-ink); }
 
     .inbox-card-status .inbox-card-time {
       justify-content: flex-end;
