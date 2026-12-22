@@ -98,11 +98,11 @@ func TestKnowledgeSectionPicksRulesByRoleAndArea(t *testing.T) {
 
 func TestDesignNotesProposal(t *testing.T) {
 	notes := "按卡片列表做。\n\n## 设计规范更新\n- 卡片圆角 12px\n- 主按钮在右下\n\n## 其他\n无"
-	got := designNotesProposal(notes)
+	got := designSpecUpdates(notes)
 	if got != "- 卡片圆角 12px\n- 主按钮在右下" {
 		t.Fatalf("got %q", got)
 	}
-	if designNotesProposal("只有思路") != "" {
+	if designSpecUpdates("只有思路") != "" {
 		t.Fatal("no section, no proposal")
 	}
 }
