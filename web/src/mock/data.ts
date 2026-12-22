@@ -568,6 +568,7 @@ export const spaces: Space[] = [
       { instanceId: 'api:2', name: 'API 引擎', state: 'limited', limitReason: apiStops[0].reason, until: apiResetAt, limitReset: true },
     ],
     projects: ['mist-tide', 'sand-bell', 'cadora'],
+    mergeSlots: { limit: 1, used: 1, queued: 2 },
   },
   {
     id: 'demo-node-ivory', name: '白砂演示节点', state: 'online', lastSeen: min(0), labels: ['macos', 'local-model', 'browser'], slots: 2, slotsUsed: 2,
@@ -588,6 +589,7 @@ export const spaces: Space[] = [
       { instanceId: 'api:4', name: 'API 引擎', state: 'limited', limitReason: apiStops[2].reason },
     ],
     projects: ['mist-tide', 'cadora'],
+    mergeSlots: { limit: 1, used: 0, queued: 0 },
   },
   {
     id: 'demo-node-slate', name: '灰岩演示节点', state: 'offline', lastSeen: hr(50), labels: ['linux', 'x64'], slots: 1, slotsUsed: 0,
