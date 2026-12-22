@@ -259,6 +259,11 @@
 /* Keep drop slots and cards on the same list gap. */
 .board-card-list { row-gap: var(--ui-space-20); }
 .board-card-list > [data-pattern-card] + [data-pattern-card] { margin-block-start: 0; }
+
+main:has([data-scroll-header="primary"]) {
+  scroll-padding-block-start: calc(var(--scroll-header-height, 0px) + var(--scroll-subheader-height, 0px) + var(--ui-space-12));
+  scroll-padding-block-end: var(--ui-space-12);
+}
 .board-tint { background: color-mix(in oklch, var(--primary) 7%, var(--card)); }
 .board-btn {
   min-height: 44px;

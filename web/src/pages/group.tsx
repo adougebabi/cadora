@@ -3,9 +3,10 @@ import { useIsDesktop } from '@/lib/use-desktop'
 import { DesktopProjectBar, PROJECT_VIEWS } from '@/components/layout/group-bar'
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { SubHeaderBar } from '@/components/layout/sub-header-bar'
+import { ScrollHeader } from '@/components/layout/scroll-header'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Popover, PopoverContent } from '@/components/ui/popover'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { SlidersHorizontal, Ellipsis, Moon, Search, Settings, Sun, UsersRound } from 'lucide-react'
@@ -46,7 +47,8 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
   const bots = useTeam(pid)
   const desktop = useIsDesktop('(min-width: 769px)')
   const wide = useIsDesktop()
-  const scrollInMain = desktop && !wide && tab !== 'chat'
+  const scrollInMain = tab === 'board' || (desktop && !wide && tab === 'knowledge')
+  const Header = tab === 'board' ? ScrollHeader : Fragment
   // useBots shares the team cache and polls only while live updates are disconnected.
   const onRecord = useBots(pid, desktop ? 30_000 : undefined)
   const tasks = useTasks(pid)
@@ -163,7 +165,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
     <div className={cn('flex min-w-0 flex-col bg-sidebar lg:bg-background', scrollInMain ? 'min-h-full' : 'h-full')}>
       <section className={cn('relative flex min-h-0 flex-1 flex-col bg-background', !scrollInMain && 'overflow-hidden')}>
         <TabsRoot key={pid} value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
-          {desktop ? (
+          <Header>{desktop ? (
             <DesktopProjectBar online={onlineCount} name={name} view={tab} boardCount={boardTotal} knowledgeCount={knowledge.data?.docs.length}
               actions={<>
                 <Action variant="ghost" iconOnly aria-label="搜索" onClick={async () => {
@@ -223,7 +225,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
                 {tab === 'board' && createTask}
               </>}
             />
-          )}
+          )}</Header>
           {!desktop && tab === 'chat' && (
             <Popover open={mobileFilterOpen} onOpenChange={setMobileFilterOpen}>
               <PopoverContent anchor={moreButton} finalFocus={moreButton} aria-label="筛选群聊" className="w-[min(24rem,calc(100vw-1.5rem))]">
@@ -262,7 +264,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
               extra={bots.data && <NewTaskButton projectId={pid} bots={team} headless />}
               topSlot={
                 <>
-                  {desktop && (filtering || dispatched.length > 0) && <SubHeaderBar id="group-chat-filter" className="flex min-w-0 shrink-0 items-center gap-2 no-scrollbar overflow-x-auto border-b bg-background px-3 py-2 sm:px-5 lg:reading-width lg:px-0" role="group" aria-label="筛选群聊">
+                  {desktop && (filtering || dispatched.length > 0) && <SubHeaderBar pinned={false} id="group-chat-filter" className="flex min-w-0 shrink-0 items-center gap-2 no-scrollbar overflow-x-auto px-3 py-2 sm:px-5 lg:reading-width lg:px-0" role="group" aria-label="筛选群聊">
                     {renderFilterChips(filtering ? threads : threads.filter((task, i) => i < 3 || task === current))}
                   </SubHeaderBar>}
                   {desktop && filtering && <div id="group-chat-search" className="shrink-0 px-3 py-2 sm:px-5 lg:reading-width lg:px-0">
@@ -286,7 +288,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
               </QueryView>
             </ChatPane>
           </TabsContent>}
-          {tab === 'board' && <TabsContent value="board" className={cn('min-h-0', !scrollInMain && 'overflow-y-auto')}>
+          {tab === 'board' && <TabsContent value="board" className="min-h-0">
             <div className="min-w-0 lg:px-6">
               {tasks.data && <ButtonPreview className="px-3 lg:px-0" variants={['primary']} />}
               <QueryView

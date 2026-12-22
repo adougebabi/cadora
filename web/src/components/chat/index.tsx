@@ -87,6 +87,9 @@ export function Mention({ bot, you, own, bubble }: { bot?: Bot; you?: boolean; o
 // ---------- list ----------
 
 function scrollParent(el: HTMLElement | null): HTMLElement {
+  // The group log owns its scroll position even before its messages overflow.
+  const groupScroller = el?.closest<HTMLElement>('#group-chat-scroll')
+  if (groupScroller) return groupScroller
   for (let p = el?.parentElement; p; p = p.parentElement) {
     const oy = getComputedStyle(p).overflowY
     if ((oy === 'auto' || oy === 'scroll') && p.scrollHeight > p.clientHeight) return p
@@ -121,7 +124,7 @@ function useFollowBottom(
       raf = requestAnimationFrame(() => {
         // Right after mounting, scroll changes come from the page settling (route scroll reset, late
         // layout), not from the reader: hold the bottom instead of treating them as "scrolled up".
-        if (Date.now() - mountedAt.current < 800) {
+        if (following.current && Date.now() - mountedAt.current < 800) {
           if (sc.scrollHeight - sc.scrollTop - sc.clientHeight > 24) sc.scrollTo({ top: sc.scrollHeight, behavior: 'instant' })
           return
         }
@@ -134,7 +137,7 @@ function useFollowBottom(
     // The reader taking over the scroll stops following at once, before the next streamed chunk can pull the view
     // back down; the scroll handler above turns following back on when they return to the bottom.
     const release = () => {
-      if (Date.now() - mountedAt.current < 800) return
+      mountedAt.current = 0
       following.current = false
     }
     const onWheel = (e: WheelEvent) => e.deltaY < 0 && release()
@@ -168,20 +171,22 @@ function useFollowBottom(
     toBottom('instant')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [forceBottomKey, enabled])
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!enabled) return
     if (following.current) toBottom('instant')
     else setUnseen((n) => n + Math.max(0, count - seen.current))
     seen.current = count
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, count, enabled])
-  // Content that grows after rendering (avatars, cards, fonts) keeps the reader at the bottom while following.
+  // Follow changes in content height and in the space available to the group log.
   useEffect(() => {
     if (!enabled || !list.current || typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(() => {
       if (following.current) toBottom('instant')
     })
     ro.observe(list.current)
+    const groupScroller = list.current.closest('#group-chat-scroll')
+    if (groupScroller) ro.observe(groupScroller)
     return () => ro.disconnect()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, list])
@@ -1635,7 +1640,7 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
   const canSend = hasContent && !isSending
   const sendLabel = waiting ? t('chat.sendWhenUploaded') : isSending ? t('chat.sending') : t('chat.send')
   return (
-    <div className={cn('pb-safe sticky bottom-0 z-10 bg-background', group && 'group-chat-composer max-[769px]:border-t')}>
+    <div className={cn('pb-safe', group ? 'group-chat-composer' : 'sticky bottom-0 z-10 bg-background')}>
       {top}
       <form
         className={cn('py-2 max-[769px]:pb-4 lg:pb-3', group ? 'group-chat-column lg:reading-width' : 'chat-column-inset max-[769px]:border-t')}

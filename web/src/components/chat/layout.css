@@ -33,6 +33,17 @@
     scrollbar-width: thin;
   }
 
+  .group-chat-chrome {
+    margin-block-end: var(--ui-space-8);
+    border-block-end: 1px solid var(--ui-seam);
+    background: var(--ui-surface-2);
+  }
+
+  .group-chat-scroll {
+    scroll-padding-block: var(--ui-space-12);
+    overscroll-behavior-block: contain;
+  }
+
   .group-chat-composer {
     overflow: hidden;
   }
@@ -151,4 +162,12 @@
     max-inline-size: 100%;
     white-space: normal;
   }
+}
+
+.group-chat-composer [data-testid="composer-frame"] {
+  background-color: var(--ui-field-surface);
+}
+
+.group-chat-composer [data-testid="composer-frame"]:not(:focus-within) {
+  border-color: var(--ui-border-control);
 }

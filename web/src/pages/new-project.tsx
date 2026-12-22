@@ -9,6 +9,7 @@ import { PageTopBar } from '@/components/layout/page-top-bar'
 import { useCreateProject, useSpaces } from '@/lib/queries'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { PageContainer } from '@/components/layout/page-container'
+import { ScrollHeader } from '@/components/layout/scroll-header'
 
 /** The repository's name from its URL: git@host:owner/name.git, https://host/owner/name(.git). */
 function repoName(url: string) {
@@ -45,17 +46,20 @@ export default function NewProjectPage() {
   const canCreate = !!repo.trim() && !!projectId && chosen.length > 0
 
   return (
-    <div className="min-h-svh pb-10">
-      <PageTopBar
-        desktop={desktop}
-        testId="new-project-bar"
-        title={t('onboard.newTitle')}
-        mobileTitle={`cadora · ${t('onboard.newTitle')}`}
-        mobileSubtitle="仓库、目标分支与空间"
-        back="previous"
-      />
+    <div className="relative min-h-full pb-(--ui-space-24)">
+      <ScrollHeader>
+        <PageTopBar
+          desktop={desktop}
+          testId="new-project-bar"
+          title={t('onboard.newTitle')}
+          mobileTitle={`cadora · ${t('onboard.newTitle')}`}
+          mobileSubtitle="仓库、目标分支与空间"
+          back="previous"
+        />
+      </ScrollHeader>
       <PageContainer
         variant="form"
+        className="isolate"
         render={<form onSubmit={(e) => {
           e.preventDefault()
           if (!canCreate || create.isPending) return

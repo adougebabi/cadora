@@ -54,6 +54,8 @@
   --ui-ink-3: #94a3b8;
   --ui-border-card: rgba(226, 232, 240, 0.85);
   --ui-border-control: #737780;
+  --ui-seam: var(--ui-border-card);
+  --ui-field-surface: var(--ui-surface-2);
   --ui-primary: #4f46e5;
   --ui-primary-hover: #4338ca;
   --ui-primary-active: color-mix(in oklch, var(--ui-primary-hover) 82%, var(--ui-scrim));
@@ -162,6 +164,8 @@
   --ui-ink-3: #a5b0c1;
   --ui-border-card: #ffffff1f;
   --ui-border-control: #858b97;
+  --ui-seam: oklch(0.42 0.018 253);
+  --ui-field-surface: var(--ui-surface-3);
   --ui-border-primary: #a5b4fc;
   --ui-primary-ink: oklch(0.8 0.12 277);
 
