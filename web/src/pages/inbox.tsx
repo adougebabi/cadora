@@ -5,7 +5,7 @@ import { Markdown } from '@/components/chat/markdown'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { useQuotaResetAction } from '@/lib/use-quota-reset-action'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Bell, Check, CheckCheck, ChevronDown, ChevronRight, CircleAlert, ClipboardCheck, GitMerge } from 'lucide-react'
@@ -15,6 +15,7 @@ import { replaceUtcWithBeijing } from '@/lib/wait-reason'
 import type { InboxItem, InboxKind, Message } from '@/lib/types'
 import { inboxHistoryStorageKey } from '@/mock/config'
 import { demoInboxHistory } from '@/lib/backend'
+import type { InboxFilter } from '@/router'
 import './inbox.css'
 
 // 需你拍板 = 待审提案、决策卡、待确认的原型/合并；异常与卡住 = 失败（重试上限、已回退、卡住）、额度受限、
@@ -84,7 +85,6 @@ function useHandled() {
 }
 
 const newestFirst = (a: { at: number }, b: { at: number }) => b.at - a.at
-type InboxFilter = 'all' | 'decisions' | 'exceptions' | 'notices' | 'handled'
 type CardTone = 'danger' | 'success' | 'warning' | 'neutral'
 
 const DRAFT_QUESTION_RE = /^(?:「([^」]+)」)?按这个草案建\s*(\d+)\s*个任务吗[？?]?$/
@@ -185,7 +185,8 @@ export default function InboxPage() {
   const desktopHeader = useIsDesktop('(min-width: 769px)')
   const inbox = useInbox()
   const storedHistory = useHandled()
-  const [selectedFilter, setFilter] = useState<InboxFilter>('all')
+  const { filter = 'all' } = useSearch({ from: '/inbox' })
+  const navigate = useNavigate({ from: '/inbox' })
   const [demoHistory] = useState(() => demoInboxHistory?.() ?? [])
   const storedIds = new Set(storedHistory.map(entry => entry.item.id))
   const handled = [...storedHistory, ...demoHistory.filter(entry => !storedIds.has(entry.item.id))]
@@ -196,7 +197,6 @@ export default function InboxPage() {
   const markRead = useMarkInboxRead()
   // Show the read mark immediately and remove it if the server rejects the write.
   const [marked, setMarked] = useState<ReadonlySet<string>>(() => new Set())
-  const filter = selectedFilter
   const items = inbox.data ?? []
   const liveIds = new Set(items.map(item => item.id))
   // An item can return to the inbox after another failed attempt.
@@ -257,7 +257,7 @@ export default function InboxPage() {
 
   function selectFilter(next: InboxFilter) {
     if (filter === next) return
-    setFilter(next)
+    void navigate({ search: { filter: next === 'all' ? undefined : next }, replace: true })
     filterRail.current?.closest('main')?.scrollTo({ top: 0 })
   }
 
