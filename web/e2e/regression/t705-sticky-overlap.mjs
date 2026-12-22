@@ -74,9 +74,19 @@ try {
       await expect(messages.last()).toBeInViewport()
       const header = main.locator('header:has(h1)').first()
       const bars = width <= 768 ? [header] : [header, page.getByRole('group', { name: '筛选群聊' })]
-      await log.hover()
+      // The center of a short viewport can land on a scrollable block inside a message.
+      const gutter = await log.evaluate(el => {
+        const viewport = el.getBoundingClientRect()
+        const column = el.querySelector('[role="log"]').getBoundingClientRect()
+        const clientLeft = viewport.left + el.clientLeft
+        const x = (clientLeft + column.left) / 2
+        const y = viewport.top + el.clientTop + el.clientHeight / 2
+        return { x, y, hitsLog: document.elementFromPoint(x, y) === el }
+      })
+      assert.ok(gutter.hitsLog, `${width}px: the wheel must target the chat scrollport outside the message column`)
+      await page.mouse.move(gutter.x, gutter.y)
       await page.mouse.wheel(0, -100_000)
-      await expect.poll(() => log.evaluate(el => el.scrollTop)).toBe(0)
+      await expect.poll(() => log.evaluate(el => el.scrollTop), { message: `${width}px: the chat scrollport should reach the start` }).toBe(0)
       await revealText(messages.first(), log, bars)
       assert.equal(await main.evaluate(el => el.scrollTop), 0, `${width}px: revealing a message moved the outer page`)
       await log.evaluate(el => { el.scrollTop = el.scrollHeight })
