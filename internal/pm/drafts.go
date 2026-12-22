@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"cadora/internal/model"
+	"cadora/internal/store"
 )
 
 // Task drafts: for a bigger request PM first shows the person what it would build (a plain summary, the
@@ -204,55 +205,79 @@ func draftSize(size string) string {
 	return size
 }
 
-// confirm builds the open draft (or the named one) through create_tasks.
+// confirm builds the named draft, or uses the latest draft in the conversation.
 func (t *tools) confirm(args string) (string, string) {
-	fail := func(err error) (string, string) { return jsonText(map[string]string{"error": err.Error()}), "" }
 	var in struct {
 		Draft string
 	}
-	json.Unmarshal([]byte(args), &in)
-	m := t.openDraft(t.conversation(), in.Draft)
+	if err := json.Unmarshal([]byte(args), &in); err != nil {
+		return jsonText(map[string]string{"error": "草案确认参数不是有效 JSON"}), ""
+	}
+	m, err := t.findDraft(t.conversation(), in.Draft)
+	if err != nil {
+		return draftRetry("读取草案失败", err)
+	}
 	if m == nil {
-		return fail(fmt.Errorf("没有等他确认的草案"))
+		return jsonText(map[string]string{"error": "没有找到可确认的草案"}), ""
 	}
 	return t.buildDraft(m)
 }
 
 func (t *tools) buildDraft(m *model.Message) (string, string) {
-	fail := func(err error) (string, string) { return jsonText(map[string]string{"error": err.Error()}), "" }
-	raw, _ := m.Body[draftKey].(string)
-	source := t.sourceMsg
-	if s, _ := m.Body["draftSource"].(string); s != "" {
-		t.sourceMsg = s
-	}
-	t.confirmed = true
-	out, summary := t.run("create_tasks", raw)
-	t.confirmed, t.sourceMsg = false, source
-	var result struct {
-		Error   string
-		Created []struct{ ID, Bot string }
-	}
-	if err := json.Unmarshal([]byte(out), &result); err != nil {
-		return fail(err)
-	}
-	if result.Error != "" && len(result.Created) == 0 {
-		return out, summary
-	}
-	ids, names := []string{}, []string{}
-	for _, c := range result.Created {
-		ids = append(ids, c.ID)
-		name := c.Bot
-		if task, err := t.st.Task(c.ID); err == nil {
-			if bot, err := t.st.Bot(task.BotID); err == nil && bot.Name != "" {
-				name = bot.Name
-			}
+	if m.Body[draftStateKey] == "created" {
+		entries, err := store.PMDraftEntries(m)
+		if err != nil {
+			return draftRetry("读取草案建单结果失败", err)
 		}
-		names = append(names, name)
+		return draftResult(entries, true)
 	}
-	if err := t.finishDraft(m, "created", ids, names); err != nil {
-		return fail(err)
+	raw, _ := m.Body[draftKey].(string)
+	build := *t
+	build.confirmed, build.draftID, build.conv = true, m.ID, m.ConversationID
+	if s, _ := m.Body["draftSource"].(string); s != "" {
+		build.sourceMsg = s
 	}
-	return out, summary
+	return build.run("create_tasks", raw)
+}
+
+func draftRetry(message string, err error) (string, string) {
+	return jsonText(map[string]any{"error": fmt.Sprintf("%s，请重试：%v", message, err), "retryable": true}), ""
+}
+
+func draftResult(entries []store.PMDraftEntry, replay bool) (string, string) {
+	var created []store.PMCreatedTask
+	var existing []store.PMExistingTask
+	for _, e := range entries {
+		if e.Created != nil {
+			created = append(created, *e.Created)
+		}
+		if e.Existing != nil {
+			existing = append(existing, *e.Existing)
+		}
+	}
+	return taskCreationResult(created, existing, nil, replay)
+}
+
+func taskCreationResult(created []store.PMCreatedTask, existing []store.PMExistingTask, errs []string, replay bool) (string, string) {
+	res := map[string]any{"created": created}
+	if len(existing) > 0 {
+		res["notCreated"] = existing
+		res["notCreatedWhy"] = "已有相似的未完成任务，没有重复建。要重做或重派就对原任务用 task_action（retry，可带 note）；他明确要再建一个时才传 duplicate_ok"
+	}
+	if len(errs) > 0 {
+		res["error"] = strings.Join(errs, "；")
+	}
+	if len(created) == 0 {
+		return jsonText(res), ""
+	}
+	ids := make([]string, len(created))
+	for i, c := range created {
+		ids[i] = c.ID
+	}
+	if replay {
+		return jsonText(res), "查到这份草案已创建任务 " + strings.Join(ids, "、")
+	}
+	return jsonText(res), "建了 " + strings.Join(ids, "、") + " 并派工"
 }
 
 func (t *tools) conversation() string {
@@ -262,24 +287,19 @@ func (t *tools) conversation() string {
 	return "pm:" + t.projectID
 }
 
-// openDraft is the newest open draft of the conversation (or the one with this message id).
-func (t *tools) openDraft(conv, id string) *model.Message {
-	msgs, _ := t.st.Messages(conv)
+func (t *tools) findDraft(conv, id string) (*model.Message, error) {
+	msgs, err := t.st.Messages(conv)
+	if err != nil {
+		return nil, err
+	}
 	for i := len(msgs) - 1; i >= 0; i-- {
 		m := msgs[i]
-		if st, _ := m.Body[draftStateKey].(string); st == "open" && (id == "" || m.ID == id) {
-			return &m
+		st, _ := m.Body[draftStateKey].(string)
+		if m.Author == "pm" && m.Kind == "text" && (st == "open" || st == "created") && (id == "" || m.ID == id) {
+			return &m, nil
 		}
 	}
-	return nil
-}
-
-func (t *tools) finishDraft(m *model.Message, state string, ids, names []string) error {
-	if id, _ := m.Body["decisionId"].(string); id != "" {
-		return t.st.FinishPMDraft(t.projectID, id, state, ids, names)
-	}
-	m.Body[draftStateKey] = state
-	return t.st.UpdateMessage(m.ID, m.Body)
+	return nil, nil
 }
 
 // draftDetail is the task list the person reads under the summary.
@@ -316,14 +336,66 @@ func encodeArgs(v any) string {
 	return string(b)
 }
 
-// draftState is the open draft for PM's turn state ("" when none).
+// draftState gives PM the latest draft to confirm or look up.
 func (a *Agent) draftState(conv string) string {
 	t := &tools{st: a.Store, conv: conv}
-	m := t.openDraft(conv, "")
+	m, _ := t.findDraft(conv, "")
 	if m == nil {
 		return ""
+	}
+	if m.Body[draftStateKey] == "created" {
+		return fmt.Sprintf("\n最新的任务草案（%s）已处理。如果他再次确认这份草案，用 confirm_draft 查回已记录的任务编号。\n", m.ID)
 	}
 	text, _ := m.Body["text"].(string)
 	detail, _ := m.Body["detail"].(string)
 	return fmt.Sprintf("\n## 等他确认的任务草案（%s）\n%s\n%s\n他同意（点了「没问题，开工吧」或口头说可以）就调用 confirm_draft；他要改，就按他的意见重新 propose_tasks。\n", m.ID, truncate(text, 200), truncate(detail, 800))
+}
+
+// draftOutcome turns a create_tasks result into PM's reply after the person
+// confirmed a draft: what was created, which items matched tasks that already
+// exist, and why nothing was built. The tool JSON (and its hints for the model,
+// such as task_action and duplicate_ok) never reaches the chat.
+// summary is the tool's one-line summary, kept when every item was created.
+func draftOutcome(out, summary string) (text, detail string) {
+	var res struct {
+		Error      string
+		Created    []struct{ ID string }
+		NotCreated []struct{ ID string }
+	}
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		return "我这次没能读到建单结果，可以在任务列表里核对。", ""
+	}
+	ids := func(items []struct{ ID string }) string {
+		var s []string
+		for _, it := range items {
+			if it.ID != "" {
+				s = append(s, it.ID)
+			}
+		}
+		return strings.Join(s, "、")
+	}
+	created, existing := ids(res.Created), ids(res.NotCreated)
+	var parts []string
+	switch {
+	case created != "" && existing != "":
+		parts = append(parts, fmt.Sprintf("我新建了 %s 并派工；另外 %d 项已经建过，这次没有重复建：%s", created, len(res.NotCreated), existing))
+	case created != "" && summary != "":
+		parts = append(parts, "我"+summary)
+	case created != "":
+		parts = append(parts, fmt.Sprintf("我建了 %s 并派工", created))
+	case existing != "":
+		parts = append(parts, fmt.Sprintf("这 %d 项已经建过，这次没有重复建：%s", len(res.NotCreated), existing))
+	}
+	if res.Error != "" {
+		if len(parts) == 0 {
+			parts = append(parts, "我这次没能建任务，原因见下方")
+		} else {
+			parts = append(parts, "还有部分没建成，原因见下方")
+		}
+		detail = res.Error
+	}
+	if len(parts) == 0 {
+		parts = append(parts, "我这次没有新建任务")
+	}
+	return strings.Join(parts, "；") + "。", detail
 }

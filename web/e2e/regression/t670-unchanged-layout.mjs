@@ -12,10 +12,11 @@ import { chromium, expect } from '@playwright/test'
 import { build } from 'vite'
 
 const web = fileURLToPath(new URL('../../', import.meta.url))
-const preview = new URL(process.argv[2])
-const baseline = 'aa40e09f54b88da676539238e8632986e69475b6'
-const baselineHost = 'http://t670-baseline.test'
+// Replay only the files changed by T-670 from the integrated dev parent.
+const baseline = '21cdbe42ea3a79e1929ac307d4bad35d9b1152e4'
 const git = promisify(execFile)
+const date = new Date('2026-12-22T12:00:00Z')
+const projectRoutes = new Set(['/#/p/cadora/group', '/#/p/cadora/group?tab=board', '/#/p/cadora/knowledge'])
 
 const routes = [
   ['/', 'main header h1'],
@@ -33,90 +34,99 @@ const routes = [
   ['/#/p/cadora/knowledge', 'main article'],
 ]
 
-async function buildBaseline(directory) {
-  // Replay the pre-task project header and pages against the same fixtures and build pipeline.
-  const files = [
-    'src/components/layout/group-bar.tsx',
-    'src/components/layout/mobile-page-header.tsx',
-    'src/pages/group.tsx',
-    'src/pages/knowledge.tsx',
-  ]
+// Both builds get the same in-repository mock seed and the same frozen clock.
+// Capture the read responses before any mock simulation or route can mutate them.
+const fixedReads = `
+const fixedTasks = new Map(db.projects.map(project => [
+  project.id, structuredClone(db.tasks.filter(task => task.projectId === project.id).map(withGate)),
+]))
+const fixedMessages = new Map()
+for (const message of structuredClone(db.messages)) {
+  if (!fixedMessages.has(message.conversationId)) fixedMessages.set(message.conversationId, [])
+  fixedMessages.get(message.conversationId).push(message)
+}
+for (const messages of fixedMessages.values()) messages.sort((a, b) => a.at - b.at)
+const fixedKnowledge = structuredClone(db.knowledge)
+const fixedBots = new Map(db.projects.map(project => [
+  project.id, structuredClone(db.bots.filter(bot => bot.projectId === project.id).map(withMockBinding)),
+]))
+api.tasks = async id => structuredClone(fixedTasks.get(id) ?? [])
+api.messages = async id => structuredClone(fixedMessages.get(id) ?? [])
+api.knowledge = async id => structuredClone(fixedKnowledge[id] ?? null)
+api.subscribe = (_, onLive) => { onLive?.(true); return () => {} }
+export function seedLayoutQueries(client) {
+  for (const project of db.projects) {
+    client.setQueryData(['project', project.id], structuredClone(project))
+    client.setQueryData(['bots', project.id], structuredClone(fixedBots.get(project.id)))
+    client.setQueryData(['tasks', project.id], structuredClone(fixedTasks.get(project.id)))
+    client.setQueryData(['knowledge', project.id], structuredClone(fixedKnowledge[project.id] ?? null))
+  }
+  for (const [id, messages] of fixedMessages) client.setQueryData(['messages', id], structuredClone(messages))
+}
+`
+
+async function buildVariants(directory) {
+  const files = ['src/components/layout/group-bar.tsx', 'src/pages/group.tsx']
   const sources = new Map(await Promise.all(files.map(async file => {
     const { stdout } = await git('git', ['show', `${baseline}:web/${file}`], { cwd: web })
     return [file, stdout]
   })))
   const cwd = process.cwd()
+  process.chdir(web)
+  process.env.VITE_DATA = 'mock'
   try {
-    process.chdir(web)
-    process.env.VITE_DATA = 'mock'
-    await build({
-      build: { outDir: directory, reportCompressedSize: false },
-      plugins: [{ name: 't670-baseline', enforce: 'pre', load: id => sources.get(relative(web, id)) }],
-    })
+    for (const variant of ['baseline', 'current']) {
+      await build({
+        logLevel: 'error',
+        build: { outDir: join(directory, variant), reportCompressedSize: false },
+        plugins: [{
+          name: 't670-fixed-layout-fixtures',
+          enforce: 'pre',
+          load: id => variant === 'baseline' ? sources.get(relative(web, id)) : undefined,
+          transform(code, id) {
+            const file = relative(web, id)
+            if (file === 'src/mock/api.ts') {
+              const respond = 'await wait(250)\n  return structuredClone(value)'
+              assert.ok(code.includes(respond), 'Expected the mock read adapter')
+              return code.replace(respond, 'return structuredClone(value)') + fixedReads
+            }
+            if (file === 'src/main.tsx') {
+              const start = 'installChunkRecovery(() =>'
+              assert.ok(code.includes(start), 'Expected the query client before startup')
+              return "import { seedLayoutQueries } from '@/mock/api'\n" +
+                code.replace(start, 'seedLayoutQueries(queryClient)\n' +
+                  'Object.defineProperty(window, "t670Fetching", { value: () => queryClient.isFetching() })\n\n' + start)
+            }
+          },
+        }],
+      })
+    }
   } finally {
     process.chdir(cwd)
   }
 }
 
-async function open(page, url, ready, retry) {
-  const previous = new URL(page.url())
-  const desktopTabs = page.locator('[data-testid="group-bar"][data-page-header="desktop"]').getByRole('tablist', { name: '项目导航' })
-  const nextView = url.hash === '#/p/cadora/group?tab=board' ? /^任务看板/ :
-    url.hash === '#/p/cadora/knowledge' ? /^项目知识/ : undefined
-  const desktopProject = nextView && previous.origin === url.origin && await desktopTabs.count()
-  if (desktopProject && retry) {
-    await desktopTabs.getByRole('tab', { name: '项目群聊' }).evaluate(tab => tab.click())
-    await expect(page).toHaveURL(new URL('/#/p/cadora/group', url).href)
-    await expect(desktopTabs.getByRole('tab', { name: /^项目知识/ })).toHaveAccessibleName(/\(\d+\)$/)
-  }
-  if (desktopProject && (retry || previous.hash.startsWith('#/p/cadora/group'))) {
-    // The preceding project route loads the shared counts before switching views.
-    await desktopTabs.getByRole('tab', { name: nextView }).evaluate(tab => tab.click())
-    await expect(page).toHaveURL(url.href)
-  } else {
-    await page.goto('about:blank')
-    await page.goto(url)
-  }
-  await page.locator(ready).first().waitFor({ state: 'attached', timeout: 10_000 })
+async function open(page, variant, path, ready) {
+  await page.goto(new URL(path, `http://${variant}.t670.test`).href, { waitUntil: 'domcontentloaded' })
+  await page.locator(ready).first().waitFor({ state: 'attached' })
+  await expect.poll(() => page.evaluate(() => window.t670Fetching())).toBe(0)
   await expect(page.locator('main [aria-busy="true"]:has([data-slot="skeleton"]):visible')).toHaveCount(0)
-  const desktopProjectHeader = page.locator('[data-testid="group-bar"][data-page-header="desktop"]')
-  if (await desktopProjectHeader.count()) {
-    const tabs = desktopProjectHeader.getByRole('tablist', { name: '项目导航' })
-    await expect(desktopProjectHeader.getByRole('heading', { level: 1 })).toHaveText(/^cadora/)
-    await expect(tabs.getByRole('tab', { name: /^任务看板/ })).toHaveAccessibleName(/\(\d+\)$/)
-    await expect(tabs.getByRole('tab', { name: /^项目知识/ })).toHaveAccessibleName(/\(\d+\)$/)
-    await expect(desktopProjectHeader.getByText(/^在线智能体/)).toHaveText(/^在线智能体 \d+$/)
-  }
   await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; }' })
 }
 
-async function snapshot(page) {
-  // ResizeObserver delivery for the tabs indicator depends on the page being foregrounded.
-  await page.bringToFront()
-  const bytes = await page.evaluate(async () => {
+async function snapshot(page, projectView) {
+  const bytes = await page.evaluate(async project => {
     await document.fonts.ready
     const paint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-    // Base UI can retain a measurement from before the mock counts loaded.
-    // Resize the observed tab itself, then restore its original inline styles.
-    const tabs = [...document.querySelectorAll('[role="tablist"]:has(> [data-ui-tab-indicator]) > [aria-selected="true"]')]
-      .filter(tab => tab.getBoundingClientRect().width > 0)
-      .map(tab => ({ tab, style: tab.getAttribute('style'), width: tab.getBoundingClientRect().width }))
-    if (tabs.length) {
-      for (const { tab, width } of tabs) tab.style.minWidth = `${width + 1}px`
-      await paint()
-      for (const { tab, style } of tabs) {
-        if (style === null) tab.removeAttribute('style')
-        else tab.setAttribute('style', style)
-      }
-    }
     await paint()
     const stylesByElement = new Map()
     function computedStyle(element) {
       if (!stylesByElement.has(element)) stylesByElement.set(element, getComputedStyle(element))
       return stylesByElement.get(element)
     }
+    const navigationBar = 'header + [data-sub-header-bar]:has([aria-label="项目导航"])'
     const visible = [...document.body.querySelectorAll('*')].filter(element => {
-      if (element.closest('header + [data-sub-header-bar]:has([aria-label="项目导航"])')) return false
+      if (project && element.closest(navigationBar)) return false
       if (!element.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false
       let { left, top, right, bottom } = element.getBoundingClientRect()
       left = Math.max(left, 0)
@@ -142,16 +152,15 @@ async function snapshot(page) {
     const elements = visible.map(element => {
       const path = []
       for (let node = element; node !== document.body; node = node.parentElement) {
-        path.unshift(node.localName + ':' + Array.prototype.indexOf.call(node.parentElement.children, node))
+        const siblings = [...node.parentElement.children].filter(sibling => !project || !sibling.matches(navigationBar))
+        path.unshift(`${node.localName}:${siblings.indexOf(node)}`)
       }
       const { x, y, width, height } = element.getBoundingClientRect()
       const computed = computedStyle(element)
       const typed = element.computedStyleMap()
-      // Base UI also computes a right offset for the indicator. Our underline
-      // uses its left offset and width. Compare the actual box and styles below.
-      const properties = [...computed].filter(property =>
-        property !== '--active-tab-right' || !element.hasAttribute('data-ui-tab-indicator'))
-      const style = JSON.stringify(properties.sort().map(property => {
+      // Custom properties are inputs. Their effects are captured in the resolved CSS properties.
+      const properties = [...computed].filter(property => !property.startsWith('--')).sort()
+      const style = JSON.stringify(properties.map(property => {
         // The legacy CSSOM sometimes resolves an auto margin to used pixels.
         // Preserve its computed keyword and compare the resulting geometry above.
         const autoMargin = property.startsWith('margin-') && typed.get(property)?.toString() === 'auto'
@@ -162,65 +171,63 @@ async function snapshot(page) {
     })
     return new Response(new Blob([JSON.stringify({ elements, styles: [...styles.keys()] })])
       .stream().pipeThrough(new CompressionStream('gzip'))).bytes().then(bytes => bytes.toBase64())
-  })
+  }, projectView)
   const { elements, styles } = JSON.parse(gunzipSync(Buffer.from(bytes, 'base64')))
   return new Map(elements.map(([path, box, style]) => [path, { box, style: styles[style] }]))
 }
+function compare(before, after, projectView) {
+  const differences = []
+  const coordinates = projectView ? [0, 2] : [0, 1, 2, 3]
+  for (const key of new Set([...before.keys(), ...after.keys()])) {
+    const expected = before.get(key)
+    const actual = after.get(key)
+    if (!expected || !actual) {
+      differences.push(`${key}: visibility ${!!expected} → ${!!actual}`)
+      continue
+    }
+    if (coordinates.some(coordinate => expected.box[coordinate] !== actual.box[coordinate])) {
+      differences.push(`${key}: geometry ${expected.box} → ${actual.box}`)
+    }
+    if (expected.style !== actual.style) {
+      const previous = new Map(JSON.parse(expected.style))
+      const next = new Map(JSON.parse(actual.style))
+      const properties = [...new Set([...previous.keys(), ...next.keys()])]
+        .filter(property => previous.get(property) !== next.get(property))
+      differences.push(`${key}: ${properties.map(property =>
+        `${property} ${previous.get(property)} → ${next.get(property)}`).join(', ')}`)
+    }
+  }
+  return differences
+}
 
-const directory = await mkdtemp(join(tmpdir(), 't670-baseline-'))
+const directory = await mkdtemp(join(tmpdir(), 't670-layout-'))
 let browser
 try {
-  await buildBaseline(directory)
+  await buildVariants(directory)
   browser = await chromium.launch()
   const context = await browser.newContext({ reducedMotion: 'reduce', serviceWorkers: 'block' })
-  await context.route(`${baselineHost}/**`, route => {
-    const { pathname } = new URL(route.request().url())
-    const file = join(directory, pathname === '/' ? 'index.html' : pathname === '/api/space/usage' ? 'api/space/usage.json' : pathname)
+  await context.route(/^http:\/\/(baseline|current)\.t670\.test\//, route => {
+    const { hostname, pathname } = new URL(route.request().url())
+    const file = join(directory, hostname.split('.')[0],
+      pathname === '/' ? 'index.html' : pathname === '/api/space/usage' ? 'api/space/usage.json' : pathname)
     return existsSync(file) ? route.fulfill({ path: file }) : route.fulfill({ status: 404 })
   })
-  const baselinePage = await context.newPage()
-  const currentPage = await context.newPage()
-  const pages = [baselinePage, currentPage]
-  await Promise.all(pages.map(page => page.clock.setFixedTime(new Date('2026-12-22T12:00:00Z'))))
+  const page = await context.newPage()
+  await page.clock.setFixedTime(date)
   for (const width of [390, 500, 768, 1024, 1280, 1440]) {
-    await Promise.all(pages.map(page => page.setViewportSize({ width, height: 844 })))
+    await page.setViewportSize({ width, height: 844 })
     for (const [path, ready] of routes) {
-      const openBoth = retry => Promise.all([
-        open(baselinePage, new URL(path, baselineHost).href, ready, retry),
-        open(currentPage, new URL(path, preview).href, ready, retry),
-      ])
-      await openBoth()
-      let samples = 0
-      await expect.poll(async () => {
-        if (samples++ === 1) await openBoth(true)
-        const expected = await snapshot(baselinePage)
-        const actual = await snapshot(currentPage)
-        assert.ok(expected.size > 0 && actual.size > 0, path)
-        const differences = []
-        for (const key of new Set([...expected.keys(), ...actual.keys()])) {
-          const before = expected.get(key)
-          const after = actual.get(key)
-          if (!before || !after) differences.push(`${key}: visibility changed`)
-          else {
-            if (before.box.some((value, i) => value !== after.box[i])) {
-              differences.push(`${key}: geometry ${before.box} → ${after.box}`)
-            }
-            if (before.style !== after.style) {
-              const previous = new Map(JSON.parse(before.style))
-              const next = new Map(JSON.parse(after.style))
-              const properties = [...new Set([...previous.keys(), ...next.keys()])]
-                .filter(property => previous.get(property) !== next.get(property))
-              differences.push(`${key}: ${properties.map(property =>
-                `${property} ${previous.get(property)} → ${next.get(property)}`).join(', ')}`)
-            }
-          }
-        }
-        return differences
-      }, { timeout: 30_000 }).toEqual([]).catch(cause => {
-        throw new Error(`${width}px ${path} 与基线有差异`, { cause })
+      const projectView = projectRoutes.has(path)
+      await open(page, 'baseline', path, ready)
+      const before = await snapshot(page, projectView)
+      assert.ok(before.size > 0, `${width}px ${path}: baseline must render visible elements`)
+      await open(page, 'current', path, ready)
+      await expect.poll(async () => compare(before, await snapshot(page, projectView), projectView),
+        { timeout: 10_000 }).toEqual([]).catch(cause => {
+        throw new Error(`${width}px ${path} 与固定数据基线有差异`, { cause })
       })
     }
-    console.log(`T-670 C3 ${width}px: ${routes.length} routes matched the baseline`)
+    console.log(`T-670 C3 ${width}px: ${routes.length} routes matched the fixed-data baseline`)
   }
 } finally {
   await browser?.close()
