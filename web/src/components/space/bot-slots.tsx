@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, Hourglass } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { projectSlots } from '@/lib/slots'
 import { formatBeijingTime } from '@/lib/wait-reason'
@@ -7,6 +7,7 @@ import type { Bot, Space } from '@/lib/types'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { EngineLimit } from '@/components/engine-limit'
 import { Action, ModalDialog } from '@/components/patterns'
+import { cn } from '@/lib/utils'
 
 export function BotSlots(props: BotSlotsProps) {
   return <SlotPanel key={props.pid} {...props} />
@@ -123,9 +124,26 @@ function SlotRows({ rows, updatedAt = 0, mobile, standardAction }: {
             <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{bot.name}</span>
             <span className="text-xs text-muted-foreground">{t(`role.${bot.role}`)}</span>
           </div>
-          <div className="mt-1 flex flex-wrap gap-x-3 text-xs leading-5 text-muted-foreground">
-            <span>槽位 <strong className="font-medium text-foreground">{used ?? '未知'}/{slotLimit ?? '未知'}</strong></span>
-            <span>排队 {queued ?? '未知'}</span>
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs leading-5 text-muted-foreground tabular-nums">
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                aria-hidden
+                className={cn(
+                  'size-1.5 rounded-full',
+                  used && used > 0 ? 'bg-running-ink' : 'bg-muted-foreground/40',
+                )}
+              />
+              <span className={used && used > 0 ? 'font-medium text-foreground' : undefined}>
+                {slotLimit && slotLimit > 0
+                  ? `${used && used > 0 ? '运行' : '槽位'} ${used ?? '未知'}/${slotLimit}`
+                  : `运行 ${used ?? '未知'}`}
+              </span>
+            </span>
+            <span aria-hidden className="text-muted-foreground/50">·</span>
+            <span className={cn('inline-flex items-center gap-1', queued && queued > 0 ? 'font-medium text-warning-ink' : 'text-muted-foreground')}>
+              {queued && queued > 0 && <Hourglass aria-hidden className="size-3 shrink-0" />}
+              <span>排队 {queued ?? '未知'}</span>
+            </span>
           </div>
           {limited && (!space || !engine ? (
             <div className="mt-1 text-xs text-warning-ink">额度受限</div>
