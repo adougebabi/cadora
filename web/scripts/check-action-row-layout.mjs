@@ -83,6 +83,11 @@ async function collectViolations(page, pageUrl, viewportWidth) {
       }
       for (const el of card.querySelectorAll('footer')) {
         if (el.querySelector('[data-pattern-action-row]')) continue
+        if (el.querySelector(NON_ACTION_BLOCK_SELECTOR)) continue
+        const hasProseWrapper = Array.from(el.children).some(
+          child => !child.matches(BUTTON_SELECTOR) && !child.querySelector('[data-pattern-action-row]') && child.textContent.trim().length > 0 && !Array.from(child.children).every(gc => gc.matches(BUTTON_SELECTOR)),
+        )
+        if (hasProseWrapper) continue
         if (el.querySelector(BUTTON_SELECTOR)) addCandidate(el)
       }
       for (const el of card.querySelectorAll('[class*="action" i], [role="group"], [role="toolbar"]')) {
@@ -140,12 +145,27 @@ async function collectViolations(page, pageUrl, viewportWidth) {
         if (buttons.length === 0) continue
 
         const rowRect = row.getBoundingClientRect()
+        const rowStyle = getComputedStyle(row)
+        const flexGroup = row.querySelector('[data-pattern-action-group]') || row
+        const flexWrap = getComputedStyle(flexGroup).flexWrap
+        const isWrappingLayout = flexWrap === 'wrap' || flexWrap === 'wrap-reverse' || rowStyle.flexWrap === 'wrap' || rowStyle.flexWrap === 'wrap-reverse'
+
+        const parentEl = row.parentElement
+        let parentInnerWidth = rowRect.width
+        if (parentEl) {
+          const ps = getComputedStyle(parentEl)
+          const pad = (Number.parseFloat(ps.paddingLeft) || 0) + (Number.parseFloat(ps.paddingRight) || 0)
+          parentInnerWidth = Math.max(0, parentEl.getBoundingClientRect().width - pad)
+        }
+        const fillsParentWidth = rowRect.width > 0 && rowRect.width + widthTol >= parentInnerWidth
+
         const buttonRects = buttons.map(btn => btn.getBoundingClientRect())
         const totalButtonsWidth = buttonRects.reduce((sum, r) => sum + r.width, 0)
         const buttonLabels = buttons.map(b => b.textContent.trim() || b.getAttribute('aria-label') || '(icon)')
         const rowDesc = describeElement(row)
 
-        if (rowRect.width <= 0 || rowRect.width + widthTol < totalButtonsWidth) {
+        const widthInsufficient = rowRect.width <= 0 || (rowRect.width + widthTol < totalButtonsWidth && !(isWrappingLayout && fillsParentWidth))
+        if (widthInsufficient) {
           violations.push({
             type: 'width',
             viewport: width,
@@ -177,7 +197,8 @@ async function collectViolations(page, pageUrl, viewportWidth) {
         if (buttons.length > 1) {
           const centers = buttonRects.map(r => (r.top + r.bottom) / 2)
           const spread = Math.max(...centers) - Math.min(...centers)
-          if (spread > rowTol) {
+          const expectedWrap = isWrappingLayout && fillsParentWidth && rowRect.width + widthTol < totalButtonsWidth
+          if (spread > rowTol && !expectedWrap) {
             violations.push({
               type: 'multiline',
               viewport: width,
