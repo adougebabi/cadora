@@ -28,6 +28,7 @@ import { toast } from 'sonner'
 import { groupDispatches, messageTasks } from '@/components/chat/group-message'
 import KnowledgePanel from './knowledge'
 import { AutomationList } from '@/components/automations/list'
+import { AutomationForm } from '@/components/automation/automation-form'
 import { applyTheme, rememberGroupView, useUi } from '@/store/ui'
 import { toggleThemeWithCircle } from '@/lib/theme-transition'
 import { displayState } from '@/lib/queue'
@@ -221,6 +222,8 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
     knowledge: knowledge.data?.docs.length ?? (knowledge.isPending ? '加载中…' : '未知'),
     pendingKnowledge: hasPendingKnowledge,
   }
+  const newAutomation = tab === 'automations' && <AutomationForm key={pid} projectId={pid}
+    trigger={<Action variant="primary" size="responsive" className="whitespace-nowrap">新建自动化</Action>} />
   return (
     <div data-group-chat-page={tab === 'chat' ? '' : undefined}
       className={cn('flex min-w-0 flex-col bg-sidebar lg:bg-background', scrollInMain ? 'min-h-full' : 'h-full')}>
@@ -229,7 +232,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
         <TabsRoot key={pid} value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
           <Header>{desktop ? (
             <DesktopProjectBar online={onlineCount} name={name} view={tab} boardCount={boardTotal} knowledgeCount={knowledge.data?.docs.length} tabletStatus={tabletStatus}
-              actions={tab !== 'automations' && <>
+              actions={newAutomation || <>
                 <Action variant="ghost" iconOnly aria-label="搜索" onClick={async () => {
                   if (tab === 'chat') toggleFilter(true)
                   if (tab === 'knowledge') await navigate({
@@ -269,7 +272,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
                 ),
               }}
               back={tab === 'chat' ? 'home' : { label: '返回群聊', onClick: () => setTab('chat') }}
-              actions={tab !== 'automations' && <>
+              actions={newAutomation || <>
                 {tab === 'board' && <Action variant="ghost" iconOnly aria-label="搜索" aria-expanded={toolbar === 'search'} onClick={() => setToolbar(toolbar === 'search' ? undefined : 'search')}><Search /></Action>}
                 {tab === 'knowledge' && <div ref={setKnowledgeBar} className="contents" />}
                 <DropdownMenu>

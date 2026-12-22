@@ -541,7 +541,9 @@ export const api = {
   projects: () => respond(db.projects, []),
   project: (id: string) => respond(db.projects.find((p) => p.id === id) ?? null, null),
   automations: mockAutomations.list,
-  setAutomationEnabled: mockAutomations.setEnabled,
+  createAutomation: mockAutomations.create,
+  updateAutomation: mockAutomations.patch,
+  deleteAutomation: mockAutomations.delete,
   overview: (id: string) => respond({
     segments: {
       tasks: { data: db.tasks.filter((t) => t.projectId === id) },

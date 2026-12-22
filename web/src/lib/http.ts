@@ -2,7 +2,7 @@
 import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, Bot, BotPatch, BotQuota, Branches, ChatImage, Conversation, CustomEngine, EngineApi, EngineApiInput, EngineChoice, InboxItem, Me, MentionCandidate, Message, NewProject, PlanRewriteFeedback, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderSettings, QueueEntry, Role, Run, Space, Spend, StepSkip, Task, TextMessage, Verification, KnowledgeView, Memory, Proposal, DocsCheck, ProjectQuota, QuotaWindowKey, Rejection, RejectNote } from './types'
 import { apiInstanceKeyOf } from './types'
 import type { GlobalTiers } from './model-tiers'
-import type { AutomationItem, AutomationListResponse } from './types'
+import type { AutomationInput, AutomationItem, AutomationListResponse, CreateAutomationInput } from './types'
 import { clearSidebarCache } from './sidebar-cache'
 import { backoffDelay, dedupe, markInFlightStale } from './request'
 import { subscribeShared } from './events'
@@ -79,8 +79,13 @@ export const httpApi = {
   project: (id: string) => call<Project | null>('GET', `/projects/${enc(id)}`),
   automations: (projectId: string, signal?: AbortSignal) =>
     call<AutomationListResponse>('GET', `/projects/${enc(projectId)}/automations`, undefined, signal),
-  setAutomationEnabled: (projectId: string, id: string, enabled: boolean) =>
-    call<AutomationItem>('PATCH', `/projects/${enc(projectId)}/automations/${enc(id)}`, { enabled }),
+  createAutomation: (projectId: string, input: CreateAutomationInput) =>
+    call<AutomationItem>('POST', `/projects/${enc(projectId)}/automations`, input),
+  updateAutomation: (projectId: string, id: string, input: Partial<AutomationInput>) =>
+    call<AutomationItem>('PATCH', `/projects/${enc(projectId)}/automations/${enc(id)}`, input),
+  deleteAutomation: async (projectId: string, id: string) => {
+    await call<null>('DELETE', `/projects/${enc(projectId)}/automations/${enc(id)}`)
+  },
   overview: (id: string, signal: AbortSignal) =>
     call<import('./types').Overview>('GET', `/projects/${enc(id)}/overview`, undefined, signal),
   bots: (projectId: string) => call<Bot[]>('GET', `/projects/${enc(projectId)}/bots`),
