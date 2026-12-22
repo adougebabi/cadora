@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	"cadora/internal/model"
@@ -50,9 +51,9 @@ func TestPlanApprovalRequiresCompletedCurrentVersion(t *testing.T) {
 	next := threeQuestionPlan()
 	next.Questions = append(next.Questions, model.PlanQuestion{Question: "审计保留多久？", Options: []model.PlanOption{{Label: "30 天"}}})
 	yes, no := true, false
-	for _, text := range []string{"分批", "保留一个版本", "值班"} {
+	for i, text := range []string{"分批", "保留一个版本", "值班"} {
 		next.AnswerOutcomes = append(next.AnswerOutcomes, model.PlanAnswerOutcome{
-			AnswerID: rewriteAnswerID(t, run.Brief, text), Adopted: &yes, Applied: "写入迁移方案",
+			AnswerID: rewriteAnswerID(t, run.Brief, text), AnsweredQuestions: []string{fmt.Sprintf("v1:q%d", i+1)}, Adopted: &yes, Applied: "写入迁移方案",
 		})
 	}
 	if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "succeeded", Plan: next}); err != nil {

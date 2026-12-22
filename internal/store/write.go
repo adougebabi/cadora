@@ -670,6 +670,11 @@ func (s *Store) taskAction(id, action, by, reason, actor string, opts ...actionO
 			}
 			if t.State == "parked" {
 				tx.Exec("UPDATE tasks SET conflict_count=0 WHERE id=?", id) // another full round of conflict repairs
+				if t.Kind == "plan" {
+					if _, err := tx.Exec("DELETE FROM plan_repairs WHERE task_id=?", id); err != nil {
+						return err
+					}
+				}
 			}
 			if err := requeueStep(tx, now, t); err != nil {
 				return err

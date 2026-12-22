@@ -56,8 +56,8 @@ func TestRefinePlanWithAnswers(t *testing.T) {
 	next := threeQuestionPlan()
 	yes, no := true, false
 	next.AnswerOutcomes = []model.PlanAnswerOutcome{
-		{AnswerID: rewriteAnswerID(t, run.Brief, "分批"), Adopted: &yes, Applied: "approach 第 1 段"},
-		{AnswerID: rewriteAnswerID(t, run.Brief, "保留一个版本"), Adopted: &yes, Applied: "任务 2"},
+		{AnswerID: rewriteAnswerID(t, run.Brief, "分批"), AnsweredQuestions: []string{"v1:q1"}, Adopted: &yes, Applied: "approach 第 1 段"},
+		{AnswerID: rewriteAnswerID(t, run.Brief, "保留一个版本"), AnsweredQuestions: []string{"v1:q2"}, Adopted: &yes, Applied: "任务 2"},
 		{AnswerID: rewriteAnswerID(t, run.Brief, "注意夜间窗口"), AnsweredQuestions: []string{}, Adopted: &no, Reason: "迁移不停机，不需要窗口"},
 	}
 	if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "succeeded", Plan: next}); err != nil {

@@ -103,9 +103,10 @@ func TestPlanRewriteCarriesAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := samplePlan()
-	adopted := true
-	for _, text := range []string{dm, card, note} {
-		result.AnswerOutcomes = append(result.AnswerOutcomes, model.PlanAnswerOutcome{AnswerID: rewriteAnswerID(t, run.Brief, text), Adopted: &adopted, Applied: "approach 第 1 段"})
+	result.AnswerOutcomes = []model.PlanAnswerOutcome{
+		outcome(rewriteAnswerID(t, run.Brief, dm), "approach 第 1 段"),
+		outcome(rewriteAnswerID(t, run.Brief, card), "approach 第 1 段", "v1:q1"),
+		outcome(rewriteAnswerID(t, run.Brief, note), "approach 第 1 段"),
 	}
 	if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "succeeded", Plan: result}); err != nil {
 		t.Fatal(err)
@@ -146,7 +147,7 @@ func TestPlanRewriteNoRepeatQuestion(t *testing.T) {
 	adopted, declined := true, false
 	next.AnswerOutcomes = []model.PlanAnswerOutcome{
 		{AnswerID: rewriteAnswerID(t, run.Brief, dm), AnsweredQuestions: []string{"v1:q2"}, Adopted: &adopted, Applied: "approach 第 1 段"},
-		{AnswerID: rewriteAnswerID(t, run.Brief, card), Adopted: &declined},
+		{AnswerID: rewriteAnswerID(t, run.Brief, card), AnsweredQuestions: []string{"v1:q1"}, Adopted: &declined},
 	}
 	if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "succeeded", Plan: next}); err != nil {
 		t.Fatal(err)
