@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { chromium, expect } from '@playwright/test'
+import { registerInboxAndBoardRules } from './regression/t703-rule-coverage.mjs'
 
 const preview = process.env.BASE_URL_PREVIEW
 const base = preview ?? 'http://cadora.test'
@@ -37,6 +38,7 @@ after(async () => { await browser?.close() })
 
 async function newPage(width, height = 900) {
   const page = await browser.newPage({
+    baseURL: base,
     viewport: { width, height },
     hasTouch: width <= 768,
     serviceWorkers: 'block',
@@ -50,6 +52,8 @@ async function newPage(width, height = 900) {
   }
   return page
 }
+
+registerInboxAndBoardRules(newPage)
 
 async function gotoReady(page, route) {
   await page.goto(new URL(route.path, base).href)

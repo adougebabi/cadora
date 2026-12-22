@@ -399,6 +399,15 @@ function HandledSection({ entries, desktop, open, onToggle }: { entries: Handled
   )
 }
 
+function InboxCardTitle({ title, unread }: { title: string; unread?: boolean }) {
+  return (
+    <div className="inbox-card-title-row">
+      <h3 className="inbox-card-title" title={title}>{title}</h3>
+      {unread && <span className="inbox-unread">未读</span>}
+    </div>
+  )
+}
+
 function MobileCardHeading({ title, project, summary, status, at, unread, icon }: {
   title: string
   project?: string
@@ -412,14 +421,13 @@ function MobileCardHeading({ title, project, summary, status, at, unread, icon }
     <div className="inbox-card-heading">
       <span className="inbox-card-icon" aria-hidden>{icon}</span>
       <div className="inbox-card-copy">
-        <h3 className="inbox-card-title" title={title}>{title}</h3>
+        <InboxCardTitle title={title} unread={unread} />
         {project && <p className="inbox-card-source" title={project}>{project}</p>}
         {summary && <p className="inbox-card-summary" title={summary}>{summary}</p>}
       </div>
       <div className="inbox-card-status">
         {status && <span title={status} className="inbox-mobile-status">{status}</span>}
         <div className="inbox-card-time">
-          {unread && <span className="inbox-unread" role="img" aria-label="未读" />}
           {validTime(at) && <TimeAgo at={at} />}
         </div>
       </div>
@@ -546,11 +554,10 @@ function InboxCard({ item, unread, desktop, alignActionsToEnd }: { item: InboxIt
             {projectName && <Badge tone="neutral" className="inbox-project" title={projectName}><span>{projectName}</span></Badge>}
             {status && <Badge tone={tone} dot className="inbox-status">{status}</Badge>}
             <div className="inbox-card-time">
-              {unread && <span className="inbox-unread" role="img" aria-label="未读" />}
               {validTime(item.at) && <TimeAgo at={item.at} />}
             </div>
           </div>
-          <h3 className="inbox-card-title" title={title}>{title || '有一项需要查看的事项'}</h3>
+          <InboxCardTitle title={title || '有一项需要查看的事项'} unread={unread} />
         </>
       ) : (
         <MobileCardHeading title={title || '有一项需要查看的事项'} project={source}
@@ -573,14 +580,14 @@ function InboxCard({ item, unread, desktop, alignActionsToEnd }: { item: InboxIt
         ) : (canView || showPrimary || item.quotaTarget) && (
           <div className="inbox-card-actions">
             {canView && (
-              <Action size="compact" onClick={() => run('view')} aria-expanded={inlineView ? detailsOpen : undefined} aria-controls={inlineView && detailsOpen ? detailsId : undefined}>
+              <Action size="compact" variant="ghost" onClick={() => run('view')} aria-expanded={inlineView ? detailsOpen : undefined} aria-controls={inlineView && detailsOpen ? detailsId : undefined}>
                 {viewLabel}
               </Action>
             )}
             {item.quotaTarget ? (
               <Action size="compact" variant="primary" busy={reset.busy} disabled={busy} onClick={reset.onClick}>{reset.children}</Action>
             ) : showPrimary && primary && (
-              <Action size="compact" variant={primary.id === 'cancel' || primary.id === 'disable' ? 'destructive' : 'primary'}
+              <Action size="compact" variant={primary.id === 'cancel' || primary.id === 'disable' ? 'destructive' : group ? 'primary' : 'secondary'}
                 busy={busy} onClick={() => run(primary.id)}>{primaryLabel}</Action>
             )}
           </div>
