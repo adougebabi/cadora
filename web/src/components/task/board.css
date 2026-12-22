@@ -17,3 +17,6 @@
     align-content: center;
   }
 }
+
+/* Pressed feedback on board buttons; the press scale comes from the shared motion styles. */
+.board-btn:active { background: var(--muted); }
