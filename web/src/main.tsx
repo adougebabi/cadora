@@ -1,3 +1,4 @@
+import '@/lib/page-chunks'
 import './index.css'
 import { StrictMode, useEffect, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -55,13 +56,6 @@ const queryClient = new QueryClient({
 })
 
 installChunkRecovery(() => saveReloadDrafts(queryClient.getQueryData<Me>(['me'])?.user))
-
-// Fetch the opened page's code while the session check is still in flight, so its header and content do not wait
-// for the two round trips one after the other. A failure here is ignored; the router reports it when it loads the route.
-for (const match of router.matchRoutes(router.state.location)) {
-  const component = (router.routesById as Record<string, { options: { component?: unknown } }>)[match.routeId]?.options.component as { preload?: () => Promise<void> } | undefined
-  component?.preload?.()?.catch(() => {})
-}
 
 /** Shows the login page until there is a session, then keeps the data live over server-sent events. */
 function AuthGate({ children }: { children: ReactNode }) {
