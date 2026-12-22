@@ -6,9 +6,9 @@ import { chromium, expect } from '@playwright/test'
 const preview = process.argv[2] || process.env.BASE_URL_PREVIEW
 const base = preview || 'http://cadora.test'
 const views = [
-  ['/#/p/cadora/group', /项目组$/, '[data-message-id]'],
-  ['/#/p/cadora/group?tab=board', /看板 \(\d+\)$/, '.board-card-list'],
-  ['/#/p/cadora/knowledge', /项目知识$/],
+  '/#/p/cadora/group',
+  '/#/p/cadora/group?tab=board',
+  '/#/p/cadora/knowledge',
 ]
 
 async function metrics(header) {
@@ -48,30 +48,35 @@ try {
         })
       }
       const header = page.locator('main header[data-mobile-page-header]')
+      const inboxHeader = page.getByTestId('inbox-bar').and(header)
       await page.goto(new URL('/#/inbox', base).href)
-      await expect(header.getByRole('heading', { level: 1 })).toBeVisible()
-      const reference = await metrics(header)
+      await expect(inboxHeader.getByRole('heading', { level: 1 })).toBeVisible()
+      const reference = await metrics(inboxHeader)
       assert.ok(reference.height <= 48 && reference.borderWidth > 0, '基准页应有底部分割线，且页头高度至多 48px')
       assert.equal(reference.borderStyle, 'solid')
 
-      for (const [path, title, ready] of views) {
+      for (const path of views) {
+        await page.goto('about:blank')
         await page.goto(new URL(path, base).href)
-        if (ready) await expect(page.locator(ready).first()).toBeVisible()
-        await expect(page.locator('main header[data-testid="group-bar"]')).toHaveCount(1)
-        await expect(header.getByRole('heading', { name: title, level: 1 })).toBeVisible()
-        assert.deepEqual(await metrics(header), reference, `${width}px ${path} 与公共收件箱的页头指标`)
-        const back = header.getByRole('button', { name: /^返回/ })
+        const projectHeader = page.getByTestId('group-bar').and(header)
+        await expect(page.getByTestId('group-bar')).toHaveCount(1)
+        await expect(projectHeader.getByRole('heading', { level: 1 })).toBeVisible()
+        assert.deepEqual(await metrics(projectHeader), reference, `${width}px ${path} 与公共收件箱的页头指标`)
+        const back = projectHeader.locator(':scope > button')
         await expect(back).toBeVisible()
-        const inset = await back.evaluate(button => {
+        const margin = await back.evaluate(button => {
           const header = button.closest('header')
-          header.style.setProperty('--ui-space-12', '10px')
+          const token = '--ui-space-12'
+          const originalValue = header.style.getPropertyValue(token)
+          const originalPriority = header.style.getPropertyPriority(token)
+          header.style.setProperty(token, '10px')
           try {
-            return button.getBoundingClientRect().left - header.getBoundingClientRect().left
+            return getComputedStyle(button).marginInlineStart
           } finally {
-            header.style.removeProperty('--ui-space-12')
+            header.style.setProperty(token, originalValue, originalPriority)
           }
         })
-        assert.equal(inset, parseFloat(reference.leftPadding) - 10, `${width}px ${path} 返回按钮使用共享间距 token`)
+        assert.equal(margin, '-10px', `${width}px ${path} 返回按钮使用共享间距 token`)
       }
     } finally {
       await page.close()

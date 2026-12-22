@@ -1,9 +1,9 @@
 // cadora: T-669 C3
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { chromium, expect } from '@playwright/test'
@@ -18,9 +18,9 @@ const mobileWidths = [390, 500, 768]
 const desktopWidths = [1024, 1280, 1440]
 const unaffected = [
   ['/', 'main header h1'],
-  ['/#/inbox', '.inbox-filters'],
+  ['/#/inbox', 'main article, [data-testid="inbox-empty"]'],
   ['/#/settings', '[role="tabpanel"]'],
-  ['/#/spaces', '[aria-label="空间概况"]'],
+  ['/#/spaces', 'main dl'],
   ['/#/p/cadora/pm', '[data-message-id]'],
   ['/#/p/cadora/settings', '[role="tabpanel"]'],
   ['/#/p/mist-tide/task/T-91021', 'main header h1'],
@@ -30,7 +30,7 @@ const unaffected = [
 ]
 const projectViews = [
   ['/#/p/cadora/group', '[data-message-id]'],
-  ['/#/p/cadora/group?tab=board', '.board-card-list'],
+  ['/#/p/cadora/group?tab=board', '[data-testid="kanban-board"]'],
   ['/#/p/cadora/knowledge', 'main article'],
 ]
 
@@ -63,10 +63,16 @@ async function buildBaseline(directory) {
     tokensFile,
   ]
   const sources = new Map(await Promise.all(files.map(async file => [join(repo, file), await original(file)])))
+  const scanDirectory = join(directory, 'sources')
+  mkdirSync(scanDirectory)
+  // Tailwind scans the original component files as well as the working tree.
+  for (const [path, contents] of sources) {
+    if (path.endsWith('.tsx')) writeFileSync(join(scanDirectory, basename(path)), contents)
+  }
   const web = join(repo, 'web')
   const stylesheet = join(web, 'src/index.css')
-  // Baseline-only utility removed from the working tree by T-669.
-  sources.set(stylesheet, `${readFileSync(stylesheet, 'utf8')}\n@source inline("-ms-3");`)
+  sources.set(stylesheet, `${readFileSync(stylesheet, 'utf8')}\n@source ${JSON.stringify(scanDirectory)};`)
+  const dist = join(directory, 'dist')
   const cwd = process.cwd()
   try {
     process.chdir(web)
@@ -74,18 +80,20 @@ async function buildBaseline(directory) {
     await build({
       root: web,
       configFile: join(web, 'vite.config.ts'),
-      build: { outDir: directory, reportCompressedSize: false },
+      build: { outDir: dist, reportCompressedSize: false },
       plugins: [{ name: 't669-before', enforce: 'pre', load: id => sources.get(id) }],
     })
   } finally {
     process.chdir(cwd)
   }
+  return dist
 }
 
 async function open(page, url, ready) {
   await page.goto('about:blank')
   await page.goto(url)
   await expect(page.locator(ready).first()).toBeVisible()
+  await expect(page.locator('main [aria-busy="true"]:has([data-slot="skeleton"]):visible')).toHaveCount(0)
   await page.addStyleTag({
     content: '*, *::before, *::after { animation: none !important; transition: none !important; }',
   })
@@ -97,7 +105,7 @@ async function open(page, url, ready) {
 }
 
 async function visibleLayout(page) {
-  return page.evaluate(() => {
+  return page.evaluate(async () => {
     function elementPath(element) {
       const path = []
       for (let node = element; node && node !== document.body; node = node.parentElement) {
@@ -107,20 +115,43 @@ async function visibleLayout(page) {
       return path.join(' > ')
     }
 
-    return Object.fromEntries([...document.body.querySelectorAll('*')].flatMap(element => {
+    const candidates = [...document.body.querySelectorAll('*')].filter(element => {
       const { x, y, width, height, right, bottom } = element.getBoundingClientRect()
-      if (!width || !height || right <= 0 || bottom <= 0 || x >= innerWidth || y >= innerHeight ||
-          !element.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return []
+      return width > 0 && height > 0 && right > 0 && bottom > 0 && x < innerWidth && y < innerHeight &&
+        element.checkVisibility({ visibilityProperty: true, opacityProperty: true })
+    })
+    if (!candidates.length) return {}
+
+    // IntersectionObserver also accounts for clipping by scroll containers.
+    const visible = await new Promise(resolve => {
+      const pending = new Set(candidates)
+      const intersecting = new Set()
+      const observer = new IntersectionObserver(entries => {
+        for (const { target, intersectionRect } of entries) {
+          pending.delete(target)
+          if (intersectionRect.width > 0 && intersectionRect.height > 0) intersecting.add(target)
+        }
+        if (pending.size === 0) {
+          observer.disconnect()
+          resolve(intersecting)
+        }
+      })
+      for (const element of candidates) observer.observe(element)
+    })
+
+    return Object.fromEntries(candidates.filter(element => visible.has(element) && element.isConnected).map(element => {
+      const { x, y, width, height } = element.getBoundingClientRect()
       const computed = getComputedStyle(element)
-      const style = [...computed].map(property =>
-        `${property}: ${computed.getPropertyValue(property).replaceAll(location.origin, '')}`,
-      ).join('\n')
-      return [[elementPath(element), { box: [x, y, width, height], style }]]
+      const style = Object.fromEntries([...computed].map(property => [
+        property,
+        computed.getPropertyValue(property).trim().replaceAll(location.origin, ''),
+      ]))
+      return [elementPath(element), { box: { x, y, width, height }, style }]
     }))
   })
 }
 
-function compare(before, after, label) {
+function compare(before, after) {
   const differences = []
   const paths = new Set([...Object.keys(before), ...Object.keys(after)])
   for (const path of paths) {
@@ -130,24 +161,28 @@ function compare(before, after, label) {
       differences.push(`${path} ${a ? '在当前预览中不可见' : '在基线预览中不可见'}`)
       continue
     }
-    if (a.box.some((value, index) => value !== b.box[index])) {
-      differences.push(`${path} [x,y,w,h] ${a.box} → ${b.box}`)
+    const changes = []
+    for (const [coordinate, value] of Object.entries(a.box)) {
+      if (value !== b.box[coordinate]) changes.push(`几何 ${coordinate} ${value} → ${b.box[coordinate]}`)
     }
-    if (a.style !== b.style) {
-      const oldProperties = a.style.split('\n')
-      const newProperties = b.style.split('\n')
-      oldProperties.forEach((property, index) => {
-        if (property !== newProperties[index]) differences.push(`${path} ${property} → ${newProperties[index]}`)
-      })
+    // CSSOM can enumerate the same computed properties in a different order.
+    const properties = new Set([...Object.keys(a.style), ...Object.keys(b.style)])
+    for (const property of [...properties].sort()) {
+      const beforeValue = a.style[property]
+      const afterValue = b.style[property]
+      if (beforeValue !== afterValue) {
+        changes.push(`${property} ${beforeValue ?? '未定义'} → ${afterValue ?? '未定义'}`)
+      }
     }
+    if (changes.length) differences.push(`${path}\n  ${changes.join('\n  ')}`)
   }
-  return differences.slice(0, 20).map(difference => `${label} ${difference}`)
+  return differences
 }
 
 const directory = mkdtempSync(join(tmpdir(), 't669-baseline-'))
 let browser
 try {
-  await buildBaseline(directory)
+  const dist = await buildBaseline(directory)
   browser = await chromium.launch()
   for (const width of [...mobileWidths, ...desktopWidths]) {
     const context = await browser.newContext({
@@ -160,7 +195,7 @@ try {
       await context.route(`${localBaseline}/**`, route => {
         const path = new URL(route.request().url()).pathname
         const file = path === '/' ? 'index.html' : path === '/api/space/usage' ? 'api/space/usage.json' : path.slice(1)
-        const target = join(directory, file)
+        const target = join(dist, file)
         return existsSync(target) ? route.fulfill({ path: target }) : route.fulfill({ status: 404 })
       })
       const oldPage = await context.newPage()
@@ -173,10 +208,17 @@ try {
           open(oldPage, new URL(path, localBaseline).href, ready),
           open(newPage, new URL(path, preview).href, ready),
         ])
-        await expect.poll(async () => {
-          const [before, after] = await Promise.all([visibleLayout(oldPage), visibleLayout(newPage)])
-          return compare(before, after, `${width}px ${path}`)
-        }, { timeout: 10000, message: `${width}px ${path} 与改动前的布局不同` }).toEqual([])
+        let differences
+        try {
+          await expect.poll(async () => {
+            const [before, after] = await Promise.all([visibleLayout(oldPage), visibleLayout(newPage)])
+            differences = compare(before, after)
+            return differences.length
+          }, { timeout: 10000 }).toBe(0)
+        } catch (error) {
+          if (!differences?.length) throw error
+          assert.fail(`${width}px ${path} 有 ${differences.length} 个元素与基线不同\n${differences.join('\n')}`)
+        }
       }
     } finally {
       await context.close()

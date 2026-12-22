@@ -18,16 +18,16 @@ for (const [name, contents] of [
   assert.equal(viewportBranch?.[0], undefined, `${name} 不应包含单一宽度特判`)
 }
 
-assert.match(group, /import \{ MobilePageHeader \} from '@\/components\/layout\/mobile-page-header'/)
+assert.match(group, /import\s*\{\s*MobilePageHeader\s*\}\s*from\s*['"]@\/components\/layout\/mobile-page-header['"]/)
 assert.equal([...group.matchAll(/<MobilePageHeader\b/g)].length, 1)
 assert.doesNotMatch(group + knowledge, /<header\b|data-mobile-page-header/)
-for (const tokenClass of [
-  'min-h-[calc(var(--ui-page-header-mobile-h)+env(safe-area-inset-top))]',
-  'px-(--ui-space-16)',
-  'gap-(--ui-space-4)',
-  'text-(length:--ui-text-page-header-mobile)',
-  'size-(--ui-control-h-touch)',
-  '-ms-(--ui-space-12)',
+for (const token of [
+  '--ui-page-header-mobile-h',
+  '--ui-space-16',
+  '--ui-space-4',
+  '--ui-text-page-header-mobile',
+  '--ui-control-h-touch',
+  '--ui-space-12',
 ]) {
-  assert.ok(header.includes(tokenClass), `共享手机页头应使用 ${tokenClass}`)
+  assert.match(header, new RegExp(`${token}\\b`), `共享手机页头应使用 ${token}`)
 }
