@@ -102,7 +102,7 @@ test('T-634 C1/C2: 769-1023px 窄 PC/平板任务详情页头标题可见且操�
 })
 
 test('T-634 C4: 手机宽度与常规 PC 宽度页头与操作区关键几何不变', async () => {
-  for (const width of [390, 500]) {
+  for (const width of [390, 500, 768]) {
     const { page, header } = await openTask(width)
     try {
       await expect(header).toHaveAttribute('data-page-top-bar', 'mobile')
@@ -125,7 +125,7 @@ test('T-634 C4: 手机宽度与常规 PC 宽度页头与操作区关键几何不
     }
   }
 
-  for (const width of [1024, 1280]) {
+  for (const width of [1024, 1280, 1440]) {
     const { page, header } = await openTask(width)
     try {
       await expect(header).toHaveAttribute('data-page-header', 'desktop')
