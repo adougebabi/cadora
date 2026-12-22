@@ -268,7 +268,7 @@ export default function InboxPage() {
   )
 
   const filterChips = (
-    <Chip fill className="inbox-filters lg:reading-width" label="筛选收件箱" value={filter} onChange={desktop ? setFilter : selectFilter}
+    <Chip fill className="inbox-filters lg:reading-width" label="筛选收件箱" value={filter} onChange={selectFilter}
       items={filters.map(({ id, label, count }) => ({
         value: id,
         label: <>{label}{(desktop || countsReady) && ` (${count})`}{id === 'all' && !desktop && countsReady && <span className="inbox-count-note">含已处理</span>}</>,
@@ -319,7 +319,7 @@ export default function InboxPage() {
                 </section>
               ))}
               {showEmptyGroup && (
-                <EmptyState icon={<CheckCheck />} title={desktop ? '这组没有待处理事项' : '这组目前没有条目'} />
+                <EmptyState icon={<CheckCheck />} title="这组没有待处理事项" />
               )}
               {(filter === 'all' || filter === 'notices') && notices.length > 0 && (
                 <section aria-label="其他通知" className="inbox-group" data-testid="inbox-notices">
@@ -368,7 +368,7 @@ function HandledSection({ entries, desktop, open, onToggle }: { entries: Handled
     <section aria-label="已处理" className="inbox-group" data-testid="inbox-handled">
       <InboxSectionTitle title="已处理" count={entries.length} open={open} onToggle={onToggle} />
       {(!onToggle || open) && (
-        <ul className={desktop ? 'inbox-history' : undefined}>
+        <ul className="inbox-history">
           {entries.map(({ item, outcome, at }) => {
             const project = projects.data?.find(p => p.id === item.projectId)
             if (!desktop) return (
@@ -539,7 +539,7 @@ function InboxCard({ item, unread, desktop, alignActionsToEnd }: { item: InboxIt
   }
 
   return (
-    <article className="inbox-card" data-tone={tone} data-read={desktop && unread ? undefined : !unread} aria-busy={busy || reset.busy || undefined}>
+    <article className="inbox-card" data-tone={tone} data-read={!unread} aria-busy={busy || reset.busy || undefined}>
       {desktop ? (
         <>
           <div className="inbox-card-meta">
