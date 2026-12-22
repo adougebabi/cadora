@@ -25,7 +25,8 @@ type tools struct {
 	// conv is the conversation of sourceMsg: tasks PM creates remember it, so PM reports back there (§7.6).
 	conv string
 	// confirmed: create_tasks runs a draft the person agreed to (confirm_draft), so no draft gate.
-	confirmed bool
+	confirmed     bool
+	buildingDraft *draftDispatch
 	// vision: the model can see pictures; pending are pictures a tool fetched for the next model call.
 	vision  bool
 	pending []lookImage
@@ -102,6 +103,50 @@ func createTasksParams(extra map[string]any, required ...string) map[string]any 
 	return obj(props, append([]string{"tasks"}, required...)...)
 }
 
+type dispatchArgs struct {
+	Title        string
+	DirectReason string `json:"direct_reason"`
+	SplitOK      string `json:"design_split_ok"`
+	SerialReason string `json:"serial_reason"`
+	CriteriaOK   string `json:"criteria_ok"`
+	HotspotOK    string `json:"hotspot_ok"`
+	PrecheckOK   string `json:"precheck_ok"`
+	Draft        string
+	Tasks        []dispatchTaskArgs
+}
+
+type dispatchTaskArgs struct {
+	Title         string
+	Brief         string
+	Criteria      []string
+	Keep          []int
+	Guard         []int
+	Module        string
+	Areas         []string
+	Platform      string
+	Deps          []string
+	Parent        string
+	Bot           string
+	Design        bool
+	DesignReason  string `json:"design_reason"`
+	Images        *[]string
+	DesignGroup   string `json:"design_group"`
+	DesignTitle   string `json:"design_title"`
+	DesignTask    string `json:"design_task"`
+	Priority      string
+	Size          string
+	Labels        []string
+	NoSplitReason string `json:"no_split_reason"`
+	// DuplicateOK: he explicitly wants another task like an open one.
+	DuplicateOK bool `json:"duplicate_ok"`
+	Checks      []struct {
+		Criterion int
+		Run       string
+		URL       string
+		Contains  []string
+	}
+}
+
 func (t *tools) defs() []provider.Tool {
 	automationFields := func() map[string]any {
 		return map[string]any{
@@ -125,6 +170,7 @@ func (t *tools) defs() []provider.Tool {
 		fn("get_task", "看一个任务的详情：验收标准、状态、最近的失败原因，以及它的运行用了多少 token（usage：input 含缓存读写，cost 是按 API 价格折算的美元，只用来比较任务之间的消耗）", obj(map[string]any{"id": map[string]any{"type": "string"}}, "id")),
 		fn("update_task_criteria", "修正尚未合并的开发任务的验收标准或写错的机器检查。先用 get_task 查看现有标准和检查编号，保留原来的验收要求。修改与失败检查会一并记入任务详情", updateCriteriaParams()),
 		fn("create_tasks", "直接建任务并派给开发 bot。超过 2 个任务或要先出设计的，先用 propose_tasks 出草案，他同意后用 confirm_draft 建，不要直接调这个", createTasksParams(map[string]any{
+			"draft":         map[string]any{"type": "string", "description": "他说直接派工且明确指向某份草案时，填那份草案的消息编号。沿用对应条目的任务说明、设计要求和验收标准"},
 			"direct_reason": map[string]any{"type": "string", "description": "超过 2 个任务或要先出设计、但他明确说了不用确认直接建时，填他的原话"},
 			"hotspot_ok":    map[string]any{"type": "string", "description": "目标在复盘后等他确认、工具拒绝了，而他在对话里已经明确说继续时，填他的原话"},
 			"precheck_ok":   map[string]any{"type": "string", "description": "派工前预检说某条检查跑不起来、而你确认命令没问题（比如任务本身会新建那个目录）时，一句话写明理由；填了就跳过预检"},
@@ -141,7 +187,7 @@ func (t *tools) defs() []provider.Tool {
 		fn("view_images", "看他之前发过的图片（消息里写着「图片 N 张（编号 …）」的那些）。只有最新一条消息的图会直接给你，更早的图要用它调出来", obj(map[string]any{
 			"ids": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "图片编号，如 I-3"},
 		}, "ids")),
-		fn("confirm_draft", "他同意了任务草案（点了「没问题，开工吧」或口头说可以）时调用：按草案原样建任务。建好后卡片上会自动显示已创建并派发，回复里不用再重复报一遍任务号，有需要提醒的再补一句即可", obj(map[string]any{
+		fn("confirm_draft", "他同意了任务草案（点了「没问题，开工吧」或口头说可以）时调用：按草案建还未派工的条目，沿用已派工条目的任务编号。建好后卡片会更新，回复里不用再重复报一遍任务号，有需要提醒的再补一句即可", obj(map[string]any{
 			"draft": map[string]any{"type": "string", "description": "草案编号；不填就是最新那份"},
 		})),
 		fn("move_task", "调整任务在队列里的位置（他要求先做某个任务或把某个任务提前时用）。队列顺序他手动调过就别再改回去", obj(map[string]any{
@@ -380,46 +426,7 @@ func (t *tools) run(name, args string) (string, string) {
 	case "update_task_criteria":
 		return t.updateTaskCriteria(args)
 	case "create_tasks":
-		var in struct {
-			Title        string
-			DirectReason string `json:"direct_reason"`
-			SplitOK      string `json:"design_split_ok"`
-			SerialReason string `json:"serial_reason"`
-			CriteriaOK   string `json:"criteria_ok"`
-			HotspotOK    string `json:"hotspot_ok"`
-			PrecheckOK   string `json:"precheck_ok"`
-			Tasks        []struct {
-				Title         string
-				Brief         string
-				Criteria      []string
-				Keep          []int
-				Guard         []int
-				Module        string
-				Areas         []string
-				Platform      string
-				Deps          []string
-				Parent        string
-				Bot           string
-				Design        bool
-				DesignReason  string `json:"design_reason"`
-				Images        *[]string
-				DesignGroup   string `json:"design_group"`
-				DesignTitle   string `json:"design_title"`
-				DesignTask    string `json:"design_task"`
-				Priority      string
-				Size          string
-				Labels        []string
-				NoSplitReason string `json:"no_split_reason"`
-				// DuplicateOK: he explicitly wants another task like an open one.
-				DuplicateOK bool `json:"duplicate_ok"`
-				Checks      []struct {
-					Criterion int
-					Run       string
-					URL       string
-					Contains  []string
-				}
-			}
-		}
+		var in dispatchArgs
 		if err := json.Unmarshal([]byte(args), &in); err != nil || len(in.Tasks) == 0 {
 			return fail(fmt.Errorf("参数不对：需要 tasks 数组"))
 		}
@@ -477,10 +484,23 @@ func (t *tools) run(name, args string) (string, string) {
 		var errs []string
 		type existing struct{ ID, Title, State string }
 		var dups []existing
+		var linked []string
 		recentImages := t.recentImages()
+		draft := t.buildingDraft
+		if !t.confirmed {
+			var err error
+			draft, err = t.matchDraftDispatch(in, recentImages)
+			if err != nil {
+				return fail(err)
+			}
+		}
 		open, _ := t.st.Tasks(t.projectID)
 		skip := make([]*model.Task, len(in.Tasks))
 		for i, x := range in.Tasks {
+			if draft != nil && draft.linked(i) {
+				linked = append(linked, draft.ids[draft.matches[i]])
+				continue
+			}
 			if !x.DuplicateOK {
 				skip[i] = similarOpenTask(open, x.Title)
 			}
@@ -489,14 +509,22 @@ func (t *tools) run(name, args string) (string, string) {
 		// by one design bot, and every dev task waits for that prototype.
 		groups := map[string][]int{}
 		for i, x := range in.Tasks {
-			if x.Design && strings.TrimSpace(x.DesignTask) == "" && skip[i] == nil {
+			if x.Design && strings.TrimSpace(x.DesignTask) == "" && skip[i] == nil && (draft == nil || !draft.linked(i)) {
 				k := strings.TrimSpace(x.DesignGroup)
 				groups[k] = append(groups[k], i)
 			}
 		}
 		var batch []store.NewTask
 		var botNames []string
+		var batchIndexes []int
+		var linkedDeps map[string]string
+		if draft != nil {
+			linkedDeps = draft.linkedDependencies()
+		}
 		for i, x := range in.Tasks {
+			if draft != nil && draft.linked(i) {
+				continue
+			}
 			if d := skip[i]; d != nil {
 				dups = append(dups, existing{d.ID, d.Title, d.State})
 				continue
@@ -535,7 +563,12 @@ func (t *tools) run(name, args string) (string, string) {
 				}
 				checks = append(checks, chk)
 			}
+			if draft != nil && draft.matches[i] >= 0 {
+				x.Deps = slices.Clone(x.Deps)
+				useLinkedDependencies(x.Deps, linkedDeps)
+			}
 			botNames = append(botNames, botName)
+			batchIndexes = append(batchIndexes, i)
 			batch = append(batch, store.NewTask{DesignGroup: x.DesignGroup, Title: x.Title, Brief: x.Brief, Bot: bot, Pool: x.Bot == "", Criteria: crit, Module: x.Module, Areas: x.Areas, Platform: x.Platform, Deps: x.Deps, Parent: x.Parent, Checks: checks, Design: x.Design && designTask == "", DesignTask: designTask, DesignScope: scope, DesignReason: x.DesignReason, Images: pickImages(x.Images, recentImages), Priority: x.Priority, Size: x.Size, Labels: x.Labels, By: "pm"})
 		}
 		// Checks that certainly cannot run keep the whole batch out of the queue (deps may name each other).
@@ -545,7 +578,11 @@ func (t *tools) run(name, args string) (string, string) {
 			}
 		}
 		if len(batch) > 0 {
-			tasks, err := t.st.CreatePMTasks(t.projectID, in.Title, batch)
+			var update *store.PMDraftDispatch
+			if draft != nil {
+				update = draft.update(batchIndexes)
+			}
+			tasks, err := t.st.CreatePMTasksForDraft(t.projectID, in.Title, batch, update)
 			if err != nil {
 				errs = append(errs, err.Error())
 			}
@@ -569,6 +606,9 @@ func (t *tools) run(name, args string) (string, string) {
 			}
 		}
 		res := map[string]any{"created": out}
+		if len(linked) > 0 {
+			res["alreadyLinked"] = linked
+		}
 		if len(dups) > 0 {
 			res["notCreated"] = dups
 			res["notCreatedWhy"] = "已有相似的未完成任务，没有重复建。要重做或重派就对原任务用 task_action（retry，可带 note）；他明确要再建一个时才传 duplicate_ok"

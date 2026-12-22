@@ -107,7 +107,7 @@ function pmCards(messages: Message[]): Message[] {
       resolved: m.resolved || m.draftState === 'created' || m.draftState === 'superseded',
       draft: {
         summary: m.summary || m.text,
-        tasks: m.tasks.map(({ side, title, botName, criteria }) => ({
+        tasks: m.tasks.filter((_, i) => !m.draftTaskIds?.[i]).map(({ side, title, botName, criteria }) => ({
           title: side + '：' + title.replace(/^(前端|后端)\s*[:：]\s*/, ''),
           assignee: botName, criteria: criteria ?? [],
         })),

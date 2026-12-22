@@ -138,10 +138,7 @@ func (t *tools) propose(args string) (string, string) {
 	if conv == "pm:"+t.projectID {
 		t.addDraftFields(body, in)
 	}
-	q := fmt.Sprintf("先按这 %d 个任务开工吗？", len(in.Tasks))
-	if in.Title != "" {
-		q = fmt.Sprintf("「%s」先按这 %d 个任务开工吗？", in.Title, len(in.Tasks))
-	}
+	q := draftQuestion(in.Title, len(in.Tasks))
 	d, err := t.st.AskPMDecision(t.projectID, "", q, "", []model.Option{
 		{ID: draftOptBuild, Label: "没问题，开工吧", Recommended: true},
 		{ID: draftOptEdit, Label: "再调整一下"},
@@ -219,39 +216,23 @@ func (t *tools) confirm(args string) (string, string) {
 }
 
 func (t *tools) buildDraft(m *model.Message) (string, string) {
-	fail := func(err error) (string, string) { return jsonText(map[string]string{"error": err.Error()}), "" }
-	raw, _ := m.Body[draftKey].(string)
+	d, err := readDraftDispatch(*m)
+	if err != nil {
+		return jsonText(map[string]string{"error": err.Error()}), ""
+	}
+	d.confirm = true
+	d.matches = make([]int, len(d.tasks))
+	for i := range d.matches {
+		d.matches[i] = i
+	}
+
 	source := t.sourceMsg
 	if s, _ := m.Body["draftSource"].(string); s != "" {
 		t.sourceMsg = s
 	}
-	t.confirmed = true
-	out, summary := t.run("create_tasks", raw)
-	t.confirmed, t.sourceMsg = false, source
-	var result struct {
-		Error   string
-		Created []struct{ ID, Bot string }
-	}
-	if err := json.Unmarshal([]byte(out), &result); err != nil {
-		return fail(err)
-	}
-	if result.Error != "" && len(result.Created) == 0 {
-		return out, summary
-	}
-	ids, names := []string{}, []string{}
-	for _, c := range result.Created {
-		ids = append(ids, c.ID)
-		name := c.Bot
-		if task, err := t.st.Task(c.ID); err == nil {
-			if bot, err := t.st.Bot(task.BotID); err == nil && bot.Name != "" {
-				name = bot.Name
-			}
-		}
-		names = append(names, name)
-	}
-	if err := t.finishDraft(m, "created", ids, names); err != nil {
-		return fail(err)
-	}
+	t.confirmed, t.buildingDraft = true, d
+	out, summary := t.run("create_tasks", d.raw)
+	t.confirmed, t.buildingDraft, t.sourceMsg = false, nil, source
 	return out, summary
 }
 
@@ -274,12 +255,11 @@ func (t *tools) openDraft(conv, id string) *model.Message {
 	return nil
 }
 
-func (t *tools) finishDraft(m *model.Message, state string, ids, names []string) error {
-	if id, _ := m.Body["decisionId"].(string); id != "" {
-		return t.st.FinishPMDraft(t.projectID, id, state, ids, names)
+func draftQuestion(title string, count int) string {
+	if title != "" {
+		return fmt.Sprintf("「%s」先按这 %d 个任务开工吗？", title, count)
 	}
-	m.Body[draftStateKey] = state
-	return t.st.UpdateMessage(m.ID, m.Body)
+	return fmt.Sprintf("先按这 %d 个任务开工吗？", count)
 }
 
 // draftDetail is the task list the person reads under the summary.
@@ -325,5 +305,5 @@ func (a *Agent) draftState(conv string) string {
 	}
 	text, _ := m.Body["text"].(string)
 	detail, _ := m.Body["detail"].(string)
-	return fmt.Sprintf("\n## 等他确认的任务草案（%s）\n%s\n%s\n他同意（点了「没问题，开工吧」或口头说可以）就调用 confirm_draft；他要改，就按他的意见重新 propose_tasks。\n", m.ID, truncate(text, 200), truncate(detail, 800))
+	return fmt.Sprintf("\n## 等他确认的任务草案（%s）\n%s\n%s\n他同意（点了「没问题，开工吧」或口头说可以）就调用 confirm_draft；如果他明确要求直接派工且指向这份草案，调用 create_tasks 时填 draft 草案编号，并沿用对应条目的说明、设计要求和验收标准。他要改，就按他的意见重新 propose_tasks。\n", m.ID, truncate(text, 200), truncate(detail, 800))
 }

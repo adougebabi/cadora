@@ -1238,7 +1238,7 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
   const decide = useDecide(m.conversationId.split(':')[1], m.taskId)
   const attempted = decide.variables?.optionId
   const stepSkipError = decisionStepSkipError(decide.error)
-  const chosen = m.chosen || (decide.isSuccess ? attempted : undefined)
+  const chosen = m.chosen || (decide.isSuccess && !m.draftId ? attempted : undefined)
   const choose = (optionId: string) => {
     if (!chosen && !decide.isPending) decide.mutate({ decisionId: m.decisionId, optionId, label: m.options.find(o => o.id === optionId)?.label })
   }
@@ -1266,14 +1266,13 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
         <div className="flex flex-wrap items-center gap-2">
           <TaskCardHead plain line="h-6" chip={first && <TaskRefChip dot="bg-success" className="bg-card">
             <TaskRef id={first} onClick={onTaskClick} />
-            {created.length > 1 && <>～ <TaskRef id={created[created.length - 1].id} onClick={onTaskClick} /></>}
           </TaskRefChip>}>
             <Pill tone="success" icon={Check} className="h-auto max-w-full py-1 whitespace-normal">
-              {chosen || m.chosenLabel ? `已选择：${m.chosenLabel || choice?.label || chosen}` : '已处理（未记录选项）'}
+              {chosen || m.chosenLabel ? `已选择：${m.chosenLabel || choice?.label || chosen}` : created.length > 0 ? '草案已执行' : '已处理（未记录选项）'}
             </Pill>
           </TaskCardHead>
-          {created.length > 0 && <span className="ms-auto">草案已执行</span>}
-          {!chosen && !m.chosenLabel && <span>{m.question}</span>}
+          {created.length > 0 && (chosen || m.chosenLabel) && <span className="ms-auto">草案已执行</span>}
+          {!chosen && !m.chosenLabel && !created.length && <span>{m.question}</span>}
         </div>
         {created.length > 0 && <div className="flex flex-wrap items-center justify-between gap-x-2 border-t border-border/60 py-1">
           <div className="flex min-w-0 items-start gap-2 py-2 leading-5">
@@ -1321,6 +1320,10 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
             chip={m.taskId && <TaskRefChip dot="bg-primary"><TaskRef id={m.taskId} onClick={onTaskClick} /></TaskRefChip>}>{m.question}</TaskCardHead>
           <Pill tone="warning" icon={CircleHelp}>{t('chat.decisionPending')}</Pill>
         </div>
+        {created.length > 0 && <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          已派工
+          {created.map(task => <TaskRef key={task.id} id={task.id} onClick={onTaskClick} />)}
+        </div>}
         {(m.situation || m.context) && <p className="text-sm leading-relaxed [overflow-wrap:anywhere]">{replaceUtcWithBeijing(m.situation || m.context || '')}</p>}
       </ChatCardText> : (
       <ChatCardText>

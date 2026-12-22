@@ -943,7 +943,7 @@ func (s *Store) DecideWithReplyAs(id, optionID, user string) (*model.Decision, *
 				return err
 			}
 			reply = &m
-			if err := answerPMCard(tx, &d, *chosen, m.At); err != nil {
+			if err := answerPMCard(tx, &d, *chosen, m.At, isDraft); err != nil {
 				return err
 			}
 		} else {

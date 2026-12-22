@@ -673,6 +673,7 @@ export interface TextMessage extends MessageBase, PMChoice, ReplyStatus, StatusU
   draft?: string
   replyToMessageId?: string
   draftState?: 'open' | 'created' | 'superseded'
+  draftTaskIds?: string[]
   summary?: string
   tasks?: { title: string; side: '前端' | '后端'; botName: string; criteria: string[] }[]
   criteriaCount?: number

@@ -87,7 +87,7 @@ const newestFirst = (a: { at: number }, b: { at: number }) => b.at - a.at
 type InboxFilter = 'all' | 'decisions' | 'exceptions' | 'notices' | 'handled'
 type CardTone = 'danger' | 'success' | 'warning' | 'neutral'
 
-const DRAFT_QUESTION_RE = /^(?:「([^」]+)」)?按这个草案建\s*(\d+)\s*个任务吗[？?]?$/
+const DRAFT_QUESTION_RE = /^(?:「([^」]+)」)?(?:按这个草案建\s*(\d+)\s*个任务|先按这\s*(\d+)\s*个任务开工)吗[？?]?$/
 
 interface DraftTaskItem {
   title: string
@@ -107,7 +107,7 @@ interface DraftInfo {
 function parseDraftQuestion(title: string): { titleFromQuestion?: string; count: number } | null {
   const m = DRAFT_QUESTION_RE.exec(title.trim())
   if (!m) return null
-  return { titleFromQuestion: m[1]?.trim() || undefined, count: Number(m[2]) }
+  return { titleFromQuestion: m[1]?.trim() || undefined, count: Number(m[2] ?? m[3]) }
 }
 
 function parseRawDraft(raw?: string): { title?: string; tasks?: { title?: string; side?: string; bot?: string; criteria?: string[] }[] } | null {
@@ -148,7 +148,7 @@ function resolveDraftInfo(
     summary = (textDraft.summary || textDraft.text || '').trim() || undefined
     detail = textDraft.detail?.trim() || undefined
     if (textDraft.tasks?.length) {
-      tasks = textDraft.tasks.map((task) => ({
+      tasks = textDraft.tasks.filter((_, i) => !textDraft.draftTaskIds?.[i]).map((task) => ({
         title: task.title,
         side: task.side,
         assignee: task.botName,
@@ -156,6 +156,7 @@ function resolveDraftInfo(
       }))
     } else if (raw?.tasks?.length) {
       tasks = raw.tasks
+        .filter((_, i) => !textDraft.draftTaskIds?.[i])
         .filter((task): task is { title: string; side?: string; bot?: string; criteria?: string[] } => !!task?.title)
         .map((task) => ({ title: task.title, side: task.side, assignee: task.bot, criteria: task.criteria }))
     }

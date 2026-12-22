@@ -334,6 +334,9 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		out, summary := t.buildDraft(m)
 		body := map[string]any{"text": "我" + summary + "。"}
 		if summary == "" {
+			if err := a.Store.ReopenPMDraftBuild(projectID, id, j.message.At); err != nil {
+				return err
+			}
 			body = map[string]any{"text": "我这次没有新建任务。", "detail": out}
 		}
 		_, err = a.Store.PostMessage(j.conversation, "pm", "text", body)
