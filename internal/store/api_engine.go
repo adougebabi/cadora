@@ -234,19 +234,19 @@ func (s *Store) saveAPIEngine(in EngineAPIInput) (*EngineAPIView, error) {
 // fillAPIEngine marks a task that runs on the API engine (EngineKey) and, when it is parked by the API
 // engine, why (EngineFailure): from the stop the last run recorded (its engineFailure, or the source of the
 // limit it hit), so the task page shows the cause and the way out (settings, lift the limit, retry).
-func (s *Store) fillAPIEngine(t *model.Task) {
+func (s DBReader) fillAPIEngine(t *model.Task) {
 	var key string
-	s.db.QueryRow("SELECT COALESCE(engine_key,'') FROM bots WHERE id=?", t.BotID).Scan(&key)
+	s.scan("SELECT COALESCE(engine_key,'') FROM bots WHERE id=?", []any{t.BotID}, &key)
 	var runEngine, failure, source string
 	if t.State == "parked" {
-		s.db.QueryRow(`SELECT engine, COALESCE(json_extract(NULLIF(result,''),'$.engineFailure'),''), COALESCE(json_extract(NULLIF(result,''),'$.quota.source'),'')
-			FROM runs WHERE task_id=? AND state IN ('failed','suspended') ORDER BY rowid DESC LIMIT 1`, t.ID).Scan(&runEngine, &failure, &source)
+		s.scan(`SELECT engine, COALESCE(json_extract(NULLIF(result,''),'$.engineFailure'),''), COALESCE(json_extract(NULLIF(result,''),'$.quota.source'),'')
+			FROM runs WHERE task_id=? AND state IN ('failed','suspended') ORDER BY rowid DESC LIMIT 1`, []any{t.ID}, &runEngine, &failure, &source)
 	}
-	inst := taskAPIInstance(s.db, t.ID)
+	inst := readTaskAPIInstance(s.scan, t.ID)
 	if inst > 0 {
 		// T-266: the instance the task is pinned to, for the task page and the reassign picker.
 		t.APIInstanceID = inst
-		if r, err := apiInstanceByID(s.db, inst); err == nil {
+		if r, err := scanAPIInstance(s.row("SELECT "+apiInstanceCols+" FROM api_engine_instances WHERE id=?", inst)); err == nil {
 			t.APIInstance = r.name
 		}
 	}

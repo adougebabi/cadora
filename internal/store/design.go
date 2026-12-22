@@ -663,7 +663,7 @@ func (s *Store) SkipDesign(id, by string) (*model.Task, error) {
 
 // designChatCards decorates only the group page. The stored start event stays
 // intact so a finished or retried run returns to its original chat sentence.
-func (s *Store) designChatCards(project string, msgs []model.Message) {
+func (s DBReader) designChatCards(project string, msgs []model.Message) {
 	// announceStart writes the bot event with the run's start timestamp.
 	type startKey struct {
 		task, author string
@@ -683,11 +683,11 @@ func (s *Store) designChatCards(project string, msgs []model.Message) {
 			continue
 		}
 		var bot, feedback string
-		err := s.db.QueryRow(`SELECT
+		err := s.scan(`SELECT
 			COALESCE((SELECT bot_id FROM tasks WHERE project_id=? AND kind='dev'
 				AND prototype_id=p.id AND state!='canceled' AND bot_id!='' ORDER BY id LIMIT 1),''),
 			COALESCE((SELECT feedback FROM prototypes WHERE task_id=p.task_id AND version=p.version-1 AND state='rejected'),'')
-			FROM prototypes p WHERE p.id=? AND p.task_id=?`, project, m.Body["prototypeId"], task).Scan(&bot, &feedback)
+			FROM prototypes p WHERE p.id=? AND p.task_id=?`, []any{project, m.Body["prototypeId"], task}, &bot, &feedback)
 		if err != nil {
 			continue
 		}
@@ -702,7 +702,7 @@ func (s *Store) designChatCards(project string, msgs []model.Message) {
 	if len(starts) == 0 {
 		return
 	}
-	rows, err := s.db.Query(`SELECT r.task_id,r.bot_id,r.started,r.engine,COALESCE(sp.name,r.space_id), COALESCE(b.activity,''),
+	rows, err := s.query(`SELECT r.task_id,r.bot_id,r.started,r.engine,COALESCE(sp.name,r.space_id), COALESCE(b.activity,''),
 		(SELECT COUNT(*)+1 FROM prototypes p WHERE p.task_id=t.id)
 		FROM tasks t JOIN runs r ON r.task_id=t.id LEFT JOIN spaces sp ON sp.id=r.space_id
 		LEFT JOIN bots b ON b.id=r.bot_id AND b.current_task_id=r.task_id

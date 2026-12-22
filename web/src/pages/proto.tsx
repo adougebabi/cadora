@@ -4,7 +4,6 @@ import { useParams, useRouter, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { ExternalLink } from 'lucide-react'
 import { Action } from '@/components/patterns'
-import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { BubbleImages } from '@/components/chat/images'
 import { Chip } from '@/components/ui/chip'
@@ -161,9 +160,9 @@ export default function ProtoPage() {
       </div>
       {tid && waiting && (
         <div className="pb-safe flex flex-wrap gap-2 border-t bg-background p-3">
-          <Button variant="secondary" size="md" onClick={() => setOpen(true)}>
+          <Action variant="secondary" onClick={() => setOpen(true)}>
             {t('proto.changes')}
-          </Button>
+          </Action>
           <Action
             variant="primary"
             busy={act.isPending}

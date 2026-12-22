@@ -51,7 +51,8 @@ func TestDiagnoseSeesNextFailing(t *testing.T) {
 		req.Header.Set("Authorization", "Bearer "+token)
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, req)
-		if w.Code != 500 {
+		// T-674: a failed dispatch read is a retryable 503 that names the stage, not a bare 500.
+		if w.Code != 503 || !strings.Contains(w.Body.String(), "查询候选运行") {
 			t.Fatalf("next: %d %s", w.Code, w.Body.String())
 		}
 	}
@@ -60,7 +61,7 @@ func TestDiagnoseSeesNextFailing(t *testing.T) {
 		t.Fatalf("diagnosis: %+v", d)
 	}
 	is := d.Issues[0]
-	if is.Endpoint != store.NextEndpoint || !strings.Contains(is.Error, "HTTP 500") || !strings.Contains(is.Error, "changed_files") || is.FirstSeen == "" {
+	if is.Endpoint != store.NextEndpoint || !strings.Contains(is.Error, "HTTP 503") || !strings.Contains(is.Error, "changed_files") || is.FirstSeen == "" {
 		t.Fatalf("issue: %+v", is)
 	}
 	if d.Scheduler.LastAdvance == "" || d.Spaces == nil || d.Spaces.Online != 1 {

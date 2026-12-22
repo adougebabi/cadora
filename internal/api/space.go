@@ -37,7 +37,11 @@ func (s *Server) spaceAuth(fn spaceHandler) http.Handler {
 			writeErr(w, &store.Error{Status: 401, Code: "UNAUTHORIZED", Message: "send the space token as a bearer token"})
 			return
 		}
-		id, err := s.Store.SpaceByToken(strings.TrimSpace(token))
+		operation := "space.auth"
+		if r.URL.Path == "/space/v1/next" {
+			operation = "/next.auth"
+		}
+		id, err := s.Store.SpaceByTokenContext(r.Context(), strings.TrimSpace(token), operation)
 		if err != nil {
 			s.noteNext(r, nil, err)
 			writeErr(w, err)
@@ -63,7 +67,7 @@ func (s *Server) spaceAuth(fn spaceHandler) http.Handler {
 // noteNext records how a call to the dispatch endpoint ended, for PM's diagnosis: 5xx with the real
 // error (the response itself only says "internal error"), and whether it handed out a run.
 func (s *Server) noteNext(r *http.Request, out any, err error) {
-	if r.URL.Path != "/space/v1/next" {
+	if r.URL.Path != "/space/v1/next" || r.Context().Err() != nil {
 		return
 	}
 	status := http.StatusOK
@@ -220,15 +224,22 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 				return map[string]bool{"reportNow": true}, nil
 			}
 			wait := s.wakeWait()
-			spec, err := s.Store.NextRun(id)
+			spec, err := s.Store.NextRunContext(r.Context(), id)
 			if err != nil || spec != nil {
-				s.Store.RecordNext(id, err)
+				if r.Context().Err() == nil {
+					s.Store.RecordNext(id, err)
+				} else {
+					s.Store.NoteNextPoll(id, "client_canceled")
+				}
 				return spec, err
 			}
 			select {
 			case <-ctx.Done():
 				if r.Context().Err() == nil {
 					s.Store.RecordNext(id, nil) // the long poll ended normally (204)
+					s.Store.NoteNextPoll(id, "empty")
+				} else {
+					s.Store.NoteNextPoll(id, "client_canceled")
 				}
 				return nil, nil
 			case <-wait:

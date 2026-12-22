@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -128,14 +129,21 @@ func msSince(t time.Time) float64 {
 // spaces = GET /spaces, tasks = GET /projects/{p}/tasks, spend = GET /projects/{p}/spend, inbox = GET /inbox.
 func (s *Server) overviewSources() []overviewSource {
 	return []overviewSource{
-		{"spaces", func(string) (any, error) { return s.Store.Spaces() }},
+		{"spaces", func(p string) (any, error) {
+			return s.Store.ReadDB(context.Background(), "overview.spaces", p).Spaces()
+		}},
 		{"tasks", func(p string) (any, error) {
-			if _, err := s.Store.Project(p); err != nil {
+			read := s.Store.ReadDB(context.Background(), "overview.tasks", p)
+			if _, err := read.Project(p); err != nil {
 				return nil, err
 			}
-			return s.Store.Tasks(p)
+			return read.Tasks(p)
 		}},
-		{"spend", func(p string) (any, error) { return s.Store.SpendToday(p) }},
-		{"inbox", func(string) (any, error) { return s.Store.Inbox() }},
+		{"spend", func(p string) (any, error) {
+			return s.Store.ReadDB(context.Background(), "overview.spend", p).SpendToday(p)
+		}},
+		{"inbox", func(p string) (any, error) {
+			return s.Store.ReadDB(context.Background(), "overview.inbox", p).Inbox()
+		}},
 	}
 }
