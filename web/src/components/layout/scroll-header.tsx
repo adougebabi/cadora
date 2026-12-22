@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
+import './scroll-header.css'
 
 /** Keep native focus and scrollIntoView targets below the actual height of the pinned rows. */
 export function ScrollHeader({ children, secondary = false, className }: { children: ReactNode; secondary?: boolean; className?: string }) {
