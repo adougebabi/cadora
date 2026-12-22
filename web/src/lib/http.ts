@@ -1,5 +1,5 @@
 // Client for the control plane API (/api/v1). Same surface as the mock in src/mock/api.ts.
-import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, Bot, BotPatch, BotQuota, Branches, ChatImage, Conversation, CustomEngine, EngineApi, EngineApiInput, EngineChoice, InboxItem, Me, Message, NewProject, PlanRewriteFeedback, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderSettings, QueueEntry, Role, Run, Space, Spend, StepSkip, Task, TextMessage, Verification, KnowledgeView, Memory, Proposal, DocsCheck, ProjectQuota, QuotaWindowKey, Rejection, RejectNote } from './types'
+import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, Bot, BotPatch, BotQuota, Branches, ChatImage, Conversation, CustomEngine, EngineApi, EngineApiInput, EngineChoice, InboxItem, Me, MentionCandidate, Message, NewProject, PlanRewriteFeedback, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderSettings, QueueEntry, Role, Run, Space, Spend, StepSkip, Task, TextMessage, Verification, KnowledgeView, Memory, Proposal, DocsCheck, ProjectQuota, QuotaWindowKey, Rejection, RejectNote } from './types'
 import { apiInstanceKeyOf } from './types'
 import type { GlobalTiers } from './model-tiers'
 import { clearSidebarCache } from './sidebar-cache'
@@ -50,7 +50,7 @@ function fromWireTask<T extends WireTask | null>(t: T): T {
   if (!t) return t
   const { apiInstanceId, apiInstance, ...rest } = t
   const quotaTarget = rest.quotaTarget && { ...rest.quotaTarget, instanceId: rest.quotaTarget.instanceId ?? apiInstanceKeyOf(rest.quotaTarget.name) }
-  return { ...rest, quotaTarget, instanceId: apiInstanceId ? 'api:' + apiInstanceId : undefined, instanceName: apiInstanceId ? apiInstance || undefined : undefined } as T
+  return { ...rest, quotaTarget, runBotId: rest.runBotId || undefined, runKind: rest.runKind || undefined, instanceId: apiInstanceId ? 'api:' + apiInstanceId : undefined, instanceName: apiInstanceId ? apiInstance || undefined : undefined } as T
 }
 const fromWireSpace = (space: Space): Space => ({
   ...space, engines: space.engines.map(e => ({ ...e, instanceId: e.instanceId ?? apiInstanceKeyOf(e.name) })),
@@ -79,6 +79,7 @@ export const httpApi = {
   overview: (id: string, signal: AbortSignal) =>
     call<import('./types').Overview>('GET', `/projects/${enc(id)}/overview`, undefined, signal),
   bots: (projectId: string) => call<Bot[]>('GET', `/projects/${enc(projectId)}/bots`),
+  mentionCandidates: (projectId: string) => call<MentionCandidate[]>('GET', `/projects/${enc(projectId)}/mention-candidates`),
   allBots: () => call<Bot[]>('GET', '/bots'),
   botDetail: (id: string, signal: AbortSignal) => call<Bot & { activeTaskIds: string[] }>('GET', `/bots/${enc(id)}`, undefined, signal),
   tasks: (projectId: string) => call<WireTask[]>('GET', `/projects/${enc(projectId)}/tasks`).then(list => list.map(fromWireTask)),
@@ -108,9 +109,9 @@ export const httpApi = {
 
   retryReply: (conversationId: string, replyId: string) =>
     call<{ messageId: string }>('POST', `/conversations/${enc(conversationId)}/messages/${enc(replyId)}/retry`, {}),
-  send: (conversationId: string, text: string, to?: string, images?: string[], replyToMessageId?: string) =>
+  send: (conversationId: string, text: string, to?: string, images?: string[], replyToMessageId?: string, intent?: 'mention') =>
     call<TextMessage>('POST', `/conversations/${enc(conversationId)}/messages`, {
-      text, ...(to ? { to } : {}), ...(images?.length ? { images } : {}), ...(replyToMessageId ? { replyToMessageId } : {}),
+      text, ...(to ? { to } : {}), ...(images?.length ? { images } : {}), ...(replyToMessageId ? { replyToMessageId } : {}), ...(intent ? { intent } : {}),
     }),
   /** Uploads one image as its own object; the message later refers to it by id. */
   async uploadImage(conversationId: string, file: File): Promise<ChatImage> {
@@ -132,8 +133,8 @@ export const httpApi = {
   },
   imageUrl: (id: string, download = false) => `/api/v1/images/${enc(id)}${download ? '?download=1' : ''}`,
   markRead: (conversationId: string) => call('POST', `/conversations/${enc(conversationId)}/read`),
-  act: (taskId: string, action: string, reason?: string, acceptanceRun?: string) =>
-    call<Task>('POST', `/tasks/${enc(taskId)}/actions/${enc(action)}${acceptanceRun ? `?acceptanceRun=${enc(acceptanceRun)}` : ''}`, reason ? { reason } : undefined),
+  act: (taskId: string, action: string, reason?: string, acceptanceRun?: string, planVersion?: number) =>
+    call<Task>('POST', `/tasks/${enc(taskId)}/actions/${enc(action)}${planVersion ? `?planVersion=${planVersion}` : acceptanceRun ? `?acceptanceRun=${enc(acceptanceRun)}` : ''}`, reason ? { reason } : undefined),
   decide: (decisionId: string, optionId: string) => call<{ stepSkip?: StepSkip }>('POST', `/decisions/${enc(decisionId)}/choose`, { option: optionId }),
   resolveInbox: (id: string) => call('POST', `/inbox/${enc(id)}/dismiss`),
   markInboxRead: (ids: string[]) => call('POST', '/inbox/read', { ids }),

@@ -24,7 +24,7 @@ func TestTurnTimingIsKept(t *testing.T) {
 	if timing == nil {
 		t.Fatal("no timing on the progress card")
 	}
-	for _, k := range []string{"waitMs", "turnMs", "modelMs", "toolMs", "steps", "messages"} {
+	for _, k := range []string{"waitMs", "turnMs", "modelMs", "toolMs", "steps", "messages", "tools"} {
 		if _, ok := timing[k]; !ok {
 			t.Errorf("timing lacks %s: %v", k, timing)
 		}

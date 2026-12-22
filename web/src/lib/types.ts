@@ -112,6 +112,18 @@ export interface Bot {
   tiers?: Partial<Record<TaskSize, ModelTier>>
 }
 
+/** An on-duty bot that can be @mentioned in a project's group chat. */
+export interface MentionCandidate {
+  botId: string
+  name: string
+  role: Role
+  isPM: boolean
+  avatar: Bot['avatar']
+  busy: boolean
+  taskId?: string
+  activity?: string
+}
+
 export interface Criterion {
   id: string
   text: string
@@ -201,6 +213,8 @@ export interface Task {
   runLimit?: number
   execution?: { attempt: number; total: number; percent: number; trace: string }
   parkedReason?: string
+  /** Latest failure or rework report, omitted by the server when empty. */
+  lastReport?: string | null
   /** One-based task rank in the project scheduler, independent of board position. */
   queueRank?: number
   queueReason?: string
@@ -208,6 +222,10 @@ export interface Task {
   /** Why a queued task has not started yet ("马上开始" when it starts at the next poll). */
   waiting?: string
   botId?: string
+  /** Bot of the latest queued/running run (the verify bot while verifying); absent with no unfinished run.
+   * Display only: reassignment, quota and slots stay on botId. */
+  runBotId?: string
+  runKind?: Run['kind']
   criteria: Criterion[]
   checks?: TaskCheck[]
   criteriaChanges?: CriteriaChange[]
@@ -580,6 +598,7 @@ export interface InboxItem {
   quotaTarget?: QuotaTarget
   id: string
   kind: InboxKind
+  decisionKind?: string
   projectId?: string
   taskId?: string
   prototypeId?: string
@@ -650,6 +669,8 @@ interface PMChoice {
   chosenAt?: number
   taskIds?: string[]
   botNames?: string[]
+  /** Open tasks a confirmed draft matched instead of creating them again. */
+  existingTaskIds?: string[]
   resolved?: boolean
 }
 
@@ -658,6 +679,7 @@ export interface TextMessage extends MessageBase, PMChoice, ReplyStatus, StatusU
   draft?: string
   replyToMessageId?: string
   draftState?: 'open' | 'created' | 'superseded'
+  draftTaskIds?: string[]
   summary?: string
   tasks?: { title: string; side: '前端' | '后端'; botName: string; criteria: string[] }[]
   criteriaCount?: number
@@ -688,6 +710,13 @@ export interface TextMessage extends MessageBase, PMChoice, ReplyStatus, StatusU
   streaming?: boolean
   /** Who the message is addressed to: a bot id or 'pm'. Rendered as an @mention. */
   to?: string
+  /** Set to 'mention' for group-chat @mentions (distinguished from task steer). */
+  intent?: 'mention'
+  /** Original user message id this read receipt or unavailability notice acknowledges. */
+  ackOf?: string
+  ack?: boolean
+  unavailable?: boolean
+  planVersion?: number
   taskId?: string
   retry?: { attempt: number; total: number; output: string; failure: string }
   /** Client-only optimistic delivery state for user messages; absent once confirmed by the server. */
@@ -735,6 +764,9 @@ export interface ProgressMessage extends MessageBase, ReplyStatus {
 export interface EventMessage extends MessageBase, StatusUpdateFields {
   quota?: TextMessage['quota']
   kind: 'event'
+  to?: string
+  ackOf?: string
+  unavailable?: boolean
   detail?: string
   handoff?: string
   taskId?: string
@@ -817,6 +849,7 @@ export interface ResultCardMessage extends MessageBase {
     | { state: 'stopped'; reason: string; canSubmit?: boolean; resolved?: boolean }
   designVersion?: number
   designRuntime?: string
+  planVersion?: number
   commit?: CommitSummary
   acceptance?: AcceptanceSummary
   acceptanceResult?: AcceptanceResult
@@ -1125,7 +1158,7 @@ export interface TechPlan {
   data?: { entity: string; change: string; migration?: string; rollback?: string }[]
   areas?: string[]
   risks?: { risk: string; level: 'high' | 'medium' | 'low' | string; mitigation?: string }[]
-  tasks: { title: string; brief: string; size?: string; deps?: string[]; areas?: string[]; criteria: string[]; checks?: { criterion: number; run?: string; url?: string; contains?: string[] }[] }[]
+  tasks: { title: string; brief: string; size?: string; deps?: string[]; areas?: string[]; criteria: string[]; checks?: { criterion: number; run?: string; url?: string; contains?: string[]; manual?: string }[] }[]
   /** reopens/reopen_reason: an answered question asked again because something changed, and what. */
   questions?: { question: string; options?: { label: string; detail?: string; recommended?: boolean }[]; reopens?: string[]; reopen_reason?: string }[]
   /** applied: where an adopted answer lands in this version. */
@@ -1137,10 +1170,13 @@ export interface TechPlan {
 export interface PlanRewriteFeedback {
   planVersion: number
   answers: { question: number; text: string }[]
+  /** 按答复完善方案: the server requires at least one answered question of this version. */
+  refine?: boolean
 }
 
 /** One version of a plan task's plan. */
 export interface PlanVersion {
+  approval?: { openQuestions: number; pendingAnswers: number; message?: string }
   version: number
   runId: string
   plan: TechPlan

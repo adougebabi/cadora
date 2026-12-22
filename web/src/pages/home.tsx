@@ -1,11 +1,10 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { UsersRound, ChevronDown, ChevronRight, Ellipsis, Plus, Search, Server } from 'lucide-react'
 import { PageContainer } from '@/components/layout/page-container'
-import { Button } from '@/components/ui/button'
 import { PageTopBar, PageTopBarAction } from '@/components/layout/page-top-bar'
 import { ListSkeleton, ErrorState } from '@/components/common'
-import { Control, EmptyState, ListRow, Text } from '@/components/patterns'
+import { Action, Control, EmptyState, ListRow, Text } from '@/components/patterns'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { BotAvatar, MemberAvatar, PmUnreadDot, TeamAvatar } from '@/components/bot/avatar'
 import { useAllBots, useConversations } from '@/lib/queries'
@@ -44,8 +43,13 @@ function formatUpdated(at: number, now = new Date()) {
 function Workbench({ desktop, sidebar }: { desktop: boolean; sidebar: boolean }) {
   const conversations = useConversations()
   const bots = useAllBots().data?.filter(b => !b.deleted)
-  const [searching, setSearching] = useState(false)
-  const [query, setQuery] = useState('')
+  const { q: query = '' } = useSearch({ from: '/' })
+  const navigate = useNavigate({ from: '/' })
+  const [searchOpen, setSearching] = useState(false)
+  const searching = searchOpen || Boolean(query)
+  const setQuery = (q: string) => {
+    void navigate({ search: { q: q || undefined }, replace: true })
+  }
   const searchInput = useRef<HTMLInputElement>(null)
   const desktopSearchButton = useRef<HTMLButtonElement>(null)
   const restoreMenuFocus = useRef(false)
@@ -73,8 +77,8 @@ function Workbench({ desktop, sidebar }: { desktop: boolean; sidebar: boolean })
   }).filter(p => !term || [p.name, p.group.preview, p.pm?.preview ?? ''].join(' ').toLowerCase().includes(term))
 
   const search = searching && (
-    <Control kind="input" ref={searchInput} autoFocus type="search" className="min-h-0! max-w-sm" aria-label="搜索项目或消息" placeholder="搜索项目或消息"
-      value={query} onChange={event => setQuery(event.target.value)}
+    <Control kind="input" ref={searchInput} autoFocus type="search" className="max-w-sm" aria-label="搜索项目或消息" placeholder="搜索项目或消息"
+      value={query} onChange={event => { setSearching(true); setQuery(event.target.value) }}
       onKeyDown={event => { if (event.key === 'Escape') closeSearch() }} />
   )
   const action = searching ? <PageTopBarAction onClick={closeSearch}>取消</PageTopBarAction> : (
@@ -105,22 +109,22 @@ function Workbench({ desktop, sidebar }: { desktop: boolean; sidebar: boolean })
           subtitle={desktop ? '查看项目、智能体与最近消息' : undefined}
           action={desktop ? (
             <div className="flex items-center gap-2">
-              <Button variant="ghost" size="sm" nativeButton={false} render={<Link to="/spaces" />}>
+              <Action variant="ghost" size="compact" nativeButton={false} render={<Link to="/spaces" />}>
                 <Server />空间
-              </Button>
-              <Button ref={desktopSearchButton} type="button" variant="ghost" size="sm" iconOnly aria-label="搜索" onClick={() => setSearching(true)}>
+              </Action>
+              <Action ref={desktopSearchButton} type="button" variant="ghost" size="compact" iconOnly aria-label="搜索" onClick={() => setSearching(true)}>
                 <Search />
-              </Button>
-              <Button variant="primary" size="sm" iconOnly aria-label="新建项目" nativeButton={false} render={<Link to="/projects/new" />}>
+              </Action>
+              <Action variant="primary" size="compact" iconOnly aria-label="新建项目" nativeButton={false} render={<Link to="/projects/new" />}>
                 <Plus />
-              </Button>
+              </Action>
             </div>
           ) : (sidebar && searching ? <>{search}{action}</> : action)}
           search={desktop || sidebar ? undefined : search}
         />
         {desktop && searching && <div className="reading-width flex items-center gap-2 border-b py-2">
           {search}
-          <Button variant="ghost" size="sm" onClick={closeSearch}>取消</Button>
+          <Action variant="ghost" size="compact" onClick={closeSearch}>取消</Action>
         </div>}
       </div>
       <PageContainer variant="reading" className="space-y-5">

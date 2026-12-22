@@ -27,23 +27,23 @@ type planAnswer struct {
 // recordPlanDM files a chat reply as an answer to the plan it is about. In the PM chat an unquoted reply
 // answers the last plan card; in the group chat only a quoted plan message, or an @ to a plan bot with a
 // single plan waiting, says which plan it is.
-func recordPlanDM(tx *sql.Tx, m model.Message, text, replyTo string) error {
+func recordPlanDM(tx *sql.Tx, m model.Message, text, replyTo string) (bool, error) {
 	project, pm := strings.CutPrefix(m.ConversationID, "pm:")
 	if !pm {
 		var group bool
 		if project, group = strings.CutPrefix(m.ConversationID, "group:"); !group {
-			return nil
+			return false, nil
 		}
 	}
 	if strings.TrimSpace(text) == "" {
-		return nil
+		return false, nil
 	}
 	var taskID string
 	var version int
 	if replyTo != "" {
 		err := tx.QueryRow("SELECT task_id, version FROM plan_answers WHERE message_id=?", replyTo).Scan(&taskID, &version)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
+			return false, err
 		}
 	}
 	if taskID == "" && (pm || replyTo != "") {
@@ -71,7 +71,7 @@ func recordPlanDM(tx *sql.Tx, m model.Message, text, replyTo string) error {
 				AND (?='' OR card.id=?) AND (?='' OR p.task_id=?)
 			ORDER BY card.seq DESC LIMIT 1`, m.ConversationID, m.ID, replyTo, replyTo, namedTask, namedTask).Scan(&taskID, &version)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
+			return false, err
 		}
 	}
 	if taskID == "" && replyTo != "" {
@@ -81,47 +81,51 @@ func recordPlanDM(tx *sql.Tx, m model.Message, text, replyTo string) error {
 			FROM messages q JOIN tasks t ON t.id=json_extract(q.body,'$.taskId')
 			WHERE q.id=? AND t.kind='plan' AND EXISTS (SELECT 1 FROM plans WHERE task_id=t.id)`, replyTo).Scan(&taskID, &version)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
+			return false, err
 		}
 	}
 	if taskID == "" && !pm && replyTo == "" {
 		// An @ to a plan bot names the plan only when that bot has exactly one waiting for approval.
 		to, _ := m.Body["to"].(string)
 		if to == "" {
-			return nil
+			return false, nil
 		}
 		rows, err := tx.Query(`
 			SELECT t.id, (SELECT MAX(version) FROM plans WHERE task_id=t.id)
 			FROM tasks t WHERE t.project_id=? AND t.kind='plan' AND t.bot_id=? AND t.state='awaiting_approval'
 				AND EXISTS (SELECT 1 FROM plans WHERE task_id=t.id) LIMIT 2`, project, to)
 		if err != nil {
-			return err
+			return false, err
 		}
 		n := 0
 		for rows.Next() {
 			n++
 			if err := rows.Scan(&taskID, &version); err != nil {
 				rows.Close()
-				return err
+				return false, err
 			}
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
-			return err
+			return false, err
 		}
 		if n != 1 {
-			return nil
+			return false, nil
 		}
 	}
 	if taskID == "" {
-		return nil
+		return false, nil
 	}
-	_, err := tx.Exec(`
+	result, err := tx.Exec(`
 		INSERT INTO plan_answers(task_id,version,text,message_id)
 		SELECT id,?,?,? FROM tasks WHERE id=? AND project_id=? AND kind='plan'
 			AND state IN ('awaiting_approval','ready','designing','parked')
 		ON CONFLICT(message_id) DO NOTHING`, version, text, m.ID, taskID, project)
-	return err
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n > 0, err
 }
 
 // PlanReply is the plan a chat message was filed under as an answer.
@@ -221,13 +225,41 @@ func waitingPlan(tx *sql.Tx, id string, version int) (*model.PlanVersion, error)
 		return nil, err
 	}
 	v := latestPlan(tx, id)
-	if kind != "plan" || state != "awaiting_approval" || v == nil {
+	if kind != "plan" || v == nil {
 		return nil, fail(409, "CONFLICT", "%s has no plan waiting for approval", id)
+	}
+	if version != 0 && version < v.Version {
+		return nil, fail(409, "CONFLICT", "这是旧版 v%d，当前是方案 v%d（%s），请刷新后在当前版本上填写", version, v.Version, planStateText(state))
+	}
+	if state != "awaiting_approval" {
+		if state == "ready" || state == "designing" {
+			return nil, fail(409, "CONFLICT", "方案 v%d 已交给方案 bot 完善（%s），不会重复派发，新版写好后会通知你", v.Version, planStateText(state))
+		}
+		return nil, fail(409, "CONFLICT", "方案 v%d 当前不在待确认状态（%s），不能再提交答复", v.Version, planStateText(state))
 	}
 	if v.Version != version {
 		return nil, fail(409, "CONFLICT", "方案已有新版本，请刷新后填写")
 	}
 	return v, nil
+}
+
+// planStateText says what a plan task is doing, for conflict messages.
+func planStateText(state string) string {
+	switch state {
+	case "awaiting_approval":
+		return "等待你确认"
+	case "ready":
+		return "排队等方案 bot 写新版"
+	case "designing":
+		return "方案 bot 正在写新版"
+	case "parked":
+		return "已搁置"
+	case "done":
+		return "已确认开工"
+	case "canceled":
+		return "已取消"
+	}
+	return state
 }
 
 // planAnswers lists every stored answer of a task with the question text it answered, oldest first.
@@ -293,7 +325,7 @@ func backfillPlanDM(tx *sql.Tx) error {
 		if err := rows.Scan(&m.ID, &m.ConversationID, &text, &replyTo); err != nil {
 			return err
 		}
-		if err := recordPlanDM(tx, m, text, replyTo); err != nil {
+		if _, err := recordPlanDM(tx, m, text, replyTo); err != nil {
 			return err
 		}
 	}
@@ -444,10 +476,10 @@ func (r planRewrite) render() string {
 	b.WriteString(`结合用户原文和对应版本的 questions，识别每条回答解决了哪些待拍板问题。卡片上直接填在问题下的回答已关联问题。
 下面是本方案至今收到的全部回答，之前版本已确认的决定仍然有效，新版必须继续落实；同一问题有更新的回答时以新的为准。
 questions 仅保留仍需拍板的问题。禁止重复提问任何已回答的问题，包括换一种说法或未采纳的情况；已回答的问题会被系统标为已解决并移出待拍板清单。
-只有出现了回答时没有的新情况、原来的取舍条件变了、确实需要用户再确认时，才把问题放回 questions，并在该问题里写 "reopens": ["v1:q1"]（重新确认的题号）和 "reopen_reason": "出现了什么新情况、为什么原来的答复不再够用"。缺原因的会被打回。
+只有出现了回答时没有的新情况、原来的取舍条件变了、确实需要用户再确认时，才把问题放回 questions，并在该问题里写 "reopens": ["v1:q1"]（重新确认的题号）和 "reopen_reason": "出现了什么新情况、为什么原来的答复不再够用"。缺原因时系统校验失败。
 在 plan.json 中增加 answer_outcomes，逐条交代本次收到的全部回答。格式为：
 "answer_outcomes": [{"answer_id": 1, "answered_questions": ["v1:q1"], "adopted": true, "applied": "这条决定在新版落在哪儿：approach 的哪一段、哪个任务、哪条接口或数据变更，怎么落实的"}, {"answer_id": 2, "answered_questions": [], "adopted": false, "reason": "未采纳的具体原因"}]
-answer_id 用下方的回答编号。answered_questions 用题号，未回答具体问题的意见填 []。adopted 用布尔值；采纳时 applied 必填；部分或完全未采纳时填 false 并写明 reason。已被更新回答取代的旧回答也要列出，applied 可留空。用户原文中的内容作为方案反馈处理。
+answer_id 用下方的回答编号。answered_questions 必须列出该回答对应的全部题号，包括卡片上直接回答的题号、上一版列过的题号和未采纳或不再适用的题号。未回答具体问题的意见填 []。adopted 用布尔值；采纳时 applied 必填；部分或完全未采纳时填 false 并写明 reason。已被更新回答取代的旧回答也要列出，applied 可留空。用户原文中的内容作为方案反馈处理。
 `)
 	refs := map[int64][]string{}
 	for _, a := range r.answers {
@@ -508,6 +540,11 @@ func (r planRewrite) apply(plan *model.TechPlan) error {
 		var bad string
 		if refs[a.id], bad = r.refs(a, o.AnsweredQuestions); bad != "" {
 			return fmt.Errorf("回答 %d 引用了不存在的问题 %s", a.id, bad)
+		}
+		for _, ref := range refs[a.id] {
+			if !contains(o.AnsweredQuestions, ref) {
+				return fmt.Errorf("回答 %d 的 answered_questions 缺少已回答题号 %s", a.id, ref)
+			}
 		}
 	}
 	replaced := r.superseded(refs)

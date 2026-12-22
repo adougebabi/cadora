@@ -7,6 +7,7 @@ export function withHistoricalPlan(messages: Message[]): Message[] {
     if (message.kind !== 'result' || message.id !== 'cad-plan-ready') return message
     return {
       ...message,
+      planVersion: undefined,
       headline: '方案 v1 已完成，待确认',
       detail: '新增消息摘录表和接口。',
     }

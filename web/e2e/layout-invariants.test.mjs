@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { chromium, expect } from '@playwright/test'
+import { registerInboxAndBoardRules } from './regression/t703-rule-coverage.mjs'
 
 const preview = process.env.BASE_URL_PREVIEW
 const base = preview ?? 'http://cadora.test'
@@ -37,6 +38,7 @@ after(async () => { await browser?.close() })
 
 async function newPage(width, height = 900) {
   const page = await browser.newPage({
+    baseURL: base,
     viewport: { width, height },
     hasTouch: width <= 768,
     serviceWorkers: 'block',
@@ -51,11 +53,13 @@ async function newPage(width, height = 900) {
   return page
 }
 
+registerInboxAndBoardRules(newPage)
+
 async function gotoReady(page, route) {
   await page.goto(new URL(route.path, base).href)
   const main = page.getByRole('main')
   await expect(main).toBeVisible()
-  await expect(page.locator(route.ready).first()).toBeVisible()
+  await expect(page.locator(route.ready).first(), `${route.path}: expected ${route.ready} to render`).toBeVisible()
 }
 
 test('web-layout-no-horizontal-overflow across 5 standard viewports', async () => {
@@ -240,6 +244,43 @@ test('web-component-one-primary-button across routes', async () => {
     }
   } finally {
     await page.close()
+  }
+})
+
+test('web-component-one-primary-button keeps investigation proposal actions on one line in priority order', async () => {
+  for (const width of VIEWPORTS) {
+    const page = await newPage(width)
+    try {
+      await gotoReady(page, { path: '/?inbox=investigation-proposal#/inbox', ready: '.inbox-card' })
+      const card = page.locator('.inbox-card').filter({ hasText: 'T-91015 建议调整展签批量套用流程' })
+      const actions = card.getByRole('button')
+      await expect(actions).toHaveCount(3)
+      await expect(card.locator('[data-button-variant="primary"]')).toHaveText('先不做')
+
+      const { groupWidth, buttons } = await actions.evaluateAll(elements => ({
+        groupWidth: elements[0].closest('.inbox-card-actions').getBoundingClientRect().width,
+        buttons: elements.map(element => {
+          const { left, right, top, width, height } = element.getBoundingClientRect()
+          const label = document.createRange()
+          label.selectNodeContents(element)
+          return { left, right, top, width, height, label: element.textContent.trim(), lines: label.getClientRects().length }
+        }).sort((a, b) => a.left - b.left),
+      }))
+      assert.ok(groupWidth > 0, `${width}px: action group collapsed`)
+      assert.ok(buttons.every(button => button.top === buttons[0].top && button.lines === 1),
+        `${width}px: actions wrapped: ${JSON.stringify(buttons)}`)
+      const minTarget = width <= 768 ? 44 : 32
+      for (const [index, button] of buttons.entries()) {
+        assert.ok(button.width >= minTarget && button.height >= minTarget, `${width}px: undersized action ${button.label}`)
+        assert.ok(button.left >= (buttons[index - 1]?.right ?? 0) && button.right <= width,
+          `${width}px: ${button.label} overlaps another action or the viewport edge`)
+      }
+      assert.deepEqual(buttons.map(button => button.label),
+        width <= 768 ? ['先不做', '查看详情', '建任务'] : ['查看详情', '建任务', '先不做'],
+        `${width}px: action priority order`)
+    } finally {
+      await page.close()
+    }
   }
 })
 

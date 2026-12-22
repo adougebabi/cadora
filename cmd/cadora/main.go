@@ -166,6 +166,7 @@ func serve(args []string) error {
 	models := &chatmodel.Resolver{Store: st}
 	agent := pm.New(st, nil)
 	agent.Models = models.PM
+	agent.AutomationModel = models.PMForAutomation
 	agent.AssistModel = models.Assist
 	st.ExplainFailure = agent.ExplainFailure
 	if _, name := models.AssistName(); name != "" {
@@ -214,6 +215,7 @@ func serve(args []string) error {
 	// PM reports back when a task it created from the person's message ends (design §7.6).
 	// PM reviews new prototypes before they reach the person (store/prototype_gate.go).
 	st.PMGatesPrototypes = true
+	st.PMTriagesStops = true
 	go agent.Watch(ctx, 20*time.Second)
 	go func() {
 		<-ctx.Done()

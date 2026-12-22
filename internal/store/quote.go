@@ -59,12 +59,15 @@ func (s *Store) SetReplyTo(id, replyTo string) error {
 // QuotedMessage is a stored message by id, for showing PM what he quoted (nil when it is gone).
 func (s *Store) QuotedMessage(id string) *model.Message {
 	var m model.Message
-	var body string
-	if err := s.db.QueryRow("SELECT id, conversation_id, author, kind, at, body FROM messages WHERE id=?", id).Scan(&m.ID, &m.ConversationID, &m.Author, &m.Kind, &m.At, &body); err != nil {
+	var body, replyTo string
+	if err := s.db.QueryRow("SELECT "+messageColumns+" FROM messages WHERE id=?", id).Scan(&m.ID, &m.ConversationID, &m.Author, &m.Kind, &m.At, &body, &replyTo); err != nil {
 		return nil
 	}
 	m.Body = map[string]any{}
 	json.Unmarshal([]byte(body), &m.Body)
+	if replyTo != "" {
+		m.Body["replyToMessageId"] = replyTo
+	}
 	return &m
 }
 

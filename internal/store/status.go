@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strconv"
@@ -82,6 +83,10 @@ type StatusProblem struct {
 
 // Status gathers a project's ProjectStatus.
 func (s *Store) Status(projectID string) (*ProjectStatus, error) {
+	return s.ReadDB(context.Background(), "status", projectID).Status(projectID)
+}
+
+func (s DBReader) Status(projectID string) (*ProjectStatus, error) {
 	p, err := s.Project(projectID)
 	if err != nil {
 		return nil, err
@@ -121,17 +126,20 @@ func (s *Store) Status(projectID string) (*ProjectStatus, error) {
 		ss.Dispatch = dispatchStatus(s.Dispatch(sp.ID), now)
 		out.Spaces = append(out.Spaces, ss)
 	}
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM runs r JOIN tasks t ON t.id=r.task_id
-		WHERE t.project_id=? AND r.state='queued' AND r.cancel=0`, projectID).Scan(&out.QueuedRuns); err != nil {
+	if err := s.scan(`SELECT COUNT(*) FROM runs r JOIN tasks t ON t.id=r.task_id
+		WHERE t.project_id=? AND r.state='queued' AND r.cancel=0`, []any{projectID}, &out.QueuedRuns); err != nil {
 		return nil, err
 	}
 
-	tx, err := s.db.Begin()
+	tx, finish, err := s.begin()
 	if err != nil {
 		return nil, err
 	}
-	sp := spendTx(tx, projectID, s.day(now))
-	tx.Rollback()
+	sp, err := readSpend(tx, projectID, s.day(now))
+	finish(err)
+	if err != nil {
+		return nil, err
+	}
 	out.Today = StatusSpend{Cost: sp.Cost, Budget: p.Settings.DailyBudget, Runs: sp.Runs}
 
 	tasks, err := s.Tasks(projectID)
@@ -170,7 +178,7 @@ func (s *Store) Status(projectID string) (*ProjectStatus, error) {
 		}
 		out.Queued = append(out.Queued, byQueue[pos])
 	}
-	rows, err := s.db.Query("SELECT question FROM decisions WHERE project_id=? AND state='open' AND COALESCE(kind,'')<>'pm' ORDER BY created", projectID)
+	rows, err := s.query("SELECT question FROM decisions WHERE project_id=? AND state='open' AND COALESCE(kind,'')<>'pm' ORDER BY created", projectID)
 	if err == nil {
 		for rows.Next() {
 			var q string
@@ -181,7 +189,7 @@ func (s *Store) Status(projectID string) (*ProjectStatus, error) {
 	}
 	out.WaitingOnPerson.Count = len(out.WaitingOnPerson.Items)
 
-	rows, err = s.db.Query(`SELECT r.task_id, r.kind, r.state, r.summary, COALESCE(NULLIF(r.ended,0), r.started) FROM runs r JOIN tasks t ON t.id=r.task_id
+	rows, err = s.query(`SELECT r.task_id, r.kind, r.state, r.summary, COALESCE(NULLIF(r.ended,0), r.started) FROM runs r JOIN tasks t ON t.id=r.task_id
 		WHERE t.project_id=? AND r.state IN ('failed','lost','suspended') AND COALESCE(NULLIF(r.ended,0), r.started) > ?
 		ORDER BY COALESCE(NULLIF(r.ended,0), r.started) DESC LIMIT 8`, projectID, now-(24*time.Hour).Milliseconds())
 	if err == nil {

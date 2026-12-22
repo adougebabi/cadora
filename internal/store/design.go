@@ -263,7 +263,7 @@ func renderDesignBrief(taskID, title, brief string, criteria []model.Criterion, 
 - 手机优先（375px 宽也要好用），桌面宽度下布局合理；用真实的中文文案，不要用占位文字。
 - 关键状态都要能看到：正常、空、加载中、出错（可以在页面上放一个切换器）。
 - 先看看仓库里现有的界面风格和设计规范（.cadora/design/、docs/ 下的前端或设计规范、现有页面的样式），原型要和它们一致。
-- 再写 {{prototype_dir}}/notes.md：两三句话说明设计思路；如果这次定下了新的颜色、间距、组件用法，列在「设计规范更新」下面。
+- 再写 {{prototype_dir}}/notes.md：两三句话说明设计思路；如果这次定下了新的颜色、间距、组件用法，列在「设计规范更新」下面（开发任务会把它并进项目的 UI 规范）。
 - 规范里没有的控件照样做出来，新增的规范条目写进「设计规范更新」；不要以「要先补规范」为理由不交。拿不到参考图时按任务说明里的文字要点做，并在说明里写明没拿到图。
 - 做完后用两三句话说明原型做了什么（给不看代码的人看：不要写文件路径和技术细节），不要写确认类的话。
 `)
@@ -307,15 +307,40 @@ func renderCodeDesignBrief(taskID, title, brief, branch string, criteria []model
 - 数据用项目已有的假数据（本仓库在 web/src/mock/，其他项目按仓库已有的 mock 数据组织方式扩展）；只做前端界面和假数据，不接后端、不改服务端代码。
 - 手机优先（375px 宽也要好用），桌面宽度（1280px）下布局合理；用真实的中文文案，不要用占位文字。
 - 把需要截图的页面路径每行一个写到 {{prototype_dir}}/pages.txt（例如 / 或 /#/inbox，按项目路由方式写）。只写应用里真实存在、用户平时会打开的页面，第一行写这次改动最主要的页面；他会在这些页面上点着验收。
-- 如果这次定下了新的颜色、间距或组件用法，可以写到 {{prototype_dir}}/notes.md 的「设计规范更新」下面。
-- 规范里没有的控件照样做出来，新增的规范条目写进「设计规范更新」；不要以「要先补规范」为理由不交。拿不到参考图时按任务说明里的文字要点做，并在说明里写明没拿到图。
+- 如果这次定下了新的颜色、间距或组件用法，直接改进` + UISpecWhere + `：放进对应章节，和旧条目冲突就改写旧条目。不要另建规范文件，也不要按任务另起一节；它会和界面改动一起合进去。
+- 规范里没有的控件照样做出来，顺手把新条目补进 UI 规范；不要以「要先补规范」为理由不交。拿不到参考图时按任务说明里的文字要点做，并在说明里写明没拿到图。
 ` + OutputsRule + `- 做完后用两三句话说明做了什么（给不看代码的人看：不要写文件路径和技术细节），不要写确认类的话。
 `)
 	return b.String()
 }
 
-// designDevBriefSection tells the dev bot where the approved prototype is (prototype mode).
-const designDevBriefSection = "## 设计稿\n他已经确认了原型：{{file:prototype/index.html}}（用浏览器打开就能点）。按原型实现布局、文案和交互，关键状态（空、加载中、出错）也要有。\n\n"
+// UISpecWhere names the project's one UI spec. Design conventions are edited into it in place; there is
+// no per-task spec file.
+const UISpecWhere = "项目唯一的 UI 规范（.cadora/design/ui-spec.md，没有就新建这一份）"
+
+// designDevBriefSection tells the dev bot where the approved prototype is (prototype mode), and hands it
+// the conventions the design settled so they reach the UI spec in the same change as the code.
+func designDevBriefSection(specUpdates string) string {
+	s := "## 设计稿\n他已经确认了原型：{{file:prototype/index.html}}（用浏览器打开就能点）。按原型实现布局、文案和交互，关键状态（空、加载中、出错）也要有。\n\n"
+	if specUpdates != "" {
+		s += "### 这次定下的设计规范\n" + specUpdates + "\n\n把这些改进" + UISpecWhere + "，和代码在同一个改动里提交：放进对应章节，和旧条目冲突就改写旧条目，已经写进去的不要重复。不要另建规范文件，也不要按任务另起一节。\n\n"
+	}
+	return s
+}
+
+// prototypeSpecUpdates is the "设计规范更新" part of a prototype's notes ("" when there is none).
+func prototypeSpecUpdates(tx *sql.Tx, prototypeID string) string {
+	var notesPath string
+	tx.QueryRow("SELECT a.path FROM prototypes p JOIN artifacts a ON a.id=p.notes_artifact WHERE p.id=?", prototypeID).Scan(&notesPath)
+	if notesPath == "" {
+		return ""
+	}
+	raw, err := os.ReadFile(notesPath)
+	if err != nil || len(raw) > 64<<10 {
+		return ""
+	}
+	return designSpecUpdates(string(raw))
+}
 
 // codeDesignDevBriefSection tells the dev bot to build on the approved code-mode design branch without rewriting the UI.
 func codeDesignDevBriefSection(branch, commitSHA string) string {
@@ -390,19 +415,8 @@ func (f *flowTx) approvePrototype() error {
 		return fail(409, "STATE", "%s has no prototype to approve", f.t.ID)
 	}
 	f.tx.Exec("UPDATE prototypes SET state='approved' WHERE id=?", f.t.PrototypeID)
-	// Design write-back (design §8): new conventions in the notes become a design-spec proposal.
-	var notesPath string
-	f.tx.QueryRow("SELECT a.path FROM prototypes p JOIN artifacts a ON a.id=p.notes_artifact WHERE p.id=?", f.t.PrototypeID).Scan(&notesPath)
-	if notesPath != "" {
-		if raw, err := os.ReadFile(notesPath); err == nil && len(raw) <= 64<<10 {
-			if section := designNotesProposal(string(raw)); section != "" {
-				body := fmt.Sprintf("# 设计规范更新（%s）\n\n%s\n", f.t.Title, section)
-				if _, err := insertProposal(f.tx, f.now, f.t.ProjectID, KnowledgePath("design/"+strings.ToLower(f.t.ID)), body, "设计 bot 在 "+f.t.ID+" 定下的新规范", "design", f.t.ID); err != nil {
-					return err
-				}
-			}
-		}
-	}
+	// No spec proposal here: the "设计规范更新" in the notes goes into the one UI spec together with the code
+	// (code mode: the design bot edits it on the design branch; prototype mode: the dev brief carries it).
 	f.tx.Exec("UPDATE tasks SET state='done', updated=? WHERE id=?", f.now, f.t.ID)
 	if err := setPrototypeState(f.tx, f.t.ID, f.t.PrototypeID, "approved"); err != nil {
 		return err
@@ -649,7 +663,7 @@ func (s *Store) SkipDesign(id, by string) (*model.Task, error) {
 
 // designChatCards decorates only the group page. The stored start event stays
 // intact so a finished or retried run returns to its original chat sentence.
-func (s *Store) designChatCards(project string, msgs []model.Message) {
+func (s DBReader) designChatCards(project string, msgs []model.Message) {
 	// announceStart writes the bot event with the run's start timestamp.
 	type startKey struct {
 		task, author string
@@ -669,11 +683,11 @@ func (s *Store) designChatCards(project string, msgs []model.Message) {
 			continue
 		}
 		var bot, feedback string
-		err := s.db.QueryRow(`SELECT
+		err := s.scan(`SELECT
 			COALESCE((SELECT bot_id FROM tasks WHERE project_id=? AND kind='dev'
 				AND prototype_id=p.id AND state!='canceled' AND bot_id!='' ORDER BY id LIMIT 1),''),
 			COALESCE((SELECT feedback FROM prototypes WHERE task_id=p.task_id AND version=p.version-1 AND state='rejected'),'')
-			FROM prototypes p WHERE p.id=? AND p.task_id=?`, project, m.Body["prototypeId"], task).Scan(&bot, &feedback)
+			FROM prototypes p WHERE p.id=? AND p.task_id=?`, []any{project, m.Body["prototypeId"], task}, &bot, &feedback)
 		if err != nil {
 			continue
 		}
@@ -688,7 +702,7 @@ func (s *Store) designChatCards(project string, msgs []model.Message) {
 	if len(starts) == 0 {
 		return
 	}
-	rows, err := s.db.Query(`SELECT r.task_id,r.bot_id,r.started,r.engine,COALESCE(sp.name,r.space_id), COALESCE(b.activity,''),
+	rows, err := s.query(`SELECT r.task_id,r.bot_id,r.started,r.engine,COALESCE(sp.name,r.space_id), COALESCE(b.activity,''),
 		(SELECT COUNT(*)+1 FROM prototypes p WHERE p.task_id=t.id)
 		FROM tasks t JOIN runs r ON r.task_id=t.id LEFT JOIN spaces sp ON sp.id=r.space_id
 		LEFT JOIN bots b ON b.id=r.bot_id AND b.current_task_id=r.task_id

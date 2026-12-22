@@ -9,6 +9,16 @@ export function inboxMode(): string {
   return new URLSearchParams(hashQuery).get('inbox') ?? new URLSearchParams(loc.search ?? '').get('inbox') ?? ''
 }
 
+export function investigationProposalInbox(now = Date.now()): InboxItem[] {
+  return [{
+    id: 'decision:D-investigation-proposal', kind: 'decision', decisionKind: 'investigate_proposal',
+    projectId: 'mist-tide', taskId: 'T-91015', at: now,
+    title: 'T-91015 建议调整展签批量套用流程',
+    detail: '推荐：先不做。调查发现不同展区使用的展签格式不一致，需要先核对现有模板、确认兼容范围，再安排批量套用流程的调整。',
+    actions: [{ id: 'create', label: '建任务' }, { id: 'skip', label: '先不做', primary: true }],
+  }]
+}
+
 export function createInboxItems(tasks: Task[], now = Date.now()): InboxItem[] {
   const min = (n: number) => now - n * 60_000
   const hr = (n: number) => now - n * 3_600_000

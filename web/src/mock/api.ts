@@ -6,9 +6,10 @@ import { demoCredentials, demoStorageKey, isDemoEntry } from './config'
 import type { GlobalTiers } from '@/lib/model-tiers'
 import { addQuotedReplies } from './quoted-replies'
 import { detailTasks } from './task-detail'
-import { emptyInbox, inboxMode } from './inbox'
+import { emptyInbox, inboxMode, investigationProposalInbox } from './inbox'
 import { withIncompleteInvestigation } from './investigation-fixture'
 import { withHistoricalPlan } from './plan-fixture'
+import { withDraftOutcomes } from './draft-outcome-fixture'
 import { withPmStreamFixture } from './pm-stream-fixture'
 import * as mockQuota from './quota'
 import { toPlainText } from '@/lib/markdown'
@@ -18,7 +19,7 @@ import { ApiError } from '@/lib/http'
 import { applyMoveToTasks, isOpenTask, normalizePriority, normalizeSize, sortByQueue } from '@/lib/queue'
 import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, PrototypeInfo } from '@/lib/types'
 import { unavailable } from '@/lib/types'
-import type { Bot, BotPatch, ChatImage, CheckKey, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Memory, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TaskUsage, TextMessage } from '@/lib/types'
+import type { Bot, BotPatch, ChatImage, CheckKey, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Memory, MentionCandidate, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TaskUsage, TextMessage } from '@/lib/types'
 
 // Project memory in the demo (design §7.7).
 const mockMemories: Partial<Record<string, Memory[]>> = {
@@ -42,6 +43,8 @@ const db = {
   messages: addQuotedReplies(structuredClone(seed.messages)),
   knowledge: structuredClone(seed.knowledge),
 }
+
+if (inboxMode() === 'investigation-proposal') db.inbox = investigationProposalInbox()
 
 export function mockInboxSnapshot() {
   return structuredClone(db.inbox)
@@ -241,7 +244,7 @@ function engineFields(key: string) {
   return { engineKey: key, engine: instance?.name ?? labels[key] ?? key, model: instance?.model }
 }
 
-function mockEngineBinding(key: string, spaceId: string | undefined) {
+function mockEngineBinding(key: string, spaceId: string | undefined, botId?: string) {
   const space = db.spaces.find(s => s.id === spaceId)
   if (!space) return null
   const instance = instances.find(i => i.key === key)
@@ -252,7 +255,7 @@ function mockEngineBinding(key: string, spaceId: string | undefined) {
     engineKey: key,
     engineName,
     available: space.state === 'online' && (!instance || instance.enabled && instance.ready) &&
-      space.engines.some(e => (instance ? e.instanceId === key : e.name === engineName) && e.state === 'ok'),
+      space.engines.some(e => (instance ? e.instanceId === key : e.name === engineName) && (e.state === 'ok' || (e.state === 'limited' && !!e.limitBot && e.limitBot !== botId))),
   }
 }
 
@@ -261,7 +264,54 @@ function withMockBinding(bot: Bot): Bot {
   const spaceId = bot.engineBinding === undefined
     ? bot.spaceId ?? db.spaces.find(space => space.projects.includes(bot.projectId))?.id
     : bot.engineBinding?.spaceId
-  return { ...bot, engineBinding: mockEngineBinding(bot.engineKey, spaceId) }
+  return { ...bot, engineBinding: mockEngineBinding(bot.engineKey, spaceId, bot.id) }
+}
+
+let mentionFailures = 0
+
+/** Availability reason for @mention candidates and AckMention (matches store.mentionTarget). */
+function mentionUnavailableReason(b: Bot): string {
+  if (!b.enabled) return 'Bot 已停用'
+  if (b.role === 'pm') return ''
+  const spaceId = b.spaceId ?? db.spaces.find(s => s.projects.includes(b.projectId))?.id
+  const space = db.spaces.find(s => s.id === spaceId)
+  if (!space) return '未绑定空间'
+  if (space.state === 'disabled') return `空间「${space.name}」已停用`
+  if (space.state !== 'online') return `空间「${space.name}」离线`
+  if (b.role === 'verify' && !b.engineKey) return ''
+  if (!b.engineKey) return '未绑定引擎'
+  const inst = instances.find(i => i.key === b.engineKey)
+  if (b.engineKey.startsWith('api:') && (!inst || !inst.enabled || !inst.ready)) {
+    return inst ? (inst.enabled ? 'API 引擎未配置' : 'API 引擎已停用') : 'API 引擎实例不存在'
+  }
+  const engineName = inst?.name ?? labels[b.engineKey] ?? b.engineKey
+  const eng = space.engines.find(e => inst ? e.instanceId === b.engineKey : e.name === engineName)
+  if (!eng || eng.state === 'missing') return `空间「${space.name}」未安装或未配置 ${engineName}`
+  if (eng.state === 'limited' && (!eng.limitBot || eng.limitBot === b.id)) return eng.limitReason || `${engineName} 额度暂停`
+  return ''
+}
+
+function findQuotedPlan(conversationId: string, replyToMessageId?: string) {
+  if (!replyToMessageId) return undefined
+  const quoted = db.messages.find(m => m.id === replyToMessageId && m.conversationId === conversationId)
+  if (quoted?.kind !== 'result' || !quoted.taskId) return undefined
+  const match = quoted.headline?.match(/方案\s*v(\d+)/)
+  const planVersion = quoted.planVersion ?? (match ? Number(match[1]) : undefined)
+  if (!planVersion) return undefined
+  return { taskId: quoted.taskId, planVersion, taskState: taskById(quoted.taskId)?.state }
+}
+
+function buildMentionAckText(b: Bot, planInfo?: { taskId: string; planVersion: number; taskState?: Task['state'] }): string {
+  if (planInfo) {
+    const tail = planInfo.taskState === 'ready' || planInfo.taskState === 'designing'
+      ? '请等新版发出后，在方案详情看是否还需要交给我处理'
+      : '我不会因此马上改方案，等你在方案详情点「按答复完善方案」时一起处理。'
+    return `收到，已记为 ${planInfo.taskId} 方案 v${planInfo.planVersion} 的回复 👀 ${tail}`
+  }
+  if (b.status !== 'idle' && b.currentTaskId) {
+    return `收到，我看到了 👀 我手上正在做 ${b.currentTaskId}，这条不会打断它，也不会让我去改东西；要我调整的话，请到任务页点「插话」，或者跟 PM 说。`
+  }
+  return '收到，我看到了 👀 这条只是确认已读，我不会因此开始干活；要安排事情请跟 PM 说。'
 }
 
 /** Validate and merge v into item, as the server does (store/api_instances.go). */
@@ -367,6 +417,19 @@ function saveMockPlanAnswers(version: import('@/lib/types').PlanVersion, plan: i
   version.answers = answers
 }
 
+function mockPlanApproval(version: import('@/lib/types').PlanVersion) {
+  const handled = new Set(version.plan.answer_outcomes?.filter(outcome => outcome.adopted != null).map(outcome => outcome.answer_id))
+  const answers = version.answers?.filter(answer => answer.text.trim()) ?? []
+  const answered = new Set(answers.filter(answer => answer.version === version.version && answer.question > 0).map(answer => answer.question))
+  const openQuestions = (version.plan.questions?.length ?? 0) - answered.size
+  const pendingAnswers = answers.filter(answer => !handled.has(answer.id)).length
+  const message = openQuestions > 0 && pendingAnswers > 0
+    ? `还有 ${openQuestions} 个问题待拍板，${pendingAnswers} 条答复待处理。请继续答复，或先按已有答复完善方案。`
+    : openQuestions > 0 ? `还有 ${openQuestions} 个问题待拍板。请先回答待拍板问题。`
+      : pendingAnswers > 0 ? `有 ${pendingAnswers} 条答复待方案 bot 处理。请先按答复完善方案。` : undefined
+  return { openQuestions, pendingAnswers, message }
+}
+
 const revisions = new Map<string, { feedback: string; feedbackImages: ChatImage[]; state: 'rejected' }>()
 const images = new Map<string, { url: string; image: ChatImage }>()
 // The helper model: an API engine instance key, or '' for each project's PM model.
@@ -470,6 +533,32 @@ export const api = {
     },
   }),
   bots: (projectId: string) => respond(db.bots.filter(b => b.projectId === projectId).map(withMockBinding), []),
+  mentionCandidates(projectId: string): Promise<MentionCandidate[]> {
+    if (!db.projects.some(p => p.id === projectId)) {
+      throw new ApiError(404, 'NOT_FOUND', `找不到项目 ${projectId}`)
+    }
+    // Try the panel states by hand: append ?mentions=empty or ?mentions=error to the group route.
+    // "error" fails the first load (and its automatic retries); the panel's retry button then succeeds.
+    const mentionMode = typeof location === 'undefined' ? null : new URLSearchParams(location.hash.split('?')[1] ?? location.search).get('mentions')
+    if (mentionMode === 'empty') return respond([], [])
+    if (mentionMode === 'error' && mentionFailures++ < 4) {
+      return wait(80).then(() => { throw new ApiError(500, 'INTERNAL', '候选接口暂时不可用') })
+    }
+    const candidates: MentionCandidate[] = db.bots
+      .filter(b => b.projectId === projectId && !b.deleted && !mentionUnavailableReason(b))
+      .map(b => ({
+        botId: b.id,
+        name: b.name,
+        role: b.role,
+        isPM: b.role === 'pm',
+        avatar: b.avatar,
+        busy: b.status !== 'idle',
+        ...(b.currentTaskId ? { taskId: b.currentTaskId } : {}),
+        ...(b.activity ? { activity: b.activity } : {}),
+      }))
+      .sort((a, b) => (a.isPM === b.isPM ? 0 : a.isPM ? -1 : 1))
+    return respond(candidates, [])
+  },
   allBots: () => respond(db.bots.map(withMockBinding), []),
   async botDetail(id: string, _signal: AbortSignal) {
     const member = bot(id)
@@ -519,6 +608,7 @@ export const api = {
   },
   task: (id: string) => {
     const t = taskById(id)
+    if (t?.plan && t.state === 'awaiting_approval') t.plan.approval = mockPlanApproval(t.plan)
     return respond(t ? withGate(t) : null, null)
   },
   runs: (taskId: string) => respond(db.runs.filter((r) => r.taskId === taskId).sort((a, b) => b.startedAt - a.startedAt), []),
@@ -544,7 +634,7 @@ export const api = {
     startVerification(conversationId)
     startPreviewInvestigation(conversationId)
     const messages = db.messages.filter((m) => m.conversationId === conversationId).sort((a, b) => a.at - b.at)
-    const fixtures = withHistoricalPlan(withIncompleteInvestigation(messages))
+    const fixtures = withDraftOutcomes(conversationId, withHistoricalPlan(withIncompleteInvestigation(messages)))
     return respond(withPmStreamFixture(conversationId, fixtures), [])
   },
   async messagePage(conversationId: string, _before: string, signal: AbortSignal) {
@@ -670,19 +760,33 @@ export const api = {
     await wait(200)
     const task = taskById(taskId)
     if (!task) throw new ApiError(404, 'NOT_FOUND', `找不到任务 ${taskId}`)
-    if (task.kind === 'plan' && task.plan) {
-      if (task.state !== 'awaiting_approval' || (plan && plan.planVersion !== task.plan.version)) {
+    if (task.kind === 'plan') {
+      if (!task.plan) throw new ApiError(409, 'CONFLICT', `${taskId} 还没有方案`)
+      const current = task.plan.version
+      if (plan && plan.planVersion < current) throw new ApiError(409, 'CONFLICT', `这是旧版 v${plan.planVersion}，当前是方案 v${current}，请刷新后在当前版本上填写`)
+      if (task.state === 'ready' || task.state === 'designing') throw new ApiError(409, 'CONFLICT', `方案 v${current} 已交给方案 bot 完善（${task.state === 'designing' ? '方案 bot 正在写新版' : '排队等方案 bot 写新版'}），不会重复派发，新版写好后会通知你`)
+      if (task.state !== 'awaiting_approval' || (plan && plan.planVersion !== current)) {
         throw new ApiError(409, 'CONFLICT', '方案已有新版本，请刷新后填写')
+      }
+      if (plan?.refine) {
+        const draft = structuredClone(task.plan)
+        saveMockPlanAnswers(draft, plan)
+        if (!mockPlanApproval(draft).pendingAnswers) {
+          throw new ApiError(400, 'INVALID', '还没有答复，先回答至少一个问题再交给方案 bot 完善')
+        }
       }
       if (plan) saveMockPlanAnswers(task.plan, plan)
       if (text.trim()) {
         const answers = task.plan.answers ?? []
         task.plan.answers = [...answers, { id: Math.max(0, ...answers.map(a => a.id)) + 1, version: task.plan.version, question: 0, text }]
       }
-      task.plan.feedback = text
-      task.state = 'ready'
-      task.updatedAt = Date.now()
-      push({ id: nextId('g'), conversationId: 'group:' + task.projectId, author: 'user', at: Date.now(), kind: 'text', taskId, text: `${taskId} 我把方案 v${task.plan.version} 退回修改。` })
+      task.plan.feedback = text.trim() ? text : ''
+      setTask(task, 'ready')
+      const answered = new Set(task.plan.answers?.filter(a => a.version === current && a.question > 0 && !a.messageId).map(a => a.question)).size
+      const note = plan?.refine
+        ? `${taskId} 我回答了方案 v${current} 的 ${answered} / ${task.plan.plan.questions?.length ?? 0} 个问题，请按答复完善方案。`
+        : `${taskId} 我把方案 v${current} 退回修改。`
+      push({ id: nextId('g'), conversationId: 'group:' + task.projectId, author: 'user', at: Date.now(), kind: 'text', taskId, to: task.botId, text: note })
       return structuredClone(task)
     }
     if (task.prototypeId) revisions.set(task.prototypeId, { feedback: text, feedbackImages: ids.flatMap(id => images.get(id)?.image ?? []), state: 'rejected' })
@@ -783,15 +887,22 @@ export const api = {
   },
   imageUrl: (id: string, _download = false) => images.get(id)?.url ?? '',
 
-  async send(conversationId: string, text: string, to?: string, imageIds?: string[], replyToMessageId?: string): Promise<TextMessage> {
+  async send(conversationId: string, text: string, to?: string, imageIds?: string[], replyToMessageId?: string, intent?: 'mention'): Promise<TextMessage> {
     await wait(120)
+    const [kind, pid] = conversationId.split(':')
+    if (intent === 'mention') {
+      if (kind !== 'group' || !pid) throw new ApiError(400, 'INVALID', '只能在项目群聊里 @ 成员')
+      if (!to) throw new ApiError(400, 'INVALID', '请选择要 @ 的成员')
+      const target = db.bots.find(b => b.id === to && b.projectId === pid && !b.deleted)
+      if (!target) throw new ApiError(400, 'INVALID', '找不到要 @ 的成员，可能已不在项目中')
+    }
     // Same rule as the server: a configured model without image support refuses the message before storing it.
     const pmModel = pmInstance(conversationId)
     if (imageIds?.length && pmModel && !pmModel.vision) {
       throw new ApiError(422, 'IMAGES_UNSUPPORTED', `PM 的模型「${pmModel.name}」没有开启图片，消息没有发出，文字已保留。模型支持图片的话，到「设置 → 引擎」给这个 API 引擎打开「能看图片」`)
     }
     const attached = (imageIds ?? []).map((id) => images.get(id)?.image).filter((x): x is ChatImage => !!x)
-    const msg: TextMessage = { id: nextId('m'), conversationId, author: 'user', at: Date.now(), kind: 'text', text, to, ...(attached.length ? { images: attached } : {}), ...(replyToMessageId ? { replyToMessageId } : {}) }
+    const msg: TextMessage = { id: nextId('m'), conversationId, author: 'user', at: Date.now(), kind: 'text', text, to, ...(intent ? { intent } : {}), ...(attached.length ? { images: attached } : {}), ...(replyToMessageId ? { replyToMessageId } : {}) }
     // Finish the seeded example before the next turn starts.
     const scenario = previewInvestigations.get(conversationId)
     const example = scenario && investigationProgress(scenario.messageId)
@@ -804,13 +915,49 @@ export const api = {
       })()
       return structuredClone(msg)
     }
-    const [kind, pid] = conversationId.split(':')
-    if (kind === 'group' && to && to !== 'pm') {
-      // Talking to one bot directly: it answers, and PM is copied (shown as an event).
-      const b = bot(to)
+    const targetBot = to ? bot(to) : undefined
+    if (kind === 'group' && to && to !== 'pm' && targetBot?.role !== 'pm') {
+      if (intent === 'mention' && targetBot) {
+        const reason = mentionUnavailableReason(targetBot)
+        const planInfo = findQuotedPlan(conversationId, replyToMessageId)
+        void (async () => {
+          await wait(250)
+          if (reason) {
+            const planNote = planInfo
+              ? `这条已记为 ${planInfo.taskId} 方案 v${planInfo.planVersion} 的回复，仍会在「按答复完善方案」时带上。`
+              : ''
+            push({
+              id: nextId('g'),
+              conversationId,
+              author: 'pm',
+              at: Date.now(),
+              kind: 'event',
+              to,
+              ackOf: msg.id,
+              unavailable: true,
+              detail: reason,
+              text: `@${targetBot.name} 现在不可用（${reason}），这条没有转给它，它恢复后也不会自动补发。要安排事情可以直接跟我说。${planNote}`,
+            })
+            return
+          }
+          push({
+            id: nextId('g'),
+            conversationId,
+            author: `bot:${to}`,
+            at: Date.now(),
+            kind: 'text',
+            to: 'user',
+            ackOf: msg.id,
+            ack: true,
+            replyToMessageId: msg.id,
+            ...(planInfo ? { taskId: planInfo.taskId, planVersion: planInfo.planVersion } : {}),
+            text: buildMentionAckText(targetBot, planInfo),
+          })
+        })()
+        return structuredClone(msg)
+      }
+      // Steer from task page (no intent): bot replies directly.
       void (async () => {
-        await wait(900)
-        push({ id: nextId('g'), conversationId, author: 'system', at: Date.now(), kind: 'event', text: `这条消息已作为补充说明发给 ${b?.name}，并抄送 PM` })
         await wait(1400)
         void streamReply({ id: nextId('g'), conversationId, author: `bot:${to}`, at: Date.now(), kind: 'text', to: 'user', text: '' }, botReply)
       })()
@@ -841,7 +988,7 @@ export const api = {
     return { messageId: original.id }
   },
 
-  async act(taskId: string, action: string, reason?: string, acceptanceRun?: string, source = '详情菜单') {
+  async act(taskId: string, action: string, reason?: string, acceptanceRun?: string, planVersion?: number, source = '详情菜单') {
     await wait(200)
     const t = taskById(taskId)
     if (!t) throw new ApiError(404, 'NOT_FOUND', `找不到任务 ${taskId}`)
@@ -849,6 +996,29 @@ export const api = {
       throw new ApiError(409, 'ACCEPTANCE_CHANGED', '验收结果已更新，请查看当前任务')
     }
     const group = `group:${t.projectId}`
+    if (action === 'approve' && t.kind === 'plan') {
+      const plan = t.plan
+      if (!plan || plan.version !== planVersion) throw new ApiError(409, 'PLAN_VERSION_CHANGED', '请打开当前方案，再确认按此版本开工。')
+      if (t.state !== 'awaiting_approval') throw new ApiError(409, 'CONFLICT', '请查看方案当前状态。')
+      const { message } = mockPlanApproval(plan)
+      if (message) throw new ApiError(409, 'PLAN_NEEDS_REFINEMENT', message)
+      const created = plan.plan.tasks.map(spec => ({
+        ...t,
+        id: nextId('T-'),
+        kind: 'dev' as const,
+        state: 'ready' as const,
+        title: spec.title,
+        brief: spec.brief,
+        plan: undefined,
+        criteria: spec.criteria.map((text, index) => ({ id: `C${index + 1}`, text })),
+        deps: [],
+      }))
+      db.tasks.push(...created)
+      plan.tasks = created.map(task => task.id)
+      setTask(t, 'done')
+      push({ id: nextId('g'), conversationId: group, author: 'user', at: Date.now(), kind: 'text', taskId, text: `${taskId} 我确认按方案 v${plan.version} 开工。` })
+      return structuredClone(t)
+    }
     if (action === 'merge' || action === 'back') {
       const card = db.messages.findLast(m => m.kind === 'result' && m.conversationId === group && m.taskId === taskId &&
         !!m.unverifiedMerge)
@@ -980,7 +1150,7 @@ export const api = {
   async decide(decisionId: string, optionId: string) {
     await wait(200)
     if (optionId === 'skip' && decisionId === 'D-7') {
-      const task = await api.act('T-91016', 'skip', undefined, undefined, '决策卡片')
+      const task = await api.act('T-91016', 'skip', undefined, undefined, undefined, '决策卡片')
       return { stepSkip: task?.stepSkips?.at(-1) }
     }
     let chosenLabel: string | undefined

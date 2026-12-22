@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -56,6 +57,8 @@ type NextFailure struct {
 	First  int64  `json:"first"`
 	Last   int64  `json:"last"`
 	Space  string `json:"space"`
+	// Stage is the dispatch step whose read failed (DISPATCH_READ answers, T-674).
+	Stage string `json:"stage,omitempty"`
 }
 
 type nextHealth struct {
@@ -86,11 +89,12 @@ func (s *Store) noteNext(spaceID string, err error) {
 	h.start(now)
 	h.polls[spaceID] = now
 	status := 0
+	stage := ""
 	if err != nil {
 		status = 500
 		var se *Error
 		if errors.As(err, &se) {
-			status = se.Status
+			status, stage = se.Status, se.Stage
 		}
 	}
 	if status < 500 {
@@ -108,6 +112,7 @@ func (s *Store) noteNext(spaceID string, err error) {
 	h.lastFail = now
 	h.fail.Error = truncate(strings.TrimSpace(err.Error()), 300)
 	h.fail.Space = spaceID
+	h.fail.Stage = stage
 }
 
 func (s *Store) nextSnapshot(now int64) (since, lastFail int64, polls map[string]int64, fail *NextFailure) {
@@ -251,8 +256,8 @@ type DispatchDiagnosis struct {
 	Next       *NextFailure    `json:"next,omitempty"`
 	Ghosts     []GhostSlot     `json:"ghosts,omitempty"`
 	Evidence   []string        `json:"evidence"`
-	// Unclaimed: queued dev and design runs that could start but no space has taken, with the latest reason
-	// a space passed them over. WaitHours: why queued runs waited over the last day, in hours by kind.
+	// Unclaimed: queued agent runs (dev, design, plan, investigate) that could start but no space has taken,
+	// with each space's latest reason for passing them over. WaitHours: why queued runs waited over the last day, in hours by kind.
 	Unclaimed []UnclaimedRun `json:"unclaimed,omitempty"`
 	WaitHours []string       `json:"waitHours24h,omitempty"`
 }
@@ -655,21 +660,12 @@ func (s *Store) healTx(tx *sql.Tx, projectID string, now int64) (*HealResult, er
 			res.Released = append(res.Released, g)
 		}
 	}
-	rows, err = tx.Query(`SELECT t.id, t.kind, t.bot_id FROM tasks t WHERE t.project_id=? AND t.state='ready' AND t.kind IN ('dev','design','knowledge','investigate')
-		AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.task_id=t.id AND r.state IN ('queued','running')) ORDER BY t.queue_pos, t.id`, projectID)
+	orphans, err := readyWithoutRun(tx, projectID)
 	if err != nil {
 		return nil, err
 	}
-	type orphan struct{ id, kind, bot string }
-	var orphans []orphan
-	for rows.Next() {
-		var o orphan
-		rows.Scan(&o.id, &o.kind, &o.bot)
-		orphans = append(orphans, o)
-	}
-	rows.Close()
 	for _, o := range orphans {
-		if err := queueRun(tx, now, o.id, o.kind, o.bot, 1); err != nil {
+		if err := queueRun(tx, now, o.id, initialRunKind(o.kind), o.bot, 1); err != nil {
 			return nil, err
 		}
 		res.Requeued = append(res.Requeued, o.id)
@@ -700,7 +696,7 @@ func ghostTasks(gs []GhostSlot) []string {
 // WatchDispatch checks every project's dispatch once (each scheduler tick). It heals what PM may heal
 // itself, reports a stall once per cause, and says so when dispatch is back.
 func (s *Store) WatchDispatch() error {
-	rows, err := s.db.Query("SELECT id FROM projects ORDER BY id")
+	rows, err := s.ReadDB(context.Background(), "sweep.dispatch_watch", "").query("SELECT id FROM projects ORDER BY id")
 	if err != nil {
 		return err
 	}

@@ -52,6 +52,7 @@ func (a *Agent) Watch(ctx context.Context, every time.Duration) {
 				a.retroChecked = time.Now()
 				a.RetroPending()
 			}
+			a.AutomationsDue()
 		}
 	}
 }
@@ -135,6 +136,10 @@ func (a *Agent) reportTurn(ctx context.Context, projectID string, reps ...*store
 			}
 		}()
 	}
+	if strings.HasPrefix(r.Key, "stall:") {
+		allowed = append(slices.Clone(reportTools), triageTools...)
+		extra = "（可用的工具：" + strings.Join(allowed, "、") + "。）"
+	}
 	if strings.HasPrefix(r.Key, "merge_review:") {
 		allowed = append(slices.Clone(reportTools), "view_evidence", "sign_merge")
 		extra = "（可用的工具：" + strings.Join(allowed, "、") + "。）"
@@ -145,7 +150,7 @@ func (a *Agent) reportTurn(ctx context.Context, projectID string, reps ...*store
 			}
 		}()
 	}
-	reply, reasoning, err := a.lookTurn(ctx, projectID, r.Conversation, note+"\n\n"+extra, allowed)
+	reply, reasoning, err := a.lookTurn(ctx, projectID, r.Conversation, note+"\n\n"+extra, allowed, false)
 	if err != nil {
 		return fmt.Errorf("report %s: %w", r.TaskID, err)
 	}
@@ -165,18 +170,29 @@ func (a *Agent) reportTurn(ctx context.Context, projectID string, reps ...*store
 	return err
 }
 
-// lookTurn is a PM turn on a system note in which only the allowed tools run (all of PM's tools go in the
-// request, as in a normal turn, so the prompt prefix stays the same and the provider's cache applies).
-func (a *Agent) lookTurn(ctx context.Context, projectID, conv, note string, allowed []string) (string, *string, error) {
+// lookTurn runs only allowed tools. Report and retro requests keep the full tool catalog for prompt caching.
+func (a *Agent) lookTurn(ctx context.Context, projectID, conv, note string, allowed []string, automation bool) (string, *string, error) {
+	resolve := a.model
+	if automation && a.AutomationModel != nil {
+		resolve = a.AutomationModel
+	}
+	llm := resolve(projectID)
+	if llm == nil {
+		return "", nil, &provider.SetupError{Message: "PM 还没选模型。到 PM 的 bot 卡片里选一个 API 引擎实例。"}
+	}
 	msgs, err := a.context(projectID, conv)
 	if err != nil {
 		return "", nil, err
 	}
 	msgs = append(msgs, provider.Message{Role: "user", Content: note})
-	llm := a.model(projectID)
 	tools := toolset(a.Store, projectID, "")
 	tools.vision = provider.AcceptsImages(llm)
 	defs := tools.defs()
+	if automation {
+		defs = slices.DeleteFunc(defs, func(tool provider.Tool) bool {
+			return !slices.Contains(allowed, tool.Function.Name)
+		})
+	}
 	for i := 0; i < ReportSteps; i++ {
 		req := provider.Request{Messages: msgs, Tools: defs, MaxTokens: pmMaxOutputTokens, DisableThinking: true}
 		if i == ReportSteps-1 {
@@ -239,6 +255,8 @@ func (a *Agent) reportNote(r *store.Report) (string, error) {
 		return a.mergeReviewNote(r, t), nil
 	case strings.HasPrefix(r.Key, "children:"):
 		return a.stuckChildrenNote(r, t)
+	case strings.HasPrefix(r.Key, "stall:"):
+		return a.stallNote(r, t), nil
 	}
 	var b strings.Builder
 	b.WriteString(ReportMarker + strings.TrimSpace(head) + "\n\n")
@@ -264,7 +282,8 @@ func (a *Agent) reportNote(r *store.Report) (string, error) {
 	}
 	b.WriteString(`
 怎么回：
-- 像同事在群里同步一样，第一人称口语先说结果（成了还是卡在哪）以及接下来怎么处理，不要念「任务：… / 状态：…」这种模板字段，也别把状态码或日志铺在正文里。
+- 像同事在微信里同步一样，第一人称口语先说结果（成了还是卡在哪）以及接下来怎么处理，控制在 2–3 句内；不要念「任务：… / 状态：…」这种模板字段，也别把状态码或日志铺在正文里。
+- 失败的检查项每条只用一句短话概括（如「c1 超时」「c3 报样式规则错误，首处 web/src/pages/task.tsx:47」），不要粘贴完整测试输出或几十行文件路径。
 - 如果结果回答了他当时的问题，直接告诉他答案；需要细节可以用 get_task、task_runs、project_status 查，但这次不能建任务或改动任何东西。
 - 需要附日志、请求数、错误码等技术细节时，正文只留人话，细节放进 <details>…</details> 里由系统折叠。
 - 只是他不关心的琐碎细节、没必要打扰他的，只回复 SKIP。`)
@@ -362,7 +381,7 @@ func (a *Agent) AutoDecisions() {
 }
 
 // triageTools are the tools PM may change things with while triaging a stuck verification.
-var triageTools = []string{"update_task_criteria", "task_action", "reassign_task", "start_investigation"}
+var triageTools = []string{"update_task_criteria", "task_action", "reassign_task", "start_investigation", "create_tasks"}
 
 // triageNote asks PM to decide why a verification keeps failing before the person is asked (store/triage.go).
 func (a *Agent) triageNote(r *store.Report, t *model.Task) string {
@@ -390,11 +409,12 @@ func (a *Agent) triageNote(r *store.Report, t *model.Task) string {
 	if t.LastReport != "" {
 		fmt.Fprintf(&b, "\n最近的失败报告：\n%s\n", truncate(t.LastReport, 1500))
 	}
+	b.WriteString(a.runsDigest(t.ID))
 	b.WriteString(`
-怎么做（先用 get_task、task_runs、task_log 看清楚再决定，三选一）：
+怎么做（最近的运行和日志附在上面，不够再用 task_runs、task_log 查；三选一）：
 1. 标准本身有问题：写死了像素（「= N px」）、文案不是他说过的、和设计稿或别的标准矛盾、根本没法检查、检查命令写错了。用 update_task_criteria 改成能验证的说法（尺寸写成约束：≥、≤、不溢出、跨页一致；文案只保留他原话里有的），reason 写清为什么原来的过不了。改完系统会拿同一份代码重新验收，不用再开发一轮。不能为了让它通过而降低他明确要求的东西。
 2. 标准没问题，是做法不对：用 task_action retry，note 里写清楚开发 bot 这次具体要怎么改（哪个文件、哪个思路换掉、上次的报告说明了什么），不要只说「再试一次」。
-3. 你判断不了，或者要他取舍（要不要放宽他说过的要求、还做不做）：什么都不改，回复里一两句说清卡在哪、你的建议，系统会把决定交给他。
+3. 你判断不了，或者要他取舍（要不要放宽他说过的要求、还做不做）：什么都不改，回复里用 1–2 句说清卡在哪、你的建议，系统会把决定交给他；失败的检查项每条只用一句短话概括（如「- c1 未通过：超时」「- c3 未通过：web/src/pages/task.tsx:47（共 40 处）」），不要贴完整日志或长列表。
 回复：做了 1 或 2 时一句话说做了什么、为什么；都是小事、他不需要知道时只回复 SKIP。`)
 	return b.String()
 }
@@ -430,6 +450,8 @@ func (a *Agent) engineeringTriageNote(r *store.Report, t *model.Task, kind strin
 		"knowledge_failed":   "知识更新没能写进仓库",
 		"plan_failed":        "技术方案没写出来",
 		"design_failed":      "设计停下来了，不能自动重试",
+		"repeat_failure":     "连续两次因为同一个原因失败，系统没有再重试",
+		"tool_blocked":       "要用的工具被引擎的权限拦住了，系统没有再重试",
 	}[kind]
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s%s「%s」%s。\n\n", ReportMarker, t.ID, t.Title, firstOr(what, "停下来了"))
@@ -440,12 +462,69 @@ func (a *Agent) engineeringTriageNote(r *store.Report, t *model.Task, kind strin
 	if t.LastReport != "" {
 		fmt.Fprintf(&b, "\n最近的报告：\n%s\n", truncate(t.LastReport, 1200))
 	}
+	b.WriteString(a.runsDigest(t.ID))
 	b.WriteString(`
-怎么做（先用 task_runs、task_log、diagnose 看清楚原因再决定）：
+怎么做（最近的运行和日志附在上面，不够再用 task_runs、task_log、diagnose 查）：
 1. 一次性的（网络抖动、目标分支刚好在动、空间刚重启）：用 task_action retry 再跑这一步，note 写清你看到的原因。
 2. 这个 bot 或引擎处理不了（冲突反复解不开、引擎一直报错）：用 reassign_task 换一个 bot，再 task_action retry。
-3. 环境或仓库本身有问题（验收环境起不来、检查命令坏了、目标分支有问题）：用 start_investigation 让 bot 去现场查，question 写清楚现象。
-4. 都不合适、或者要他取舍（要不要放弃这个改动）：什么都不做，回复一两句说清卡在哪、你的建议，系统会把决定交给他。
-回复：做了 1～3 时一句话说做了什么；他不需要知道的只回复 SKIP。`)
+3. 环境或仓库本身有问题（验收环境起不来、检查命令坏了、目标分支有问题）、原因看不出来：用 start_investigation 让 bot 去现场查，question 写清楚现象。
+4. 是 cadora 自己的 bug 或缺了一环（工具被权限拦住、bot 提的问题他没处没法回答、流程走不下去）：用 create_tasks 建一个修复任务，写清现象和期望；再对这个任务用 task_action wait（wait_for 填修复任务），修好后它自动接着做，已有的方案、原型都保留。不要取消重建。
+5. 都不合适、或者要他取舍（要不要放弃这个改动）：什么都不做，回复一两句说清卡在哪、你的建议，系统会把决定交给他。
+同一个原因已经失败过两次的，不要 retry、也不要让他「重试一下」：先找到原因（2～4）。
+回复：做了 1～4 时一句话说做了什么；他不需要知道的只回复 SKIP。`)
+	return b.String()
+}
+
+// stallNote asks PM why a task is stuck and to fix it, before anyone has to notice (store/stall.go).
+func (a *Agent) stallNote(r *store.Report, t *model.Task) string {
+	st, _ := store.ParseStallKey(r.Key)
+	what := map[string]string{
+		"fails":   fmt.Sprintf("上次做成以后已经失败了 %d 次", st.Fails),
+		"parked":  fmt.Sprintf("停下 %d 小时了，没有卡片等他、也没有人在处理", st.Hours),
+		"waiting": fmt.Sprintf("等他处理已经 %d 小时了", st.Hours),
+		"orphan":  fmt.Sprintf("状态是「%s」，但 %d 小时没有排队也没有在跑", t.State, st.Hours),
+	}[st.Kind]
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s%s「%s」%s。\n\n", ReportMarker, t.ID, t.Title, firstOr(what, "好像卡住了"))
+	b.WriteString("这是系统巡检发现的，不是他新发的消息，他可能还没注意到。先查清楚卡在哪，能自己解决的就解决。\n")
+	fmt.Fprintf(&b, "\n任务：%s「%s」，状态 %s\n", t.ID, t.Title, t.State)
+	if t.ParkedReason != "" {
+		fmt.Fprintf(&b, "停下的原因：%s\n", truncate(t.ParkedReason, 400))
+	}
+	if t.LastReport != "" {
+		fmt.Fprintf(&b, "最近的失败报告：\n%s\n", truncate(t.LastReport, 1000))
+	}
+	b.WriteString(a.runsDigest(t.ID))
+	b.WriteString(`
+怎么做（最近的运行和日志附在上面，从里面找共同的原因，不够再用 task_runs、task_log 查）：
+1. 在等他的：看他有没有办法处理——bot 提的问题他有没有地方回答、卡片上的选项能不能解决问题。没有办法就是 cadora 缺了一环：用 create_tasks 建修复任务写清缺什么，再对这个任务用 task_action wait 等它。他有办法、只是还没顾上，就只回复 SKIP，不要催。
+2. 反复失败的：同一个原因（工具被拦、环境坏了、cadora 的 bug）就建修复任务再 wait；做法不对就 task_action retry，note 写清要怎么改；这个 bot 做不了就 reassign_task；原因看不出来用 start_investigation。
+3. 停着或者没在跑的：能接着做的用 task_action retry 或 resume；看不出原因的用 start_investigation。
+不要取消，不要让他点「重试」。
+回复：做了什么一句话；需要他做的一两句说清是什么、为什么；没什么要他知道的只回复 SKIP。`)
+	return b.String()
+}
+
+// runsDigest is the task's recent runs and the newest run's log tail, put into a note so PM does not spend
+// two or three model steps fetching them first (8e).
+func (a *Agent) runsDigest(taskID string) string {
+	runs, err := a.Store.Runs(taskID)
+	if err != nil || len(runs) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\n最近的运行（新的在前）：\n")
+	for i, r := range runs {
+		if i == 6 {
+			break
+		}
+		fmt.Fprintf(&b, "- %s %s %s %d 分钟 %s：%s\n", r.ID, r.Kind, r.State, r.Minutes, r.Engine, truncate(strings.ReplaceAll(r.Summary, "\n", " "), 160))
+	}
+	if run, _, lines, err := a.Store.TaskLogTail(taskID, 20); err == nil {
+		fmt.Fprintf(&b, "\n%s 的日志最后 %d 行：\n", run, len(lines))
+		for _, l := range lines {
+			fmt.Fprintf(&b, "  %s\n", truncate(l, 160))
+		}
+	}
 	return b.String()
 }

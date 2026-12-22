@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -146,7 +147,7 @@ type Detected struct {
 // (how it runs work, what it reports, new RunSpec fields it must act on): a space with a lower revision is
 // offered this server's binary and updates itself. Server-only changes leave it alone, so deploying the
 // server does not restart every space.
-const SpaceRevision = 10
+const SpaceRevision = 11
 
 // Space program features, reported in Detected.Features.
 const (
@@ -249,6 +250,8 @@ type RunResult struct {
 	Investigation *model.Investigation `json:"investigation,omitempty"`
 	// Plan (plan runs) is the technical plan the plan bot wrote (plan.json).
 	Plan *model.TechPlan `json:"plan,omitempty"`
+	// PlanDraft carries the exact file bytes, including malformed JSON, for server validation.
+	PlanDraft *[]byte `json:"planDraft,omitempty"`
 
 	// design runs
 	Branch            string `json:"branch,omitempty"`
@@ -410,10 +413,23 @@ func engineLabel(key string) string {
 
 // SpaceByToken authenticates a space.
 func (s *Store) SpaceByToken(token string) (string, error) {
+	return s.SpaceByTokenContext(context.Background(), token, "space.auth")
+}
+
+func (s *Store) SpaceByTokenContext(ctx context.Context, token, operation string) (string, error) {
 	var id, state string
-	err := s.db.QueryRow("SELECT id, state FROM spaces WHERE token_hash=?", secretHash(token)).Scan(&id, &state)
+	reader := s.ReadDB(ctx, operation, "")
+	alias := ""
+	if operation == "/next.auth" && s.dbTiming != nil {
+		alias = s.dbTiming.authAlias(token)
+		reader.trace.target.Space, reader.trace.target.Resource = alias, alias
+	}
+	err := reader.scan("SELECT id, state FROM spaces WHERE token_hash=?", []any{secretHash(token)}, &id, &state)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", fail(401, "UNAUTHORIZED", "unknown space token; join again with a new invite")
+	}
+	if err == nil && alias != "" {
+		s.dbTiming.rememberSpace(alias, id)
 	}
 	if err == nil && state == "disabled" {
 		return "", fail(403, "DISABLED", "this space is disabled")
@@ -927,17 +943,35 @@ func liveRunsOnSpace(spaceExpr string) string {
 // NextRun hands a space its next run (nil: nothing for it now). Every answer is recorded for the
 // dispatch watch (T-171): a failing /next stops all dispatch while the control plane looks healthy.
 func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
-	spec, err := s.nextRun(spaceID)
-	s.noteNext(spaceID, err)
-	return spec, err
+	return s.NextRunContext(context.Background(), spaceID)
 }
 
-func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
+func (s *Store) NextRunContext(ctx context.Context, spaceID string) (*RunSpec, error) {
+	trace := s.dbTrace("/next", spaceID, "")
 	var spec *RunSpec
-	err := s.write([]string{TopicTasks, TopicMessages, TopicBots, TopicSpaces}, func(tx *sql.Tx) error {
+	var planUnsupported bool
+	outcome := trace.start("attempt")
+	err := s.writeDB(ctx, &trace, []string{TopicTasks, TopicMessages, TopicBots, TopicSpaces}, func(tx *sql.Tx, trace *dbTrace) (err error) {
+		phase := trace.start("heartbeat_write")
+		defer func() {
+			phase.end(err)
+			if err == nil {
+				trace.holdResult = "empty"
+				if spec != nil {
+					trace.holdResult = "claimed"
+				} else if planUnsupported {
+					trace.holdResult = "plan_unsupported"
+				}
+			}
+		}()
+		step := func(stage string) {
+			phase.end(nil)
+			phase = trace.start(stage)
+		}
 		if err := s.touchSpace(tx, spaceID); err != nil {
 			return err
 		}
+		step("eligibility")
 		var slots, busy int
 		var spaceName, spaceState string
 		if err := tx.QueryRow("SELECT slots, name, state FROM spaces WHERE id=?", spaceID).Scan(&slots, &spaceName, &spaceState); errors.Is(err, sql.ErrNoRows) {
@@ -968,7 +1002,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			AND NOT EXISTS (SELECT 1 FROM runs active WHERE active.task_id=r.task_id AND active.state='running')
 			ORDER BY `+dispatchOrder, s.now(), merging < MergeSlotsPerSpace, busy < slots)
 		if err != nil {
-			return err
+			return dispatchReadFail("查询候选运行", err)
 		}
 		var cands []cand
 		for rows.Next() {
@@ -976,66 +1010,87 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			if err := rows.Scan(&c.runID, &c.taskID, &c.kind, &c.botID, &c.owner, &c.attempt, &c.repair, &c.transient, &c.projectID, &c.title, &c.brief, &c.branch, &c.criteria, &c.deps, &c.areas, &c.lastReport, &c.checks, &c.prototypeID, &c.size, &c.changedFiles,
 				&c.botName, &c.engine, &c.engineKey, &c.fallback, &c.model, &c.repo, &c.target, &c.settings); err != nil {
 				rows.Close()
-				return err
+				return dispatchReadFail("读取候选运行", err)
 			}
 			cands = append(cands, c)
 		}
 		rows.Close()
+		// T-674: an iteration cut short (a busy or broken database) used to read as "nothing queued" and
+		// answer 204: the space idled while the queue looked fine.
+		if err := rows.Err(); err != nil {
+			return dispatchReadFail("遍历候选运行", err)
+		}
 		situations := map[string]*flow.Situation{}
 		plans := map[string]map[string]flow.BotShare{}
 		fixed := map[string]bool{}
 		for _, c := range cands {
 			if c.kind == "dev" || c.kind == "verify" || c.kind == "integrate" {
 				// Sub-tasks were hung under it after it was queued: it is a container now, not work to run.
+				step("container_repair")
 				if ok, err := adoptAsContainer(tx, s.now(), c.taskID); err != nil {
 					return err
 				} else if ok {
 					if err := say(tx, s.now(), c.projectID, "pm", adoptLine(c.taskID)); err != nil {
 						return err
 					}
+					step("eligibility")
 					continue
 				}
+				step("eligibility")
 			}
 			var st model.ProjectSettings
 			decodeJSON(c.settings, &st)
-			if c.kind == "plan" && !spaceHasFeature(tx, spaceID, FeaturePlan) {
-				continue // an older space would run it as development
-			}
-			if c.kind == "investigate" {
-				// Only spaces that know investigations; the one he named (by memory) when there is one.
-				if !spaceHasFeature(tx, spaceID, FeatureInvestigate) || !investigateSpaceOK(tx, c.taskID, c.projectID, spaceID, st) {
-					continue
-				}
-			} else if !spaceAllowed(tx, c.projectID, spaceID, c.kind, st) {
-				s.noteSkip(c.runID, spaceName, "项目没把这类活分给这个空间")
+			// Investigations go to the space named for them (by memory) when there is one.
+			if ok, err := runSpaceAllowed(tx, c.taskID, c.projectID, spaceID, c.kind, st); err != nil {
+				return dispatchReadFail("读取空间分配", err)
+			} else if !ok {
+				s.noteSkip(c.runID, spaceID, spaceName, "项目没把这类活分给这个空间")
 				continue
 			}
-			if c.kind == "design" && designRunsInCode(tx, c.prototypeID, c.branch, st) && !spaceHasFeature(tx, spaceID, FeatureDesignCode) {
-				// An older space would run it as a prototype and throw the bot's code away: leave it
-				// for a space that is up to date (spaces update themselves, see HelloReply.Update).
-				s.noteSkip(c.runID, spaceName, "空间版本太旧，跑不了代码模式的设计")
+			// An older space would run a plan as development, a code-mode design as a prototype (throwing
+			// the bot's code away): leave them for a space that is up to date (see HelloReply.Update).
+			if why, err := spaceCapable(tx, spaceID, c.kind, c.kind == "design" && designRunsInCode(tx, c.prototypeID, c.branch, st)); err != nil {
+				return dispatchReadFail("读取空间能力", err)
+			} else if why != "" {
+				if c.kind == "plan" {
+					planUnsupported = true
+				}
+				s.noteSkip(c.runID, spaceID, spaceName, why)
 				continue
 			}
 			sit, ok := situations[c.projectID]
 			if !ok {
 				if sit, err = situation(tx, c.projectID, st, s.now()); err != nil {
-					return err
+					return dispatchReadFail("读取项目排队状况", err)
 				}
 				situations[c.projectID] = sit
 			}
 			if agentRun(c.kind) {
 				// Stop checks (design §3.2): today's budget, and how many agent runs this task may use.
-				if over, _ := overBudget(tx, c.projectID, s.day(s.now()), st); over {
-					s.noteSkip(c.runID, spaceName, "今天的预算用完了")
+				spend, err := readSpend(tx, c.projectID, s.day(s.now()))
+				if err != nil {
+					return dispatchReadFail("读取今日用量", err)
+				}
+				if st.DailyBudget > 0 && spend.Cost >= st.DailyBudget {
+					s.noteSkip(c.runID, spaceID, spaceName, "今天的预算用完了")
 					continue
 				}
 				var extra int
-				tx.QueryRow("SELECT extra_runs FROM tasks WHERE id=?", c.taskID).Scan(&extra)
-				if used := agentRunsUsed(tx, c.taskID); used >= taskMaxRunsFor(st, c.size)+extra {
-					if err := s.parkOverRuns(tx, c.runID, c.taskID, used); err != nil {
-						return err
+				var planRepair bool
+				if err := tx.QueryRow(`SELECT extra_runs, EXISTS (SELECT 1 FROM plan_repairs WHERE task_id=tasks.id)
+					FROM tasks WHERE id=?`, c.taskID).Scan(&extra, &planRepair); err != nil {
+					return dispatchReadFail("读取任务运行次数", err)
+				}
+				// The plan validator enforces its own bounded repair budget.
+				if !planRepair {
+					if used := agentRunsUsed(tx, c.taskID); used >= taskMaxRunsFor(st, c.size)+extra {
+						step("write")
+						if err := s.parkOverRuns(tx, c.runID, c.taskID, used); err != nil {
+							return err
+						}
+						step("eligibility")
+						continue
 					}
-					continue
 				}
 			}
 			fc := flow.Candidate{RunKind: c.kind, ProjectID: c.projectID, TaskID: c.taskID}
@@ -1043,47 +1098,52 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			decodeJSON(c.areas, &fc.Areas)
 			decodeJSON(c.changedFiles, &fc.Files)
 			if ok, why := flow.Eligible(fc, *sit); !ok {
-				s.noteSkip(c.runID, spaceName, why)
+				s.noteSkip(c.runID, spaceID, spaceName, why)
 				continue
 			}
 			agent := agentRun(c.kind)
-			pool := agent && !taskPinned(tx, c.taskID) && !c.repair && !c.transient
+			pinned, err := taskPinnedErr(tx, c.taskID)
+			if err != nil {
+				return dispatchReadFail("读取任务指派", err)
+			}
+			pool := agent && !pinned && !c.repair && !c.transient
 			useBinding := agent && !pool || c.kind == "verify" && c.botID != ""
 			if useBinding {
 				binding, err := readDispatchBinding(tx, c.botID)
 				if err != nil {
-					return err
+					return dispatchReadFail("读取 bot 绑定", err)
 				}
 				if agent {
 					binding.key = dispatchAPIKey(binding.key, taskAPIInstance(tx, c.taskID))
 				}
 				if reason := binding.unavailable(tx, c.botID, c.kind); reason != "" {
-					s.noteSkip(c.runID, spaceName, reason)
+					s.noteSkip(c.runID, spaceID, spaceName, reason)
+					step("write")
 					if err := reportDispatchBindingFailure(tx, s.now(), c.taskID, c.projectID, c.kind, reason); err != nil {
 						return err
 					}
+					step("eligibility")
 					continue
 				}
 				if binding.space != spaceID {
-					s.noteSkip(c.runID, spaceName, c.botName+" 绑定在别的空间")
+					s.noteSkip(c.runID, spaceID, spaceName, c.botName+" 绑定在别的空间")
 					continue
 				}
 				c.engineKey, c.engine = binding.key, engineLabel(binding.key)
 			}
-			if c.kind == "sync" && !spaceHasFeature(tx, spaceID, FeatureSync) {
-				continue
-			}
 			if c.kind == "resolve" {
-				// Only spaces that know resolve runs; the bot is the cheapest one that can run here now.
-				if !spaceHasFeature(tx, spaceID, FeatureResolve) {
-					continue
-				}
+				// The bot is the cheapest one that can run here now.
 				b, ok := pickResolveBot(tx, spaceID, c.projectID)
 				if !ok {
 					continue
 				}
 				c.botID, c.botName, c.engine, c.engineKey, c.fallback, c.model = b.id, b.name, b.engine, b.engineKey, "", b.model
-				tx.Exec("UPDATE runs SET bot_id=?, engine=? WHERE id=?", b.id, b.engine, c.runID)
+				step("write")
+				_, err := tx.Exec("UPDATE runs SET bot_id=?, engine=? WHERE id=?", b.id, b.engine, c.runID)
+				if err != nil {
+					return err
+				}
+				step("eligibility")
 			}
 			var shares map[string]flow.BotShare
 			if c.kind == "dev" || c.kind == "verify" {
@@ -1091,10 +1151,10 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				if shares == nil {
 					plan, err := s.slotSharesTx(tx, c.projectID, sit, fixed)
 					if err != nil {
-						return err
+						return dispatchReadFail("计算槽位份额", err)
 					}
 					if plan.Free == 0 {
-						s.noteSkip(c.runID, spaceName, "项目分到的槽位都占满了")
+						s.noteSkip(c.runID, spaceID, spaceName, "项目分到的槽位都占满了")
 						continue
 					}
 					shares = map[string]flow.BotShare{}
@@ -1107,11 +1167,11 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				if c.kind == "dev" {
 					pool = pool && !fixed[c.taskID]
 					if !pool && shares[c.botID].Additional == 0 {
-						s.noteSkip(c.runID, spaceName, c.botName+" 的槽位份额已用完")
+						s.noteSkip(c.runID, spaceID, spaceName, c.botName+" 的槽位份额已用完")
 						continue
 					}
 				} else if b, exists := shares[c.owner]; exists && b.Additional == 0 {
-					s.noteSkip(c.runID, spaceName, "开发 bot 的槽位份额已用完（验收用的是它的份额）")
+					s.noteSkip(c.runID, spaceID, spaceName, "开发 bot 的槽位份额已用完（验收用的是它的份额）")
 					continue
 				}
 			}
@@ -1120,7 +1180,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				// Fresh pool work can use another grant immediately.
 				if c.kind != "dev" {
 					if _, held := botQuotaHold(tx, c.projectID, c.botID, c.kind); held {
-						s.noteSkip(c.runID, spaceName, c.botName+" 的额度用完了")
+						s.noteSkip(c.runID, spaceID, spaceName, c.botName+" 的额度用完了")
 						continue
 					}
 				}
@@ -1130,11 +1190,12 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				}
 				b, ok := pickGrantedBot(tx, spaceID, c.projectID, c.kind, c.size, c.botID, shares)
 				if !ok {
-					s.noteSkip(c.runID, spaceName, "这个空间上没有能接它的 bot（份额已满、额度用完或接不了这个大小）")
+					s.noteSkip(c.runID, spaceID, spaceName, "这个空间上没有能接它的 bot（份额已满、额度用完或接不了这个大小）")
 					continue
 				}
 				if b.id != c.botID {
 					c.botID, c.botName, c.engine, c.engineKey, c.fallback, c.model = b.id, b.name, b.engine, b.engineKey, b.fallback, b.model
+					step("write")
 					if _, err := tx.Exec("UPDATE runs SET bot_id=?, engine=? WHERE id=?", b.id, b.engine, c.runID); err != nil {
 						return err
 					}
@@ -1144,6 +1205,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 					if err := syncDispatch(tx, c.projectID, c.taskID, b.id); err != nil {
 						return err
 					}
+					step("eligibility")
 				}
 			}
 			engineKey := c.engineKey
@@ -1163,7 +1225,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 					if fallbackKey != "" && engineUsable(tx, spaceID, fallbackKey, c.botID) {
 						engineKey, engineName = fallbackKey, engineLabel(fallbackKey)
 					} else if !usable {
-						s.noteSkip(c.runID, spaceName, engineLabel(engineKey)+" 在这个空间上用不了（额度或登录）")
+						s.noteSkip(c.runID, spaceID, spaceName, engineLabel(engineKey)+" 在这个空间上用不了（额度或登录）")
 						continue
 					}
 				}
@@ -1173,13 +1235,14 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				// T-266: the API engine runs on one instance: the pinned one, or the first usable one.
 				k, ok := pickAPIInstance(tx, spaceID, engineKey, c.botID)
 				if !ok {
-					s.noteSkip(c.runID, spaceName, "没有可用的 API 引擎实例")
+					s.noteSkip(c.runID, spaceID, spaceName, "没有可用的 API 引擎实例")
 					continue
 				}
 				if apiInstance = apiInstanceRef(tx, k); apiInstance == nil {
 					continue
 				}
 			}
+			step("prepare")
 			maxMins := runMinutes(c.size)
 			if c.kind == "dev" {
 				maxMins = devTimeoutMinutes(st)
@@ -1244,7 +1307,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				html, protoBranch, protoCommit := prototypeRef(tx, c.prototypeID)
 				if html != "" {
 					sp.Files = append(sp.Files, RunFile{ArtifactID: html, Path: "prototype/index.html"})
-					sp.Brief = strings.Replace(sp.Brief, "## 工作方式", designDevBriefSection+"## 工作方式", 1)
+					sp.Brief = strings.Replace(sp.Brief, "## 工作方式", designDevBriefSection(prototypeSpecUpdates(tx, c.prototypeID))+"## 工作方式", 1)
 				} else if protoBranch != "" || protoCommit != "" {
 					if protoBranch != "" {
 						sp.Repo.StartBranch = protoBranch
@@ -1257,7 +1320,11 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				if designRunsInCode(tx, c.prototypeID, c.branch, st) {
 					sp.DesignMode = model.DesignModeCode
 					sp.Repo.Branch = firstNonEmpty(prevBranch, sp.Repo.Branch, brand.BranchPrefix+c.taskID)
-					tx.Exec("UPDATE tasks SET branch=? WHERE id=? AND branch=''", sp.Repo.Branch, c.taskID)
+					step("write")
+					if _, err := tx.Exec("UPDATE tasks SET branch=? WHERE id=? AND branch=''", sp.Repo.Branch, c.taskID); err != nil {
+						return err
+					}
+					step("prepare")
 					sp.Brief = renderCodeDesignBrief(c.taskID, c.title, c.brief, sp.Repo.Branch, criteria, c.lastReport, c.prototypeID != "")
 				} else {
 					sp.DesignMode = model.DesignModePrototype
@@ -1310,7 +1377,9 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				var rewrite planRewrite
 				prev := latestPlan(tx, c.taskID)
 				if prev != nil {
-					if err := tx.QueryRow("SELECT COALESCE(MAX(id),0) FROM plan_answers WHERE task_id=?", c.taskID).Scan(&sp.PlanAnswerThrough); err != nil {
+					if err := tx.QueryRow(`SELECT COALESCE(
+						(SELECT answer_through FROM plan_repairs WHERE task_id=?),
+						(SELECT MAX(id) FROM plan_answers WHERE task_id=?), 0)`, c.taskID, c.taskID).Scan(&sp.PlanAnswerThrough); err != nil {
 						return err
 					}
 					if sp.PlanAnswerThrough > 0 {
@@ -1383,6 +1452,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 					}
 				}
 			}
+			step("write")
 			spec = &sp
 			now := s.now()
 			if _, err := tx.Exec("UPDATE runs SET state='running', space_id=?, started=?, heartbeat=?, spec=?, engine=?, summary='开工' WHERE id=?", spaceID, now, now, encodeJSON(redactSpec(sp)), firstNonEmpty(engineName, "git"), sp.RunID); err != nil {
@@ -1451,6 +1521,16 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 		}
 		return nil
 	})
+	switch {
+	case err != nil:
+		outcome.end(err)
+		spec = nil
+	default:
+		outcome.result(trace.holdResult)
+	}
+	if ctx.Err() == nil {
+		s.noteNext(spaceID, err)
+	}
 	return spec, err
 }
 
@@ -1631,23 +1711,67 @@ func designRunsInCode(tx *sql.Tx, prototypeID, branch string, st model.ProjectSe
 
 // spaceHasFeature reads what the space's program supports from its last hello.
 func spaceHasFeature(tx *sql.Tx, spaceID, f string) bool {
+	ok, _ := spaceHasFeatureErr(tx, spaceID, f)
+	return ok
+}
+
+// spaceHasFeatureErr is spaceHasFeature for the dispatch path: a failed read is an error, not "no".
+func spaceHasFeatureErr(tx *sql.Tx, spaceID, f string) (bool, error) {
 	var raw string
-	tx.QueryRow("SELECT detected FROM spaces WHERE id=?", spaceID).Scan(&raw)
+	if err := tx.QueryRow("SELECT detected FROM spaces WHERE id=?", spaceID).Scan(&raw); errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
 	var d Detected
 	decodeJSON(raw, &d)
-	return d.HasFeature(f)
+	return d.HasFeature(f), nil
 }
 
 func spaceAllowed(tx *sql.Tx, projectID, spaceID, kind string, st model.ProjectSettings) bool {
+	ok, _ := spaceAllowedErr(tx, projectID, spaceID, kind, st)
+	return ok
+}
+
+// spaceAllowedErr is spaceAllowed for the dispatch path: a failed read is an error, not "not assigned".
+func spaceAllowedErr(tx *sql.Tx, projectID, spaceID, kind string, st model.ProjectSettings) (bool, error) {
 	if kind == "verify" && len(st.VerifySpaces) > 0 {
-		return contains(st.VerifySpaces, spaceID)
+		return contains(st.VerifySpaces, spaceID), nil
 	}
 	if len(st.DevSpaces) > 0 {
-		return contains(st.DevSpaces, spaceID)
+		return contains(st.DevSpaces, spaceID), nil
 	}
 	var n int
-	tx.QueryRow("SELECT COUNT(*) FROM space_assignments WHERE project_id=? AND space_id=?", projectID, spaceID).Scan(&n)
-	return n > 0
+	if err := tx.QueryRow("SELECT COUNT(*) FROM space_assignments WHERE project_id=? AND space_id=?", projectID, spaceID).Scan(&n); err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
+// spaceCapable: whether the space's program can run this kind of run for the task at all (T-674). nextRun,
+// waitReasons and the unclaimed patrol share it, so a plan run waiting for a space with plan-draft says so
+// instead of looking startable while every space passes it over. "" means capable.
+func spaceCapable(tx *sql.Tx, spaceID, kind string, designInCode bool) (string, error) {
+	var feature, why string
+	switch {
+	case kind == "plan":
+		feature, why = FeaturePlan, "空间版本太旧，不能写方案（缺 "+FeaturePlan+"）"
+	case kind == "investigate":
+		feature, why = FeatureInvestigate, "空间版本太旧，不能做调查"
+	case kind == "sync":
+		feature, why = FeatureSync, "空间版本太旧，不能同步目标分支"
+	case kind == "resolve":
+		feature, why = FeatureResolve, "空间版本太旧，不能解决冲突"
+	case kind == "design" && designInCode:
+		feature, why = FeatureDesignCode, "空间版本太旧，跑不了代码模式的设计"
+	default:
+		return "", nil
+	}
+	ok, err := spaceHasFeatureErr(tx, spaceID, feature)
+	if err != nil || ok {
+		return "", err
+	}
+	return why, nil
 }
 
 func firstNonEmpty(vals ...string) string {
@@ -1950,6 +2074,9 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		if kind == "verify" {
 			r.filterScreenshots(tx, runID)
 		}
+		if kind == "plan" && r.PlanDraft != nil {
+			r.Outcome = "succeeded" // the engine produced a draft; the plan validator decides the result
+		}
 		t, err := taskTx(tx, taskID)
 		if err != nil {
 			return err
@@ -2023,7 +2150,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		}
 
 		agent := agentRun(kind)
-		stepState := map[string]string{"dev": "ready", "design": "designing", "investigate": "ready"}[kind]
+		stepState := map[string]string{"dev": "ready", "design": "designing", "investigate": "ready", "plan": "ready"}[kind]
 		if transient {
 			return f.retryTransient(runID, kind, botID, summary, r.EngineFailure, transientCount)
 		}
@@ -2120,26 +2247,30 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			return notice.post(tx, now, t.ProjectID, f.by)
 		}
 
+		if repeatStopSteps[kind] && (outcome == "failed" || kind == "plan" && r.PlanDraft == nil) {
+			// The engine refused a tool it needed: the same run would be refused again (repeat_stop.go).
+			if stop, err := f.toolBlocked(r.Summary); stop || err != nil {
+				return err
+			}
+		}
 		switch kind {
 		case "investigate":
 			return f.finishInvestigation(outcome, r, botID, summary, &after)
 		case "plan":
-			if outcome == "succeeded" && r.Plan != nil {
-				// Spaces normally log this when reading plan.json. Also accept older or direct reporters.
-				if issue := r.Plan.QuestionsError; issue != nil {
-					after = func() {
-						line := fmt.Sprintf("警告：忽略不合法的方案 questions（%v）", issue)
-						if err := s.appendLog(runID, []string{line}); err != nil {
-							log.Printf("run %s: %s（写入运行日志失败：%v）", runID, line, err)
-						}
-					}
-				}
+			if outcome == "succeeded" {
 				// The model and effort it ran with: the bot's large rung (RunTier), or the engine's default.
 				var raw string
 				tx.QueryRow("SELECT tiers FROM bots WHERE id=?", botID).Scan(&raw)
 				var tiers map[string]model.ModelTier
 				decodeJSON(raw, &tiers)
-				return f.recordPlan(runID, botID, r, firstNonEmpty(r.TokenUsage.Model, tiers["large"].Model), tiers["large"].Effort)
+				return f.recordPlan(runID, botID, r, firstNonEmpty(r.TokenUsage.Model, tiers["large"].Model), tiers["large"].Effort, &after)
+			}
+			var repairing bool
+			if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM plan_repairs WHERE task_id=?)", taskID).Scan(&repairing); err != nil {
+				return err
+			}
+			if repairing {
+				return f.recordPlan(runID, botID, r, "", "", &after)
 			}
 			if _, err := insertMessage(tx, now, group, "bot:"+botID, "result", map[string]any{"taskId": taskID, "phase": "result", "outcome": "fail", "headline": "方案没写出来", "detail": summary}); err != nil {
 				return err
@@ -2561,6 +2692,9 @@ func (f *flowTx) debt(text string) error {
 // decision for the person with a recommended next step.
 // tally (verify only) is the short count of failed checks for the hand-back line, e.g. "2/5 项未通过".
 func (f *flowTx) rework(report, from string, tally ...string) error {
+	if stop, err := f.repeatStop(report, from); stop || err != nil {
+		return err
+	}
 	back, decide := flow.Rework(f.t.ReworkCount, f.p.Settings.ReworkCap)
 	count := f.t.ReworkCount + 1
 	if back {
@@ -2604,10 +2738,66 @@ func (f *flowTx) reworkCapCard(count int, report string) error {
 	if back, _ := flow.Rework(count-1, f.p.Settings.ReworkCap); back {
 		text = fmt.Sprintf("%s 的验收连续没过，我看了标准和失败报告，没找到能改的地方，建议让原来的 bot 带着报告再试两次。", f.t.ID)
 	}
-	return f.escalate("rework_cap", text, report, f.t.ID+" 要继续尝试吗？", []model.Option{
+	return f.escalate("rework_cap", text, summarizeVerificationReport(report), f.t.ID+" 要继续尝试吗？", []model.Option{
 		{ID: "continue", Label: "再给 2 次机会", Detail: "让原来的 bot 带着失败报告继续处理", Recommended: true},
 		{ID: "cancel", Label: "取消任务", Detail: "先不做了，分支保留"},
 	})
+}
+
+var failedCheckLineRE = regexp.MustCompile(`^\s*(?:[-*•]\s+)?([A-Za-z0-9_.-]+)\s+未通过\s*[:：]\s*(.*)$`)
+
+// summarizeVerificationReport condenses a raw verification report (which may contain full test output
+// or dozens of lint paths) into one short line per failed check for chat notifications.
+func summarizeVerificationReport(report string) string {
+	stripped := strings.TrimSpace(fencedCodeRE.ReplaceAllString(strings.ReplaceAll(report, "\r\n", "\n"), ""))
+	if stripped == "" {
+		return ""
+	}
+	type checkItem struct {
+		id    string
+		first string
+		extra int
+	}
+	var items []checkItem
+	for _, rawLine := range strings.Split(stripped, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" || strings.HasPrefix(line, "验收没有通过") || line == "•" {
+			continue
+		}
+		if m := failedCheckLineRE.FindStringSubmatch(line); len(m) == 3 {
+			items = append(items, checkItem{id: m[1], first: strings.TrimSpace(m[2])})
+			continue
+		}
+		if len(items) > 0 {
+			cur := &items[len(items)-1]
+			if cur.first == "" {
+				cur.first = line
+			} else {
+				cur.extra++
+			}
+		}
+	}
+	if len(items) == 0 {
+		return truncate(stripped, 240)
+	}
+	const maxItems = 6
+	var out []string
+	for i, it := range items {
+		if i >= maxItems {
+			out = append(out, fmt.Sprintf("…等共 %d 项检查未通过", len(items)))
+			break
+		}
+		summary := truncate(it.first, 80)
+		if it.extra > 0 {
+			summary += fmt.Sprintf("（共 %d 处）", it.extra+1)
+		}
+		if summary == "" {
+			out = append(out, fmt.Sprintf("- %s 未通过", it.id))
+		} else {
+			out = append(out, fmt.Sprintf("- %s 未通过：%s", it.id, summary))
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 // gateBlocked keeps a task whose dev run failed the completion check (spec cadora/dev-output-gate) in
@@ -2711,9 +2901,9 @@ func (f *flowTx) park(reason, kind string) error {
 	if _, err := f.tx.Exec("UPDATE tasks SET state='parked', parked_reason=?, updated=? WHERE id=?", parked, f.now, f.t.ID); err != nil {
 		return err
 	}
-	if kind == "merge_failed" {
-		// A merge that keeps failing is an engineering problem: PM looks first (triage.go). Other stops
-		// (verification that cannot start, design, plan, knowledge) still go to him directly.
+	if kind == "merge_failed" || f.stopsGoToPM() {
+		// A step that stopped is an engineering problem: PM looks first (triage.go). Without PM (tests
+		// driving the flow alone) only a failing merge waits for it; the other stops go to him directly.
 		if ok, err := f.triageEngineering(kind, reason); err != nil || ok {
 			return err
 		}
@@ -2740,6 +2930,12 @@ func (f *flowTx) parkCard(kind, reason string) error {
 		text = fmt.Sprintf(" 还没合进去，我查了合并记录，连续 %d 次都没成功，建议先核对目标分支再重试。", MaxAttempts)
 	case "knowledge_failed":
 		text = " 的知识更新没入库，我查了提交记录，没能确认写入成功，建议核对仓库后重试。"
+	case stopRepeat:
+		text = " 连续两次因为同一个原因失败，PM 也没能处理，重试多半还是一样，建议先看详情里的原因。"
+	case stopToolBlocked:
+		text = " 要用的工具被引擎的权限拦住了，PM 也没能处理，重试还会被拦，建议先放开权限或换引擎。"
+	case "plan_failed":
+		text = " 的技术方案没写出来，PM 也没能处理，建议先看详情里的原因再重试。"
 	default:
 		text = " 的设计停下来了，我查了运行报告，这次失败不能自动重试，建议先处理报错再重新派工。"
 	}
@@ -2817,7 +3013,7 @@ func shortSHA(sha string) string {
 // requeued (up to MaxAttempts), engine accounts whose reset time passed become usable, and runs suspended
 // on quota go back to the queue. Every state therefore has an automatic way out (design §3.3).
 func (s *Store) Sweep() error {
-	err := s.sweep()
+	err := errors.Join(s.sweep(), s.FailStaleAutomationRuns())
 	// The dispatch watch runs even when the rest of the tick failed: a broken tick is exactly when
 	// dispatch stops, and the person must hear about it (T-171).
 	if werr := s.WatchDispatch(); werr != nil {
@@ -2833,7 +3029,7 @@ func (s *Store) sweep() (err error) {
 	// It does not stop the rest of the tick either.
 	released := s.releaseEndedRuns()
 	defer func() { err = errors.Join(released, err) }()
-	err = s.write([]string{TopicSpaces, TopicTasks, TopicMessages, TopicBots, TopicInbox}, func(tx *sql.Tx) error {
+	err = s.writeNamed("sweep", []string{TopicSpaces, TopicTasks, TopicMessages, TopicBots, TopicInbox}, func(tx *sql.Tx) error {
 		now := s.now()
 		if _, err := tx.Exec("UPDATE spaces SET state='offline' WHERE state='online' AND last_seen < ?", now-SpaceOfflineAfter.Milliseconds()); err != nil {
 			return err
@@ -2917,6 +3113,9 @@ func (s *Store) sweep() (err error) {
 		if err := s.resetDailyCost(tx, now); err != nil {
 			return err
 		}
+		if err := repairReassignedPlans(tx, now); err != nil {
+			return err
+		}
 		if err := s.requeueOrphans(tx, now); err != nil {
 			return err
 		}
@@ -2953,7 +3152,7 @@ func (s *Store) sweep() (err error) {
 // releaseEndedRuns retires runs whose task already left that run's phase (merged, canceled, requeued):
 // the run is over in fact, so its slot is freed and it no longer shows as running anywhere.
 func (s *Store) releaseEndedRuns() error {
-	return s.write([]string{TopicSpaces, TopicTasks, TopicMessages, TopicBots}, func(tx *sql.Tx) error {
+	return s.writeNamed("sweep.release_ended", []string{TopicSpaces, TopicTasks, TopicMessages, TopicBots}, func(tx *sql.Tx) error {
 		now := s.now()
 		// Record any occupied slot before retiring incompatible legacy claims.
 		if err := s.reportStaleSlots(tx, now); err != nil {

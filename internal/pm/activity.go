@@ -68,6 +68,12 @@ func toolActivity(name, args string) string {
 		return "整理一条规范提案"
 	case "record_constraint":
 		return "记一下你的要求"
+	case "create_automation":
+		return "建一下自动化"
+	case "update_automation":
+		return "改一下自动化"
+	case "list_automations":
+		return "看看项目的自动化"
 	case "create_tasks":
 		return "把任务建起来"
 	case "propose_tasks":

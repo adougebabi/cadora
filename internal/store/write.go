@@ -14,12 +14,13 @@ import (
 
 // Topics announced to subscribers after writes. The web client invalidates its caches per topic.
 const (
-	TopicMessages = "messages"
-	TopicTasks    = "tasks"
-	TopicBots     = "bots"
-	TopicProjects = "projects"
-	TopicInbox    = "inbox"
-	TopicSpaces   = "spaces"
+	TopicMessages    = "messages"
+	TopicTasks       = "tasks"
+	TopicBots        = "bots"
+	TopicProjects    = "projects"
+	TopicInbox       = "inbox"
+	TopicSpaces      = "spaces"
+	TopicAutomations = "automations"
 )
 
 func insertMessage(tx *sql.Tx, now int64, conv, author, kind string, body map[string]any) (model.Message, error) {
@@ -66,6 +67,16 @@ func (s *Store) PostUserMessageWithImages(conversationID, text, to string, image
 
 // PostUserReply is PostUserMessageWithImages quoting another message of the same conversation (replyTo, "" for none).
 func (s *Store) PostUserReply(conversationID, text, to string, images []string, replyTo string) (*model.Message, error) {
+	return s.PostUserIntent(conversationID, text, to, images, replyTo, "")
+}
+
+// MentionIntent marks a group chat @ (T-665): the bot named in to only acknowledges it, unlike a note to a
+// bot sent without an intent (the task page's 插话), which reaches its task.
+const MentionIntent = "mention"
+
+// PostUserIntent is PostUserReply with an intent ("" or MentionIntent). A mention must be sent in a group
+// chat to a bot of that project that is not deleted; anything else is refused before it is stored.
+func (s *Store) PostUserIntent(conversationID, text, to string, images []string, replyTo, intent string) (*model.Message, error) {
 	original := text
 	text = strings.TrimSpace(text)
 	if !validConversation(conversationID) {
@@ -77,7 +88,13 @@ func (s *Store) PostUserReply(conversationID, text, to string, images []string, 
 	if (text == "" && len(images) == 0) || utf8.RuneCountInString(text) > 4000 {
 		return nil, fail(400, "INVALID", "message must be 1 to 4000 characters")
 	}
+	if err := s.checkMention(conversationID, to, intent); err != nil {
+		return nil, err
+	}
 	body := map[string]any{"text": text}
+	if intent != "" {
+		body["intent"] = intent
+	}
 	if len(images) > 0 {
 		body["images"] = append([]string(nil), images...)
 	}
@@ -90,6 +107,7 @@ func (s *Store) PostUserReply(conversationID, text, to string, images []string, 
 		body["to"] = to
 	}
 	var m model.Message
+	var filedPlanReply bool
 	err := s.write([]string{TopicMessages}, func(tx *sql.Tx) error {
 		if err := checkReplyTo(tx, conversationID, replyTo); err != nil {
 			return err
@@ -100,7 +118,7 @@ func (s *Store) PostUserReply(conversationID, text, to string, images []string, 
 			err = setReplyTo(tx, &m, replyTo)
 		}
 		if err == nil {
-			err = recordPlanDM(tx, m, original, replyTo)
+			filedPlanReply, err = recordPlanDM(tx, m, original, replyTo)
 		}
 		if err != nil || len(images) == 0 {
 			return err
@@ -109,6 +127,9 @@ func (s *Store) PostUserReply(conversationID, text, to string, images []string, 
 	})
 	if err != nil {
 		return nil, err
+	}
+	if filedPlanReply {
+		s.OnChange(TopicTasks)
 	}
 	s.expandImages(&m)
 	return &m, nil
@@ -477,12 +498,18 @@ func (s *Store) TaskActionByUser(id, action, reason, user string, acceptanceRun 
 	return s.taskAction(id, action, "user", reason, firstNonEmpty(user, "user"), opt)
 }
 
+// ApproveTaskByUser binds a plan approval to the version shown to the person.
+func (s *Store) ApproveTaskByUser(id, user string, planVersion int) (*model.Task, error) {
+	return s.taskAction(id, "approve", "user", "", firstNonEmpty(user, "user"), actionOpt{planVersion: &planVersion})
+}
+
 // actionOpt carries what a send-back with notes adds to the plain "back" action (see RejectTask).
 type actionOpt struct {
 	report        string   // replaces the generic send-back report the next round starts from
 	images        []string // his images, claimed by the dispatch line
 	extra         func(tx *sql.Tx, now int64, t *model.Task) error
 	acceptanceRun string
+	planVersion   *int
 }
 
 func (s *Store) taskAction(id, action, by, reason, actor string, opts ...actionOpt) (*model.Task, error) {
@@ -491,10 +518,10 @@ func (s *Store) taskAction(id, action, by, reason, actor string, opts ...actionO
 		opt = opts[0]
 	}
 	if action == "approve" {
-		// Approving a technical plan creates its dev tasks (in transactions of their own).
+		// Plan approval creates the development batch in the approval transaction.
 		var kind string
 		if s.db.QueryRow("SELECT kind FROM tasks WHERE id=?", id).Scan(&kind) == nil && kind == "plan" {
-			return s.ApprovePlan(id)
+			return s.approvePlan(id, opt.planVersion)
 		}
 	}
 	reason = strings.TrimSpace(reason)
@@ -660,6 +687,11 @@ func (s *Store) taskAction(id, action, by, reason, actor string, opts ...actionO
 			}
 			if t.State == "parked" {
 				tx.Exec("UPDATE tasks SET conflict_count=0 WHERE id=?", id) // another full round of conflict repairs
+				if t.Kind == "plan" {
+					if _, err := tx.Exec("DELETE FROM plan_repairs WHERE task_id=?", id); err != nil {
+						return err
+					}
+				}
 			}
 			if err := requeueStep(tx, now, t); err != nil {
 				return err
@@ -839,12 +871,13 @@ func (s *Store) DecideWithReplyAs(id, optionID, user string) (*model.Decision, *
 		return nil, nil, err
 	}
 	decodeJSON(opts, &d.Options)
-	skip := optionID == "skip" && d.Kind != "pm" && d.TaskID != ""
+	investigationProposal := d.Kind == decisionInvestigationProposal
+	skip := optionID == "skip" && !investigationProposal && d.Kind != "pm" && d.TaskID != ""
 	if skip && d.State != "open" {
 		return nil, nil, fail(409, "SKIP", "这张卡片已处理，请刷新任务详情查看进度")
 	}
 	if d.State != "open" {
-		return nil, nil, fail(409, "STATE", "decision %s is already answered", id)
+		return s.replayPMDraftDecision(d, optionID)
 	}
 	var chosen *model.Option
 	for i := range d.Options {
@@ -857,6 +890,13 @@ func (s *Store) DecideWithReplyAs(id, optionID, user string) (*model.Decision, *
 			return nil, nil, fail(409, "SKIP", "这张卡片不能跳过当前步骤，请刷新任务详情后再试")
 		}
 		return nil, nil, fail(400, "INVALID", "decision %s has no option %s", id, optionID)
+	}
+	var proposalTask *preparedTask
+	if investigationProposal && optionID == investigationProposalCreate {
+		proposalTask, err = s.prepareProposalTask(d)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 	err = s.write([]string{TopicMessages, TopicInbox, TopicTasks, TopicBots}, func(tx *sql.Tx) error {
 		res, err := tx.Exec("UPDATE decisions SET choice=?, state='answered' WHERE id=? AND state='open'", optionID, id)
@@ -903,7 +943,7 @@ func (s *Store) DecideWithReplyAs(id, optionID, user string) (*model.Decision, *
 				return err
 			}
 			reply = &m
-			if err := answerPMCard(tx, &d, *chosen, m.At); err != nil {
+			if err := answerPMCard(tx, &d, *chosen, m.At, isDraft); err != nil {
 				return err
 			}
 		} else {
@@ -944,13 +984,26 @@ func (s *Store) DecideWithReplyAs(id, optionID, user string) (*model.Decision, *
 		if d.TaskID != "" {
 			text = d.TaskID + " " + text
 		}
-		return say(tx, s.now(), d.ProjectID, "user", chatLine{Text: text, Detail: d.Question, TaskID: d.TaskID})
+		if err := say(tx, s.now(), d.ProjectID, "user", chatLine{Text: text, Detail: d.Question, TaskID: d.TaskID}); err != nil {
+			return err
+		}
+		if proposalTask != nil {
+			return s.createFromProposal(tx, d, proposalTask)
+		}
+		return nil
 	})
 	if err != nil {
+		var conflict *Error
+		if d.Kind == "pm" && optionID == "build" && errors.As(err, &conflict) && conflict.Code == "STATE" {
+			return s.replayPMDraftDecision(d, optionID)
+		}
 		return nil, nil, err
 	}
 	d.Choice, d.State = optionID, "answered"
-	if skip {
+	if proposalTask != nil {
+		s.signalQueueChange()
+	}
+	if skip || investigationProposal {
 		return &d, nil, nil
 	}
 	if err := s.applyDecision(d); err != nil {
@@ -961,8 +1014,7 @@ func (s *Store) DecideWithReplyAs(id, optionID, user string) (*model.Decision, *
 
 // applyDecision carries out the person's choice on a flow decision.
 func (s *Store) applyDecision(d model.Decision) error {
-	var kind string
-	s.db.QueryRow("SELECT kind FROM decisions WHERE id=?", d.ID).Scan(&kind)
+	kind := d.Kind
 	if kind == decisionOrch || kind == decisionStandIn {
 		return s.applyOrchestration(d, kind)
 	}
@@ -974,12 +1026,6 @@ func (s *Store) applyDecision(d model.Decision) error {
 	}
 	if kind == "" || kind == "pm" || d.TaskID == "" {
 		return nil // demo decisions and PM's own questions only record the choice; PM reads it from the chat
-	}
-	if kind == "investigate_proposal" {
-		if d.Choice == "create" {
-			return s.createFromProposal(d)
-		}
-		return nil
 	}
 	switch d.Choice {
 	case "cancel":
@@ -1068,8 +1114,8 @@ func (s *Store) MarkInboxRead(keys []string) error {
 }
 
 // inboxReads is the set of inbox item keys marked read.
-func (s *Store) inboxReads() (map[string]bool, error) {
-	rows, err := s.db.Query("SELECT item_key FROM inbox_reads")
+func (s DBReader) inboxReads() (map[string]bool, error) {
+	rows, err := s.query("SELECT item_key FROM inbox_reads")
 	if err != nil {
 		return nil, err
 	}

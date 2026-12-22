@@ -14,7 +14,7 @@ import (
 
 // Request timing (T-92). Every API request is timed. Slow ones (CADORA_SLOW_REQUEST, default 3s) are
 // logged with path, status, time, cache hit or miss, how many requests were in flight and how long
-// requests queued for the database meanwhile, plus what the handler noted (the overview's per-segment
+// all operations queued across the database pool meanwhile, plus what the handler noted (the overview's per-segment
 // times). A request still running after CADORA_STALL_REQUEST (default 15s, the app's "加载失败" limit)
 // is logged while it runs, so a hang shows up even if it never finishes. GET /api/v1/debug/requests
 // returns the per-route counters and the recent slow requests.
@@ -61,7 +61,7 @@ type slowRequest struct {
 	Ms       float64   `json:"ms"`
 	Cache    string    `json:"cache,omitempty"`
 	InFlight int64     `json:"inFlight"` // API requests running when it started
-	DBWaitMs float64   `json:"dbWaitMs"` // time requests spent queuing for the database connection meanwhile
+	DBWaitMs float64   `json:"dbWaitMs"` // pool-wide cumulative wait counter delta over the request window
 	Detail   string    `json:"detail,omitempty"`
 	Running  bool      `json:"running,omitempty"` // logged by the stall watchdog, not finished yet
 }
@@ -150,7 +150,7 @@ func (m *requestMetrics) wrap(next http.Handler) http.Handler {
 			rec := m.record(r, tr, 0, time.Since(start), inFlight, m.dbWait()-waitBefore)
 			rec.Running = true
 			m.keep(rec)
-			log.Printf("request stalled: %s still running after %s (in flight %d, db wait %.0fms) %s",
+			log.Printf("request stalled: %s still running after %s (in flight %d, db wait %.0fms across the pool) %s",
 				rec.Method+" "+rec.Path, m.stall, rec.InFlight, rec.DBWaitMs, rec.Detail)
 		})
 		defer func() {
@@ -165,7 +165,7 @@ func (m *requestMetrics) wrap(next http.Handler) http.Handler {
 			m.count(rec, d >= m.slow)
 			if d >= m.slow {
 				m.keep(rec)
-				log.Printf("slow request: %s %d %.0fms cache=%s route=%q (in flight %d, db wait %.0fms) %s",
+				log.Printf("slow request: %s %d %.0fms cache=%s route=%q (in flight %d, db wait %.0fms across the pool) %s",
 					rec.Method+" "+rec.Path, rec.Status, rec.Ms, cacheLabel(rec.Cache), rec.Route, rec.InFlight, rec.DBWaitMs, rec.Detail)
 			}
 		}()
@@ -265,11 +265,12 @@ func (m *requestMetrics) snapshot() map[string]any {
 	recent := append([]slowRequest{}, m.recent...)
 	sort.SliceStable(recent, func(i, j int) bool { return recent[i].At.After(recent[j].At) })
 	return map[string]any{
-		"slowAfterMs":  m.slow.Milliseconds(),
-		"stallAfterMs": m.stall.Milliseconds(),
-		"inFlight":     m.inFlight.Load(),
-		"routes":       routes,
-		"slow":         recent,
+		"dbWaitMsScope": "pool-wide cumulative wait counter delta over the request window",
+		"slowAfterMs":   m.slow.Milliseconds(),
+		"stallAfterMs":  m.stall.Milliseconds(),
+		"inFlight":      m.inFlight.Load(),
+		"routes":        routes,
+		"slow":          recent,
 	}
 }
 

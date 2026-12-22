@@ -2,8 +2,11 @@ import type { ReactNode } from 'react'
 import { TabsList } from '@/components/ui/tabs'
 import { BookOpen, ClipboardList, MessageSquare } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { useIsDesktop } from '@/lib/use-desktop'
 import type { GroupView } from '@/store/ui'
 import { DesktopPageHeader } from './desktop-page-header'
+import { PageTopBar } from './page-top-bar'
+import { SubHeaderBar } from './sub-header-bar'
 
 export const PROJECT_VIEWS: { value: GroupView; label: string; icon: typeof MessageSquare }[] = [
   { value: 'chat', label: '群聊', icon: MessageSquare },
@@ -11,29 +14,46 @@ export const PROJECT_VIEWS: { value: GroupView; label: string; icon: typeof Mess
   { value: 'knowledge', label: '项目知识', icon: BookOpen },
 ]
 
-export function DesktopProjectBar({name, view, boardCount, online, knowledgeCount, actions}: {
-  name: string; view: GroupView; onChange?: (view: GroupView) => void
-  boardCount?: number; online?: number; knowledgeCount?: number; actions: ReactNode
+export function DesktopProjectBar({ name, view, boardCount, online, knowledgeCount, tabletStatus, actions }: {
+  name: string; view: GroupView
+  boardCount?: number; online?: number; knowledgeCount?: number
+  tabletStatus: { online: string; onlineCount?: number; board: string | number; knowledge: string | number; pendingKnowledge?: boolean }
+  actions: ReactNode
 }) {
+  const wide = useIsDesktop()
+  const status = !wide ? tabletStatus : undefined
+  const counts = { board: status?.board ?? boardCount, knowledge: status?.knowledge ?? knowledgeCount }
+  const title = view === 'chat' ? '项目组' : view === 'board' ? '任务看板' : '项目知识'
+  const subtitle = <span className="flex items-center gap-1.5">
+    <span aria-hidden className={cn('size-1.5 rounded-full', status && 'shrink-0', (status ? status.onlineCount : online) ? 'bg-running-ink' : 'bg-muted-foreground')}/>
+    {status ? <span className="truncate" title={status.online}>{status.online}</span> : <>在线智能体 {online ?? '未知'}</>}
+  </span>
+  const navigation = (
+    <nav aria-label="项目导航" data-project-subnav={status ? '' : undefined} className="min-w-0 flex-1 overflow-hidden">
+      <TabsList label="项目导航" value={view}
+        className={cn('border-b-0', !wide && '[&_[role=tablist]]:gap-(--ui-space-8)')}
+        items={PROJECT_VIEWS.map(({ value, label, icon: Icon }) => ({
+          value,
+          label: <><Icon className="size-(--ui-space-16)" aria-hidden />{value === 'chat' ? '项目群聊' : label}
+            {value !== 'chat' && <span>({counts[value] ?? '未知'})</span>}
+            {value === 'knowledge' && status?.pendingKnowledge && <span className="text-(--ui-warning-ink)">待审</span>}</>,
+        }))}
+      />
+    </nav>
+  )
+  const buttons = <div className="flex shrink-0 items-center gap-0.5">{actions}</div>
+
+  if (!wide) {
+    return <div className="sticky top-0 z-20 shrink-0">
+      <PageTopBar desktop testId="group-bar" project={name} title={title} subtitle={subtitle} action={buttons} />
+      <SubHeaderBar className="min-w-0 shrink-0 border-b border-(--ui-border-card) bg-(--bg-surface) px-(--ui-space-24)">
+        {navigation}
+      </SubHeaderBar>
+    </div>
+  }
+
   return (
-    <DesktopPageHeader testId="group-bar" project={name}
-      title={view === 'chat' ? '项目组' : view === 'board' ? '任务看板' : '项目知识'}
-      subtitle={<span className="flex items-center gap-1.5">
-        <span aria-hidden className={cn('size-1.5 rounded-full', online ? 'bg-running-ink' : 'bg-muted-foreground')}/>
-        在线智能体 {online ?? '未知'}
-      </span>}
-      actions={<div className="flex min-w-0 items-center gap-3">
-        <nav aria-label="项目导航" className="min-w-0 flex-1 overflow-hidden">
-          <TabsList label="项目导航" value={view} className="border-b-0"
-            items={PROJECT_VIEWS.map(({ value, label, icon: Icon }) => ({
-              value,
-              label: <><Icon className="size-4" aria-hidden />{value === 'chat' ? '项目群聊' : label}
-                {value !== 'chat' && <span>({(value === 'board' ? boardCount : knowledgeCount) ?? '未知'})</span>}</>,
-            }))}
-          />
-        </nav>
-        <div className="flex shrink-0 items-center gap-0.5">{actions}</div>
-      </div>}
-    />
+    <DesktopPageHeader testId="group-bar" project={name} title={title} subtitle={subtitle}
+      actions={<div className="flex min-w-0 items-center gap-3">{navigation}{buttons}</div>} />
   )
 }

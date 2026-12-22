@@ -1,8 +1,6 @@
 import type { ComponentProps, ReactNode } from 'react'
-import { useRouter } from '@tanstack/react-router'
-import { useTranslation } from 'react-i18next'
-import { ArrowLeft } from 'lucide-react'
 import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
+import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { Button } from '@/components/ui/button'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { cn } from '@/lib/utils'
@@ -65,39 +63,9 @@ export function PageTopBar({
     )
   }
 
-  const resolvedMobileTitle = mobileTitle ?? title
-  const resolvedMobileAction = mobileAction === undefined ? action : mobileAction
-
   return (
-    <header data-page-top-bar="mobile" data-mobile-page-header data-testid={testId}
-      className={cn('pt-safe sticky top-0 z-20 box-border flex min-h-[calc(var(--spacing)*12+env(safe-area-inset-top))] min-w-0 shrink-0 items-center gap-1 border-b border-(--border-default) bg-(--bg-surface) px-4', className)}>
-      {back && <BackButton to={back} />}
-      <div className="min-w-0 flex-1 py-1">
-        <div className="flex min-w-0 items-center">
-          <h1 className={cn('min-w-0 truncate text-base leading-5 font-semibold', search && 'sr-only')} title={resolvedMobileTitle}>{resolvedMobileTitle}</h1>
-          {search}
-        </div>
-        {mobileSubtitle && <div className="truncate text-xs leading-4 text-muted-foreground">{mobileSubtitle}</div>}
-      </div>
-      {resolvedMobileAction && <div className="-me-1.5 flex shrink-0 items-center" data-page-top-bar-action>{resolvedMobileAction}</div>}
-    </header>
-  )
-}
-
-function BackButton({ to }: { to: 'home' | 'previous' | { label: string; onClick: () => void } }) {
-  const { t } = useTranslation()
-  const router = useRouter()
-  const label = typeof to === 'object' ? to.label : t('nav.back')
-  return (
-    <Button unstyled type="button" aria-label={label}
-      className="-ms-3 inline-flex size-11 bg-transparent! shrink-0 items-center justify-center rounded-full text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50 active:opacity-(--ui-press-opacity)"
-      onClick={() => {
-        if (typeof to === 'object') return to.onClick()
-        if (to === 'previous' && router.history.canGoBack()) return router.history.back()
-        void router.navigate({ to: '/' })
-      }}>
-      <ArrowLeft aria-hidden className="size-5" />
-    </Button>
+    <MobilePageHeader title={mobileTitle ?? title} subtitle={mobileSubtitle} back={back ?? false}
+      actions={mobileAction === undefined ? action : mobileAction} search={search} testId={testId} className={className} />
   )
 }
 

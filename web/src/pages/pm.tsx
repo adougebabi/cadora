@@ -1,5 +1,4 @@
-import { EmptyState } from '@/components/patterns'
-import { Button } from '@/components/ui/button'
+import { Action, EmptyState } from '@/components/patterns'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { PageTopBar } from '@/components/layout/page-top-bar'
 import { useCallback, useEffect } from 'react'
@@ -71,10 +70,10 @@ function PmBar({ name, pm, loading, error }: { name: string; pm?: Bot; loading: 
     </p>
   )
   const actions = (
-    <Button variant="ghost" size="sm" iconOnly aria-label="项目设置" nativeButton={false}
+    <Action variant="ghost" size="compact" iconOnly aria-label="项目设置" nativeButton={false}
       render={<Link to="/p/$pid/settings" params={{ pid }} />}>
       <Settings />
-    </Button>
+    </Action>
   )
   const mobileSubtitle = pm ? `PM 智能体 · ${cost} · ${presence}`
     : error ? '读取 PM 状态失败'
@@ -108,7 +107,7 @@ function pmCards(messages: Message[]): Message[] {
       resolved: m.resolved || m.draftState === 'created' || m.draftState === 'superseded',
       draft: {
         summary: m.summary || m.text,
-        tasks: m.tasks.map(({ side, title, botName, criteria }) => ({
+        tasks: m.tasks.filter((_, i) => !m.draftTaskIds?.[i]).map(({ side, title, botName, criteria }) => ({
           title: side + '：' + title.replace(/^(前端|后端)\s*[:：]\s*/, ''),
           assignee: botName, criteria: criteria ?? [],
         })),

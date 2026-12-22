@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -29,7 +30,11 @@ func encodeJSON(v any) string {
 // ---------- projects ----------
 
 func (s *Store) Projects() ([]model.Project, error) {
-	rows, err := s.db.Query("SELECT id,name,repo,target_branch,target_prev,target_changed,settings FROM projects ORDER BY created, id")
+	return s.ReadDB(context.Background(), "projects", "").Projects()
+}
+
+func (s DBReader) Projects() ([]model.Project, error) {
+	rows, err := s.query("SELECT id,name,repo,target_branch,target_prev,target_changed,settings FROM projects ORDER BY created, id")
 	if err != nil {
 		return nil, err
 	}
@@ -49,9 +54,13 @@ func (s *Store) Projects() ([]model.Project, error) {
 }
 
 func (s *Store) Project(id string) (*model.Project, error) {
+	return s.ReadDB(context.Background(), "project", id).Project(id)
+}
+
+func (s DBReader) Project(id string) (*model.Project, error) {
 	var p model.Project
 	var settings string
-	err := s.db.QueryRow("SELECT id,name,repo,target_branch,target_prev,target_changed,settings FROM projects WHERE id=?", id).Scan(&p.ID, &p.Name, &p.Repo, &p.TargetBranch, &p.TargetPrev, &p.TargetChanged, &settings)
+	err := s.scan("SELECT id,name,repo,target_branch,target_prev,target_changed,settings FROM projects WHERE id=?", []any{id}, &p.ID, &p.Name, &p.Repo, &p.TargetBranch, &p.TargetPrev, &p.TargetChanged, &settings)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, notFound("project", id)
 	}
@@ -161,6 +170,8 @@ const (
 	taskMetaCols = taskCols + ",target_branch,priority,size,labels,parent_id,module,bot_pinned,"
 	taskTailCols = `,design_reason,design_skip,
  CASE WHEN state IN ('parked','verifying') THEN coalesce((SELECT kind FROM runs WHERE task_id=tasks.id ORDER BY rowid DESC LIMIT 1),'') ELSE '' END,
+ coalesce((SELECT bot_id FROM runs WHERE task_id=tasks.id AND state IN ('queued','running') ORDER BY rowid DESC LIMIT 1),''),
+ coalesce((SELECT kind FROM runs WHERE task_id=tasks.id AND state IN ('queued','running') ORDER BY rowid DESC LIMIT 1),''),
  (SELECT json_group_array(json(record) ORDER BY rowid) FROM step_skips WHERE task_id=tasks.id),
  CASE WHEN state='done' THEN coalesce((
    SELECT result FROM runs WHERE task_id=tasks.id AND kind='integrate' AND state='succeeded'
@@ -221,7 +232,7 @@ func readMergedCommit(t *model.Task, result string) {
 func scanTask(sc interface{ Scan(...any) error }) (model.Task, error) {
 	var t model.Task
 	var criteria, deps, flags, areas, checks, labels, skip, history, merge string
-	err := sc.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.State, &t.ParkedReason, &t.BotID, &criteria, &deps, &t.ReworkCount, &t.Branch, &t.Milestone, &t.PrototypeID, &t.Summary, &flags, &t.UpdatedAt, &t.Brief, &areas, &t.LastReport, &checks, &t.TargetBranch, &t.Priority, &t.Size, &labels, &t.ParentID, &t.Module, &t.BotPinned, &t.QueuePos, &t.DesignReason, &skip, &t.CurrentRunKind, &history, &merge)
+	err := sc.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.State, &t.ParkedReason, &t.BotID, &criteria, &deps, &t.ReworkCount, &t.Branch, &t.Milestone, &t.PrototypeID, &t.Summary, &flags, &t.UpdatedAt, &t.Brief, &areas, &t.LastReport, &checks, &t.TargetBranch, &t.Priority, &t.Size, &labels, &t.ParentID, &t.Module, &t.BotPinned, &t.QueuePos, &t.DesignReason, &skip, &t.CurrentRunKind, &t.RunBotID, &t.RunKind, &history, &merge)
 	if merge != "" {
 		readMergedCommit(&t, merge)
 	}
@@ -247,7 +258,11 @@ func scanTask(sc interface{ Scan(...any) error }) (model.Task, error) {
 }
 
 func (s *Store) Tasks(projectID string) ([]model.Task, error) {
-	rows, err := s.db.Query("SELECT "+taskListCols+" FROM tasks WHERE project_id=? ORDER BY updated DESC", projectID)
+	return s.ReadDB(context.Background(), "task_list", projectID).Tasks(projectID)
+}
+
+func (s DBReader) Tasks(projectID string) ([]model.Task, error) {
+	rows, err := s.query("SELECT "+taskListCols+" FROM tasks WHERE project_id=? ORDER BY updated DESC", projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -273,13 +288,17 @@ func (s *Store) Tasks(projectID string) ([]model.Task, error) {
 }
 
 func (s *Store) Task(id string) (*model.Task, error) {
+	return s.ReadDB(context.Background(), "task_detail", id).Task(id)
+}
+
+func (s DBReader) Task(id string) (_ *model.Task, err error) {
 	// A verification can finish while the detail is assembled. Read its result
 	// and the task's criteria and last report from the same snapshot.
-	tx, err := s.db.Begin()
+	tx, finish, err := s.begin()
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { finish(err) }()
 	t, err := scanTask(tx.QueryRow("SELECT "+taskReadCols+" FROM tasks WHERE id=?", id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, notFound("task", id)
@@ -304,11 +323,15 @@ func (s *Store) Task(id string) (*model.Task, error) {
 			if t.Plan.Answers, err = planAnswers(tx, t.ID); err != nil {
 				return nil, err
 			}
+			if t.State == "awaiting_approval" {
+				t.Plan.Approval = planApproval(t.Plan, t.Plan.Answers)
+			}
 		}
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
+	finish(nil)
 	s.refreshSuspension(&t)
 	return &t, nil
 }
@@ -429,7 +452,11 @@ func (s *Store) Runs(taskID string) ([]model.Run, error) {
 // ---------- spaces ----------
 
 func (s *Store) Spaces() ([]model.Space, error) {
-	rows, err := s.db.Query("SELECT id,name,state,last_seen,labels,slots,cpu,memory,detected,COALESCE(version,'') FROM spaces ORDER BY name")
+	return s.ReadDB(context.Background(), "spaces", "").Spaces()
+}
+
+func (s DBReader) Spaces() ([]model.Space, error) {
+	rows, err := s.query("SELECT id,name,state,last_seen,labels,slots,cpu,memory,detected,COALESCE(version,'') FROM spaces ORDER BY name")
 	if err != nil {
 		return nil, err
 	}
@@ -460,10 +487,10 @@ func (s *Store) Spaces() ([]model.Space, error) {
 	}
 	for i := range out {
 		sp := &out[i]
-		if err := s.db.QueryRow("SELECT "+liveRunsOnSpace("?"), sp.ID).Scan(&sp.SlotsUsed); err != nil {
+		if err := s.scan("SELECT "+liveRunsOnSpace("?"), []any{sp.ID}, &sp.SlotsUsed); err != nil {
 			return nil, err
 		}
-		er, err := s.db.Query(`SELECT e.engine,e.state,e.limited_until,e.utilization,e.limit_reason,e.limit_reset,e.limit_source,e.limit_source='quick_failure',
+		er, err := s.query(`SELECT e.engine,e.state,e.limited_until,e.utilization,e.limit_reason,e.limit_reset,e.limit_source,e.limit_source='quick_failure',
 			e.limit_bot,coalesce(b.name,e.limit_bot),e.probe_at,e.probe_note
 			FROM engine_accounts e LEFT JOIN bots b ON b.id=e.limit_bot WHERE e.space_id=? ORDER BY e.rowid`, sp.ID)
 		if err != nil {
@@ -482,7 +509,7 @@ func (s *Store) Spaces() ([]model.Space, error) {
 			sp.Engines = append(sp.Engines, e)
 		}
 		er.Close()
-		history, err := s.db.Query("SELECT engine,id,actor,at,canceled_by,canceled_at,local_pause FROM quota_resets WHERE space_id=? ORDER BY id DESC", sp.ID)
+		history, err := s.query("SELECT engine,id,actor,at,canceled_by,canceled_at,local_pause FROM quota_resets WHERE space_id=? ORDER BY id DESC", sp.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -504,7 +531,7 @@ func (s *Store) Spaces() ([]model.Space, error) {
 		if err := history.Err(); err != nil {
 			return nil, err
 		}
-		pr, err := s.db.Query("SELECT project_id FROM space_assignments WHERE space_id=? ORDER BY project_id", sp.ID)
+		pr, err := s.query("SELECT project_id FROM space_assignments WHERE space_id=? ORDER BY project_id", sp.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -528,7 +555,7 @@ type engineKey struct{ space, engine string }
 // engineImpact finds, per engine account, the open tasks that cannot be dispatched because the account is
 // limited or locally paused (T-306): queued tasks the scheduler holds for it, and parked tasks whose last
 // run was suspended on it. Same rules the task cards use (waitReasons and refreshSuspension).
-func (s *Store) engineImpact() (map[engineKey]map[string]bool, error) {
+func (s DBReader) engineImpact() (map[engineKey]map[string]bool, error) {
 	out := map[engineKey]map[string]bool{}
 	add := func(spaceID, name, task string) {
 		k := engineKey{spaceID, name}
@@ -538,10 +565,10 @@ func (s *Store) engineImpact() (map[engineKey]map[string]bool, error) {
 		out[k][task] = true
 	}
 	var limited bool
-	if err := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM engine_accounts WHERE state='limited')").Scan(&limited); err != nil || !limited {
+	if err := s.scan("SELECT EXISTS(SELECT 1 FROM engine_accounts WHERE state='limited')", nil, &limited); err != nil || !limited {
 		return out, err
 	}
-	rows, err := s.db.Query(`SELECT r.task_id, r.space_id, r.engine FROM runs r JOIN tasks t ON t.id=r.task_id
+	rows, err := s.query(`SELECT r.task_id, r.space_id, r.engine FROM runs r JOIN tasks t ON t.id=r.task_id
 		JOIN engine_accounts e ON e.space_id=r.space_id AND e.engine=r.engine AND e.state='limited'
 		WHERE t.state='parked' AND ` + quotaWaitingRun + ` AND NOT EXISTS(SELECT 1 FROM runs n WHERE n.task_id=r.task_id AND n.rowid>r.rowid)`)
 	if err != nil {
@@ -559,7 +586,7 @@ func (s *Store) engineImpact() (map[engineKey]map[string]bool, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	projects, err := s.db.Query(`SELECT DISTINCT project_id FROM tasks WHERE state NOT IN ('done','canceled','parked') AND kind<>'parent'`)
+	projects, err := s.query(`SELECT DISTINCT project_id FROM tasks WHERE state NOT IN ('done','canceled','parked') AND kind<>'parent'`)
 	if err != nil {
 		return nil, err
 	}
@@ -582,7 +609,11 @@ func (s *Store) engineImpact() (map[engineKey]map[string]bool, error) {
 
 // Messages returns a whole conversation, oldest first. The API reads pages (MessagesPage) instead.
 func (s *Store) Messages(conversationID string) ([]model.Message, error) {
-	rows, err := s.db.Query("SELECT "+messageColumns+" FROM messages WHERE conversation_id=? ORDER BY at, seq", conversationID)
+	return s.ReadDB(context.Background(), "messages", conversationID).Messages(conversationID)
+}
+
+func (s DBReader) Messages(conversationID string) ([]model.Message, error) {
+	rows, err := s.query("SELECT "+messageColumns+" FROM messages WHERE conversation_id=? ORDER BY at, seq", conversationID)
 	if err != nil {
 		return nil, err
 	}
@@ -597,7 +628,11 @@ const (
 
 // MessagesPage returns up to limit messages of a conversation, oldest first: the newest ones, or with
 // before (a message ID) the ones just older than it. more reports that older messages remain.
-func (s *Store) MessagesPage(conversationID string, limit int, before string) (msgs []model.Message, more bool, err error) {
+func (s *Store) MessagesPage(conversationID string, limit int, before string) ([]model.Message, bool, error) {
+	return s.ReadDB(context.Background(), "messages_page", conversationID).MessagesPage(conversationID, limit, before)
+}
+
+func (s DBReader) MessagesPage(conversationID string, limit int, before string) (msgs []model.Message, more bool, err error) {
 	if limit <= 0 {
 		limit = DefaultMessagePage
 	}
@@ -606,7 +641,7 @@ func (s *Store) MessagesPage(conversationID string, limit int, before string) (m
 	args := []any{conversationID}
 	if before != "" {
 		var at, seq int64
-		err := s.db.QueryRow("SELECT at, seq FROM messages WHERE id=? AND conversation_id=?", before, conversationID).Scan(&at, &seq)
+		err := s.scan("SELECT at, seq FROM messages WHERE id=? AND conversation_id=?", []any{before, conversationID}, &at, &seq)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, false, fail(400, "INVALID", "before: message %s is not in conversation %s", before, conversationID)
 		}
@@ -616,7 +651,7 @@ func (s *Store) MessagesPage(conversationID string, limit int, before string) (m
 		q += " AND (at<? OR (at=? AND seq<?))"
 		args = append(args, at, at, seq)
 	}
-	rows, err := s.db.Query(q+" ORDER BY at DESC, seq DESC LIMIT ?", append(args, limit+1)...)
+	rows, err := s.query(q+" ORDER BY at DESC, seq DESC LIMIT ?", append(args, limit+1)...)
 	if err != nil {
 		return nil, false, err
 	}
@@ -635,6 +670,10 @@ func (s *Store) MessagesPage(conversationID string, limit int, before string) (m
 }
 
 func (s *Store) scanMessages(rows *sql.Rows) ([]model.Message, error) {
+	return s.ReadDB(context.Background(), "messages", "").scanMessages(rows)
+}
+
+func (s DBReader) scanMessages(rows dbRows) ([]model.Message, error) {
 	defer rows.Close()
 	out := []model.Message{}
 	for rows.Next() {
@@ -657,7 +696,7 @@ func (s *Store) scanMessages(rows *sql.Rows) ([]model.Message, error) {
 	if err := s.liveDevelopment(out); err != nil {
 		return nil, err
 	}
-	sp := newSpeakers(s.db)
+	sp := &speakers{scan: s.scan, seen: map[string]map[string]any{}}
 	kept := out[:0]
 	for i := range out {
 		if !s.refreshAcceptanceMessage(&out[i]) {
@@ -672,7 +711,7 @@ func (s *Store) scanMessages(rows *sql.Rows) ([]model.Message, error) {
 
 // refreshAcceptanceMessage keeps a live verification progress row's elapsed time up to date and hides
 // any orphaned progress row whose run has already ended (lost, canceled, finished without cleanup).
-func (s *Store) refreshAcceptanceMessage(m *model.Message) bool {
+func (s DBReader) refreshAcceptanceMessage(m *model.Message) bool {
 	if m.Kind != "result" || m.Body["phase"] != "progress" {
 		return true
 	}
@@ -682,7 +721,7 @@ func (s *Store) refreshAcceptanceMessage(m *model.Message) bool {
 	}
 	if runID, _ := acc["runId"].(string); runID != "" {
 		var state string
-		if err := s.db.QueryRow("SELECT state FROM runs WHERE id=?", runID).Scan(&state); err == nil && state != "running" && state != "queued" {
+		if err := s.scan("SELECT state FROM runs WHERE id=?", []any{runID}, &state); err == nil && state != "running" && state != "queued" {
 			return false
 		}
 	}
@@ -870,8 +909,12 @@ func previewText(m *model.Message, names map[string]string) string {
 // Inbox lists what waits for the person across all projects. Items come from task, decision, debt,
 // space and engine state; informational items can be dismissed.
 func (s *Store) Inbox() ([]model.InboxItem, error) {
+	return s.ReadDB(context.Background(), "inbox", "").Inbox()
+}
+
+func (s DBReader) Inbox() ([]model.InboxItem, error) {
 	dismissed := map[string]bool{}
-	rows, err := s.db.Query("SELECT item_key FROM inbox_dismissed")
+	rows, err := s.query("SELECT item_key FROM inbox_dismissed")
 	if err != nil {
 		return nil, err
 	}
@@ -889,7 +932,7 @@ func (s *Store) Inbox() ([]model.InboxItem, error) {
 		}
 	}
 
-	tr, err := s.db.Query("SELECT " + taskReadCols + " FROM tasks WHERE state IN ('awaiting_approval','awaiting_merge') AND NOT " + gateHeld + " AND NOT " + heldForPM)
+	tr, err := s.query("SELECT " + taskReadCols + " FROM tasks WHERE state IN ('awaiting_approval','awaiting_merge') AND NOT " + gateHeld + " AND NOT " + heldForPM)
 	if err != nil {
 		return nil, err
 	}
@@ -910,7 +953,7 @@ func (s *Store) Inbox() ([]model.InboxItem, error) {
 				continue
 			}
 			var html, protoBranch, protoCommit string
-			s.db.QueryRow("SELECT COALESCE(html_artifact,''), branch, commit_sha FROM prototypes WHERE id=?", t.PrototypeID).Scan(&html, &protoBranch, &protoCommit)
+			s.scan("SELECT COALESCE(html_artifact,''), branch, commit_sha FROM prototypes WHERE id=?", []any{t.PrototypeID}, &html, &protoBranch, &protoCommit)
 			if html == "" && (protoBranch != "" || protoCommit != "") {
 				add(model.InboxItem{ID: "prototype:" + t.ID, Kind: "prototype", ProjectID: t.ProjectID, TaskID: t.ID, Title: t.ID + " " + t.Title + "（设计）", Detail: firstNonEmpty(t.Summary, "设计等你确认，通过后开发会在此分支上继续"), At: t.UpdatedAt,
 					Actions: []model.Action{{ID: "view", Label: "查看设计"}, {ID: "approve", Label: "通过", Primary: true}}})
@@ -936,7 +979,7 @@ func (s *Store) Inbox() ([]model.InboxItem, error) {
 		return nil, err
 	}
 	for _, d := range decisions {
-		it := model.InboxItem{ID: "decision:" + d.ID, Kind: "decision", ProjectID: d.ProjectID, TaskID: d.TaskID, Title: d.Question, At: d.CreatedAt}
+		it := model.InboxItem{ID: "decision:" + d.ID, Kind: "decision", DecisionKind: d.Kind, ProjectID: d.ProjectID, TaskID: d.TaskID, Title: d.Question, At: d.CreatedAt}
 		for _, o := range d.Options {
 			if o.Recommended {
 				it.Detail = "推荐：" + o.Label + "。" + o.Detail
@@ -947,7 +990,11 @@ func (s *Store) Inbox() ([]model.InboxItem, error) {
 			it.Detail = strings.TrimSpace(it.Detail + " " + atBeijing(d.AutoAt, "01-02 15:04") + " 前没回复就按推荐执行，之后可以撤回。")
 		}
 		// Keep the recommended and last options, plus the explicit step skip.
-		if n := len(d.Options); n > 0 {
+		if d.Kind == decisionInvestigationProposal {
+			for _, o := range d.Options {
+				it.Actions = append(it.Actions, model.Action{ID: o.ID, Label: o.Label, Primary: o.ID == investigationProposalDecline})
+			}
+		} else if n := len(d.Options); n > 0 {
 			lastOpt := d.Options[n-1]
 			for _, o := range d.Options {
 				if o.ID == "skip" && o.ID != lastOpt.ID {
@@ -972,7 +1019,7 @@ func (s *Store) Inbox() ([]model.InboxItem, error) {
 	}
 	out = append(out, blocked...)
 
-	sr, err := s.db.Query(`SELECT id, name, last_seen, (SELECT COUNT(*) FROM space_assignments a WHERE a.space_id=spaces.id) FROM spaces WHERE state='offline'`)
+	sr, err := s.query(`SELECT id, name, last_seen, (SELECT COUNT(*) FROM space_assignments a WHERE a.space_id=spaces.id) FROM spaces WHERE state='offline'`)
 	if err != nil {
 		return nil, err
 	}
@@ -997,13 +1044,13 @@ func (s *Store) Inbox() ([]model.InboxItem, error) {
 			if p.Settings.DailyBudget <= 0 {
 				continue
 			}
-			tx, err := s.db.Begin()
+			tx, finish, err := s.begin()
 			if err != nil {
 				return nil, err
 			}
-			over, sp := overBudget(tx, p.ID, day, p.Settings)
-			tx.Rollback()
-			if over {
+			sp, err := readSpend(tx, p.ID, day)
+			finish(err)
+			if err == nil && sp.Cost >= p.Settings.DailyBudget {
 				add(model.InboxItem{ID: "budget:" + p.ID + ":" + day, Kind: "budget", ProjectID: p.ID, Title: p.Name + " 今天的预算用完了",
 					Detail: fmt.Sprintf("已用 %s / 预算 %s。新的开发和设计先暂停，验收和合并照常；明天自动恢复，也可以在项目设置里提高预算", money(sp.Cost), money(p.Settings.DailyBudget)), At: s.now(),
 					Actions: []model.Action{{ID: "settings", Label: "提高预算"}, {ID: "ok", Label: "明天再说", Primary: true}}})
@@ -1059,7 +1106,11 @@ func (s *Store) clock(ms int64) string {
 }
 
 func (s *Store) Decisions(state string) ([]model.Decision, error) {
-	rows, err := s.db.Query("SELECT id,project_id,task_id,question,options,recommendation,choice,state,created,kind,auto_at FROM decisions WHERE state=? OR ?='' ORDER BY created", state, state)
+	return s.ReadDB(context.Background(), "decisions", "").Decisions(state)
+}
+
+func (s DBReader) Decisions(state string) ([]model.Decision, error) {
+	rows, err := s.query("SELECT id,project_id,task_id,question,options,recommendation,choice,state,created,kind,auto_at FROM decisions WHERE state=? OR ?='' ORDER BY created", state, state)
 	if err != nil {
 		return nil, err
 	}
@@ -1078,7 +1129,11 @@ func (s *Store) Decisions(state string) ([]model.Decision, error) {
 }
 
 func (s *Store) Debts(state string) ([]model.Debt, error) {
-	rows, err := s.db.Query("SELECT id,project_id,task_id,text,state,created FROM debts WHERE state=? OR ?='' ORDER BY created", state, state)
+	return s.ReadDB(context.Background(), "debts", "").Debts(state)
+}
+
+func (s DBReader) Debts(state string) ([]model.Debt, error) {
+	rows, err := s.query("SELECT id,project_id,task_id,text,state,created FROM debts WHERE state=? OR ?='' ORDER BY created", state, state)
 	if err != nil {
 		return nil, err
 	}
@@ -1095,7 +1150,7 @@ func (s *Store) Debts(state string) ([]model.Debt, error) {
 }
 
 // Present the original start announcement as a timer only while that exact run is active.
-func (s *Store) liveDevelopment(messages []model.Message) error {
+func (s DBReader) liveDevelopment(messages []model.Message) error {
 	starts := map[string]*model.Message{}
 	stops := map[string]map[string]any{}
 	var ids []string
@@ -1116,7 +1171,7 @@ func (s *Store) liveDevelopment(messages []model.Message) error {
 		return nil
 	}
 	// Old stop cards must never offer actions for a later run or a different step.
-	rows, err := s.db.Query(`SELECT r.id,r.started,r.attempt,r.engine,coalesce(s.name,'未知'),r.summary,r.state
+	rows, err := s.query(`SELECT r.id,r.started,r.attempt,r.engine,coalesce(s.name,'未知'),r.summary,r.state
  FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN spaces s ON s.id=r.space_id
  WHERE r.id IN (SELECT value FROM json_each(?)) AND r.kind='dev' AND r.cancel=0
  AND (r.state='running' OR (t.state IN ('developing','parked') AND t.parked_reason!=''

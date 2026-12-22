@@ -33,11 +33,14 @@ func (Claude) Args(inv Invocation) []string {
 		args = []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"}
 	}
 	if inv.ReadOnly {
-		// dontAsk refuses every tool not on the allow-list, so the investigation can read and run the
-		// listed commands, and write only into its output directory.
+		// dontAsk requires explicit tool rules. Plans need Bash for self-checks.
 		allow := []string{"Read", "Grep", "Glob", "WebFetch", "WebSearch", "TodoWrite"}
-		for _, c := range InvestigateCommands {
-			allow = append(allow, "Bash("+c+" *)", "Bash("+c+")")
+		if inv.Kind == "plan" {
+			allow = append(allow, "Bash")
+		} else {
+			for _, c := range InvestigateCommands {
+				allow = append(allow, "Bash("+c+" *)", "Bash("+c+")")
+			}
 		}
 		if inv.OutDir != "" {
 			// Edit rules cover every file-writing tool (Write(path) rules are not matched; checked on 2.1.327).
@@ -45,7 +48,7 @@ func (Claude) Args(inv Invocation) []string {
 		}
 		args = append(args, "--permission-mode", "dontAsk", "--allowedTools", strings.Join(allow, ","))
 	} else {
-		args = append(args, "--permission-mode", "bypassPermissions")
+		args = append(args, "--permission-mode", "bypassPermissions", "--allowedTools", "Bash")
 	}
 	if inv.SessionID != "" {
 		args = append(args, "--resume", inv.SessionID)
@@ -134,7 +137,12 @@ type claudeLine struct {
 	SessionID      string   `json:"session_id"`
 	NumTurns       int      `json:"num_turns"`
 	Errors         []string `json:"errors"`
-	Usage          struct {
+	// PermissionDenials are the tool calls the permission mode refused during the run.
+	PermissionDenials []struct {
+		ToolName  string          `json:"tool_name"`
+		ToolInput json.RawMessage `json:"tool_input"`
+	} `json:"permission_denials"`
+	Usage struct {
 		InputTokens  int64 `json:"input_tokens"`
 		OutputTokens int64 `json:"output_tokens"`
 		CacheRead    int64 `json:"cache_read_input_tokens"`
@@ -248,6 +256,9 @@ func (p *claudeParser) line(raw string) {
 			}
 		}
 		p.res.OK = !l.IsError && !p.res.QuotaHit
+		for _, d := range l.PermissionDenials {
+			p.res.Denied = appendDenied(p.res.Denied, d.ToolName, d.ToolInput)
+		}
 		// `--resume` with a session Claude cannot find (another directory, or cleaned up) ends at once:
 		// "No conversation found with session ID: …", is_error, no turns.
 		if p.resuming && l.IsError && l.NumTurns == 0 && !p.res.QuotaHit {

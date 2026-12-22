@@ -29,3 +29,29 @@ func TestFormatPMTextFoldsLongReply(t *testing.T) {
 		t.Fatalf("one long paragraph not cut: %d runes", utf8.RuneCountInString(b))
 	}
 }
+
+func TestSummarizeVerificationReport(t *testing.T) {
+	raw := "验收没有通过，失败的检查：\n" +
+		"- c1 未通过：（超过 10m0s 没跑完，已停止）\n```\nInterrupted while running:\n⚠ web/e2e/layout-invariants.test.mjs\n```\n" +
+		"- c2 未通过：（超过 10m0s 没跑完，已停止）\n```\nInterrupted while running\n```\n" +
+		"- c3 未通过：web/src/pages/task.tsx:47 [web-layout-fix-on-component-constraints] Avoid arbitrary breakpoint utility\n" +
+		"web/src/components/knowledge/library.tsx:46 [web-layout-fix-on-component-constraints] Avoid arbitrary breakpoint utility\n" +
+		"web/src/components/knowledge/library.tsx:49 [web-layout-fix-on-component-constraints] Avoid arbitrary breakpoint utility\n" +
+		"- regress-C1 未通过：C1 的回归测试在改动前的代码上也能通过"
+
+	got := summarizeVerificationReport(raw)
+	for _, want := range []string{
+		"- c1 未通过：（超过 10m0s 没跑完，已停止）",
+		"- c2 未通过：（超过 10m0s 没跑完，已停止）",
+		"- c3 未通过：web/src/pages/task.tsx:47",
+		"（共 3 处）",
+		"- regress-C1 未通过：",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %q in:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "Interrupted while running") || strings.Contains(got, "library.tsx:49") {
+		t.Fatalf("raw logs leaked into summary:\n%s", got)
+	}
+}

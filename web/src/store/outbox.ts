@@ -8,6 +8,7 @@ export interface OutboxEntry {
   conversationId: string
   text: string
   to?: string
+  intent?: 'mention'
   replyToMessageId?: string
   /** Already-uploaded image objects the message refers to. */
   images?: ChatImage[]
@@ -120,7 +121,7 @@ export function mergeMessages(serverMessages: Message[], outbox?: OutboxEntry[])
           m.text === entry.text &&
           (!entry.taskId || (m.taskId === entry.taskId && (entry.baseServerIds.size > 0 || m.at >= entry.at))) &&
           (m.kind === 'text'
-            ? (m.to ?? '') === (entry.to ?? '') && sameImages(m.images, entry.images) && m.replyToMessageId === entry.replyToMessageId
+            ? (m.to ?? '') === (entry.to ?? '') && (m.intent ?? '') === (entry.intent ?? '') && sameImages(m.images, entry.images) && m.replyToMessageId === entry.replyToMessageId
             : !entry.replyToMessageId) &&
           !entry.baseServerIds.has(m.id) &&
           !claimedServerIds.has(m.id),
@@ -138,6 +139,7 @@ export function mergeMessages(serverMessages: Message[], outbox?: OutboxEntry[])
       at: entry.at,
       text: entry.text,
       to: entry.to,
+      ...(entry.intent && { intent: entry.intent }),
       ...(entry.replyToMessageId && { replyToMessageId: entry.replyToMessageId }),
       ...(entry.images?.length ? { images: entry.images } : {}),
       taskId: entry.taskId,
@@ -159,7 +161,7 @@ function sameImages(a?: ChatImage[], b?: ChatImage[]): boolean {
 }
 
 export interface SendTransport {
-  send: (conversationId: string, text: string, to?: string, images?: string[], replyToMessageId?: string) => Promise<TextMessage>
+  send: (conversationId: string, text: string, to?: string, images?: string[], replyToMessageId?: string, intent?: 'mention') => Promise<TextMessage>
   formatError?: (err: unknown) => string | undefined
   errorCode?: (err: unknown) => string | undefined
   onError?: (err: unknown) => void
@@ -170,12 +172,14 @@ async function deliver(
   entry: OutboxEntry,
   transport: SendTransport,
 ) {
-  const { conversationId, id: localId, text, to, images, replyToMessageId } = entry
+  const { conversationId, id: localId, text, to, images, replyToMessageId, intent } = entry
   try {
     const imageIds = images?.map((i) => i.id)
-    const saved = replyToMessageId
-      ? await transport.send(conversationId, text, to, imageIds, replyToMessageId)
-      : imageIds?.length ? await transport.send(conversationId, text, to, imageIds) : await transport.send(conversationId, text, to)
+    const saved = intent
+      ? await transport.send(conversationId, text, to, imageIds, replyToMessageId, intent)
+      : replyToMessageId
+        ? await transport.send(conversationId, text, to, imageIds, replyToMessageId)
+        : imageIds?.length ? await transport.send(conversationId, text, to, imageIds) : await transport.send(conversationId, text, to)
     await qc.cancelQueries({ queryKey: ['messages', conversationId] })
     if (saved?.id) {
       let updated = false
@@ -202,7 +206,7 @@ async function deliver(
 /** Inserts an optimistic message immediately and delivers it in the background without blocking the composer. */
 export function sendOptimistic(
   qc: QueryClient,
-  params: { conversationId: string; text: string; to?: string; images?: ChatImage[]; replyToMessageId?: string },
+  params: { conversationId: string; text: string; to?: string; images?: ChatImage[]; replyToMessageId?: string; intent?: 'mention' },
   transport: SendTransport,
 ): { localId: string; done: Promise<void> } {
   const { conversationId } = params

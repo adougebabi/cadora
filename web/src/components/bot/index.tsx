@@ -5,7 +5,7 @@ import { useMatch, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { ChevronDown, ChevronRight, Palette, Pencil, Trash2, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Chip, Control, Field, ModalDialog, SideSheet, SwitchField } from '@/components/patterns'
+import { Chip, Control, Field, ModalDialog, SwitchField } from '@/components/patterns'
 import { Select, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
 import { TabsRoot, TabsContent, TabsList } from '@/components/ui/tabs'
 import { Pill, StatusDot } from '@/components/common'
@@ -342,10 +342,9 @@ export function MemberSheet() {
   const bots = useAllBots()
   const list = (bots.data ?? []).filter((b) => b.projectId === pid && !b.deleted)
   return (
-    <SideSheet
+    <ModalDialog
       open={!!pid}
       onOpenChange={(o) => !o && openMembers(null)}
-      side="bottom"
       title={`${t('group.members')} · ${list.length}`}
       description={t('group.membersHint')}
     >
@@ -387,7 +386,7 @@ export function MemberSheet() {
             )
           })}
         </ul>
-    </SideSheet>
+    </ModalDialog>
   )
 }
 

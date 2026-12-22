@@ -160,7 +160,7 @@ func (s *Store) limitHint(reason string, until int64, reset bool) string {
 const quotaWaitingRun = `(r.state='suspended' OR (r.state='failed' AND r.quota_reset_id<>0 AND json_extract(NULLIF(r.result,''),'$.outcome')='quota'))`
 
 // A parked task may outlive the original pause or another run may extend it.
-func (s *Store) refreshSuspension(t *model.Task) {
+func (s DBReader) refreshSuspension(t *model.Task) {
 	s.fillAPIEngine(t)
 	if t.State != "parked" {
 		return
@@ -168,10 +168,10 @@ func (s *Store) refreshSuspension(t *model.Task) {
 	var name, reason, spaceID, state, note string
 	var until, probeAt int64
 	var reset, limited, localPause bool
-	err := s.db.QueryRow(`SELECT r.engine,r.space_id,r.state,e.engine IS NOT NULL,coalesce(e.limit_source='quick_failure',0),coalesce(e.limit_reason,''),coalesce(e.limited_until,0),coalesce(e.limit_reset,0),
+	err := s.scan(`SELECT r.engine,r.space_id,r.state,e.engine IS NOT NULL,coalesce(e.limit_source='quick_failure',0),coalesce(e.limit_reason,''),coalesce(e.limited_until,0),coalesce(e.limit_reset,0),
  coalesce(e.probe_at,0),coalesce(e.probe_note,'')
  FROM runs r LEFT JOIN engine_accounts e ON e.space_id=r.space_id AND e.engine=r.engine AND `+accountBlocks("e", "r.bot_id")+`
- WHERE r.task_id=? AND `+quotaWaitingRun+` AND NOT EXISTS(SELECT 1 FROM runs n WHERE n.task_id=r.task_id AND n.rowid>r.rowid)`, t.ID).Scan(&name, &spaceID, &state, &limited, &localPause, &reason, &until, &reset, &probeAt, &note)
+ WHERE r.task_id=? AND `+quotaWaitingRun+` AND NOT EXISTS(SELECT 1 FROM runs n WHERE n.task_id=r.task_id AND n.rowid>r.rowid)`, []any{t.ID}, &name, &spaceID, &state, &limited, &localPause, &reason, &until, &reset, &probeAt, &note)
 	if err == nil && limited {
 		t.QuotaTarget = &model.QuotaTarget{SpaceID: spaceID, Name: name, LocalPause: localPause}
 	}
@@ -179,9 +179,9 @@ func (s *Store) refreshSuspension(t *model.Task) {
 		t.QueueWait = "quota"
 		if state == "suspended" {
 			suffix := "，可用后自动续跑"
-			if started, _ := taskStarted(s.db, t.ID); started {
+			if started, _ := readTaskStarted(s.scan, s.query, t.ID); started {
 				// T-158: a started task is kept for its own bot, which carries on once the quota is back.
-				suffix = "，已开工，额度恢复后由 " + firstNonEmpty(botName(s.db, t.BotID), "原 bot") + " 接着做"
+				suffix = "，已开工，额度恢复后由 " + firstNonEmpty(readBotName(s.scan, t.BotID), "原 bot") + " 接着做"
 			}
 			t.ParkedReason = name + " " + s.limitHint(reason, until, reset) + s.probeHint(probeAt, note) + suffix
 		}

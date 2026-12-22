@@ -37,7 +37,11 @@ func (s *Server) spaceAuth(fn spaceHandler) http.Handler {
 			writeErr(w, &store.Error{Status: 401, Code: "UNAUTHORIZED", Message: "send the space token as a bearer token"})
 			return
 		}
-		id, err := s.Store.SpaceByToken(strings.TrimSpace(token))
+		operation := "space.auth"
+		if r.URL.Path == "/space/v1/next" {
+			operation = "/next.auth"
+		}
+		id, err := s.Store.SpaceByTokenContext(r.Context(), strings.TrimSpace(token), operation)
 		if err != nil {
 			s.noteNext(r, nil, err)
 			writeErr(w, err)
@@ -63,7 +67,7 @@ func (s *Server) spaceAuth(fn spaceHandler) http.Handler {
 // noteNext records how a call to the dispatch endpoint ended, for PM's diagnosis: 5xx with the real
 // error (the response itself only says "internal error"), and whether it handed out a run.
 func (s *Server) noteNext(r *http.Request, out any, err error) {
-	if r.URL.Path != "/space/v1/next" {
+	if r.URL.Path != "/space/v1/next" || r.Context().Err() != nil {
 		return
 	}
 	status := http.StatusOK
@@ -220,15 +224,22 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 				return map[string]bool{"reportNow": true}, nil
 			}
 			wait := s.wakeWait()
-			spec, err := s.Store.NextRun(id)
+			spec, err := s.Store.NextRunContext(r.Context(), id)
 			if err != nil || spec != nil {
-				s.Store.RecordNext(id, err)
+				if r.Context().Err() == nil {
+					s.Store.RecordNext(id, err)
+				} else {
+					s.Store.NoteNextPoll(id, "client_canceled")
+				}
 				return spec, err
 			}
 			select {
 			case <-ctx.Done():
 				if r.Context().Err() == nil {
 					s.Store.RecordNext(id, nil) // the long poll ended normally (204)
+					s.Store.NoteNextPoll(id, "empty")
+				} else {
+					s.Store.NoteNextPoll(id, "client_canceled")
 				}
 				return nil, nil
 			case <-wait:
@@ -276,7 +287,8 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 	}))
 	mux.Handle("POST /space/v1/runs/{id}/result", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
 		var res store.RunResult
-		if err := decode(r, &res, 64<<10); err != nil {
+		// Plan drafts travel as bytes so malformed plan.json can reach the system validator.
+		if err := decode(r, &res, (64<<10)+((store.MaxPlanDraftBytes+3)/3)*4); err != nil {
 			return nil, err
 		}
 		err := s.Store.FinishRun(id, r.PathValue("id"), res)

@@ -19,18 +19,27 @@ type Resolver struct {
 // product works end to end without a key; with instances but none usable it is a model that fails with what
 // to fix.
 func (r *Resolver) PM(projectID string) provider.Provider {
+	return r.pm(projectID, true)
+}
+
+// PMForAutomation uses the primary model so unattended turns record the first model failure.
+func (r *Resolver) PMForAutomation(projectID string) provider.Provider {
+	return r.pm(projectID, false)
+}
+
+func (r *Resolver) pm(projectID string, interactive bool) provider.Provider {
 	primary, fallback, err := r.Store.PMEngines(projectID)
 	if err != nil {
 		return provider.Unavailable{Label: "PM", Reason: "读不到 PM 的引擎设置：" + err.Error()}
 	}
 	if primary == "" {
-		if !r.Store.HasAPIInstances() {
+		if interactive && !r.Store.HasAPIInstances() {
 			return provider.Mock{Delay: 25 * time.Millisecond}
 		}
 		return provider.Unavailable{Label: "未选模型", Reason: "PM 还没选模型。到 PM 的 bot 卡片里选一个 API 引擎实例。"}
 	}
 	p := r.instance(primary, "PM")
-	if fallback != "" && fallback != primary {
+	if interactive && fallback != "" && fallback != primary {
 		if b := r.instance(fallback, "PM 的备用引擎"); !isUnavailable(b) {
 			return &provider.Fallback{Primary: p, Backup: b}
 		}

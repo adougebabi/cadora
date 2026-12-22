@@ -11,6 +11,7 @@ import { useUi } from '@/store/ui'
 import type { Bot, Task } from '@/lib/types'
 import { TaskChip } from './thinking'
 import { commitHref, MAY_REFERENCE, pullHref } from '@/lib/repo-links'
+import { stageBotId } from '@/lib/stage-bot'
 
 // References inside message text (T-105, ui-spec C-22): @bot, task ids, commit short shas and PR numbers.
 // Plain text segments are split here; code spans and links never reach this (see markdown.tsx renderInline).
@@ -224,7 +225,7 @@ export function messageReferences({ projectId, taskById, lookup, bots, repo, onT
         out.push(bot ? <MentionChip bubble={bubble} key={i} compact={compact} bot={bot} onOpenChange={onOpenChange} /> : v)
       } else if (g.task) {
         const task = taskById.get(v)
-        out.push(<TaskChip key={i} id={v} task={task} bot={task?.botId ? lookup(task.botId) : undefined} onClick={onTaskClick} onOpenChange={onOpenChange} />)
+        out.push(<TaskChip key={i} id={v} task={task} bot={task && stageBotId(task) ? lookup(stageBotId(task)!) : undefined} onClick={onTaskClick} onOpenChange={onOpenChange} />)
       } else if (g.pr) {
         const n = v.replace(/\D/g, '')
         out.push(<RepoLink key={i} href={pullHref(repo, n)} label={`在仓库打开 PR #${n}`}>{v}</RepoLink>)

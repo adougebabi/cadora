@@ -2,6 +2,8 @@ package store
 
 import (
 	"database/sql"
+	"errors"
+	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -263,13 +265,18 @@ func (s *Store) reassignTask(taskID, botID, author string, instance *int64) (*mo
 		}
 		want := runRole(t.Kind)
 		if project != t.ProjectID || role != want || deleted {
-			return fail(400, "INVALID", "%s 不能接这个任务：要同一项目里的%s bot", name, map[string]string{"dev": "开发", "design": "设计"}[want])
+			return fail(400, "INVALID", "%s 不能接这个任务：要同一项目里的%s bot", name, map[string]string{"dev": "开发", "design": "设计", "plan": "方案"}[want])
 		}
 		if !enabled {
 			return fail(400, "INVALID", "%s 已停用", name)
 		}
-		var engine string
-		tx.QueryRow("SELECT engine FROM bots WHERE id=?", botID).Scan(&engine)
+		var engine, engineKey string
+		if err := tx.QueryRow("SELECT engine, engine_key FROM bots WHERE id=?", botID).Scan(&engine, &engineKey); err != nil {
+			return err
+		}
+		if want == "plan" && (engineKey == "" || engineKey == "script") {
+			return fail(400, "INVALID", "%s 不能写方案：方案 bot 要用 agent 引擎", name)
+		}
 		oldInstance := taskAPIInstance(tx, taskID)
 		newInstance := oldInstance
 		if instance != nil {
@@ -285,16 +292,11 @@ func (s *Store) reassignTask(taskID, botID, author string, instance *int64) (*mo
 		if _, err := tx.Exec("UPDATE tasks SET bot_id=?, bot_pinned=1, updated=? WHERE id=?", botID, now, taskID); err != nil {
 			return err
 		}
-		tx.Exec("UPDATE runs SET bot_id=?, engine=? WHERE task_id=? AND state='queued' AND kind IN ('dev','design','investigate','plan')", botID, engine, taskID)
-		var runID, kind string
-		if tx.QueryRow("SELECT id, kind FROM runs WHERE task_id=? AND state='running' AND kind IN ('dev','design','investigate','plan')", taskID).Scan(&runID, &kind) == nil {
-			tx.Exec("UPDATE runs SET state='canceled', ended=?, summary='改派给 '||?, cancel=1 WHERE id=?", now, name, runID)
-			tx.Exec("UPDATE bots SET status='idle', activity='', current_task_id='' WHERE current_task_id=?", taskID)
-			if err := queueRun(tx, now, taskID, kind, botID, 1); err != nil {
-				return err
-			}
-			state := map[string]string{"dev": "ready", "design": "designing", "investigate": "ready"}[kind]
-			tx.Exec("UPDATE tasks SET state=? WHERE id=?", state, taskID)
+		if _, err := tx.Exec("UPDATE runs SET bot_id=?, engine=? WHERE task_id=? AND state='queued' AND kind IN "+reassignableRuns, botID, engine, taskID); err != nil {
+			return err
+		}
+		if err := stopForReassign(tx, now, taskID, botID, name); err != nil {
+			return err
 		}
 		// T-266: on another instance of the same bot it is still a reassignment, said the same way.
 		var onInstance string
@@ -321,6 +323,49 @@ func (s *Store) reassignTask(taskID, botID, author string, instance *int64) (*mo
 		return nil, err
 	}
 	return s.Task(taskID)
+}
+
+// reassignableRuns are the run kinds a reassignment moves to the new bot.
+const reassignableRuns = "('dev','design','investigate','plan')"
+
+// reassignWaitState is the state a task waits in for the new bot after its running step was stopped:
+// one the scheduler takes that step from (runnableTaskState). Every reassignable run kind needs one;
+// a missing entry used to leave plan tasks with an empty state nobody could pick up (T-671).
+var reassignWaitState = map[string]string{"dev": "ready", "design": "designing", "investigate": "ready", "plan": "ready"}
+
+// stopForReassign stops the task's running agent step and queues it again for botID, in the caller's
+// transaction. When nothing runs but a step is already queued (a repeated reassignment), it does
+// nothing more: the queued run was moved to botID already, so there is still exactly one.
+func stopForReassign(tx *sql.Tx, now int64, taskID, botID, name string) error {
+	var runID, kind string
+	err := tx.QueryRow("SELECT id, kind FROM runs WHERE task_id=? AND state='running' AND kind IN "+reassignableRuns+" ORDER BY started DESC LIMIT 1", taskID).Scan(&runID, &kind)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	state, ok := reassignWaitState[kind]
+	if !ok {
+		return fmt.Errorf("reassign %s: no waiting state for a %s run", taskID, kind)
+	}
+	if _, err := tx.Exec("UPDATE runs SET state='canceled', ended=?, summary='改派给 '||?, cancel=1 WHERE task_id=? AND state='running' AND kind IN "+reassignableRuns, now, name, taskID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("UPDATE bots SET status='idle', activity='', current_task_id='' WHERE current_task_id=?", taskID); err != nil {
+		return err
+	}
+	var queued int
+	if err := tx.QueryRow("SELECT COUNT(*) FROM runs WHERE task_id=? AND state='queued' AND kind IN "+reassignableRuns, taskID).Scan(&queued); err != nil {
+		return err
+	}
+	if queued == 0 {
+		if err := queueRun(tx, now, taskID, kind, botID, 1); err != nil {
+			return err
+		}
+	}
+	_, err = tx.Exec("UPDATE tasks SET state=? WHERE id=?", state, taskID)
+	return err
 }
 
 // ---------- engines that keep failing ----------
@@ -364,9 +409,18 @@ func (s *Store) noteEngineResult(tx *sql.Tx, spaceID, engine, botID, runID strin
 }
 
 func taskPinned(tx *sql.Tx, taskID string) bool {
-	var pinned bool
-	tx.QueryRow("SELECT bot_pinned FROM tasks WHERE id=?", taskID).Scan(&pinned)
+	pinned, _ := taskPinnedErr(tx, taskID)
 	return pinned
+}
+
+// taskPinnedErr is taskPinned for the dispatch path: a failed read is an error, not "the pool".
+func taskPinnedErr(tx *sql.Tx, taskID string) (bool, error) {
+	var pinned bool
+	err := tx.QueryRow("SELECT bot_pinned FROM tasks WHERE id=?", taskID).Scan(&pinned)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return pinned, err
 }
 
 // UnpinTask hands a task back to the bot pool: its next run goes to whichever suitable bot can take it.

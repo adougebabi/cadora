@@ -275,6 +275,11 @@ type Task struct {
 	StepSkips       []StepSkip       `json:"stepSkips,omitempty"`
 	CriteriaChanges []CriteriaChange `json:"criteriaChanges,omitempty"`
 	CurrentRunKind  string           `json:"-"`
+	// RunBotID / RunKind: the bot and kind of the task's latest unfinished (queued or running) run, so
+	// cards can show who is working on the current step (a verify bot during verifying). Empty when no
+	// run is queued or running; BotID stays the owning bot for reassignment, quota and slots.
+	RunBotID string `json:"runBotId,omitempty"`
+	RunKind  string `json:"runKind,omitempty"`
 
 	QuotaTarget *QuotaTarget `json:"quotaTarget,omitempty"`
 	// EngineKey is "api" when the task's bot runs on the API engine (empty otherwise).
@@ -628,6 +633,7 @@ type InboxItem struct {
 	Read          bool         `json:"read,omitempty"`
 	AffectedTasks []InboxTask  `json:"affectedTasks,omitempty"`
 	QuotaTarget   *QuotaTarget `json:"quotaTarget,omitempty"`
+	DecisionKind  string       `json:"decisionKind,omitempty"`
 	// AutoAt (decisions): when the recommended option is taken if he has not answered; 0 when it waits.
 	AutoAt      int64    `json:"autoAt,omitempty"`
 	ID          string   `json:"id"`
@@ -688,6 +694,8 @@ type PMAnswer struct {
 	ChosenAt    int64    `json:"chosenAt"`
 	TaskIDs     []string `json:"taskIds"`
 	BotNames    []string `json:"botNames"`
+	// ExistingTaskIDs are open tasks a confirmed draft matched instead of creating again.
+	ExistingTaskIDs []string `json:"existingTaskIds,omitempty"`
 }
 
 type Decision struct {
@@ -851,12 +859,13 @@ type PlanTask struct {
 	Checks   []PlanCheck `json:"checks,omitempty"`
 }
 
-// PlanCheck proves one criterion (1-based) of its task: a command, or a request on the recipe's service.
+// PlanCheck covers one criterion (1-based) by command, HTTP request, or explicit manual judgment.
 type PlanCheck struct {
 	Criterion int      `json:"criterion"`
 	Run       string   `json:"run,omitempty"`
 	URL       string   `json:"url,omitempty"`
 	Contains  []string `json:"contains,omitempty"`
+	Manual    string   `json:"manual,omitempty"`
 }
 
 type PlanQuestion struct {
@@ -907,7 +916,15 @@ type PlanVersion struct {
 	// Tasks are the dev tasks approving this version created.
 	Tasks []string `json:"tasks,omitempty"`
 	// Answers are every answer stored for this plan task, all versions, oldest first (task detail only).
-	Answers []PlanAnswer `json:"answers,omitempty"`
+	Answers  []PlanAnswer  `json:"answers,omitempty"`
+	Approval *PlanApproval `json:"approval,omitempty"` // present on the version waiting for approval
+}
+
+// PlanApproval reports what must be addressed before the version can be approved.
+type PlanApproval struct {
+	OpenQuestions  int    `json:"openQuestions"`
+	PendingAnswers int    `json:"pendingAnswers"`
+	Message        string `json:"message,omitempty"`
 }
 
 // PlanAnswer is one stored answer: typed under a question on the plan, or a chat reply / free note (Question 0).

@@ -10,7 +10,7 @@ module.exports = async function capture({ page, component, state, fix, compare }
   const target = { page, component, state, fix, compare, images: [] }
   const id = targets.push(target)
   save()
-  for (const width of fix ? [390, 500, 768, 1280, 1440] : [375, 768, 1280]) {
+  for (const width of fix ? [390, 500, 768, 1024, 1280, 1440] : [375, 768, 1280]) {
     for (const before of fix || compare ? [true, false] : [false]) {
       let view
       try {

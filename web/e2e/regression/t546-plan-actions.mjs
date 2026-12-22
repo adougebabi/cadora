@@ -1,6 +1,6 @@
 // cadora: T-546 C4
-// Plan card action area: secondary「退回修改」+ one solid primary「确认方案并开任务」, same height, beside the
-// task count; an older plan keeps its summary and cannot be approved from the group card.
+// Plan card action area: one solid primary for refining a blocked plan or confirming a ready plan.
+// An older plan keeps its summary and cannot be approved from the group card.
 import assert from 'node:assert/strict'
 import { chromium } from '@playwright/test'
 
@@ -16,17 +16,17 @@ try {
 
     const footer = card.locator('[data-plan-actions]')
     await footer.waitFor({ state: 'visible', timeout: 5000 })
-    assert.match(await footer.innerText(), /确认后自动创建\s*3\s*个开发任务/, `development task count at ${width}`)
-
-    const back = footer.getByRole('link', { name: '退回修改', exact: true })
-    const approve = footer.getByRole('link', { name: '确认方案并开任务', exact: true })
+    assert.match(await footer.innerText(), /1 个问题待拍板，1 条答复待处理/)
+    const back = card.getByRole('link', { name: '退回修改', exact: true })
+    const refine = footer.getByRole('link', { name: '按答复完善方案', exact: true })
     assert.equal(await back.count(), 1)
-    assert.equal(await approve.count(), 1)
+    assert.equal(await footer.getByRole('link', { name: '确认方案并开任务' }).count(), 0)
     assert.match(await back.getAttribute('href'), /\/p\/cadora\/task\/T-60#plan-feedback$/)
-    assert.match(await approve.getAttribute('href'), /\/p\/cadora\/task\/T-60#plan-approve$/)
-    const [b, a] = [await back.boundingBox(), await approve.boundingBox()]
-    assert.ok(Math.abs(b.height - a.height) < 0.5, `buttons same height at ${width}: ${b.height} vs ${a.height}`)
+    assert.match(await refine.getAttribute('href'), /\/p\/cadora\/task\/T-60#plan-approve$/)
 
+    const ready = page.locator('[data-message-id="cad-plan-archive"] [data-plan-actions]')
+    await ready.getByRole('link', { name: '确认方案并开任务' }).waitFor({ state: 'visible' })
+    assert.match(await ready.innerText(), /确认后自动创建\s*1\s*个开发任务/)
     // Only one solid (filled with the primary colour) button in the area.
     const solid = await footer.evaluate((el) => {
       const probe = document.createElement('span')
@@ -38,7 +38,7 @@ try {
         .filter((x) => getComputedStyle(x).backgroundColor === primary)
         .map((x) => x.textContent.trim())
     })
-    assert.deepEqual(solid, ['确认方案并开任务'], `exactly one solid primary at ${width}`)
+    assert.deepEqual(solid, ['按答复完善方案'], `exactly one solid primary at ${width}`)
 
     assert.doesNotMatch(await card.innerText(), /未知|unknown|undefined|null/i, `no placeholder copy at ${width}`)
     // In this preview, the same message points at v1 while the task detail still has v2.

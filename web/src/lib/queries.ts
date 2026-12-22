@@ -44,6 +44,9 @@ export function useBots(projectId: string, pollMs?: number) {
 const onTeam = (list: Bot[]) => list.filter((b) => !b.deleted)
 /** A project's team: the bots that are not deleted. */
 export const useTeam = (projectId: string) => useQuery({ queryKey: ['bots', projectId], queryFn: () => api.bots(projectId), select: onTeam })
+/** On-duty bots available to @mention in a project's group chat. */
+export const useMentionCandidates = (projectId: string) =>
+  useQuery({ queryKey: ['mentionCandidates', projectId], queryFn: () => api.mentionCandidates(projectId), enabled: !!projectId })
 export const useBranches = (projectId: string, enabled: boolean) =>
   useQuery({ queryKey: ['branches', projectId], queryFn: () => api.branches(projectId), enabled, staleTime: 0 })
 export function useDeleteBot() {
@@ -313,7 +316,7 @@ export const usePrototypeInfo = (id?: string) => useQuery({ queryKey: ['prototyp
 
 export function useFeedback() {
   const qc = useQueryClient()
-  return useMutation({ mutationFn: (v: { taskId: string; text: string; images?: string[]; plan?: PlanRewriteFeedback }) => api.feedback(v.taskId, v.text, v.images, v.plan), onSuccess: () => qc.invalidateQueries() })
+  return useMutation({ mutationFn: (v: { taskId: string; text: string; images?: string[]; plan?: PlanRewriteFeedback }) => api.feedback(v.taskId, v.text, v.images, v.plan), onSettled: () => qc.invalidateQueries() })
 }
 export function useSavePlanAnswers() {
   const qc = useQueryClient()
@@ -474,13 +477,13 @@ export function useMarkRead() {
 }
 
 const topicKeys: Record<string, readonly (readonly string[])[]> = {
-  messages: [['messages'], ['conversations']],
+  messages: [['messages'], ['conversations'], ['mentionCandidates']],
   tasks: [['tasks'], ['task'], ['taskLabelChoices'], ['runs'], ['taskUsage'], ['verification'], ['prototypeInfo'], ['rejections'], ['botDetail'], [OVERVIEW_KEY]],
-  bots: [['bots'], ['botDetail']],
+  bots: [['bots'], ['botDetail'], ['mentionCandidates']],
   projects: [['projects'], ['project'], ['spend'], ['knowledge'], ['checks'], ['docs'], [OVERVIEW_KEY]],
   inbox: [['inbox'], ['conversations'], [OVERVIEW_KEY]],
-  spaces: [['spaces'], [OVERVIEW_KEY]],
-  engines: [['engines'], ['bots']],
+  spaces: [['spaces'], ['mentionCandidates'], [OVERVIEW_KEY]],
+  engines: [['engines'], ['bots'], ['mentionCandidates']],
 }
 
 /** Query families a set of topics touches; null means everything (a reconnect, or a topic this build does not know). */
@@ -639,7 +642,7 @@ function sendTransport(qc: QueryClient) {
 export function useSend() {
   const qc = useQueryClient()
   return useCallback(
-    (params: { conversationId: string; text: string; to?: string; images?: ChatImage[]; replyToMessageId?: string }) => {
+    (params: { conversationId: string; text: string; to?: string; images?: ChatImage[]; replyToMessageId?: string; intent?: 'mention' }) => {
       sendOptimistic(qc, params, sendTransport(qc))
     },
     [qc],
@@ -673,17 +676,21 @@ export function skipError(error: Error) {
   return '未收到操作结果，请检查网络并刷新任务详情后再试'
 }
 
+export function decisionStepSkipError(error: unknown) {
+  return error instanceof ApiError && error.code === 'SKIP' ? error.message : undefined
+}
+
 export function useTaskAction(projectId?: string) {
   const qc = useQueryClient()
   const project = useContext(OverviewContext)?.projectId
   return useMutation({
-    mutationFn: ({ taskId, action, reason, echo = true, acceptanceRun }: {
-      taskId: string; action: string; reason?: string; echo?: boolean; acceptanceRun?: string
+    mutationFn: ({ taskId, action, reason, echo = true, acceptanceRun, planVersion }: {
+      taskId: string; action: string; reason?: string; echo?: boolean; acceptanceRun?: string; planVersion?: number
     }) =>
       withActionEcho(qc, {
         projectId: projectId ?? qc.getQueryData<Task>(['task', taskId])?.projectId ?? project,
         taskId, line: echo ? actionLines[action] : undefined,
-      }, () => api.act(taskId, action, reason, acceptanceRun)),
+      }, () => api.act(taskId, action, reason, acceptanceRun, planVersion)),
     onSuccess: (task, { action }) => {
       if (action === 'skip') showSkip(task?.stepSkips?.at(-1))
     },
@@ -712,11 +719,12 @@ export function useDecide(projectId?: string, taskId?: string) {
       withActionEcho(qc, {
         projectId, decisionId, taskId: taskId ?? '', line: taskId && label && optionId !== 'skip' ? `就「${label}」吧` : undefined,
       }, () => api.decide(decisionId, optionId)),
-    onSuccess: (result, { optionId }) => {
-      if (optionId === 'skip') showSkip(result?.stepSkip)
+    onSuccess: result => {
+      if (result?.stepSkip) showSkip(result.stepSkip)
     },
-    onError: (error, { optionId }) => {
-      if (optionId === 'skip') toast.error(skipError(error))
+    onError: error => {
+      const message = decisionStepSkipError(error)
+      if (message) toast.error(message)
     },
     onSettled: useInvalidateAll(),
   })

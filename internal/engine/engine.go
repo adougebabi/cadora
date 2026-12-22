@@ -5,9 +5,11 @@ package engine
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -26,6 +28,7 @@ type Invocation struct {
 	// the previous run (Result.SessionCostUSD). Claude reports a resumed session's cost cumulatively; this
 	// is subtracted so Result.Usage.CostUSD is this run's own cost.
 	SessionCostUSD float64
+	Kind           string            // run kind, such as "dev", "plan" or "investigate"
 	Dir            string            // working directory (the run's worktree)
 	Prompt         string            // the rendered brief
 	Model          string            // optional model override
@@ -131,6 +134,39 @@ type Result struct {
 	// Failure is why a model API run stopped (FailureAuth, FailureBalance, FailureRate, FailureNetwork,
 	// FailureConfig); empty for every other result. Such a stop is not retried on its own.
 	Failure string `json:"failure,omitempty"`
+	// Denied lists the tool calls the engine's permission mode refused ("Bash(pnpm test)"), distinct,
+	// at most MaxDenied. A run that fails with refusals will fail the same way again.
+	Denied []string `json:"denied,omitempty"`
+}
+
+// DeniedMark starts the line the space adds to a run's summary when the engine refused tool calls.
+const DeniedMark = "被权限拦下的工具："
+
+// MaxDenied caps Result.Denied.
+const MaxDenied = 8
+
+// appendDenied adds one refused call as "Tool(command or path)" unless it is already listed.
+func appendDenied(out []string, tool string, input json.RawMessage) []string {
+	var in map[string]any
+	_ = json.Unmarshal(input, &in)
+	arg := ""
+	for _, k := range []string{"command", "file_path", "path", "pattern", "url"} {
+		if v, ok := in[k].(string); ok && v != "" {
+			arg = v
+			break
+		}
+	}
+	if r := []rune(arg); len(r) > 80 {
+		arg = string(r[:80]) + "…"
+	}
+	item := tool
+	if arg != "" {
+		item += "(" + arg + ")"
+	}
+	if item == "" || len(out) >= MaxDenied || slices.Contains(out, item) {
+		return out
+	}
+	return append(out, item)
 }
 
 // Info describes an engine for detection and the UI.
