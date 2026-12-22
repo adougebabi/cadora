@@ -1,3 +1,5 @@
+import { motionStaggerLimit, staggerItem } from '@/lib/motion'
+import { MotionFold } from '@/components/common/motion-fold'
 import { Chip, ChipButton } from '@/components/ui/chip'
 import { Tabs } from '@/components/ui/tabs'
 import { collectLimitedEngineImpacts } from '@/lib/engine-impact'
@@ -59,6 +61,8 @@ import {
   isRunningTask,
   computeDropSlotIndex,
   computeMovePayload,
+  mergeQueuePositions,
+  sortByQueue,
   laneOf,
   laneCards,
   normalizePriority,
@@ -533,8 +537,7 @@ function SubtaskFold({
           <ChevronDown className={cn('size-4 transition-transform motion-reduce:transition-none', open && 'rotate-180')} aria-hidden />
         </span>
       </Action>
-      <div className="board-fold" data-open={open ? 'true' : 'false'}>
-        <div inert={!open}>
+      <MotionFold className="board-fold" open={open}>
           <ul id={listId} data-subtask-list={parent.id} aria-label={t('subtask.listAria', { id: parent.id })} className="grid gap-2 px-1.5 pt-1.5 lg:gap-0.5 lg:pt-0.5">
             {subtasks.map(sub => {
               const blocked = isBlockedSubtask(sub)
@@ -579,8 +582,7 @@ function SubtaskFold({
               )
             })}
           </ul>
-        </div>
-      </div>
+      </MotionFold>
     </div>
   )
 }
@@ -883,16 +885,16 @@ export function TaskBoardSkeleton({ desktop, headerAction }: { desktop: boolean;
               {Array.from({ length: LANE_META[lane.key].skeletonCount }, (_, idx) => (
                 <Card key={idx} width="compact" render={<li />}>
                   <div className="flex min-h-5 items-center">
-                    <Skeleton className="h-3.5 w-10" />
+                    <Skeleton className="w-10" />
                   </div>
-                  <Skeleton className="h-4 w-2/3" />
-                  <Skeleton className="h-3.5 w-1/2" />
+                  <Skeleton className="w-2/3" />
+                  <Skeleton className="w-1/2" />
                   <div className="mt-1 flex min-h-11 items-center justify-between gap-2 md:min-h-8">
                     <div className="flex items-center gap-1.5">
-                      <Skeleton className="h-5 w-16 rounded-full" />
-                      <Skeleton className="h-5 w-14 rounded-full" />
+                      <Skeleton className="w-16 rounded-full" />
+                      <Skeleton className="w-14 rounded-full" />
                     </div>
-                    <Skeleton className="h-5 w-10" />
+                    <Skeleton className="w-10" />
                   </div>
                 </Card>
               ))}
@@ -972,7 +974,7 @@ export function TaskBoard({
   const slots = useSlotSnapshot()
   const runs = useMemo(() => projectRuns(slots.data, projectId), [slots.data, projectId])
   // mutate is stable; the mutation result object is not, and must not re-bind the drag listeners mid-drag.
-  const { mutate: moveTask } = useMoveTask(projectId)
+  const { mutate: moveTask, canMove, isPending: orderPending, variables: orderChange } = useMoveTask(projectId)
   const boardRef = useRef<HTMLDivElement>(null)
   const laneEls = useRef(new Map<BoardLaneKey, HTMLElement>())
   const listEls = useRef(new Map<BoardLaneKey, HTMLOListElement>())
@@ -1134,6 +1136,10 @@ export function TaskBoard({
       if (!executed && lastScrollKeyRef.current === scrollKey) lastScrollKeyRef.current = ''
     }
   }, [trimmedQuery, scrollTarget])
+  const [entryOrder] = useState(() => new Map(
+    displayedLanes.flatMap(lane => lanesMap[lane.key]).filter(task => !task.queueWait)
+      .slice(0, motionStaggerLimit).map((task, index) => [task.id, index]),
+  ))
   const boardRowClass = desktop ? BOARD_ROW_BY_COUNT[displayedLanes.length] : 'min-w-0 flex-1 p-3'
   const activeCount = BOARD_LANES.reduce((n, l) => (l.key === 'done' || l.key === 'canceled' ? n : n + lanesMap[l.key].length), 0)
   const tasksRef = useRef(tasks)
@@ -1220,7 +1226,7 @@ export function TaskBoard({
       document.documentElement.classList.remove('board-grabbing')
       setDragView(null)
 
-      if (commit && drag.valid && drag.targetIndex !== drag.originalIndex) {
+      if (commit && drag.valid && drag.targetIndex !== drag.originalIndex && canMove()) {
         const payload = computeMovePayload(tasksRef.current, drag.laneKey, drag.taskId, drag.targetIndex, lanesRef.current[drag.laneKey])
         const targetPos = drag.targetIndex + 1
         if (drag.kind === 'keyboard' && restoreFocus) {
@@ -1229,14 +1235,20 @@ export function TaskBoard({
         moveTask(
           { taskId: drag.taskId, ...payload },
           {
-            onError: () => {
-              toast.error(t('board.orderFailed'), { id: 'board-order' })
+            onSuccess: queue => {
+              const sortedLane = mergeQueuePositions(tasksRef.current, queue)
+                .filter(task => laneOf(task) === drag.laneKey && !task.queueWait && task.kind !== 'parent')
+                .sort(sortByQueue)
+              const index = sortedLane.findIndex(task => task.id === drag.taskId)
+              if (index >= 0) {
+                const notice = t('board.movedToast', { id: drag.taskId, pos: index + 1 })
+                announce(notice)
+                toast.success(notice, { id: 'board-order' })
+              }
             },
           },
         )
-        const msg = t('board.movedToast', { id: drag.taskId, pos: targetPos })
-        announce(msg)
-        toast.success(msg, { id: 'board-order' })
+        announce(t('board.dropAt', { pos: targetPos }))
       } else {
         announce(commit && drag.valid ? t('board.orderUnchanged') : t('board.orderCanceled'))
         if (drag.kind === 'keyboard' && restoreFocus) {
@@ -1244,7 +1256,7 @@ export function TaskBoard({
         }
       }
     },
-    [announce, moveTask, t],
+    [announce, canMove, moveTask, t],
   )
 
   const lift = useCallback(
@@ -1256,7 +1268,7 @@ export function TaskBoard({
       point?: Point,
       id?: number,
     ) => {
-      if (!BOARD_LANES.find((l) => l.key === laneKey)?.sortable) return
+      if (!canMove() || !BOARD_LANES.find((l) => l.key === laneKey)?.sortable) return
       const listEl = listEls.current.get(laneKey)
       if (!listEl) return
       const cards = Array.from(listEl.querySelectorAll<HTMLLIElement>(':scope > li[data-task-id]'))
@@ -1342,7 +1354,7 @@ export function TaskBoard({
         active.frame = requestAnimationFrame(scrollStep)
       }
     },
-    [announce, moveDrag, t],
+    [announce, canMove, moveDrag, t],
   )
 
   useLayoutEffect(() => {
@@ -1562,17 +1574,24 @@ export function TaskBoard({
   }
 
   const [pinnedId, setPinnedId] = useState<string>()
+  const activePinId = orderPending && orderChange?.top ? orderChange.taskId : pinnedId
   const handlePin = (laneKey: BoardLaneKey, task: Task, buttonEl: HTMLButtonElement) => {
-    if (dragRef.current || !BOARD_LANES.find((l) => l.key === laneKey)?.sortable) return
+    if (dragRef.current || !canMove() || !BOARD_LANES.find((l) => l.key === laneKey)?.sortable) return
     const items = lanesRef.current[laneKey].filter(t => !t.queueWait && t.kind !== 'parent')
     const alreadyFirstInLane = items[0]?.id === task.id
     if (!alreadyFirstInLane || task.queuePos !== 1) {
       moveTask(
         { taskId: task.id, top: true },
         {
-          onSuccess: () => setPinnedId(task.id),
-          onError: () => {
-            toast.error(t('board.orderFailed'), { id: 'board-order' })
+          onSuccess: queue => {
+            if (queue.find(entry => entry.id === task.id)?.queuePos !== 1) {
+              toast.info('任务顺序已变化，已同步最新结果', { id: 'board-order' })
+              return
+            }
+            setPinnedId(task.id)
+            const notice = t('board.pinnedToast', { id: task.id })
+            announce(notice)
+            toast.success(notice, { id: 'board-order' })
           },
         },
       )
@@ -1581,10 +1600,12 @@ export function TaskBoard({
         buttonEl.closest('li')?.scrollIntoView({ block: 'nearest' })
       })
     }
-    if (alreadyFirstInLane && task.queuePos === 1) setPinnedId(task.id)
-    const msg = t('board.pinnedToast', { id: task.id })
-    announce(msg)
-    toast.success(msg, { id: 'board-order' })
+    if (alreadyFirstInLane && task.queuePos === 1) {
+      setPinnedId(task.id)
+      const notice = t('board.pinnedToast', { id: task.id })
+      announce(notice)
+      toast.success(notice, { id: 'board-order' })
+    }
   }
 
   function resetFilters() {
@@ -1642,6 +1663,7 @@ export function TaskBoard({
 
       <div
         data-testid="kanban-board"
+        aria-busy={orderPending}
         data-scroll-header-content=""
         aria-label={t('board.ariaLabel')}
         className={cn('isolate', boardRowClass)}
@@ -1654,6 +1676,7 @@ export function TaskBoard({
             <BoardCard
               compact={!desktop}
               key={task.id}
+              entryIndex={entryOrder.get(task.id)}
               task={task}
               bot={botOf(stageBotId(task))}
               bots={bots}
@@ -1662,7 +1685,7 @@ export function TaskBoard({
               searchMatched={searchState.active && searchState.directCardIds.has(task.id)}
               matchedSubtaskIds={searchState.matchedSubtasksByParent.get(task.id)}
               laneKey={desktop ? lane.key : laneOf(task) ?? lane.key}
-              pinned={task.queuePos === 1 && (pinnedId ? task.id === pinnedId : task.pinned)}
+              pinned={task.queuePos === 1 && (activePinId ? task.id === activePinId : task.pinned)}
               sortable={(desktop || toolbar === 'filter') && !task.queueWait && lane.sortable && (desktop || laneOf(task) === lane.key) && task.kind !== 'parent' && items.length > 1 && filter === 'all' && !query}
               isMoving={isMoving}
               holding={holdingId === task.id}
@@ -1804,6 +1827,7 @@ export function TaskBoard({
 
 function BoardCard({
   compact,
+  entryIndex,
   task,
   bot,
   bots,
@@ -1821,6 +1845,7 @@ function BoardCard({
   onPin,
 }: {
   compact: boolean
+  entryIndex?: number
   task: Task
   bot?: Bot
   bots: Bot[]
@@ -1881,6 +1906,7 @@ function BoardCard({
     <Card
       width="compact"
       render={<li />}
+      {...staggerItem(entryIndex ?? Infinity)}
       data-task-id={task.id}
       data-lane={laneKey}
       data-core-card={cardState ?? 'neutral'}

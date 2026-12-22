@@ -38,10 +38,10 @@ function AutomationRow({ item, projectId, desktop }: { item: AutomationItem; pro
     },
     onError: () => toast.error(`启停设置保存失败，请重试（${name}）`),
   })
-  const enabled = update.isPending ? update.variables : item.enabled
+  const enabled = item.enabled
   const status = enabled === true ? '启用' : enabled === false ? '停用' : unknown
   const Icon = enabled === true ? Check : enabled === false ? Pause : CircleHelp
-  const nextRunText = item.enabled !== false ? item.nextRunText?.trim() : undefined
+  const nextRunText = item.nextRunText?.trim()
   const fields: ReactNode[] = [
     item.scheduleText?.trim() || unknown,
     <RunTime key="last" at={item.lastRunAt} />,

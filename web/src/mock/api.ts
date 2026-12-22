@@ -50,7 +50,12 @@ if (inboxMode() === 'investigation-proposal') {
   db.messages.push(investigationProposalMessage())
 }
 
+function motionFixture(key: string) {
+  return new URLSearchParams(globalThis.location?.search).get(key)
+}
+
 export function mockInboxSnapshot() {
+  if (motionFixture('motion-list') === 'slow') return undefined
   return structuredClone(db.inbox)
 }
 
@@ -635,7 +640,10 @@ export const api = {
     return respond(total, total)
   },
   spaces: () => respond(slotSnapshot(), []),
-  inbox: () => respond(db.inbox, []),
+  async inbox() {
+    if (motionFixture('motion-list') === 'slow') await wait(750)
+    return respond(db.inbox, [])
+  },
   messages: (conversationId: string) => {
     startVerification(conversationId)
     startPreviewInvestigation(conversationId)
@@ -1217,7 +1225,15 @@ export const api = {
   },
 
   async markInboxRead(ids: string[]) {
-    await wait(150)
+    const fixture = motionFixture('motion-read')
+    await wait(fixture ? 900 : 250)
+    if (fixture === 'error') throw new ApiError(503, 'UNAVAILABLE', '暂时无法保存已读状态')
+    if (fixture === 'conflict') {
+      // Another session marked just one of these items before this request arrived.
+      const first = db.inbox.find(item => item.id === ids[0])
+      if (first) first.read = true
+      throw new ApiError(409, 'CONFLICT', '已读状态已在其他页面更新')
+    }
     for (const item of db.inbox) if (!ids.length || ids.includes(item.id)) item.read = true
   },
 
