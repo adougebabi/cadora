@@ -7,7 +7,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioG
 import { Popover, PopoverContent } from '@/components/ui/popover'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
+import { Link, useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router'
 import { SlidersHorizontal, Ellipsis, Moon, Search, Settings, Sun, UsersRound } from 'lucide-react'
 import { Action, Control, EmptyState } from '@/components/patterns'
 import { ListSkeleton, QueryView } from '@/components/common'
@@ -51,8 +51,20 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
   const onRecord = useBots(pid, desktop ? 30_000 : undefined)
   const tasks = useTasks(pid)
   const timeline = useMessages(`group:${pid}`, tab === 'chat')
+  const router = useRouter()
   // The board's label filter rides along in the URL too, so it survives a refresh and switching tabs.
   const setTab = (value: unknown) => {
+    const focusedTab = document.activeElement?.closest('[data-project-subnav] [role="tab"]')
+    const changesRoute = (tab === 'knowledge') !== (value === 'knowledge')
+    if (focusedTab && changesRoute) {
+      const unsubscribe = router.subscribe('onRendered', ({ pathChanged }) => {
+        if (!pathChanged) return
+        unsubscribe()
+        if (!focusedTab.isConnected && document.activeElement === document.body) {
+          document.querySelector<HTMLElement>('[data-project-subnav] [role="tab"][aria-selected="true"]')?.focus({ preventScroll: true })
+        }
+      })
+    }
     setToolbar(undefined)
     setMobileFilterOpen(false)
     if (value === 'knowledge') return navigate({ to: '/p/$pid/knowledge', params: { pid }, search: {} })
@@ -159,12 +171,20 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
     : tab === 'board' && tasks.isError && boardTotal === undefined ? '任务数量未知（读取失败）'
       : tab === 'chat' && onlineNames && !onlineStatusIncomplete ? `${onlineLabel} · ${onlineNames}` : onlineLabel
   const hasPendingKnowledge = knowledge.data?.proposals.some(proposal => proposal.state === 'open')
+  const knownOnlineCount = onlineStatusIncomplete ? undefined : onlineCount
+  const tabletStatus = {
+    online: knownOnlineCount === undefined ? onlineLabel : `在线智能体 ${knownOnlineCount}`,
+    onlineCount: knownOnlineCount,
+    board: boardCountLabel,
+    knowledge: knowledge.data?.docs.length ?? (knowledge.isPending ? '加载中…' : '未知'),
+    pendingKnowledge: hasPendingKnowledge,
+  }
   return (
     <div className={cn('flex min-w-0 flex-col bg-sidebar lg:bg-background', scrollInMain ? 'min-h-full' : 'h-full')}>
       <section className={cn('relative flex min-h-0 flex-1 flex-col bg-background', !scrollInMain && 'overflow-hidden')}>
         <TabsRoot key={pid} value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
           {desktop ? (
-            <DesktopProjectBar online={onlineCount} name={name} view={tab} boardCount={boardTotal} knowledgeCount={knowledge.data?.docs.length}
+            <DesktopProjectBar online={onlineCount} name={name} view={tab} boardCount={boardTotal} knowledgeCount={knowledge.data?.docs.length} tabletStatus={tabletStatus}
               actions={<>
                 <Action variant="ghost" iconOnly aria-label="搜索" onClick={async () => {
                   if (tab === 'chat') toggleFilter(true)
