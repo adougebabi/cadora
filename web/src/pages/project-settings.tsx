@@ -13,7 +13,7 @@ import { Box, ChevronDown, GitBranch, Info, Loader2, MessageSquare, Bot as BotIc
 import { Action, ActionRow, Card, Control, Field, ListRow, SwitchField } from '@/components/patterns'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { EmptyState, ErrorState, QueryView, StatusDot } from '@/components/common'
+import { EmptyState, ErrorState, ListSkeleton, QueryView, StatusDot } from '@/components/common'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { ProjectQuotaSection } from '@/components/quota'
 import { AddBotSheet } from '@/components/bot/add-bot'
@@ -66,7 +66,7 @@ export default function ProjectSettingsPage() {
   )
   const addButton = (
     <Action id="add-bot" variant="secondary" size="compact" disabled={!project.data} onClick={() => setAdding(true)}>
-      <Plus />{desktop ? '添加 Bot' : '添加 bot'}
+      <Plus />添加 Bot
     </Action>
   )
   return (
@@ -99,10 +99,10 @@ export default function ProjectSettingsPage() {
         query={project}
         loading={
           <PageContainer variant="form" aria-busy="true" aria-label={t('repo.loading')}>
-            {[116, 300, 96].map((h, i) => (
+            {[2, 5, 2].map((rows, i) => (
               <div key={i} className="space-y-2">
-                <Skeleton className="mx-1 h-3.5 w-16" />
-                <Skeleton className="w-full rounded-xl" style={{ height: h }} />
+                <Skeleton className="mx-1 w-16" />
+                <ListSkeleton rows={rows} avatar={false} />
               </div>
             ))}
           </PageContainer>
@@ -114,14 +114,14 @@ export default function ProjectSettingsPage() {
           <PageContainer variant="wide">
             <AddBotSheet projectId={p.id} open={adding} onOpenChange={setAdding} />
             <TabsContent value="members">
-              <Members team={team} tasks={tasks.data ?? []} desktop={desktop} addButton={desktop ? addButton : undefined} />
+              <Members team={team} tasks={tasks.data ?? []} addButton={addButton} />
             </TabsContent>
             <TabsContent value="workflow">
               <WorkflowSettings project={p} />
             </TabsContent>
             <TabsContent value="repository" className="space-y-4">
               <RepoSection project={p} />
-              <AccessChecks project={p} checks={checks} recheckButton={desktop ? recheckButton : undefined} />
+              <AccessChecks project={p} checks={checks} recheckButton={recheckButton} />
             </TabsContent>
             <TabsContent value="quota">
               <ProjectQuotaSection projectId={p.id} />
@@ -141,10 +141,9 @@ function AvatarEditor({ team }: { team: Bot[] }) {
   return selected && <AvatarDialog key={selected.id} bot={selected} close={() => navigate({ search: ({ tab, bot, botTab }) => ({ tab, bot, botTab }), replace: true })} />
 }
 
-function Members({ team, tasks, desktop, addButton }: {
+function Members({ team, tasks, addButton }: {
   team: ReturnType<typeof useTeam>
   tasks: Task[]
-  desktop: boolean
   addButton?: ReactNode
 }) {
   const { t } = useTranslation()
@@ -168,7 +167,7 @@ function Members({ team, tasks, desktop, addButton }: {
   const runningTasks = tasks.filter(isRunningTask)
   const running = team.data?.filter(b => runningTasks.some(task => task.botId === b.id || task.id === b.currentTaskId)).length ?? 0
   const renderRow = (bot: Bot) => (
-    <BotRow key={bot.id} bot={bot} desktop={desktop} updating={update.isPending} onEnabledChange={enabled => setEnabled(bot, enabled)}
+    <BotRow key={bot.id} bot={bot} updating={update.isPending} onEnabledChange={enabled => setEnabled(bot, enabled)}
       spaceName={id => spaces.data?.find(space => space.id === id)?.name ?? id}
       runningTaskId={runningTasks.find(task => task.botId === bot.id || task.id === bot.currentTaskId)?.id}
     />
@@ -176,7 +175,7 @@ function Members({ team, tasks, desktop, addButton }: {
 
   return (
     <div className="space-y-4">
-      <div className="hidden items-center justify-between gap-4 min-[769px]:flex">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <p className="text-sm text-muted-foreground tabular-nums" aria-live="polite">
           {team.data && `共 ${team.data.length} 个 Bot · ${active.length} 个已启用 · ${running} 个运行中`}
         </p>
@@ -184,7 +183,7 @@ function Members({ team, tasks, desktop, addButton }: {
       </div>
       <QueryView
         query={team}
-        loading={<Skeleton className="h-[300px] w-full rounded-xl" />}
+        loading={<ListSkeleton rows={5} avatar={false} />}
         empty={<EmptyState icon={<BotIcon className="size-5" />} title={t('botList.emptyTitle')} detail={t('botList.emptyDetail')} />}
       >
         {() => (
@@ -218,9 +217,8 @@ const roleBadge = {
 }
 
 /** One team member: tap for details; the switch enables it; the menu deletes it. */
-function BotRow({ bot, desktop, spaceName, runningTaskId, updating, onEnabledChange }: {
+function BotRow({ bot, spaceName, runningTaskId, updating, onEnabledChange }: {
   bot: Bot
-  desktop: boolean
   spaceName: (id: string) => string
   runningTaskId?: string
   updating: boolean
@@ -232,19 +230,19 @@ function BotRow({ bot, desktop, spaceName, runningTaskId, updating, onEnabledCha
   const binding = useBotBinding(bot)
   const { active } = useBotWork(bot)
   const flow = useDeleteFlow(bot, () => requestAnimationFrame(() => document.getElementById('add-bot')?.focus()))
-  const engineBinding = desktop ? undefined : bot.engineBinding
+  const engineBinding = bot.engineBinding
   const spaceId = engineBinding?.spaceId ?? binding.spaceId
   const currentBinding = [
     engineBinding?.spaceName || (spaceId ? spaceName(spaceId) : undefined),
     engineBinding?.engineName ?? binding.engineLabel,
-  ].filter(Boolean).join(' · ') || (desktop ? '' : t('botList.unbound'))
-  const taskId = desktop ? runningTaskId : bot.status === 'working' ? bot.currentTaskId || runningTaskId : undefined
+  ].filter(Boolean).join(' · ') || t('botList.unbound')
+  const taskId = bot.status === 'working' ? bot.currentTaskId || runningTaskId : undefined
   // A disabled Bot can still be finishing a run.
   const disabled = !bot.enabled && bot.status !== 'working'
   const statusLabel = taskId ? t('botList.running', { task: taskId })
     : disabled ? t('botList.disabled') : t(`botStatus.${bot.status}`)
-  const statusTone = desktop ? 'info' : disabled ? 'neutral' : botStatusTone[bot.status]
-  const statusId = desktop ? undefined : `project-bot-status-${bot.id}`
+  const statusTone = disabled ? 'neutral' : botStatusTone[bot.status]
+  const statusId = `project-bot-status-${bot.id}`
   return (
     <ListRow as="li" className="hover:bg-muted/45 focus-within:bg-muted/45">
       <button type="button" aria-label={`配置 ${bot.name}`} aria-describedby={statusId} onClick={configure} className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-(--ui-radius-control) text-left focus-visible:ring-3 focus-visible:ring-ring/50">
@@ -254,13 +252,11 @@ function BotRow({ bot, desktop, spaceName, runningTaskId, updating, onEnabledCha
             <span className="truncate" title={bot.name}>{bot.name}</span>
             <span className={cn('shrink-0 rounded-sm px-1.5 text-xs', roleBadge[bot.role])}>{bot.role === 'pm' ? '需求统筹' : t(`role.${bot.role}`)}</span>
           </span>
-          <span className="block truncate text-xs text-muted-foreground max-[769px]:text-(length:--ui-text-compact-meta)" title={currentBinding}>{currentBinding}</span>
-          {(!desktop || taskId) && (
-            <span id={statusId} className="mt-(--ui-space-4) flex min-w-0 items-center gap-(--ui-space-4) whitespace-nowrap text-(length:--ui-text-compact-meta) text-muted-foreground min-[769px]:mt-0 min-[769px]:gap-1.5 min-[769px]:text-(length:--ui-text-3)">
-              <span className="shrink-0"><StatusDot tone={statusTone} /></span>
-              <span className="truncate" title={desktop ? taskId : statusLabel}>{statusLabel}</span>
-            </span>
-          )}
+          <span className="block truncate text-xs text-muted-foreground" title={currentBinding}>{currentBinding}</span>
+          <span id={statusId} className="mt-(--ui-space-4) flex min-w-0 items-center gap-1.5 whitespace-nowrap text-(length:--ui-text-3) text-muted-foreground md:mt-0">
+            <span className="shrink-0"><StatusDot tone={statusTone} /></span>
+            <span className="truncate" title={statusLabel}>{statusLabel}</span>
+          </span>
         </span>
       </button>
       <SwitchField
@@ -425,7 +421,7 @@ function BranchForm({ project, onDone }: { project: Project; onDone: () => void 
         <p className="mb-1.5 text-[13px] text-muted-foreground">{t('repo.repoBranches')}</p>
         {branches.isPending ? (
           <div className="flex flex-wrap gap-2" aria-busy="true" aria-label={t('repo.branchesLoading')}>
-            {[56, 72, 88, 104].map((w) => <Skeleton key={w} className="h-9 rounded-lg" style={{ width: w }} />)}
+            {[56, 72, 88, 104].map((w) => <Skeleton key={w} className="rounded-lg" style={{ width: w }} />)}
           </div>
         ) : branches.isError ? (
           <p className="text-[13px] text-muted-foreground">

@@ -111,6 +111,7 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 	})
 	s.providerRoutes(a)
 	s.modelTierRoutes(a)
+	s.automationRoutes(a)
 	a("GET /api/v1/projects", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) { return s.Store.Projects() })
 	a("GET /api/v1/projects/{p}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return s.Store.Project(r.PathValue("p"))
@@ -218,6 +219,10 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 			return s.Store.BotsOnRecord(p)
 		})
 	})
+	// Bots the group chat can @ now. Not cached: availability follows space heartbeats.
+	a("GET /api/v1/projects/{p}/mention-candidates", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return s.Store.MentionCandidates(r.PathValue("p"))
+	})
 	a("GET /api/v1/projects/{p}/tasks", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		if _, err := s.Store.Project(r.PathValue("p")); err != nil {
 			return nil, err
@@ -267,7 +272,7 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		return s.Store.UpdateBot(id, p)
 	})
 	a("GET /api/v1/tasks/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
-		return s.Store.Task(r.PathValue("id"))
+		return s.Store.ReadDB(r.Context(), "task_detail", r.PathValue("id")).Task(r.PathValue("id"))
 	})
 	a("PATCH /api/v1/tasks/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		// Priority, size and labels; changing them does not move the task in the queue.
@@ -462,7 +467,7 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		if err != nil {
 			return nil, err
 		}
-		msgs, more, err := s.Store.MessagesPage(r.PathValue("id"), limit, r.URL.Query().Get("before"))
+		msgs, more, err := s.Store.ReadDB(r.Context(), "messages_page", r.PathValue("id")).MessagesPage(r.PathValue("id"), limit, r.URL.Query().Get("before"))
 		if err != nil {
 			return nil, err
 		}
@@ -480,6 +485,9 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 			Images []string `json:"images"`
 			// ReplyTo is the id of the message this one quotes (T-444).
 			ReplyTo string `json:"replyToMessageId"`
+			// Intent "mention" is a group chat @: the bot only acknowledges it (T-665); without it a note
+			// to a bot reaches its task (the task page's 插话).
+			Intent string `json:"intent"`
 		}
 		if err := decode(r, &in, 64<<10); err != nil {
 			return nil, err
@@ -488,7 +496,7 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 			// Refused before anything is stored: the app keeps the text and the images and offers to send the text alone.
 			return nil, &store.Error{Status: 422, Code: "IMAGES_UNSUPPORTED", Message: fmt.Sprintf("PM 当前用的模型 %s 不支持图片（或还没开启看图片），消息没有发出，文字已保留。模型支持图片的话，到「设置 → 引擎」给这个 API 引擎打开「能看图片」", s.pmModel(r.PathValue("id")).Name())}
 		}
-		m, err := s.Store.PostUserReply(r.PathValue("id"), in.Text, in.To, in.Images, strings.TrimSpace(in.ReplyTo))
+		m, err := s.Store.PostUserIntent(r.PathValue("id"), in.Text, in.To, in.Images, strings.TrimSpace(in.ReplyTo), strings.TrimSpace(in.Intent))
 		if err == nil && s.OnUserMessage != nil {
 			s.OnUserMessage(m)
 		}
@@ -543,7 +551,9 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 	a("GET /api/v1/events", s.stream)
 	// Request timing: per-route counts and times, cache hits, and the recent slow or stalled requests.
 	a("GET /api/v1/debug/requests", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) {
-		return s.metrics.snapshot(), nil
+		snapshot := s.metrics.snapshot()
+		snapshot["database"] = s.Store.DBTiming()
+		return snapshot, nil
 	})
 	s.webSpaceRoutes(a)
 	s.spaceRoutes(mux)
@@ -771,7 +781,16 @@ func (s *Server) auth(fn handler) http.Handler {
 			writeErr(w, &store.Error{Status: 401, Code: "UNAUTHORIZED", Message: "log in first"})
 			return
 		}
-		ses, err := s.Store.SessionUser(c.Value)
+		operation := "api.auth"
+		switch r.Pattern {
+		case "GET /api/v1/tasks/{id}":
+			operation = "task_detail.auth"
+		case "GET /api/v1/conversations/{id}/messages":
+			operation = "messages_page.auth"
+		case "GET /api/v1/projects/{p}/overview":
+			operation = "overview.auth"
+		}
+		ses, err := s.Store.SessionUserContext(r.Context(), c.Value, operation)
 		if err == nil && r.Method != http.MethodGet && r.Header.Get(csrfHeader) != ses.CSRF {
 			err = &store.Error{Status: 403, Code: "CSRF", Message: "missing or wrong " + csrfHeader + " header"}
 		}

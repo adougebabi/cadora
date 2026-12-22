@@ -75,6 +75,7 @@ bots.unshift(
   { ...bots[4], id: 'cad-qa', projectId: 'cadora', name: '刻度 Bot', currentTaskId: 'T-91048', activity: '检查批次切换' },
   { ...bots[4], id: 'cad-qa-2', projectId: 'cadora', name: '验收-2', status: 'idle', currentTaskId: undefined, activity: undefined, costToday: 0, enabled: false },
   { ...bots[1], id: 'cad-design-2', projectId: 'cadora', name: '设计-2', status: 'idle', currentTaskId: undefined, activity: undefined, costToday: 0, enabled: false },
+  { id: 'cad-offline', projectId: 'cadora', role: 'dev', name: '灰岩 Bot', engine: 'Codex', engineKey: 'codex', spaceId: 'demo-node-slate', status: 'offline', lastSeen: hr(50), costToday: 0, enabled: true, avatar: { seed: 55, shape: 'round' } },
 )
 
 const filterInvestigator = bots.find(bot => bot.id === 'cad-dev')!
@@ -318,6 +319,12 @@ export const tasks: Task[] = [
     id: 'T-91247', projectId: 'cadora', kind: 'dev', title: '切换工作区时重置批次过滤', state: 'verifying', botId: 'cad-dev',
     criteria: ['选定批次后只显示同一批次的任务', '切换项目后已清空批次过滤', '取消筛选后恢复全部任务', '375px 下筛选栏未遮挡任务标题'].map((text, i) => ({ id: 'C' + (i + 1), text })),
     priority: 'medium', size: 'small', deps: [], reworkCount: 0, branch: 'cadora/T-91247', updatedAt: min(0.5), flags: [],
+  },
+  {
+    // T-700: verifying on another verify bot; the card shows 「验收 · 验收-2」, reassignment stays on cad-dev.
+    id: 'T-91251', projectId: 'cadora', kind: 'dev', title: '交付批次导出补齐时区', state: 'verifying', botId: 'cad-dev', runBotId: 'cad-qa-2', runKind: 'verify',
+    criteria: ['导出文件的时间带时区', '跨日批次按本地日期分组'].map((text, i) => ({ id: 'C' + (i + 1), text })),
+    priority: 'low', size: 'small', deps: [], reworkCount: 0, branch: 'cadora/T-91251', updatedAt: min(0.6), flags: [],
   },
   {
     id: 'T-91050', projectId: 'cadora', kind: 'dev', title: '发布交付记录模板', state: 'done',
@@ -806,6 +813,11 @@ export const messages: Message[] = [
     taskId: 'T-60', text: '我按反馈把 T-60 的方案改到了 v2，拆成 3 个开发任务。' },
   { id: 'cad-plan-ready', conversationId: 'group:cadora', author: 'bot:cad-plan', at: now, kind: 'result',
     taskId: 'T-60', phase: 'result', outcome: 'info', planVersion: 2, headline: '技术方案已完成，待确认', detail: cueClipsPlanSummary },
+  { id: 'cad-mention-sample', conversationId: 'group:cadora', author: 'user', at: now + 1, kind: 'text',
+    to: 'cad-dev', intent: 'mention', text: '批次筛选的空状态文案我稍后发你。' },
+  { id: 'cad-mention-ack', conversationId: 'group:cadora', author: 'bot:cad-dev', at: now + 2, kind: 'text',
+    to: 'user', ackOf: 'cad-mention-sample', ack: true, replyToMessageId: 'cad-mention-sample',
+    text: '收到，我看到了 👀 我手上正在做 T-91048，这条不会打断它，也不会让我去改东西；要我调整的话，请到任务页点「插话」，或者跟 PM 说。' },
   { id: 'cad-p2', conversationId: 'pm:cadora', author: 'pm', at: min(6), kind: 'text', text: '我查了另外两项任务。\n\n1. T-91049 已跑满 11 次，送审路由检查仍未通过。我会等你调整重试上限。\n2. T-91048 正在验收，刻度 Bot 在检查切换项目后能否清空批次选择。' },
   { id: 'cad-p3', conversationId: 'pm:cadora', author: 'user', at: min(2), kind: 'text', text: '请验收先看工作区切换，送审选项等失败输出齐了再定。' },
   favoriteDesign('pm:cadora', min(1.71)),

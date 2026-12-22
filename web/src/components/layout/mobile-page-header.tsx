@@ -3,16 +3,19 @@ import { useRouter } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { ArrowLeft, ChevronDown } from 'lucide-react'
 import { Action } from '@/components/patterns'
+import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { cn } from '@/lib/utils'
 
-export function MobilePageHeader({ title, subtitle, titleMenu, actions, back = 'previous', showBackLabel, testId }: {
+export function MobilePageHeader({ title, subtitle, titleMenu, actions, back = 'previous', search, testId, className }: {
   title: string
-  subtitle?: string
+  subtitle?: ReactNode
   titleMenu?: { label: string; items: ReactNode; testId?: string }
   actions?: ReactNode
-  back?: 'home' | 'previous' | { label: string; onClick: () => void }
-  showBackLabel?: boolean
+  back?: false | 'home' | 'previous' | { label: string; onClick: () => void }
+  search?: ReactNode
   testId?: string
+  className?: string
 }) {
   const { t } = useTranslation()
   const router = useRouter()
@@ -23,36 +26,41 @@ export function MobilePageHeader({ title, subtitle, titleMenu, actions, back = '
   }
 
   return (
-    <header data-mobile-page-header data-testid={testId} className="pt-safe sticky top-0 z-20 shrink-0 bg-background">
-      <div className="flex h-12 min-w-0 items-center gap-1 px-2 py-px md:h-[2.875rem]">
-        <Action variant="ghost" size="compact"
-          {...(showBackLabel ? { iconOnly: false } : { iconOnly: true, 'aria-label': backLabel })} onClick={goBack}>
-          <ArrowLeft aria-hidden />
-          {showBackLabel && backLabel}
-        </Action>
-        {/* 标题行与左右 44px 按钮同一中线：列高 44px，标题 18px 行从 13px 起，中线正好 22px；副标题在下方 13px 行里 */}
-        <div className="relative flex h-11 min-w-0 flex-1 flex-col pt-[0.8125rem]" data-mobile-header-titles>
-          <h1 className="flex h-[1.125rem] min-w-0 max-w-full items-center gap-1 overflow-hidden text-base leading-[1.125rem] font-semibold" title={title} data-mobile-header-title>
-            <span className="min-w-0 truncate">{title}</span>
-            {titleMenu && <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />}
+    <header data-page-top-bar="mobile" data-mobile-page-header data-testid={testId}
+      className={cn('pt-safe sticky top-0 z-20', className,
+        'box-border flex min-h-[calc(var(--ui-page-header-mobile-h)+env(safe-area-inset-top))] min-w-0 shrink-0 items-center gap-(--ui-space-4) border-b border-(--border-default) bg-(--bg-surface) px-(--ui-space-16)')}>
+      {back && <Button unstyled type="button" aria-label={backLabel}
+        className="-ms-(--ui-space-12) inline-flex size-(--ui-control-h-touch) shrink-0 items-center justify-center rounded-full bg-transparent! text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50 active:opacity-(--ui-press-opacity)"
+        onClick={goBack}>
+        <ArrowLeft aria-hidden className="size-(--ui-space-20)" />
+      </Button>}
+      <div className={cn('min-w-0 flex-1', !search && 'py-(--ui-space-4)', titleMenu && 'group/title-menu relative flex min-h-(--ui-control-h-touch) flex-col justify-center')} data-mobile-header-titles>
+        <div className="flex min-w-0 items-center">
+          <h1 className={cn('min-w-0 truncate text-(length:--ui-text-page-header-mobile) leading-(--ui-space-20) font-semibold', titleMenu && 'inline-flex items-center gap-(--ui-space-4)', search && 'sr-only')} title={title} data-mobile-header-title>
+            {titleMenu ? <>
+              <span className="min-w-0 truncate group-hover/title-menu:opacity-(--ui-press-opacity) group-has-[[data-touch-pressed]]/title-menu:opacity-(--ui-press-opacity)">{title}</span>
+              <ChevronDown className="size-(--ui-text-2) shrink-0 text-muted-foreground" aria-hidden />
+            </> : title}
           </h1>
-          {subtitle && <p className="min-w-0 max-w-full overflow-hidden text-xs leading-[0.8125rem] text-ellipsis whitespace-nowrap text-muted-foreground" title={subtitle}>{subtitle}</p>}
-          {titleMenu && (
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={<Action variant="ghost" className="absolute inset-0" />}
-                aria-label={titleMenu.label}
-                data-testid={titleMenu.testId}
-                title={title}
-              />
-              <DropdownMenuContent className="w-48 rounded-xl p-1.5">
-                {titleMenu.items}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
+          {search}
         </div>
-        {actions && <div className="inline-flex shrink-0 items-center gap-0!" data-mobile-header-actions>{actions}</div>}
+        {subtitle && <div className="truncate text-(length:--ui-text-3) leading-(--ui-space-16) text-muted-foreground" title={titleMenu && typeof subtitle === 'string' ? subtitle : undefined}>{subtitle}</div>}
+        {titleMenu && (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<Action variant="ghost" className="absolute inset-0 min-w-(--ui-control-h-touch) [--button-hover:var(--ui-transparent)] [--button-active:var(--ui-transparent)] focus-visible:-outline-offset-(--ui-focus-width)" />}
+              aria-label={titleMenu.label}
+              data-testid={titleMenu.testId}
+            />
+            <DropdownMenuContent className="w-48 rounded-xl p-1.5">
+              {titleMenu.items}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
+      {actions && (titleMenu
+        ? <div className="inline-flex shrink-0 items-center gap-0!" data-mobile-header-actions>{actions}</div>
+        : <div className="-me-1.5 flex shrink-0 items-center" data-page-top-bar-action>{actions}</div>)}
     </header>
   )
 }

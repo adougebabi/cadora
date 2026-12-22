@@ -165,6 +165,8 @@ func engineeringWhat(kind string) string {
 		"knowledge_failed":   "的知识没写进仓库",
 		"plan_failed":        "的技术方案没写出来",
 		"design_failed":      "的设计停下来了",
+		stopRepeat:           "连续两次因为同一个原因失败",
+		stopToolBlocked:      "要用的工具被引擎的权限拦住了",
 	}[kind]
 }
 

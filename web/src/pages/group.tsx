@@ -3,12 +3,13 @@ import { useIsDesktop } from '@/lib/use-desktop'
 import { DesktopProjectBar, PROJECT_VIEWS } from '@/components/layout/group-bar'
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { SubHeaderBar } from '@/components/layout/sub-header-bar'
+import { ScrollHeader } from '@/components/layout/scroll-header'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Popover, PopoverContent } from '@/components/ui/popover'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { BookOpen, ClipboardList, SlidersHorizontal, Ellipsis, Moon, Search, Settings, Sun, UsersRound } from 'lucide-react'
+import { Link, useLocation, useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router'
+import { SlidersHorizontal, Ellipsis, Moon, Search, Settings, Sun, UsersRound } from 'lucide-react'
 import { Action, Control, EmptyState } from '@/components/patterns'
 import { ListSkeleton, QueryView } from '@/components/common'
 import { TabsRoot, TabsContent } from '@/components/ui/tabs'
@@ -21,17 +22,20 @@ import { ButtonPreview } from '@/components/patterns/button-preview'
 import { NewTaskButton } from '@/components/task/new-task'
 import { MessageList } from '@/components/chat'
 import { ChatPane } from '@/components/chat/pane'
-import { useBots, useTeam, useKnowledge, useMarkRead, useMessages, useProject, useTasks } from '@/lib/queries'
+import { useBots, useTeam, useKnowledge, useLoadMessage, useMarkRead, useMessages, useProject, useTasks } from '@/lib/queries'
+import { focusedMessageId } from '@/lib/message-focus'
+import { toast } from 'sonner'
 import { groupDispatches, messageTasks } from '@/components/chat/group-message'
 import KnowledgePanel from './knowledge'
 import { applyTheme, rememberGroupView, useUi, type GroupView } from '@/store/ui'
 import { toggleThemeWithCircle } from '@/lib/theme-transition'
 import { displayState } from '@/lib/queue'
+import type { BoardFilters, GroupChatFilters } from '@/router'
 
 export default function GroupPage() {
   const { pid } = useParams({ from: '/p/$pid/group' })
   const search = useSearch({ from: '/p/$pid/group' })
-  return <GroupView pid={pid} tab={search.tab ?? 'chat'} label={search.label} />
+  return <GroupView pid={pid} tab={search.tab ?? 'chat'} boardFilters={search} chatFilters={search} />
 }
 
 export function KnowledgePage() {
@@ -39,28 +43,50 @@ export function KnowledgePage() {
   return <GroupView pid={pid} tab="knowledge" />
 }
 
-function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: string }) {
+function GroupView({ pid, tab, boardFilters, chatFilters }: {
+  pid: string
+  tab: GroupView
+  boardFilters?: BoardFilters
+  chatFilters?: GroupChatFilters
+}) {
   const { t } = useTranslation()
   const project = useProject(pid)
   const knowledge = useKnowledge(pid)
   const bots = useTeam(pid)
   const desktop = useIsDesktop('(min-width: 769px)')
+  const wide = useIsDesktop()
+  const scrollInMain = tab === 'board' || (desktop && !wide && tab === 'knowledge')
+  const Header = tab === 'board' ? ScrollHeader : Fragment
   // useBots shares the team cache and polls only while live updates are disconnected.
   const onRecord = useBots(pid, desktop ? 30_000 : undefined)
   const tasks = useTasks(pid)
   const timeline = useMessages(`group:${pid}`, tab === 'chat')
-  // The board's label filter rides along in the URL too, so it survives a refresh and switching tabs.
+  const router = useRouter()
   const setTab = (value: unknown) => {
+    if (value === tab) return
+    const focusedTab = document.activeElement?.closest('[data-project-subnav] [role="tab"]')
+    const changesRoute = (tab === 'knowledge') !== (value === 'knowledge')
+    if (focusedTab && changesRoute) {
+      const unsubscribe = router.subscribe('onRendered', ({ pathChanged }) => {
+        if (!pathChanged) return
+        unsubscribe()
+        if (!focusedTab.isConnected && document.activeElement === document.body) {
+          document.querySelector<HTMLElement>('[data-project-subnav] [role="tab"][aria-selected="true"]')?.focus({ preventScroll: true })
+        }
+      })
+    }
     setToolbar(undefined)
     setMobileFilterOpen(false)
-    if (value === 'knowledge') return navigate({ to: '/p/$pid/knowledge', params: { pid }, search: desktop ? {} : {tab:'library'} })
+    setFiltering(false)
+    if (value === 'knowledge') return navigate({ to: '/p/$pid/knowledge', params: { pid }, search: {} })
     return navigate({
       to: '/p/$pid/group', params: { pid },
-      search: { tab: value === 'board' ? 'board' : undefined, label }, replace: tab !== 'knowledge',
+      search: { tab: value === 'board' ? 'board' : undefined },
     })
   }
-  const setLabel = (label?: string) => navigate({
-    to: '/p/$pid/group', params: { pid }, search: { tab: 'board', label }, replace: true,
+  const setBoardFilters = (patch: BoardFilters) => navigate({
+    from: '/p/$pid/group', to: '/p/$pid/group', params: { pid },
+    search: previous => ({ ...previous, ...patch, tab: 'board' }), replace: true, resetScroll: false,
   })
   const openMembers = useUi((s) => s.openMembers)
   const navigate = useNavigate()
@@ -73,14 +99,31 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
   const name = project.data?.name ?? (desktop ? (project.isPending ? '加载中…' : '未知项目') : '')
   const goTask = (tid: string) => navigate({ to: '/p/$pid/task/$tid', params: { pid, tid } })
   const setTheme = useUi(s => s.setTheme)
-  const [thread, setThread] = useState('')
+  const { thread = '', message: query = '' } = chatFilters ?? {}
+  const setChatFilters = (patch: GroupChatFilters) => navigate({
+    from: '/p/$pid/group', to: '/p/$pid/group', params: { pid },
+    search: previous => ({ ...previous, ...patch }), replace: true, resetScroll: false,
+  })
+  const setQuery = (message: string) => setChatFilters({ message: message || undefined })
   const [filtering, setFiltering] = useState(false)
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false)
-  const [query, setQuery] = useState('')
+  // 查看详情 from the inbox opens #message-<id> (with no chat filters in the URL, so none can hide it).
+  const hash = useLocation({ select: location => location.hash })
+  const focusMessageId = tab === 'chat' ? focusedMessageId(hash) : undefined
+  const clearFocusMessage = () => {
+    void navigate({
+      from: '/p/$pid/group', to: '/p/$pid/group', params: { pid },
+      search: previous => previous, hash: '', replace: true, resetScroll: false,
+    })
+  }
+  useLoadMessage(`group:${pid}`, focusMessageId, timeline.data, () => {
+    toast.error('这条消息已不在群聊记录里')
+    clearFocusMessage()
+  })
   if (desktop && mobileFilterOpen) setMobileFilterOpen(false)
   const toggleFilter = (open: boolean) => {
     setFiltering(open)
-    if (!open) { setThread(''); setQuery('') }
+    if (!open && (thread || query)) void setChatFilters({ thread: undefined, message: undefined })
   }
   useEffect(() => rememberGroupView(pid, tab), [pid, tab])
   const team = bots.data ?? []
@@ -93,9 +136,9 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
       projectId={pid}
       tasks={list}
       toolbar={toolbar}
-      label={label}
-      onLabelChange={setLabel}
-      bots={onRecord.data ?? []}
+      filters={boardFilters}
+      onFiltersChange={setBoardFilters}
+      bots={onRecord.data}
       headerAction={createTask}
       emptyAction={<Action variant="primary" nativeButton={false} render={<Link to="/p/$pid/pm" params={{ pid }} />}>{t('group.goPm')}</Action>}
     />
@@ -116,11 +159,14 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
   const mobileFilterActive = Boolean(current || query.trim())
   const renderFilterChips = (list: typeof threads, onPick?: () => void) => (
     <>
-      <Chip fill={desktop} pressed={!current} onPressedChange={() => { setThread(''); if (!desktop) setQuery(''); onPick?.() }}>全部消息</Chip>
+      <Chip fill={desktop} pressed={!current} onPressedChange={() => {
+        void setChatFilters(desktop ? { thread: undefined } : { thread: undefined, message: undefined })
+        onPick?.()
+      }}>全部消息</Chip>
       {list.map(task => {
         const blocked = task.state === 'parked' || task.state === 'paused'
         const running = isRunningTask(task)
-        return <Chip fill={desktop} key={task.id} pressed={current === task} onPressedChange={() => { setThread(task.id); onPick?.() }}>
+        return <Chip fill={desktop} key={task.id} pressed={current === task} onPressedChange={() => { void setChatFilters({ thread: task.id }); onPick?.() }}>
           <span aria-hidden className={cn('size-2 rounded-full', blocked ? 'bg-warning' : running ? 'bg-running-ink' : task.state === 'ready' ? 'bg-info' : task.state === 'done' ? 'bg-success' : 'bg-muted-foreground')} />
           {task.id} {groupTaskLabel(displayState(task), t(`taskState.${displayState(task)}`))}
         </Chip>
@@ -141,26 +187,46 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
   </>
   const onlineBots = bots.data?.filter(b => b.status !== 'offline')
   const onlineCount = onlineBots?.length
-  const onlineLabel = onlineCount === undefined
-    ? (bots.isPending ? '正在读取在线状态…' : '读取在线状态失败')
-    : `${onlineCount} 个智能体在线`
+  const onlineStatusIncomplete = bots.data?.some(bot => bot.status == null)
+  const onlineLabel = onlineStatusIncomplete ? '在线数量未知（缺少在线状态）'
+    : onlineCount !== undefined ? `${onlineCount} 个智能体在线`
+      : bots.isPending ? '正在读取在线状态…' : '在线数量未知（读取失败）'
   const onlineNames = onlineBots?.map(bot => bot.name.replace(/ Bot$/i, '')).join(', ')
-  const pageName = tab === 'chat' ? '项目组' : tab === 'knowledge' ? '项目知识' : `看板${boardTotal === undefined ? '' : ` (${boardTotal})`}`
+  const boardCountLabel = boardTotal ?? (tasks.isPending ? '加载中…' : '未知')
+  const pageName = tab === 'chat' ? '项目组' : tab === 'knowledge' ? '项目知识' : `看板 (${boardCountLabel})`
   const title = `${name.split(' · ')[0] || pid} · ${pageName}`
-  const subtitle = tab === 'knowledge' ? '.cadora/ 实时规则库'
-    : tab === 'chat' && onlineNames ? `${onlineLabel} · ${onlineNames}` : onlineLabel
+  const knowledgeStatus = knowledge.data ? '.cadora/ 实时规则库'
+    : knowledge.isPending ? '正在读取项目知识…'
+      : knowledge.isError ? '项目知识状态未知（读取失败）' : '没有可用的项目知识'
+  const subtitle = tab === 'knowledge'
+    ? knowledgeStatus
+    : tab === 'board' && tasks.isError && boardTotal === undefined ? '任务数量未知（读取失败）'
+      : tab === 'chat' && onlineNames && !onlineStatusIncomplete ? `${onlineLabel} · ${onlineNames}` : onlineLabel
   const hasPendingKnowledge = knowledge.data?.proposals.some(proposal => proposal.state === 'open')
+  const knownOnlineCount = onlineStatusIncomplete ? undefined : onlineCount
+  const tabletStatus = {
+    online: knownOnlineCount === undefined ? onlineLabel : `在线智能体 ${knownOnlineCount}`,
+    onlineCount: knownOnlineCount,
+    board: boardCountLabel,
+    knowledge: knowledge.data?.docs.length ?? (knowledge.isPending ? '加载中…' : '未知'),
+    pendingKnowledge: hasPendingKnowledge,
+  }
   return (
-    <div className="flex h-full min-w-0 flex-col bg-sidebar lg:bg-background">
-      <section className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+    <div data-group-chat-page={tab === 'chat' ? '' : undefined}
+      className={cn('flex min-w-0 flex-col bg-sidebar lg:bg-background', scrollInMain ? 'min-h-full' : 'h-full')}>
+      <section className={cn('relative flex min-h-0 flex-1 flex-col bg-background',
+        !scrollInMain && (tab === 'chat' ? 'overflow-clip' : 'overflow-hidden'))}>
         <TabsRoot key={pid} value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
-          {desktop ? (
-            <DesktopProjectBar online={onlineCount} name={name} view={tab} onChange={setTab} boardCount={boardTotal} knowledgeCount={knowledge.data?.docs.length}
+          <Header>{desktop ? (
+            <DesktopProjectBar online={onlineCount} name={name} view={tab} boardCount={boardTotal} knowledgeCount={knowledge.data?.docs.length} tabletStatus={tabletStatus}
               actions={<>
                 <Action variant="ghost" iconOnly aria-label="搜索" onClick={async () => {
                   if (tab === 'chat') toggleFilter(true)
-                  if (tab === 'knowledge') await navigate({to:'/p/$pid/knowledge', params:{pid}, search:{tab:'library'}})
-                  requestAnimationFrame(() => document.querySelector<HTMLInputElement>(tab === 'chat' ? '[aria-label="搜索消息"]' : tab === 'knowledge' ? '[aria-label="搜索规则"]' : '#board-search')?.focus())
+                  if (tab === 'knowledge') await navigate({
+                    from: '/p/$pid/knowledge', to: '/p/$pid/knowledge', params: { pid },
+                    search: previous => ({ ...previous, tab: 'library', doc: undefined }),
+                  })
+                  requestAnimationFrame(() => document.querySelector<HTMLInputElement>(tab === 'chat' ? '[aria-label="搜索消息"]' : tab === 'knowledge' ? '[aria-label="搜索知识"]' : '#board-search')?.focus())
                 }}><Search /></Action>
                 <Action variant="ghost" iconOnly aria-label="项目设置" onClick={() => navigate({ to: '/p/$pid/settings', params: { pid } })}><Settings /></Action>
                 <DropdownMenu>
@@ -181,11 +247,12 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
                   <DropdownMenuRadioGroup value={tab} onValueChange={setTab}>
                     {PROJECT_VIEWS.map(({ value, label, icon: Icon }) => (
                       <DropdownMenuRadioItem key={value} value={value} closeOnClick
-                        className="min-h-11 gap-2.5 rounded-lg ps-2.5 data-checked:bg-accent data-checked:font-medium"
+                        className="group/view-option min-h-(--ui-control-h-touch) gap-2.5 rounded-lg ps-2.5 data-checked:font-medium focus:bg-transparent focus:**:text-inherit focus-visible:outline-solid focus-visible:outline-(length:--ui-focus-width) focus-visible:-outline-offset-(--ui-focus-width) focus-visible:outline-ring"
                       >
                         <Icon className="text-muted-foreground" />
-                        {label}
-                        {value === 'board' && boardTotal !== undefined && <span className="text-xs text-muted-foreground tabular-nums">{boardTotal}</span>}
+                        <span className="group-hover/view-option:opacity-(--ui-press-opacity)">{label}</span>
+                        {value === 'board' && <span className="text-(length:--ui-text-3) text-muted-foreground tabular-nums">{boardCountLabel}</span>}
+                        {value === 'knowledge' && hasPendingKnowledge && <span className="text-(length:--ui-text-3) text-muted-foreground">待审</span>}
                       </DropdownMenuRadioItem>
                     ))}
                   </DropdownMenuRadioGroup>
@@ -193,16 +260,6 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
               }}
               back={tab === 'chat' ? 'home' : { label: '返回群聊', onClick: () => setTab('chat') }}
               actions={<>
-                {tab === 'chat' && <>
-                  <Action variant="ghost" iconOnly className="relative" aria-label={boardTotal === undefined ? '看板' : `看板（${boardTotal}）`} onClick={() => setTab('board')}>
-                    <ClipboardList />
-                    {boardTotal !== undefined && <span aria-hidden className="pointer-events-none absolute top-0 end-0 min-w-4 rounded-full bg-primary px-1 text-[10px] leading-4 text-primary-foreground">{boardTotal}</span>}
-                  </Action>
-                  <Action variant="ghost" iconOnly className="relative" aria-label={hasPendingKnowledge ? '项目知识，有待审提案' : '项目知识'} onClick={() => setTab('knowledge')}>
-                    <BookOpen />
-                    {hasPendingKnowledge && <span className="pointer-events-none absolute top-1.5 end-1.5 size-2 rounded-full bg-warning" aria-hidden />}
-                  </Action>
-                </>}
                 {tab === 'board' && <Action variant="ghost" iconOnly aria-label="搜索" aria-expanded={toolbar === 'search'} onClick={() => setToolbar(toolbar === 'search' ? undefined : 'search')}><Search /></Action>}
                 {tab === 'knowledge' && <div ref={setKnowledgeBar} className="contents" />}
                 <DropdownMenu>
@@ -223,14 +280,14 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
                 {tab === 'board' && createTask}
               </>}
             />
-          )}
+          )}</Header>
           {!desktop && tab === 'chat' && (
             <Popover open={mobileFilterOpen} onOpenChange={setMobileFilterOpen}>
               <PopoverContent anchor={moreButton} finalFocus={moreButton} aria-label="筛选群聊" className="w-[min(24rem,calc(100vw-1.5rem))]">
                 <div className="flex flex-col gap-3">
                   <div
                     id="group-chat-filter"
-                    className="flex flex-wrap items-center gap-2"
+                    className="flex flex-nowrap items-center gap-2 overflow-x-auto no-scrollbar"
                     role="group"
                     aria-label="筛选群聊"
                   >
@@ -253,7 +310,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
               </PopoverContent>
             </Popover>
           )}
-          {tab === 'chat' && <TabsContent value="chat" data-chat-layout="group" className="min-h-0">
+          {tab === 'chat' && <TabsContent value="chat" data-chat-layout="group" className="flex min-h-0 flex-col">
             <ChatPane
               layout="group"
               conversationId={`group:${pid}`}
@@ -262,10 +319,10 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
               extra={bots.data && <NewTaskButton projectId={pid} bots={team} headless />}
               topSlot={
                 <>
-                  {desktop && (filtering || dispatched.length > 0) && <SubHeaderBar id="group-chat-filter" className="flex min-w-0 shrink-0 items-center gap-2 no-scrollbar overflow-x-auto border-b bg-background px-3 py-2 sm:px-5 lg:reading-width lg:px-0" role="group" aria-label="筛选群聊">
+                  {desktop && (filtering || current || dispatched.length > 0) && <SubHeaderBar pinned={false} id="group-chat-filter" className="flex min-w-0 shrink-0 items-center gap-2 no-scrollbar overflow-x-auto px-3 py-2 sm:px-5 lg:reading-width lg:px-0" role="group" aria-label="筛选群聊">
                     {renderFilterChips(filtering ? threads : threads.filter((task, i) => i < 3 || task === current))}
                   </SubHeaderBar>}
-                  {desktop && filtering && <div id="group-chat-search" className="shrink-0 px-3 py-2 sm:px-5 lg:reading-width lg:px-0">
+                  {desktop && (filtering || query) && <div id="group-chat-search" className="shrink-0 px-3 py-2 sm:px-5 lg:reading-width lg:px-0">
                     <Control kind="input" type="search" aria-label="搜索消息" placeholder="搜索消息" value={query} onChange={e => setQuery(e.target.value)} />
                   </div>}
                 </>
@@ -273,26 +330,26 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
             >
               <QueryView query={timeline} loading={<ListSkeleton rows={5} />} empty={<EmptyState scope="section" reason="new" title={t('chat.empty')} detail={t('group.emptyChat')} />}>
                 {list => {
-                  const term = (desktop ? filtering : Boolean(query.trim())) && query.trim().toLowerCase()
+                  const term = query.trim().toLowerCase()
                   const matches = groupDispatches(list).filter(m => {
                     if (current && !messageTasks(m).includes(current.id)) return false
                     if (!term) return true
                     const fields = m.kind === 'dispatch_batch' && Array.isArray(m.items) ? m.items.flatMap(item => Object.values(item ?? {})) : Object.values(m)
                     return fields.join(' ').toLowerCase().includes(term)
                   })
-                  return matches.length ? <MessageList key={current?.id} groupLayout autoScroll jumpOffset="bottom-2" messages={matches} tasks={tasks.data} projectId={pid} onTaskClick={goTask} /> : <EmptyState scope="section" reason="filtered" title="没有匹配的消息" detail="试试其他任务或关键词"
-                    action={{ children: '清除筛选', size: 'compact', onClick: () => { setThread(''); setQuery('') } }} />
+                  return matches.length ? <MessageList key={current?.id} groupLayout autoScroll jumpOffset="bottom-2" messages={matches} tasks={tasks.data} projectId={pid} onTaskClick={goTask} focusMessageId={focusMessageId} onFocusMessageHandled={clearFocusMessage} /> : <EmptyState scope="section" reason="filtered" title="没有匹配的消息" detail="试试其他任务或关键词"
+                    action={{ children: '清除筛选', size: 'compact', onClick: () => void setChatFilters({ thread: undefined, message: undefined }) }} />
                 }}
               </QueryView>
             </ChatPane>
           </TabsContent>}
-          {tab === 'board' && <TabsContent value="board" className="min-h-0 overflow-y-auto">
+          {tab === 'board' && <TabsContent value="board" className="min-h-0">
             <div className="min-w-0 lg:px-6">
               {tasks.data && <ButtonPreview className="px-3 lg:px-0" variants={['primary']} />}
               <QueryView
                 query={tasks}
-                loading={<TaskBoardSkeleton headerAction={createTask} />}
-                error={retry => <TaskBoardError onRetry={retry} headerAction={createTask} />}
+                loading={<TaskBoardSkeleton desktop={desktop} headerAction={createTask} />}
+                error={retry => <TaskBoardError desktop={desktop} onRetry={retry} headerAction={createTask} />}
                 empty={renderBoard([])}
               >
                 {renderBoard}
@@ -300,7 +357,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
             </div>
           </TabsContent>}
           <TabsContent value="knowledge" className="min-h-0">
-            {tab === 'knowledge' && <KnowledgePanel pid={pid} toolbar={knowledgeBar} />}
+            {tab === 'knowledge' && <KnowledgePanel pid={pid} toolbar={knowledgeBar} scrollInMain={scrollInMain} />}
           </TabsContent>
         </TabsRoot>
       </section>

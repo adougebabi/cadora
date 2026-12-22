@@ -57,9 +57,9 @@ export default function TaskPage() {
         query={task}
         loading={
           <PageContainer variant="fluid" className="space-y-3">
-            <Skeleton className="h-6 w-2/3" />
-            <Skeleton className="h-24 w-full rounded-xl" />
-            <Skeleton className="h-40 w-full rounded-xl" />
+            <Skeleton className="w-2/3" />
+            <Skeleton className="w-full" />
+            <Skeleton className="w-3/4" />
           </PageContainer>
         }
         isEmpty={data => isMock && data?.projectId !== pid}
@@ -280,7 +280,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
             <DetailCard title="执行时间线" width="wide">
               {task.criteriaChanges?.map(record => <CriteriaChangeRecord key={record.id} record={record} />)}
               {task.stepSkips?.slice().reverse().map((record, i) => <SkipRecord key={i} record={record} />)}
-              <QueryView query={runs} loading={<Skeleton className="h-20 w-full rounded-xl" />} empty={lastSkip || task.criteriaChanges?.length ? <></> : <p className="text-muted-foreground">暂无运行记录，任务启动后将在这里显示日志</p>}>
+              <QueryView query={runs} loading={<Skeleton className="w-full rounded-xl" />} empty={lastSkip || task.criteriaChanges?.length ? <></> : <p className="text-muted-foreground">暂无运行记录，任务启动后将在这里显示日志</p>}>
                 {() => (
                   <ol>
                     {timeline.map(r => <RunRow key={r.id} run={r} latest={r.id === newest?.id} spaceName={spaces.data?.find(s => s.id === r.spaceId)?.name} />)}

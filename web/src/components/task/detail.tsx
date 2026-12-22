@@ -150,7 +150,7 @@ function UsageCard({ taskId }: { taskId: string }) {
   const usage = useTaskUsage(taskId)
   return (
     <div>
-      {usage.isPending ? <Skeleton className="h-16 w-full rounded-lg" />
+      {usage.isPending ? <Skeleton className="w-full rounded-lg" />
         : usage.isError ? <p className="text-muted-foreground">用量没读出来，稍后再看</p>
           : <UsageFacts usage={usage.data} />}
     </div>

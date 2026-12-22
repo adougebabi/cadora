@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
@@ -116,9 +117,13 @@ func (s *Store) Logout(secret string) error {
 
 // SessionUser returns the user name and CSRF token for a live session.
 func (s *Store) SessionUser(secret string) (*Session, error) {
+	return s.SessionUserContext(context.Background(), secret, "api.auth")
+}
+
+func (s *Store) SessionUserContext(ctx context.Context, secret, operation string) (*Session, error) {
 	var ses Session
 	var expires int64
-	err := s.db.QueryRow("SELECT u.name, s.csrf, s.expires FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.secret_hash=?", secretHash(secret)).Scan(&ses.User, &ses.CSRF, &expires)
+	err := s.ReadDB(ctx, operation, "").scan("SELECT u.name, s.csrf, s.expires FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.secret_hash=?", []any{secretHash(secret)}, &ses.User, &ses.CSRF, &expires)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && expires <= s.now()) {
 		return nil, fail(401, "UNAUTHORIZED", "session expired; log in again")
 	}

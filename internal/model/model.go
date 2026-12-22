@@ -275,6 +275,11 @@ type Task struct {
 	StepSkips       []StepSkip       `json:"stepSkips,omitempty"`
 	CriteriaChanges []CriteriaChange `json:"criteriaChanges,omitempty"`
 	CurrentRunKind  string           `json:"-"`
+	// RunBotID / RunKind: the bot and kind of the task's latest unfinished (queued or running) run, so
+	// cards can show who is working on the current step (a verify bot during verifying). Empty when no
+	// run is queued or running; BotID stays the owning bot for reassignment, quota and slots.
+	RunBotID string `json:"runBotId,omitempty"`
+	RunKind  string `json:"runKind,omitempty"`
 
 	QuotaTarget *QuotaTarget `json:"quotaTarget,omitempty"`
 	// EngineKey is "api" when the task's bot runs on the API engine (empty otherwise).
@@ -622,6 +627,14 @@ type InboxTask struct {
 	Title     string `json:"title"`
 }
 
+// InboxSource is the chat message that raised an inbox item: 查看详情 opens that conversation and
+// scrolls to that message. Kind is "proposal" (an investigation's suggestion) or "plan" (a PM draft).
+type InboxSource struct {
+	Kind           string `json:"kind"`
+	ConversationID string `json:"conversationId"`
+	MessageID      string `json:"messageId"`
+}
+
 type InboxItem struct {
 	Waiting bool `json:"waiting,omitempty"`
 	// Read: the person marked it read in the inbox (「全部标为已读」); it still waits on them.
@@ -629,6 +642,8 @@ type InboxItem struct {
 	AffectedTasks []InboxTask  `json:"affectedTasks,omitempty"`
 	QuotaTarget   *QuotaTarget `json:"quotaTarget,omitempty"`
 	DecisionKind  string       `json:"decisionKind,omitempty"`
+	// Source (suggestions and plans): the message the item was raised from.
+	Source *InboxSource `json:"source,omitempty"`
 	// AutoAt (decisions): when the recommended option is taken if he has not answered; 0 when it waits.
 	AutoAt      int64    `json:"autoAt,omitempty"`
 	ID          string   `json:"id"`
@@ -689,6 +704,8 @@ type PMAnswer struct {
 	ChosenAt    int64    `json:"chosenAt"`
 	TaskIDs     []string `json:"taskIds"`
 	BotNames    []string `json:"botNames"`
+	// ExistingTaskIDs are open tasks a confirmed draft matched instead of creating again.
+	ExistingTaskIDs []string `json:"existingTaskIds,omitempty"`
 }
 
 type Decision struct {

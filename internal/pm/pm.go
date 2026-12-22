@@ -46,6 +46,8 @@ type Agent struct {
 	// Nil uses Provider for every project (tests).
 	Models   func(projectID string) provider.Provider
 	Provider provider.Provider
+	// AutomationModel resolves the primary model for scheduled turns.
+	AutomationModel func(projectID string) provider.Provider
 	// AssistModel is the helper model for summaries and failure explanations; nil, or returning nil, means
 	// "use the project's PM model". Assist is the same for tests (a Switch holding nil: none).
 	AssistModel func() provider.Provider
@@ -67,6 +69,7 @@ type job struct {
 	message      *model.Message
 	report       *store.Report // set for a report-back turn (§7.6) instead of message
 	retro        *store.RetroJob
+	automation   *store.AutomationJob
 	// batch is every message of his this turn answers, oldest first (message is the newest): several sent
 	// in a row are one turn, answered message by message (quoted) when there is more than one.
 	batch []*model.Message
@@ -83,8 +86,41 @@ func New(st *store.Store, p provider.Provider) *Agent {
 }
 
 // Handle is called after the person posts a message. It returns at once; PM works in the background.
+// A group chat @ to a bot other than the PM never reaches PM's queue: the bot acknowledges it at once
+// (store.AckMention), or PM says at once why it cannot.
 func (a *Agent) Handle(m *model.Message) {
+	if a.mentionOfBot(m) {
+		if _, err := a.Store.AckMention(m.ID); err != nil {
+			a.Log.Printf("pm: ack mention %s: %v", m.ID, err)
+		}
+		return
+	}
 	a.enqueue(job{conversation: m.ConversationID, message: m})
+}
+
+// mentionOfBot: a group chat @ (intent mention) to a bot that is not the project's PM.
+func (a *Agent) mentionOfBot(m *model.Message) bool {
+	if m == nil || m.Author != "user" {
+		return false
+	}
+	if intent, _ := m.Body["intent"].(string); intent != store.MentionIntent {
+		return false
+	}
+	to, _ := m.Body["to"].(string)
+	return !a.toPM(m.ConversationID, to)
+}
+
+// toPM: a message addressed to nobody, to "pm" or to the project's PM bot is for PM itself.
+func (a *Agent) toPM(conversation, to string) bool {
+	if to == "" || to == "pm" {
+		return true
+	}
+	_, projectID, _ := strings.Cut(conversation, ":")
+	pm, err := a.Store.IsPMBot(projectID, to)
+	if err != nil {
+		a.Log.Printf("pm: is %s the PM bot: %v", to, err)
+	}
+	return pm
 }
 
 // enqueue hands a turn to the conversation's worker, so turns in one conversation never overlap.
@@ -107,6 +143,11 @@ func (a *Agent) enqueue(j job) {
 	default:
 		a.pending.Done()
 		a.Log.Printf("pm: queue for %s is full", conv)
+		if j.automation != nil {
+			if err := a.Store.FinishAutomationRun(j.automation.Run.ID, model.AutomationRunFailed, "pm: queue for "+conv+" is full", ""); err != nil {
+				a.Log.Printf("pm: %s: finish automation run: %v", conv, err)
+			}
+		}
 		if j.message != nil {
 			w := replyWriter{store: a.Store, conv: conv, retryOf: j.message.ID, status: "error", notice: "我会在队列有空位时接受重试。"}
 			if err := w.finish("我的消息队列已满，原消息已保留。", ""); err != nil {
@@ -142,7 +183,7 @@ func (a *Agent) worker(q chan job) {
 		rest := held[:0]
 		blocked := false
 		for _, h := range held {
-			if !blocked && plainMessage(h) && h.conversation == conv {
+			if !blocked && a.plainMessage(h) && h.conversation == conv {
 				out = append(out, h.message)
 				a.pending.Done() // answered in the running turn
 				continue
@@ -180,7 +221,7 @@ func (a *Agent) worker(q chan job) {
 		j := held[pick]
 		held = slices.Delete(held, pick, pick+1)
 		switch {
-		case plainMessage(j):
+		case a.plainMessage(j):
 			// Several messages of his waiting at once are one turn: the turn reads the chat up to now, so
 			// answering each of them separately would answer the later ones again and again.
 			j.batch = append([]*model.Message{j.message}, takePlain(j.conversation)...)
@@ -215,12 +256,12 @@ func (a *Agent) worker(q chan job) {
 // isPrototypeReport: a report that gets a turn of its own (a prototype review, a triage of a stuck
 // verification, a merge to sign): PM acts on it, so it is never folded into a summary of other outcomes.
 func isPrototypeReport(r *store.Report) bool {
-	return strings.HasPrefix(r.Key, "prototype:") || strings.HasPrefix(r.Key, "triage:") || strings.HasPrefix(r.Key, "merge_review:")
+	return strings.HasPrefix(r.Key, "prototype:") || strings.HasPrefix(r.Key, "triage:") || strings.HasPrefix(r.Key, "merge_review:") || strings.HasPrefix(r.Key, "stall:")
 }
 
 // plainMessage is a message he typed (not a card click, a note to a bot, a report or a retrospective),
 // the kind several of which can be answered in one turn.
-func plainMessage(j job) bool {
+func (a *Agent) plainMessage(j job) bool {
 	if j.message == nil || j.message.Author != "user" {
 		return false
 	}
@@ -228,7 +269,7 @@ func plainMessage(j job) bool {
 		return false
 	}
 	to, _ := j.message.Body["to"].(string)
-	return to == "" || to == "pm"
+	return a.toPM(j.conversation, to)
 }
 
 // Wait blocks until every queued turn has finished (tests).
@@ -263,6 +304,13 @@ func (a *Agent) recordUsage(projectID string, p provider.Provider, res provider.
 	}
 }
 
+func (a *Agent) postDraftRetry(j job, detail string) error {
+	_, err := a.Store.PostMessage(j.conversation, "pm", "text", map[string]any{
+		"text": "我这次没能处理完草案，可以重试。", "detail": detail, "retryOf": j.message.ID, "replyStatus": "error",
+	})
+	return err
+}
+
 func (a *Agent) turn(ctx context.Context, j job) error {
 	kind, projectID, _ := strings.Cut(j.conversation, ":")
 	if kind == "inbox" {
@@ -274,23 +322,42 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	if j.retro != nil {
 		return a.retroTurn(ctx, j.retro)
 	}
+	if j.automation != nil {
+		return a.automationTurn(ctx, j.conversation, j.automation)
+	}
 	text, _ := j.message.Body["text"].(string)
-	if to, _ := j.message.Body["to"].(string); to != "" && to != "pm" {
+	if to, _ := j.message.Body["to"].(string); !a.toPM(j.conversation, to) {
 		return a.noteToBot(projectID, j.conversation, to, text, j.message)
 	}
 	// Card clicks are explicit instructions. Never let a later message or the
 	// model's choice of draft redirect them to another open proposal.
 	if id, _ := j.message.Body["decisionId"].(string); id != "" && j.message.Body["optionId"] == draftOptBuild {
-		m, err := a.Store.OpenPMDraft(projectID, id)
-		if err != nil || m == nil {
-			return err
+		m, err := a.Store.PMDraftByDecision(projectID, id)
+		if err != nil {
+			return a.postDraftRetry(j, err.Error())
+		}
+		if m == nil {
+			return nil
 		}
 		t := toolset(a.Store, projectID, j.message.ID)
 		t.conv = m.ConversationID
 		out, summary := t.buildDraft(m)
-		body := map[string]any{"text": "我" + summary + "。"}
-		if summary == "" {
-			body = map[string]any{"text": "我这次没有新建任务。", "detail": out}
+		var result struct {
+			Error     string
+			Retryable bool
+		}
+		if json.Unmarshal([]byte(out), &result) == nil && result.Retryable {
+			return a.postDraftRetry(j, result.Error)
+		}
+		if summary == "" && m.Body["draftTaskIds"] != nil {
+			if err := a.Store.ReopenPMDraftBuild(projectID, id, j.message.At); err != nil {
+				return err
+			}
+		}
+		text, detail := draftOutcome(out, summary)
+		body := map[string]any{"text": text}
+		if detail != "" {
+			body["detail"] = detail
 		}
 		_, err = a.Store.PostMessage(j.conversation, "pm", "text", body)
 		return err
@@ -350,6 +417,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	spent, continues, stepsUsed := 0, 0, 0
 	turnStart := time.Now()
 	var modelTime, toolTime time.Duration
+	var toolNames []string // the tools this turn called, in order: which lookups the steps go to
 	for i := 0; i < MaxSteps; i++ {
 		stepsUsed = i + 1
 		if i > 0 && j.more != nil {
@@ -466,6 +534,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 			writing = false
 			show()
 			toolStart := time.Now()
+			toolNames = append(toolNames, tc.Function.Name)
 			out, summary := tools.run(tc.Function.Name, tc.Function.Arguments)
 			toolTime += time.Since(toolStart)
 			if summary != "" {
@@ -494,7 +563,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	// How long he waited and where the time went (1a): kept on the progress card, so slow replies can be
 	// looked into from the data instead of guessed at.
 	final["timing"] = map[string]any{"waitMs": turnTiming(j.queued, turnStart), "turnMs": time.Since(turnStart).Milliseconds(),
-		"modelMs": modelTime.Milliseconds(), "toolMs": toolTime.Milliseconds(), "steps": stepsUsed, "messages": len(batch)}
+		"modelMs": modelTime.Milliseconds(), "toolMs": toolTime.Milliseconds(), "steps": stepsUsed, "messages": len(batch), "tools": toolNames}
 	w.annotate(final)
 	finished = true
 	a.Store.UpdateMessage(progress.ID, final)
@@ -650,11 +719,11 @@ func saveReasoning(body map[string]any, name string, value *string) {
 
 func stepFor(tool string) int {
 	switch tool {
-	case "list_tasks", "get_task", "list_constraints", "view_prototype", "review_prototype", "view_images", "project_status", "task_runs", "recall", "diagnose", "engine_quota", "task_log", "diagnose_dispatch":
+	case "list_tasks", "get_task", "list_constraints", "view_prototype", "review_prototype", "view_images", "project_status", "task_runs", "recall", "diagnose", "engine_quota", "task_log", "diagnose_dispatch", "list_automations":
 		return 1
 	case "create_tasks", "update_task_criteria", "confirm_draft", "move_task", "task_action", "send_back", "set_deps", "reassign_task", "start_investigation", "heal_dispatch", "request_plan":
 		return 3
-	case "record_constraint", "ask_decision", "remember", "propose_tasks":
+	case "record_constraint", "ask_decision", "remember", "propose_tasks", "create_automation", "update_automation":
 		return 2
 	}
 	return 1
@@ -794,7 +863,7 @@ func (a *Agent) noteToBot(projectID, conv, botID, text string, m *model.Message)
 		}
 	}
 	if target == nil {
-		_, err := a.Store.PostMessage(conv, "pm", "text", map[string]any{"text": fmt.Sprintf("%s 这会儿手上没活，这条我先记着。有新需求直接跟我说就行。", b.Name), "to": "user"})
+		_, err := a.Store.PostMessage(conv, "pm", "text", map[string]any{"text": fmt.Sprintf("@%s 这会儿没有在做的任务，这条没有转给它；要安排新活直接跟我说。", b.Name), "to": botID})
 		return err
 	}
 	// A bot working on it right now gets it in this run, if its engine takes input while it works.

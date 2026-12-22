@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -438,7 +439,11 @@ func (s *Store) Proposal(id string) (*Proposal, error) {
 }
 
 func (s *Store) Proposals(state string) ([]Proposal, error) {
-	rows, err := s.db.Query("SELECT "+proposalCols+" FROM knowledge_proposals WHERE state=? OR ?='' ORDER BY created", state, state)
+	return s.ReadDB(context.Background(), "proposals", "").Proposals(state)
+}
+
+func (s DBReader) Proposals(state string) ([]Proposal, error) {
+	rows, err := s.query("SELECT "+proposalCols+" FROM knowledge_proposals WHERE state=? OR ?='' ORDER BY created", state, state)
 	if err != nil {
 		return nil, err
 	}
@@ -519,8 +524,8 @@ func knowledgeWrites(tx *sql.Tx, taskID string) map[string]string {
 	return out
 }
 
-// designNotesProposal turns the "设计规范更新" part of a design bot's notes into a proposal (design §8).
-func designNotesProposal(notes string) string {
+// designSpecUpdates is the "设计规范更新" part of a design bot's notes.
+func designSpecUpdates(notes string) string {
 	i := strings.Index(notes, "设计规范更新")
 	if i < 0 {
 		return ""

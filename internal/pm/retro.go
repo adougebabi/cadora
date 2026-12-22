@@ -44,7 +44,7 @@ func (a *Agent) retroTurn(ctx context.Context, j *store.RetroJob) error {
 	a.setPM(pmBot, "working", "复盘")
 	defer a.setPM(pmBot, "idle", "")
 	conv := "pm:" + j.ProjectID
-	reply, reasoning, err := a.lookTurn(ctx, j.ProjectID, conv, retroNote(j), retroTools)
+	reply, reasoning, err := a.lookTurn(ctx, j.ProjectID, conv, retroNote(j), retroTools, false)
 	if err == nil && reply != "" {
 		text, detail := store.FormatPMText(reply, "")
 		body := map[string]any{"text": text}

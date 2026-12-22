@@ -4,7 +4,6 @@ import { useParams, useRouter, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { ExternalLink } from 'lucide-react'
 import { Action } from '@/components/patterns'
-import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { BubbleImages } from '@/components/chat/images'
 import { Chip } from '@/components/ui/chip'
@@ -146,7 +145,7 @@ export default function ProtoPage() {
         </details>
       )}
       <div className="min-h-0 flex-1 bg-muted/50 lg:p-6">
-        <QueryView query={proto} isEmpty={(x) => !x.url && !x.html} loading={<Skeleton className="m-auto h-full w-full max-w-[375px]" />} empty={<EmptyState title={t('proto.missing')} />}>
+        <QueryView query={proto} isEmpty={(x) => !x.url && !x.html} loading={<Skeleton className="m-auto w-full max-w-(--ui-card-w-compact)" />} empty={<EmptyState title={t('proto.missing')} />}>
           {(x) => (
             // Prototypes are untrusted pages: sandboxed without same-origin, so they cannot reach the app's cookies or storage.
             <iframe
@@ -161,9 +160,9 @@ export default function ProtoPage() {
       </div>
       {tid && waiting && (
         <div className="pb-safe flex flex-wrap gap-2 border-t bg-background p-3">
-          <Button variant="secondary" size="md" onClick={() => setOpen(true)}>
+          <Action variant="secondary" onClick={() => setOpen(true)}>
             {t('proto.changes')}
-          </Button>
+          </Action>
           <Action
             variant="primary"
             busy={act.isPending}

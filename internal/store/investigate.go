@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -134,16 +135,35 @@ func (s *Store) StartInvestigation(projectID string, in NewInvestigation) (*mode
 // investigateSpaceOK: the space he named (id, name or label) when there is one, else a space of the project.
 // A named space need not be assigned to the project: it may be the machine the app is deployed on.
 func investigateSpaceOK(tx *sql.Tx, taskID, projectID, spaceID string, st model.ProjectSettings) bool {
+	ok, _ := investigateSpaceOKErr(tx, taskID, projectID, spaceID, st)
+	return ok
+}
+
+// investigateSpaceOKErr is investigateSpaceOK for the dispatch path: a failed read is an error.
+func investigateSpaceOKErr(tx *sql.Tx, taskID, projectID, spaceID string, st model.ProjectSettings) (bool, error) {
 	var want string
-	tx.QueryRow("SELECT want_space FROM tasks WHERE id=?", taskID).Scan(&want)
+	if err := tx.QueryRow("SELECT want_space FROM tasks WHERE id=?", taskID).Scan(&want); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
 	if want == "" {
-		return spaceAllowed(tx, projectID, spaceID, "dev", st)
+		return spaceAllowedErr(tx, projectID, spaceID, "dev", st)
 	}
 	var name, labels string
-	tx.QueryRow("SELECT name, labels FROM spaces WHERE id=?", spaceID).Scan(&name, &labels)
+	if err := tx.QueryRow("SELECT name, labels FROM spaces WHERE id=?", spaceID).Scan(&name, &labels); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
 	var ls []string
 	decodeJSON(labels, &ls)
-	return strings.EqualFold(want, spaceID) || strings.EqualFold(want, name) || containsFold(ls, want)
+	return strings.EqualFold(want, spaceID) || strings.EqualFold(want, name) || containsFold(ls, want), nil
+}
+
+// runSpaceAllowed: whether the project lets the space take this run (an investigation: the space named
+// for it). nextRun and waitReasons both decide with it.
+func runSpaceAllowed(tx *sql.Tx, taskID, projectID, spaceID, kind string, st model.ProjectSettings) (bool, error) {
+	if kind == "investigate" {
+		return investigateSpaceOKErr(tx, taskID, projectID, spaceID, st)
+	}
+	return spaceAllowedErr(tx, projectID, spaceID, kind, st)
 }
 
 func containsFold(list []string, v string) bool {

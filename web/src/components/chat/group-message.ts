@@ -13,6 +13,8 @@ export function eventBubble(event: EventMessage): TextMessage {
   const { id, conversationId, author, at, detail, handoff, taskId, text } = event
   const summary = handoff ? [taskId, handoff].filter(Boolean).join(' ')
     : text.replace(/^(T-\d+) 开始验收[：:]\s*/, '$1 开发提交 → 自动化验收: ')
+  // A PM notice that an @mentioned bot is unavailable quotes the user's message; its reason is already in the text.
+  if (event.unavailable && event.ackOf) return { id, conversationId, author, at, kind: 'text', text: summary, replyToMessageId: event.ackOf }
   return { id, conversationId, author, at, detail, quota: event.quota, kind: 'text', text: summary, taskId: author === 'user' ? taskId : undefined }
 }
 

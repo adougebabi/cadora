@@ -15,13 +15,20 @@ func (s *Store) SetTaskOrigin(projectID string, taskIDs []string, conversation, 
 		return nil
 	}
 	return s.write(nil, func(tx *sql.Tx) error {
-		for _, id := range taskIDs {
-			if _, err := tx.Exec("UPDATE tasks SET origin_conv=?, origin_msg=?, reported='' WHERE id=? AND project_id=?", conversation, messageID, id, projectID); err != nil {
-				return err
-			}
-		}
-		return nil
+		return setTaskOrigin(tx, projectID, taskIDs, conversation, messageID)
 	})
+}
+
+func setTaskOrigin(tx *sql.Tx, projectID string, taskIDs []string, conversation, messageID string) error {
+	if conversation == "" || messageID == "" {
+		return nil
+	}
+	for _, id := range taskIDs {
+		if _, err := tx.Exec("UPDATE tasks SET origin_conv=?, origin_msg=?, reported='' WHERE id=? AND project_id=?", conversation, messageID, id, projectID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Report is one task outcome PM should tell the person about.
@@ -120,7 +127,11 @@ func (s *Store) PendingReports() ([]Report, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append(append(append(out, protos...), triage...), merges...), nil
+	stalls, err := s.pendingStallReports()
+	if err != nil {
+		return nil, err
+	}
+	return append(append(append(append(out, protos...), triage...), merges...), stalls...), nil
 }
 
 // pendingPrototypeReports: a design task's new prototype waiting for the person (key prototype:<id>), so
@@ -164,6 +175,9 @@ func (s *Store) pendingPrototypeReports() ([]Report, error) {
 // MarkReported stores that the outcome key was reported (or deliberately not), so it is not reported again.
 func (s *Store) MarkReported(taskID, key string) error {
 	return s.write(nil, func(tx *sql.Tx) error {
+		if strings.HasPrefix(key, "stall:") {
+			return markStall(tx, taskID, key)
+		}
 		_, err := tx.Exec("UPDATE tasks SET reported=? WHERE id=?", key, taskID)
 		return err
 	})

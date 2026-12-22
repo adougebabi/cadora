@@ -13,7 +13,11 @@ const pages = [
   { path: '/#/inbox', title: /^公共收件箱$/ },
   { path: '/#/settings', title: /设置$/ },
 ]
-const group = { path: '/#/p/cadora/group', title: /项目组$/ }
+const projectViews = [
+  { path: '/#/p/cadora/group', title: /项目组$/, tab: /^项目群聊$/, ready: '[data-message-id]' },
+  { path: '/#/p/cadora/group?tab=board', title: /(?:任务看板|看板(?: \(\d+\))?)$/, tab: /^任务看板/, ready: '.board-card-list' },
+  { path: '/#/p/cadora/knowledge', title: /项目知识$/, tab: /^项目知识/, ready: 'main h2' },
+]
 
 let browser
 before(async () => { browser = await chromium.launch() })
@@ -63,6 +67,14 @@ function headerGeometry(header) {
   })
 }
 
+async function expectWithinViewport(locator) {
+  const box = await locator.boundingBox()
+  const viewport = locator.page().viewportSize()
+  assert.ok(box && box.width > 0 && box.height > 0 &&
+    box.x >= 0 && box.y >= 0 && box.x + box.width <= viewport.width && box.y + box.height <= viewport.height,
+  'the entire control fits in the initial viewport')
+}
+
 async function expectPageScroll(page) {
   const result = await page.getByRole('main').evaluate(main => {
     const nested = [...main.querySelectorAll('*')].filter(element =>
@@ -83,7 +95,7 @@ async function expectPageScroll(page) {
   assert.ok(Math.abs(result.position - result.bottom) <= 1, 'the layout can scroll to the bottom')
 }
 
-for (const width of [375, 390, 500, 768, 1280, 1440]) {
+for (const width of [375, 390, 500, 768, 1024, 1280, 1440]) {
   test(`${width}px: consistent page headers and aligned settings tabs`, async () => {
     const mobile = width <= 768
     const page = await newPage(width)
@@ -185,7 +197,7 @@ for (const width of [375, 390, 768, 1280]) {
     const page = await newPage(width, 844)
     const projectPages = [
       { path: '/#/p/cadora/pm', title: /PM 直连$/ },
-      { path: '/#/p/cadora/group', title: /项目组$/ },
+      projectViews[0],
       { path: '/#/p/mist-tide/task/T-91021', title: /任务详情$/ },
       { path: '/#/spaces', title: /空间/ },
       { path: '/#/p/cadora/settings', title: /项目设置$/ },
@@ -194,9 +206,8 @@ for (const width of [375, 390, 768, 1280]) {
       for (const target of projectPages) {
         const header = await openPage(page, target)
         const standardDesktop = !mobile
-        const legacyMobileHeader = mobile && target.path === '/#/p/cadora/group'
-        await expect(header, target.path).toHaveCSS('height', standardDesktop ? '56px' : (legacyMobileHeader && width === 768) ? '46px' : '48px')
-        await expect(header).toHaveCSS('border-bottom-width', legacyMobileHeader ? '0px' : '1px')
+        await expect(header, target.path).toHaveCSS('height', standardDesktop ? '56px' : '48px')
+        await expect(header).toHaveCSS('border-bottom-width', '1px')
         if (mobile) await expect(header.getByRole('button', { name: /^返回/ })).toBeVisible()
         assert.ok(await header.evaluate(el => el.scrollWidth <= el.clientWidth), `${target.path}: header actions are not clipped`)
         if (target.path === '/#/spaces') {
@@ -213,3 +224,143 @@ for (const width of [375, 390, 768, 1280]) {
     }
   })
 }
+
+for (const width of [390, 500, 768, 769, 900, 1023, 1024, 1280, 1440]) {
+  test(`${width}px: project views share header dimensions and keep navigation accessible`, async () => {
+    const page = await newPage(width, 844)
+    const mobile = width <= 768
+    const separateNavigation = !mobile && width < 1024
+    try {
+      const reference = await openPage(page, { path: '/#/p/cadora/pm', title: /PM 直连$/ })
+      const geometry = await headerGeometry(reference)
+      for (const view of projectViews) {
+        const header = await openPage(page, view)
+        assert.deepEqual(await headerGeometry(header), geometry, view.path)
+        if (mobile) {
+          await expect(header.locator('h1')).toHaveCSS('font-size', '16px')
+          await expectWithinViewport(header.getByTestId('group-view-switcher'))
+        } else {
+          const navigation = page.getByRole('tablist', { name: '项目导航' })
+          const section = separateNavigation ? page.locator('header + [data-sub-header-bar]') : header
+          await expect(section.getByRole('tablist', { name: '项目导航' })).toBeVisible()
+          await expect(navigation.getByRole('tab', { name: view.tab })).toHaveAttribute('aria-selected', 'true')
+          if (separateNavigation) {
+            await expect(page.locator(view.ready).first()).toBeAttached()
+            await expectWithinViewport(header)
+            const bounds = await navigation.locator('..').boundingBox()
+            for (const tab of await navigation.getByRole('tab').all()) {
+              await expectWithinViewport(tab)
+              const box = await tab.boundingBox()
+              assert.ok(box.x >= bounds.x && box.x + box.width <= bounds.x + bounds.width)
+            }
+            const layout = await page.getByRole('main').evaluate(main => ({
+              overflow: Math.max(main.scrollWidth - main.clientWidth, document.documentElement.scrollWidth - innerWidth),
+              scrollers: [main, ...main.querySelectorAll('*')].filter(element =>
+                element.clientHeight > 0 && element.scrollHeight > element.clientHeight + 1 &&
+                /^(auto|scroll)$/.test(getComputedStyle(element).overflowY)).map(element => element === main ? 'main' : element.id),
+            }))
+            assert.ok(layout.overflow <= 0, `${view.path} fits the viewport`)
+            assert.deepEqual(layout.scrollers, [view === projectViews[0] ? 'group-chat-scroll' : 'main'], view.path)
+          }
+        }
+      }
+      if (width === 900) {
+        const navigation = page.getByRole('tablist', { name: '项目导航' })
+        await navigation.getByRole('tab', { name: projectViews[0].tab }).evaluate(tab => tab.click())
+        await expect(page.getByRole('heading', { level: 1, name: projectViews[0].title })).toBeVisible()
+        await navigation.getByRole('tab', { name: projectViews[0].tab }).evaluate(tab => {
+          tab.focus()
+          tab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+        })
+        await expect(page.getByRole('heading', { level: 1, name: projectViews[1].title })).toBeVisible()
+        await navigation.getByRole('tab', { name: projectViews[1].tab }).dispatchEvent('keydown', { key: 'End' })
+        await expect(page.getByRole('heading', { level: 1, name: projectViews[2].title })).toBeVisible()
+      }
+    } finally {
+      await page.close()
+    }
+  })
+}
+
+test('390px: project view switcher keeps its surface clear and shows keyboard focus', async () => {
+  const page = await newPage(390, 844)
+  const transparent = 'rgba(0, 0, 0, 0)'
+  try {
+    await openPage(page, projectViews[1])
+    const header = page.getByTestId('group-bar')
+    const trigger = header.getByTestId('group-view-switcher')
+    await trigger.dispatchEvent('pointerdown', { pointerType: 'touch', isPrimary: true, button: 0, bubbles: true })
+    await expect(trigger).toHaveAttribute('data-touch-pressed', '')
+    await expect(trigger).toHaveCSS('background-color', transparent)
+    await expect(header.locator('h1 span')).toHaveCSS('opacity', '0.6')
+    await trigger.dispatchEvent('pointercancel', { pointerType: 'touch', isPrimary: true, bubbles: true })
+    await expect(header.locator('h1 span')).toHaveCSS('opacity', '1')
+
+    await trigger.focus()
+    await trigger.dispatchEvent('keydown', { key: 'ArrowDown', bubbles: true })
+
+    const menu = page.getByRole('menu')
+    await expect(menu).toBeVisible()
+    await expect(trigger).toHaveCSS('background-color', transparent)
+    const board = menu.getByRole('menuitemradio', { name: /任务看板/ })
+    await expect(board).toHaveAttribute('aria-checked', 'true')
+    await expect(board).toHaveCSS('background-color', transparent)
+    await expect(board.locator('[data-slot="dropdown-menu-radio-item-indicator"] svg')).toBeVisible()
+
+    const chat = menu.getByRole('menuitemradio', { name: '群聊' })
+    await chat.focus()
+    await expect(chat).toHaveCSS('background-color', transparent)
+    await expect(chat).toHaveCSS('outline-style', 'solid')
+    await expect(chat).toHaveCSS('outline-width', '2px')
+    await chat.evaluate(item => item.click())
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    await expect(header.getByRole('heading', { name: projectViews[0].title })).toBeVisible()
+  } finally {
+    await page.close()
+  }
+})
+
+test('390px: group chat uses the title menu as its only project view switcher', async () => {
+  const page = await newPage(390, 844)
+  try {
+    const header = await openPage(page, projectViews[0])
+    const switcher = header.getByTestId('group-view-switcher')
+    await expect(header.locator('[data-mobile-header-actions]').getByRole('button')).toHaveCount(1)
+    await expect(header.getByRole('button', { name: '更多' })).toBeVisible()
+    await switcher.evaluate(button => button.click())
+    const menu = page.getByRole('menu')
+    await expect(menu.getByRole('menuitemradio')).toHaveCount(3)
+    await expect(menu.getByRole('menuitemradio', { name: /^任务看板 \d+$/ })).toBeVisible()
+    await menu.getByRole('menuitemradio', { name: /^项目知识 待审$/ }).evaluate(item => item.click())
+    await expect(page.getByTestId('group-bar').getByRole('heading', { name: projectViews[2].title })).toBeVisible()
+  } finally {
+    await page.close()
+  }
+})
+
+test('390px: knowledge refresh stays transparent and announces when refreshing', async () => {
+  const page = await newPage(390, 844)
+  try {
+    const header = await openPage(page, projectViews[2])
+    const refresh = header.getByRole('button', { name: '刷新知识', exact: true })
+    const transparent = 'rgba(0, 0, 0, 0)'
+    await expect(refresh).toBeEnabled()
+    await expect(refresh).toHaveCSS('background-color', transparent)
+    await refresh.dispatchEvent('pointerdown', { pointerType: 'touch', isPrimary: true, button: 0, bubbles: true })
+    await expect(refresh).toHaveAttribute('data-touch-pressed', '')
+    await expect(refresh).toHaveCSS('background-color', transparent)
+    await refresh.dispatchEvent('pointercancel', { pointerType: 'touch', isPrimary: true, bubbles: true })
+
+    await page.clock.install()
+    await page.clock.pauseAt(new Date(Date.now() + 1000))
+    await refresh.evaluate(button => button.click())
+    await page.clock.runFor(30)
+    const busy = header.getByRole('button', { name: '正在刷新知识' })
+    await expect(busy).toHaveAttribute('aria-busy', 'true')
+    await expect(busy).toHaveCSS('background-color', transparent)
+    await page.clock.runFor(300)
+    await expect(refresh).toBeEnabled()
+  } finally {
+    await page.close()
+  }
+})

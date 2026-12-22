@@ -1,3 +1,8 @@
+/* Only the message log scrolls, including when the browser reveals a focused message. */
+main:has(> [data-group-chat-page]) {
+  overflow: clip;
+}
+
 @layer components {
   [data-chat-layout="group"] {
     --chat-gutter: var(--ui-space-16);
@@ -31,6 +36,18 @@
   .group-chat-composer {
     scrollbar-gutter: stable both-edges;
     scrollbar-width: thin;
+  }
+
+  .group-chat-chrome {
+    margin-block-end: var(--ui-space-8);
+    border-block-end: 1px solid var(--ui-seam);
+    background: var(--ui-surface-2);
+  }
+
+  .group-chat-scroll {
+    padding-block-start: var(--ui-space-12);
+    scroll-padding-block: var(--ui-space-12);
+    overscroll-behavior-block: contain;
   }
 
   .group-chat-composer {
@@ -151,4 +168,12 @@
     max-inline-size: 100%;
     white-space: normal;
   }
+}
+
+.group-chat-composer [data-testid="composer-frame"] {
+  background-color: var(--ui-field-surface);
+}
+
+.group-chat-composer [data-testid="composer-frame"]:not(:focus-within) {
+  border-color: var(--ui-border-control);
 }
