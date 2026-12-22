@@ -88,10 +88,12 @@ func botAuthor(botID string) string {
 }
 
 // botName is a bot's display name ("" when unknown).
-func botName(q queryer, botID string) string {
+func botName(q queryer, botID string) string { return readBotName(sqlScan(q), botID) }
+
+func readBotName(scan func(string, []any, ...any) error, botID string) string {
 	var name string
 	if botID != "" {
-		q.QueryRow("SELECT name FROM bots WHERE id=?", botID).Scan(&name)
+		scan("SELECT name FROM bots WHERE id=?", []any{botID}, &name)
 	}
 	return name
 }
@@ -105,6 +107,10 @@ func at(q queryer, botID, fallback string) string {
 }
 
 func mentionsOf(q queryer, ids []string) []map[string]any {
+	return readMentions(sqlScan(q), ids)
+}
+
+func readMentions(scan func(string, []any, ...any) error, ids []string) []map[string]any {
 	out := []map[string]any{}
 	seen := map[string]bool{}
 	for _, id := range ids {
@@ -112,18 +118,26 @@ func mentionsOf(q queryer, ids []string) []map[string]any {
 			continue
 		}
 		seen[id] = true
-		out = append(out, map[string]any{"id": id, "name": firstNonEmpty(botName(q, id), id)})
+		out = append(out, map[string]any{"id": id, "name": firstNonEmpty(readBotName(scan, id), id)})
 	}
 	return out
 }
 
 // speakers resolves authors to speakers, caching what it looked up.
 type speakers struct {
-	q    queryer
+	scan func(string, []any, ...any) error
 	seen map[string]map[string]any
 }
 
-func newSpeakers(q queryer) *speakers { return &speakers{q: q, seen: map[string]map[string]any{}} }
+func newSpeakers(q queryer) *speakers {
+	return &speakers{scan: sqlScan(q), seen: map[string]map[string]any{}}
+}
+
+func sqlScan(q queryer) func(string, []any, ...any) error {
+	return func(query string, args []any, dest ...any) error {
+		return q.QueryRow(query, args...).Scan(dest...)
+	}
+}
 
 func (s *speakers) of(author, project string) map[string]any {
 	key := author + "@" + project
@@ -138,7 +152,7 @@ func (s *speakers) of(author, project string) map[string]any {
 func (s *speakers) resolve(author, project string) map[string]any {
 	bot := func(where string, args ...any) map[string]any {
 		var id, role, name, avatar string
-		if s.q.QueryRow("SELECT id, role, name, avatar FROM bots WHERE "+where+" LIMIT 1", args...).Scan(&id, &role, &name, &avatar) != nil {
+		if s.scan("SELECT id, role, name, avatar FROM bots WHERE "+where+" LIMIT 1", args, &id, &role, &name, &avatar) != nil {
 			return nil
 		}
 		var a model.Avatar
@@ -148,7 +162,7 @@ func (s *speakers) resolve(author, project string) map[string]any {
 	switch {
 	case author == "user":
 		var name string
-		s.q.QueryRow("SELECT name FROM users ORDER BY id LIMIT 1").Scan(&name)
+		s.scan("SELECT name FROM users ORDER BY id LIMIT 1", nil, &name)
 		return map[string]any{"id": "user", "kind": "user", "name": firstNonEmpty(name, "你"), "avatar": nil}
 	case strings.HasPrefix(author, "bot:"):
 		if sp := bot("id=?", strings.TrimPrefix(author, "bot:")); sp != nil {
@@ -292,7 +306,7 @@ func voice(sp *speakers, m *model.Message) {
 		m.Body["speaker"] = sp.of(m.Author, project)
 	}
 	if _, ok := m.Body["mentions"]; !ok {
-		m.Body["mentions"] = mentionsOf(sp.q, mentionIDs(m.Body))
+		m.Body["mentions"] = readMentions(sp.scan, mentionIDs(m.Body))
 	}
 	m.Body["refs"] = refsOf(m.Body)
 }

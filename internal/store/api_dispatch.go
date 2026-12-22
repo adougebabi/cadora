@@ -137,8 +137,12 @@ func dispatchAPIKey(key string, inst int64) string {
 
 // taskAPIInstance is the instance a task is pinned to (0: none).
 func taskAPIInstance(q dbq, taskID string) int64 {
+	return readTaskAPIInstance(sqlScan(q), taskID)
+}
+
+func readTaskAPIInstance(scan func(string, []any, ...any) error, taskID string) int64 {
 	var id int64
-	q.QueryRow("SELECT api_instance_id FROM tasks WHERE id=?", taskID).Scan(&id)
+	scan("SELECT api_instance_id FROM tasks WHERE id=?", []any{taskID}, &id)
 	return id
 }
 

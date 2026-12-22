@@ -409,9 +409,18 @@ func (s *Store) noteEngineResult(tx *sql.Tx, spaceID, engine, botID, runID strin
 }
 
 func taskPinned(tx *sql.Tx, taskID string) bool {
-	var pinned bool
-	tx.QueryRow("SELECT bot_pinned FROM tasks WHERE id=?", taskID).Scan(&pinned)
+	pinned, _ := taskPinnedErr(tx, taskID)
 	return pinned
+}
+
+// taskPinnedErr is taskPinned for the dispatch path: a failed read is an error, not "the pool".
+func taskPinnedErr(tx *sql.Tx, taskID string) (bool, error) {
+	var pinned bool
+	err := tx.QueryRow("SELECT bot_pinned FROM tasks WHERE id=?", taskID).Scan(&pinned)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return pinned, err
 }
 
 // UnpinTask hands a task back to the bot pool: its next run goes to whichever suitable bot can take it.

@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/binary"
@@ -86,9 +87,13 @@ func (s *Store) AddImage(conversationID, name string, data []byte) (*Image, erro
 }
 
 // ImageFile returns where an image's bytes are and its metadata, for serving it.
-func (s *Store) ImageFile(id string) (path string, img *Image, err error) {
+func (s *Store) ImageFile(id string) (string, *Image, error) {
+	return s.ReadDB(context.Background(), "image", id).ImageFile(id)
+}
+
+func (s DBReader) ImageFile(id string) (path string, img *Image, err error) {
 	img = &Image{}
-	err = s.db.QueryRow("SELECT id,name,mime,size,width,height,path FROM images WHERE id=?", id).Scan(&img.ID, &img.Name, &img.Mime, &img.Size, &img.Width, &img.Height, &path)
+	err = s.scan("SELECT id,name,mime,size,width,height,path FROM images WHERE id=?", []any{id}, &img.ID, &img.Name, &img.Mime, &img.Size, &img.Width, &img.Height, &path)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil, notFound("image", id)
 	}
@@ -158,6 +163,10 @@ func claimImages(tx *sql.Tx, conversationID, messageID string, ids []string) err
 
 // expandImages swaps a message's image ids for their metadata, for the app. The stored body keeps ids only.
 func (s *Store) expandImages(m *model.Message) {
+	s.ReadDB(context.Background(), "message_images", "").expandImages(m)
+}
+
+func (s DBReader) expandImages(m *model.Message) {
 	ids := ImageIDs(m.Body)
 	if len(ids) == 0 {
 		return
