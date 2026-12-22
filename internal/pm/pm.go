@@ -304,6 +304,13 @@ func (a *Agent) recordUsage(projectID string, p provider.Provider, res provider.
 	}
 }
 
+func (a *Agent) postDraftRetry(j job, detail string) error {
+	_, err := a.Store.PostMessage(j.conversation, "pm", "text", map[string]any{
+		"text": "我这次没能处理完草案，可以重试。", "detail": detail, "retryOf": j.message.ID, "replyStatus": "error",
+	})
+	return err
+}
+
 func (a *Agent) turn(ctx context.Context, j job) error {
 	kind, projectID, _ := strings.Cut(j.conversation, ":")
 	if kind == "inbox" {
@@ -325,19 +332,32 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	// Card clicks are explicit instructions. Never let a later message or the
 	// model's choice of draft redirect them to another open proposal.
 	if id, _ := j.message.Body["decisionId"].(string); id != "" && j.message.Body["optionId"] == draftOptBuild {
-		m, err := a.Store.OpenPMDraft(projectID, id)
-		if err != nil || m == nil {
-			return err
+		m, err := a.Store.PMDraftByDecision(projectID, id)
+		if err != nil {
+			return a.postDraftRetry(j, err.Error())
+		}
+		if m == nil {
+			return nil
 		}
 		t := toolset(a.Store, projectID, j.message.ID)
 		t.conv = m.ConversationID
 		out, summary := t.buildDraft(m)
-		body := map[string]any{"text": "我" + summary + "。"}
-		if summary == "" {
+		var result struct {
+			Error     string
+			Retryable bool
+		}
+		if json.Unmarshal([]byte(out), &result) == nil && result.Retryable {
+			return a.postDraftRetry(j, result.Error)
+		}
+		if summary == "" && m.Body["draftTaskIds"] != nil {
 			if err := a.Store.ReopenPMDraftBuild(projectID, id, j.message.At); err != nil {
 				return err
 			}
-			body = map[string]any{"text": "我这次没有新建任务。", "detail": out}
+		}
+		text, detail := draftOutcome(out, summary)
+		body := map[string]any{"text": text}
+		if detail != "" {
+			body["detail"] = detail
 		}
 		_, err = a.Store.PostMessage(j.conversation, "pm", "text", body)
 		return err

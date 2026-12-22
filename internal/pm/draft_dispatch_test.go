@@ -60,11 +60,7 @@ func checkDraftDispatch(t *testing.T, st *store.Store, id, state, question strin
 }
 
 func TestDirectDispatchClosesMatchingDraft(t *testing.T) {
-	for _, explicit := range []bool{false, true} {
-		name := "same request"
-		if explicit {
-			name = "explicit draft"
-		}
+	for _, name := range []string{"same request", "explicit draft", "quote draft", "quote request"} {
 		t.Run(name, func(t *testing.T) {
 			st, _ := opsSetup(t)
 			msg, err := st.PostMessage("pm:demo", "user", "text", map[string]any{"text": "调整账单导出"})
@@ -79,9 +75,20 @@ func TestDirectDispatchClosesMatchingDraft(t *testing.T) {
 			draft := call(t, tools, "propose_tasks", map[string]any{"summary": "先做两项", "tasks": tasks})
 			decision := draft["decision"].(string)
 			args := map[string]any{"direct_reason": "直接建", "tasks": tasks}
-			if explicit {
+			switch name {
+			case "explicit draft":
 				tools = toolset(st, "demo", "")
 				args["draft"] = draft["draft"]
+			case "quote draft", "quote request":
+				quoted := msg.ID
+				if name == "quote draft" {
+					quoted = draft["draft"].(string)
+				}
+				reply, err := st.PostUserReply("pm:demo", "直接建", "", nil, quoted)
+				if err != nil {
+					t.Fatal(err)
+				}
+				tools = toolset(st, "demo", reply.ID)
 			}
 			res := call(t, tools, "create_tasks", args)
 			created, ok := res["created"].([]any)
@@ -90,16 +97,26 @@ func TestDirectDispatchClosesMatchingDraft(t *testing.T) {
 			}
 			ids := []any{created[0].(map[string]any)["ID"], created[1].(map[string]any)["ID"]}
 			checkDraftDispatch(t, st, decision, "created", "", ids)
-			if _, reply, err := st.DecideWithReply(decision, "build"); err == nil || reply != nil {
-				t.Fatalf("old card allowed redispatch: %+v, %v", reply, err)
+			replayed, reply, err := st.DecideWithReply(decision, "build")
+			want := []string{ids[0].(string), ids[1].(string)}
+			if err != nil || reply != nil || !reflect.DeepEqual(replayed.TaskIDs, want) {
+				t.Fatalf("old card should return its tasks without redispatch: %+v, %+v, %v", replayed, reply, err)
 			}
 			a := New(st, provider.Mock{})
-			if state := a.draftState("pm:demo"); state != "" {
+			if state := a.draftState("pm:demo"); strings.Contains(state, "等他确认") {
 				t.Fatalf("reopened session sees a pending draft: %s", state)
 			}
+			before := taskCount(t, st)
 			tools = toolset(st, "demo", "")
-			if res := call(t, tools, "confirm_draft", map[string]any{"draft": draft["draft"]}); res["error"] == nil {
-				t.Fatalf("confirmed a fulfilled draft: %v", res)
+			res = call(t, tools, "confirm_draft", map[string]any{"draft": draft["draft"]})
+			replayedTasks, ok := res["created"].([]any)
+			if !ok || len(replayedTasks) != len(ids) || taskCount(t, st) != before {
+				t.Fatalf("confirm after reopening should return the saved dispatch: %v", res)
+			}
+			for i, item := range replayedTasks {
+				if item.(map[string]any)["ID"] != ids[i] {
+					t.Fatalf("wrong task returned after reopening: %v", res)
+				}
 			}
 		})
 	}
@@ -114,7 +131,7 @@ func TestDirectDispatchLeavesRemainingDraftTasks(t *testing.T) {
 	}
 	draft := call(t, tools, "propose_tasks", map[string]any{"summary": "提供账单数据", "tasks": tasks})
 	decision := draft["decision"].(string)
-	stale, err := st.OpenPMDraft("demo", decision)
+	stale, err := st.PMDraftByDecision("demo", decision)
 	if err != nil || stale == nil {
 		t.Fatalf("open draft: %v", err)
 	}
@@ -198,7 +215,7 @@ func TestDirectDispatchLeavesUnverifiedDraftsOpen(t *testing.T) {
 					t.Fatalf("unverified dispatch altered draft: %+v", m)
 				}
 			}
-			if m, err := st.OpenPMDraft("demo", decision); err != nil || m == nil {
+			if m, err := st.PMDraftByDecision("demo", decision); err != nil || m == nil {
 				t.Fatalf("draft no longer available: %+v, %v", m, err)
 			}
 		})

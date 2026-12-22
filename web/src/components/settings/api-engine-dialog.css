@@ -1,0 +1,15 @@
+.api-engine-dialog.form-popup-dialog {
+  top: calc(var(--form-viewport-top, 0px) + var(--form-viewport-height, 100dvh) / 2);
+  max-block-size: calc(var(--form-viewport-height, 100dvh) - 2 * var(--ui-space-12));
+  background-color: var(--ui-popover);
+}
+
+.api-engine-dialog > .form-popup-body {
+  flex: 1 1 auto;
+  scrollbar-gutter: stable;
+}
+
+.api-engine-dialog > [data-slot="dialog-close"] {
+  min-inline-size: var(--ui-control-h-touch);
+  min-block-size: var(--ui-control-h-touch);
+}

@@ -9,6 +9,7 @@ import { detailTasks } from './task-detail'
 import { emptyInbox, inboxMode, investigationProposalInbox } from './inbox'
 import { withIncompleteInvestigation } from './investigation-fixture'
 import { withHistoricalPlan } from './plan-fixture'
+import { withDraftOutcomes } from './draft-outcome-fixture'
 import { withPmStreamFixture } from './pm-stream-fixture'
 import * as mockQuota from './quota'
 import { toPlainText } from '@/lib/markdown'
@@ -265,6 +266,8 @@ function withMockBinding(bot: Bot): Bot {
     : bot.engineBinding?.spaceId
   return { ...bot, engineBinding: mockEngineBinding(bot.engineKey, spaceId, bot.id) }
 }
+
+let mentionFailures = 0
 
 /** Availability reason for @mention candidates and AckMention (matches store.mentionTarget). */
 function mentionUnavailableReason(b: Bot): string {
@@ -534,6 +537,13 @@ export const api = {
     if (!db.projects.some(p => p.id === projectId)) {
       throw new ApiError(404, 'NOT_FOUND', `找不到项目 ${projectId}`)
     }
+    // Try the panel states by hand: append ?mentions=empty or ?mentions=error to the group route.
+    // "error" fails the first load (and its automatic retries); the panel's retry button then succeeds.
+    const mentionMode = typeof location === 'undefined' ? null : new URLSearchParams(location.hash.split('?')[1] ?? location.search).get('mentions')
+    if (mentionMode === 'empty') return respond([], [])
+    if (mentionMode === 'error' && mentionFailures++ < 4) {
+      return wait(80).then(() => { throw new ApiError(500, 'INTERNAL', '候选接口暂时不可用') })
+    }
     const candidates: MentionCandidate[] = db.bots
       .filter(b => b.projectId === projectId && !b.deleted && !mentionUnavailableReason(b))
       .map(b => ({
@@ -624,7 +634,7 @@ export const api = {
     startVerification(conversationId)
     startPreviewInvestigation(conversationId)
     const messages = db.messages.filter((m) => m.conversationId === conversationId).sort((a, b) => a.at - b.at)
-    const fixtures = withHistoricalPlan(withIncompleteInvestigation(messages))
+    const fixtures = withDraftOutcomes(conversationId, withHistoricalPlan(withIncompleteInvestigation(messages)))
     return respond(withPmStreamFixture(conversationId, fixtures), [])
   },
   async messagePage(conversationId: string, _before: string, signal: AbortSignal) {

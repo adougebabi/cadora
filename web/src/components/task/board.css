@@ -1,0 +1,19 @@
+@media (width < 769px) {
+  /* Card references share rows with other actions. Reserve space in the row for each hit box. */
+  .task-card :is(h4 > a[href], [data-task-chip], [data-bot-chip]) {
+    min-inline-size: var(--ui-control-h-touch);
+    min-block-size: var(--ui-control-h-touch);
+  }
+
+  .task-card :is([data-task-chip], [data-bot-chip])::after {
+    content: none;
+  }
+
+  .task-card[data-core-card] [data-assignment] button[data-bot-chip] {
+    min-inline-size: var(--ui-control-h-touch);
+  }
+
+  .task-card h4 > a[href] {
+    align-content: center;
+  }
+}

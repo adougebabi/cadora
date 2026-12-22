@@ -68,7 +68,7 @@ func (t *tools) matchDraftDispatch(in dispatchArgs, recentImages []string) (*dra
 		source, _ := m.Body["draftSource"].(string)
 		if source == t.sourceMsg {
 			candidate = m
-		} else if reply := t.st.QuotedMessage(t.sourceMsg); reply != nil {
+		} else if reply := t.st.QuotedMessage(t.sourceMsg); reply != nil && reply.Author == "user" && reply.ConversationID == m.ConversationID {
 			if quoted, _ := reply.Body["replyToMessageId"].(string); quoted == m.ID || (source != "" && quoted == source) {
 				candidate = m
 			}

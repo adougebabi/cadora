@@ -38,6 +38,7 @@ import { InvestigationCard } from './investigation'
 import { PlanCard } from './plan-card'
 import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskCardHead, TaskRef, TaskRefChip, cardRowClass, chatCardMaxWidth, GroupChatLayout } from './card'
 import { AttachNoticeBar, AttachTray, BubbleImages } from './images'
+import { MentionCapsule, MentionPanel, useMentionListId, useMentionPicker } from './mention-picker'
 import { canQuote, ComposerQuote, excerptKey, firstCoreSentence, messagePlainText, QuoteSource, SentQuote, quotePreview, useQuoteDrafts, useQuoteNavigation } from './quote'
 import { openNewTask } from '@/components/task/new-task'
 import { addImageFiles, restoredImageCount, restoreImages } from '@/lib/attach'
@@ -47,6 +48,8 @@ import { EMPTY_OUTBOX, useOutbox } from '@/store/outbox'
 import { useUi } from '@/store/ui'
 import { displayState } from '@/lib/queue'
 import type { Author, Bot, Task, DecisionCardMessage, DispatchItem, Message, PrototypeCardMessage, ResultCardMessage, TextMessage } from '@/lib/types'
+import { stageBotId } from '@/lib/stage-bot'
+import { readableDraftOutcome } from '@/lib/draft-outcome'
 
 // ---------- authors ----------
 
@@ -87,6 +90,9 @@ export function Mention({ bot, you, own, bubble }: { bot?: Bot; you?: boolean; o
 // ---------- list ----------
 
 function scrollParent(el: HTMLElement | null): HTMLElement {
+  // The group log owns its scroll position even before its messages overflow.
+  const groupScroller = el?.closest<HTMLElement>('#group-chat-scroll')
+  if (groupScroller) return groupScroller
   for (let p = el?.parentElement; p; p = p.parentElement) {
     const oy = getComputedStyle(p).overflowY
     if ((oy === 'auto' || oy === 'scroll') && p.scrollHeight > p.clientHeight) return p
@@ -121,7 +127,7 @@ function useFollowBottom(
       raf = requestAnimationFrame(() => {
         // Right after mounting, scroll changes come from the page settling (route scroll reset, late
         // layout), not from the reader: hold the bottom instead of treating them as "scrolled up".
-        if (Date.now() - mountedAt.current < 800) {
+        if (following.current && Date.now() - mountedAt.current < 800) {
           if (sc.scrollHeight - sc.scrollTop - sc.clientHeight > 24) sc.scrollTo({ top: sc.scrollHeight, behavior: 'instant' })
           return
         }
@@ -134,7 +140,7 @@ function useFollowBottom(
     // The reader taking over the scroll stops following at once, before the next streamed chunk can pull the view
     // back down; the scroll handler above turns following back on when they return to the bottom.
     const release = () => {
-      if (Date.now() - mountedAt.current < 800) return
+      mountedAt.current = 0
       following.current = false
     }
     const onWheel = (e: WheelEvent) => e.deltaY < 0 && release()
@@ -168,20 +174,22 @@ function useFollowBottom(
     toBottom('instant')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [forceBottomKey, enabled])
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!enabled) return
     if (following.current) toBottom('instant')
     else setUnseen((n) => n + Math.max(0, count - seen.current))
     seen.current = count
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, count, enabled])
-  // Content that grows after rendering (avatars, cards, fonts) keeps the reader at the bottom while following.
+  // Follow changes in content height and in the space available to the group log.
   useEffect(() => {
     if (!enabled || !list.current || typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(() => {
       if (following.current) toBottom('instant')
     })
     ro.observe(list.current)
+    const groupScroller = list.current.closest('#group-chat-scroll')
+    if (groupScroller) ro.observe(groupScroller)
     return () => ro.disconnect()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, list])
@@ -298,7 +306,7 @@ export function MessageList({
   }
 
   function renderSentQuote(message: Message) {
-    const replyTo = message.kind === 'text' ? message.replyToMessageId : undefined
+    const replyTo = message.kind === 'text' ? message.replyToMessageId : message.kind === 'event' && message.unavailable ? message.ackOf : undefined
     if (!replyTo) return
     const source = quoteSources.get(replyTo)
     const excerpt = message.kind === 'text' ? sentExcerpts[excerptKey(message.conversationId, replyTo, message.text)] : undefined
@@ -359,7 +367,7 @@ export function MessageList({
             next = groupStatusUpdate(messages[++j])
           }
           return (
-            <li key={m.id} className="pt-2">
+            <li key={m.id} data-message-id={m.id} className="pt-2">
               {newDay && <DaySeparator at={m.at} />}
               <MarkdownReferences.Provider value={references.status}>
                 <GroupStatusUpdates updates={updates} lookup={lookup} releaseFollow={releaseFollow}
@@ -562,7 +570,7 @@ function MessageRow({
     return <UnavailableMessage />
   }
   const group = message.conversationId?.startsWith('group:')
-  const source = message.kind === 'event' && (group || message.conversationId.startsWith('pm:')) ? eventBubble(message) : message
+  const source = message.kind === 'event' && (group || message.conversationId.startsWith('pm:')) ? eventBubble(message) : readableDraftOutcome(message)
   const m = source.kind === 'text' && source.author !== 'user'
     ? { ...source, text: formatChatStatusText(readableSpace(source.text)), detail: source.detail && replaceUtcWithBeijing(readableSpace(source.detail)) }
     : source
@@ -598,7 +606,7 @@ function MessageRow({
         : ''
     const reference = draftDecisionId
       ? <DraftRef id={draftDecisionId} own={!failed && !quote} onClick={onDecisionClick} />
-      : m.taskId && <TaskChip id={m.taskId} task={task} bot={task?.botId ? lookup(task.botId) : undefined} onClick={onTaskClick} />
+      : m.taskId && <TaskChip id={m.taskId} task={task} bot={task && stageBotId(task) ? lookup(stageBotId(task)!) : undefined} onClick={onTaskClick} />
     const mention = target && <Mention bot={target} own={!failed && !quote} />
     const hasText = m.text.trim() !== '' || !!m.detail || !!target
     return (
@@ -922,7 +930,7 @@ function TextBubble({ m, task, lookup, onTaskClick, compact, highlighted }: Mess
   const waitingForText = m.conversationId.startsWith('pm:') && m.streaming && m.text.trim() === ''
   const hasText = m.text.trim() !== '' || !!m.detail || !!m.to || !!m.taskId || !!m.streaming
   // The task id already shows as a chip when the text names it; only add the trailing link when it does not.
-  const trailRef = m.taskId && !new RegExp(`\\b${m.taskId}\\b`).test(m.text) && <TaskChip id={m.taskId} task={task} bot={task?.botId ? lookup(task.botId) : undefined} onClick={onTaskClick} />
+  const trailRef = m.taskId && !new RegExp(`\\b${m.taskId}\\b`).test(m.text) && <TaskChip id={m.taskId} task={task} bot={task && stageBotId(task) ? lookup(stageBotId(task)!) : undefined} onClick={onTaskClick} />
   const draftCardId = m.author === 'pm' && m.decisionId && m.draftState ? m.decisionId : undefined
   return (
     <ChatCard
@@ -1252,6 +1260,8 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
   const created = m.createdTasks ?? (direct && (draft || m.draftId) ? m.taskIds?.map((id, i) => ({
     id, assignee: m.botNames?.[i] || '未知',
   })) : undefined) ?? []
+  // Draft items that matched open tasks: nothing new was built for them, the card links the originals.
+  const existing = direct ? (m.existingTaskIds ?? []).filter(id => !created.some(task => task.id === id)) : []
   if (direct && (chosen || m.chosenLabel || m.resolved)) {
     const first = created[0]?.id ?? m.taskId ?? m.taskIds?.[0]
     return (
@@ -1272,6 +1282,7 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
             </Pill>
           </TaskCardHead>
           {created.length > 0 && (chosen || m.chosenLabel) && <span className="ms-auto">草案已执行</span>}
+          {!created.length && existing.length > 0 && <span className="ms-auto">未重复建任务</span>}
           {!chosen && !m.chosenLabel && !created.length && <span>{m.question}</span>}
         </div>
         {created.length > 0 && <div className="flex flex-wrap items-center justify-between gap-x-2 border-t border-border/60 py-1">
@@ -1289,6 +1300,13 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
           {expanded && <div className="w-full divide-y">{created.map(task => (
             <button key={task.id} className={cardRowClass} onClick={() => onTaskClick?.(task.id)}>{task.id} · {task.assignee}</button>
           ))}</div>}
+        </div>}
+        {existing.length > 0 && <div data-existing-tasks className="flex min-w-0 items-start gap-2 border-t border-border/60 py-3 leading-5">
+          <CornerDownRight className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            已有任务（此前已建，本次未重复创建）：
+            {existing.map((id, i) => <span key={id}>{i > 0 && '、'}<TaskRef id={id} own onClick={onTaskClick} /></span>)}
+          </span>
         </div>}
       </ChatCard>
     )
@@ -1538,6 +1556,7 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
   const isSending = waiting || sending
   const uploading = pending.some((p) => p.status === 'uploading')
   const taRef = useRef<HTMLTextAreaElement>(null)
+  const composerFrame = useCallback(() => taRef.current?.closest<HTMLElement>('[data-testid=composer-frame]') ?? null, [])
   const fileRef = useRef<HTMLInputElement>(null)
   const composingRef = useRef(false)
   const [hasText, setHasText] = useState(() => storeDraft.trim() !== '')
@@ -1545,6 +1564,25 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
   const syncTimerRef = useRef(0)
   const prevConvRef = useRef(conversationId)
   const focusInput = useCallback(() => taRef.current?.focus({ preventScroll: true }), [])
+  const group = conversationId.startsWith('group:')
+  const onTextChange = useCallback((el: HTMLTextAreaElement) => {
+    const val = el.value
+    setHasText(val.trim() !== '')
+    syncComposerHeight(el)
+    window.clearTimeout(syncTimerRef.current)
+    syncTimerRef.current = window.setTimeout(() => {
+      lastSyncedRef.current = val
+      setDraft(conversationId, val)
+    }, 150)
+  }, [conversationId, setDraft])
+  const mention = useMentionPicker({
+    projectId: group ? conversationId.slice('group:'.length) : '',
+    enabled: group,
+    inputRef: taRef,
+    onTextChange,
+    resetKey: conversationId,
+  })
+  const mentionListId = useMentionListId()
 
   const flushDraft = useCallback(() => {
     window.clearTimeout(syncTimerRef.current)
@@ -1606,7 +1644,9 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
     selectQuote(conversationId)
     st.clear(conversationId)
     st.setNotice(conversationId, null)
-    send({ conversationId, text, images, replyToMessageId })
+    const target = mention.selected
+    mention.reset()
+    send({ conversationId, text, images, replyToMessageId, ...(group && target ? { to: target.botId, intent: 'mention' as const } : {}) })
     onSent?.()
   }
   const blockedByFailed = () =>
@@ -1632,13 +1672,12 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waiting, pending])
 
-  const group = conversationId.startsWith('group:')
   const hasContent = hasText || pending.length > 0
   const isEmpty = !hasContent && !isSending
   const canSend = hasContent && !isSending
   const sendLabel = waiting ? t('chat.sendWhenUploaded') : isSending ? t('chat.sending') : t('chat.send')
   return (
-    <div className={cn('pb-safe sticky bottom-0 z-10 bg-background', group && 'group-chat-composer max-[769px]:border-t')}>
+    <div className={cn('pb-safe', group ? 'group-chat-composer' : 'sticky bottom-0 z-10 bg-background')}>
       {top}
       <form
         className={cn('py-2 max-[769px]:pb-4 lg:pb-3', group ? 'group-chat-column lg:reading-width' : 'chat-column-inset max-[769px]:border-t')}
@@ -1647,6 +1686,7 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
           submit()
         }}
       >
+        {group && <MentionPanel picker={mention} listId={mentionListId} anchor={composerFrame} />}
         {quote && <ComposerQuote quote={quote} onRemove={() => {
           selectQuote(conversationId)
           focusInput()
@@ -1654,6 +1694,7 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
         <div data-testid="composer-frame" className="max-[769px]:rounded-[28px] max-[769px]:p-1 rounded-2xl border bg-card p-2 transition-shadow focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
           <AttachTray conversationId={conversationId} onFocusInput={focusInput} />
           <AttachNoticeBar conversationId={conversationId} onFocusInput={focusInput} />
+          {group && <MentionCapsule picker={mention} />}
           <div className="max-[769px]:flex max-[769px]:items-center max-[769px]:gap-1">
           <textarea
             ref={taRef}
@@ -1661,24 +1702,24 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
             rows={1}
             defaultValue={storeDraft}
             onChange={(e) => {
-              const val = e.target.value
-              const nonEmpty = val.trim() !== ''
-              if (nonEmpty !== hasText) setHasText(nonEmpty)
-              syncComposerHeight(e.target)
-              window.clearTimeout(syncTimerRef.current)
-              syncTimerRef.current = window.setTimeout(() => {
-                lastSyncedRef.current = val
-                setDraft(conversationId, val)
-              }, 150)
+              onTextChange(e.target)
+              mention.detect(e.target)
             }}
-            onBlur={flushDraft}
+            onSelect={(e) => mention.open && mention.detect(e.currentTarget)}
+            onBlur={() => {
+              flushDraft()
+              mention.close()
+            }}
             onCompositionStart={() => {
               composingRef.current = true
+              mention.compositionProps.onCompositionStart()
             }}
-            onCompositionEnd={() => {
+            onCompositionEnd={(e) => {
               composingRef.current = false
+              mention.compositionProps.onCompositionEnd(e)
             }}
             onKeyDown={(e) => {
+              if (mention.onKeyDown(e)) return
               if (e.key === 'Escape' && useQuoteDrafts.getState().byConversation[conversationId] && !isImeComposing(e, composingRef.current)) {
                 e.preventDefault()
                 selectQuote(conversationId)
@@ -1707,6 +1748,8 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
             placeholder={placeholder}
             aria-label={placeholder}
             aria-invalid={hasNotice || undefined}
+            aria-controls={mention.open && mention.options.length ? mentionListId : undefined}
+            aria-activedescendant={mention.open && mention.options[mention.active] ? `${mentionListId}-${mention.options[mention.active].botId}` : undefined}
             aria-describedby={[`composer-hint-${conversationId}`, hasNotice && `attach-notice-${conversationId}`, quote && 'composer-quote'].filter(Boolean).join(' ')}
             className="max-[769px]:min-w-0 max-[769px]:flex-1 max-[769px]:mb-0! max-[769px]:h-11 max-[769px]:overflow-hidden max-[769px]:whitespace-pre max-[769px]:p-0 max-[769px]:leading-[44px]! block max-h-40 min-h-10 max-lg:min-h-11 max-lg:mb-2 w-full resize-none border-0 bg-transparent px-2 py-1.5 leading-normal outline-none placeholder:text-muted-foreground"
           />

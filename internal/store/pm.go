@@ -340,11 +340,29 @@ func answerPMCard(tx *sql.Tx, d *model.Decision, chosen model.Option, at int64, 
 	return updatePMCards(tx, d.ProjectID, d.ID, fields)
 }
 
-// OpenPMDraft resolves a card click only within its project, including drafts posted in group chat.
-func (s *Store) OpenPMDraft(project, decisionID string) (*model.Message, error) {
+// finishPMDraft also closes the inbox entry for verbal approval.
+// existing are tasks the draft matched instead of creating them again.
+func finishPMDraft(tx *sql.Tx, now int64, project, id string, ids, names, existing []string) error {
+	fields := map[string]any{"resolved": true, "taskIds": ids, "botNames": names, "existingTaskIds": existing}
+	res, err := tx.Exec("UPDATE decisions SET state='answered',choice='build' WHERE id=? AND project_id=? AND kind='pm' AND state='open'", id, project)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		fields["chosen"], fields["chosenLabel"], fields["chosenAt"] = "build", "没问题，开工吧", now
+	}
+	return updatePMCards(tx, project, id, fields)
+}
+
+// PMDraftByDecision resolves a card click within its project, including completed drafts.
+func (s *Store) PMDraftByDecision(project, decisionID string) (*model.Message, error) {
 	rows, err := s.db.Query(`SELECT `+messageColumns+` FROM messages
  WHERE conversation_id IN (?,?) AND author='pm' AND kind='text'
- AND json_extract(body,'$.decisionId')=? AND json_extract(body,'$.draftState')='open'`,
+ AND json_extract(body,'$.decisionId')=? AND json_extract(body,'$.draftState') IN ('open','created')`,
 		"pm:"+project, "group:"+project, decisionID)
 	if err != nil {
 		return nil, err

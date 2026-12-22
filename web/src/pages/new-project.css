@@ -1,0 +1,17 @@
+@layer utilities {
+  .new-project-options [data-pattern-label="chip"][aria-pressed="true"] {
+    --button-background: var(--ui-transparent);
+    --button-hover: var(--ui-transparent);
+    --button-active: var(--ui-transparent);
+    --button-border: var(--ui-border-primary);
+    --button-ink: var(--ui-primary-ink);
+    text-decoration: underline;
+    text-underline-offset: var(--ui-space-4);
+  }
+
+  .new-project-options [data-ui-chip][aria-pressed="true"] [data-ui-chip-capsule] {
+    background-color: var(--ui-transparent);
+    text-decoration: underline;
+    text-underline-offset: var(--ui-space-4);
+  }
+}
