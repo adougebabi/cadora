@@ -38,6 +38,7 @@ import { InvestigationCard } from './investigation'
 import { PlanCard } from './plan-card'
 import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskCardHead, TaskRef, TaskRefChip, cardRowClass, chatCardMaxWidth, GroupChatLayout } from './card'
 import { AttachNoticeBar, AttachTray, BubbleImages } from './images'
+import { MentionCapsule, MentionPanel, useMentionListId, useMentionPicker } from './mention-picker'
 import { canQuote, ComposerQuote, excerptKey, firstCoreSentence, messagePlainText, QuoteSource, SentQuote, quotePreview, useQuoteDrafts, useQuoteNavigation } from './quote'
 import { openNewTask } from '@/components/task/new-task'
 import { addImageFiles, restoredImageCount, restoreImages } from '@/lib/attach'
@@ -305,7 +306,7 @@ export function MessageList({
   }
 
   function renderSentQuote(message: Message) {
-    const replyTo = message.kind === 'text' ? message.replyToMessageId : undefined
+    const replyTo = message.kind === 'text' ? message.replyToMessageId : message.kind === 'event' && message.unavailable ? message.ackOf : undefined
     if (!replyTo) return
     const source = quoteSources.get(replyTo)
     const excerpt = message.kind === 'text' ? sentExcerpts[excerptKey(message.conversationId, replyTo, message.text)] : undefined
@@ -1551,6 +1552,7 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
   const isSending = waiting || sending
   const uploading = pending.some((p) => p.status === 'uploading')
   const taRef = useRef<HTMLTextAreaElement>(null)
+  const composerFrame = useCallback(() => taRef.current?.closest<HTMLElement>('[data-testid=composer-frame]') ?? null, [])
   const fileRef = useRef<HTMLInputElement>(null)
   const composingRef = useRef(false)
   const [hasText, setHasText] = useState(() => storeDraft.trim() !== '')
@@ -1558,6 +1560,25 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
   const syncTimerRef = useRef(0)
   const prevConvRef = useRef(conversationId)
   const focusInput = useCallback(() => taRef.current?.focus({ preventScroll: true }), [])
+  const group = conversationId.startsWith('group:')
+  const onTextChange = useCallback((el: HTMLTextAreaElement) => {
+    const val = el.value
+    setHasText(val.trim() !== '')
+    syncComposerHeight(el)
+    window.clearTimeout(syncTimerRef.current)
+    syncTimerRef.current = window.setTimeout(() => {
+      lastSyncedRef.current = val
+      setDraft(conversationId, val)
+    }, 150)
+  }, [conversationId, setDraft])
+  const mention = useMentionPicker({
+    projectId: group ? conversationId.slice('group:'.length) : '',
+    enabled: group,
+    inputRef: taRef,
+    onTextChange,
+    resetKey: conversationId,
+  })
+  const mentionListId = useMentionListId()
 
   const flushDraft = useCallback(() => {
     window.clearTimeout(syncTimerRef.current)
@@ -1619,7 +1640,9 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
     selectQuote(conversationId)
     st.clear(conversationId)
     st.setNotice(conversationId, null)
-    send({ conversationId, text, images, replyToMessageId })
+    const target = mention.selected
+    mention.reset()
+    send({ conversationId, text, images, replyToMessageId, ...(group && target ? { to: target.botId, intent: 'mention' as const } : {}) })
     onSent?.()
   }
   const blockedByFailed = () =>
@@ -1645,7 +1668,6 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waiting, pending])
 
-  const group = conversationId.startsWith('group:')
   const hasContent = hasText || pending.length > 0
   const isEmpty = !hasContent && !isSending
   const canSend = hasContent && !isSending
@@ -1660,6 +1682,7 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
           submit()
         }}
       >
+        {group && <MentionPanel picker={mention} listId={mentionListId} anchor={composerFrame} />}
         {quote && <ComposerQuote quote={quote} onRemove={() => {
           selectQuote(conversationId)
           focusInput()
@@ -1667,6 +1690,7 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
         <div data-testid="composer-frame" className="max-[769px]:rounded-[28px] max-[769px]:p-1 rounded-2xl border bg-card p-2 transition-shadow focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
           <AttachTray conversationId={conversationId} onFocusInput={focusInput} />
           <AttachNoticeBar conversationId={conversationId} onFocusInput={focusInput} />
+          {group && <MentionCapsule picker={mention} />}
           <div className="max-[769px]:flex max-[769px]:items-center max-[769px]:gap-1">
           <textarea
             ref={taRef}
@@ -1674,24 +1698,24 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
             rows={1}
             defaultValue={storeDraft}
             onChange={(e) => {
-              const val = e.target.value
-              const nonEmpty = val.trim() !== ''
-              if (nonEmpty !== hasText) setHasText(nonEmpty)
-              syncComposerHeight(e.target)
-              window.clearTimeout(syncTimerRef.current)
-              syncTimerRef.current = window.setTimeout(() => {
-                lastSyncedRef.current = val
-                setDraft(conversationId, val)
-              }, 150)
+              onTextChange(e.target)
+              mention.detect(e.target)
             }}
-            onBlur={flushDraft}
+            onSelect={(e) => mention.open && mention.detect(e.currentTarget)}
+            onBlur={() => {
+              flushDraft()
+              mention.close()
+            }}
             onCompositionStart={() => {
               composingRef.current = true
+              mention.compositionProps.onCompositionStart()
             }}
-            onCompositionEnd={() => {
+            onCompositionEnd={(e) => {
               composingRef.current = false
+              mention.compositionProps.onCompositionEnd(e)
             }}
             onKeyDown={(e) => {
+              if (mention.onKeyDown(e)) return
               if (e.key === 'Escape' && useQuoteDrafts.getState().byConversation[conversationId] && !isImeComposing(e, composingRef.current)) {
                 e.preventDefault()
                 selectQuote(conversationId)
@@ -1720,6 +1744,8 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
             placeholder={placeholder}
             aria-label={placeholder}
             aria-invalid={hasNotice || undefined}
+            aria-controls={mention.open && mention.options.length ? mentionListId : undefined}
+            aria-activedescendant={mention.open && mention.options[mention.active] ? `${mentionListId}-${mention.options[mention.active].botId}` : undefined}
             aria-describedby={[`composer-hint-${conversationId}`, hasNotice && `attach-notice-${conversationId}`, quote && 'composer-quote'].filter(Boolean).join(' ')}
             className="max-[769px]:min-w-0 max-[769px]:flex-1 max-[769px]:mb-0! max-[769px]:h-11 max-[769px]:overflow-hidden max-[769px]:whitespace-pre max-[769px]:p-0 max-[769px]:leading-[44px]! block max-h-40 min-h-10 max-lg:min-h-11 max-lg:mb-2 w-full resize-none border-0 bg-transparent px-2 py-1.5 leading-normal outline-none placeholder:text-muted-foreground"
           />
