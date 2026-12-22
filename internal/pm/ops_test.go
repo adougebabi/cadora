@@ -10,7 +10,12 @@ import (
 
 func opsSetup(t *testing.T) (*store.Store, string) {
 	t.Helper()
-	st, err := store.Open(":memory:")
+	return opsSetupAt(t, ":memory:")
+}
+
+func opsSetupAt(t *testing.T, path string) (*store.Store, string) {
+	t.Helper()
+	st, err := store.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}

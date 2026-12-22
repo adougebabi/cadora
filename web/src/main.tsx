@@ -1,3 +1,4 @@
+import '@/lib/page-chunks'
 import './index.css'
 import { StrictMode, useEffect, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'

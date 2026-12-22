@@ -102,6 +102,7 @@ import { TaskChip } from '@/components/chat/thinking'
 import { MentionChip } from '@/components/chat/references'
 import { TraceButton } from './trace'
 import { shortWaitReason } from '@/lib/wait-reason'
+import { stageBotId, stageLabel } from '@/lib/stage-bot'
 import { useSpaces, useMoveTask, useTaskAction } from '@/lib/queries'
 import type { Bot, Criterion, Task } from '@/lib/types'
 
@@ -1642,7 +1643,7 @@ export function TaskBoard({
               compact={!desktop}
               key={task.id}
               task={task}
-              bot={botOf(task.botId)}
+              bot={botOf(stageBotId(task))}
               bots={bots}
               subtasks={allChildren.get(task.id)}
               searchQuery={trimmedQuery}
@@ -1754,7 +1755,7 @@ export function TaskBoard({
                 {!desktop ? <ol className="board-card-list grid">{waiting.map(task => renderCard(task))}</ol> : waiting.map(task => <div key={task.id} data-task-id={task.id} className="min-w-0">
                   <TaskRow
                     task={task}
-                    bot={botOf(task.botId)}
+                    bot={botOf(stageBotId(task))}
                     bots={bots}
                     subtasks={allChildren.get(task.id)}
                     searchQuery={trimmedQuery}
@@ -1838,6 +1839,7 @@ function BoardCard({
   const priorityNumber = priority === 'high' ? 1 : priority === 'medium' ? 2 : 3
   const taskLink = useRef<HTMLAnchorElement>(null)
   const checked = task.criteria.filter(c => c.status)
+  const stage = stageLabel(task)
   const push = getTaskPushInfo(task)
   const pm = bots.find(b => b.role === 'pm' && !b.deleted)
   const dependencyError = task.queueWait === 'dependency_error'
@@ -2072,7 +2074,7 @@ function BoardCard({
         <div data-card-actions className="flex min-w-0 flex-wrap items-center justify-between gap-(--ui-space-8) border-t pt-(--ui-space-8) text-(length:--ui-text-3)">
           <div data-assignment className="flex min-w-0 flex-1 items-center gap-(--ui-space-4) text-(length:--ui-text-compact-meta) leading-snug">
             {!bot && <span>待分派 ·</span>}
-            {bot && <><CardBotChip bot={bot} completed={task.state === 'done'} /><span aria-hidden>·</span></>}
+            {bot && <>{stage && <span className="shrink-0 text-muted-foreground">{stage} ·</span>}<CardBotChip bot={bot} completed={task.state === 'done'} /><span aria-hidden>·</span></>}
             <span className="shrink-0" aria-label={t(`board.priority.${priority}`)}>P{priorityNumber} · {priority === 'high' ? '高' : priority === 'medium' ? '中' : '低'}</span>
           </div>
           <div className="ms-auto shrink-0">
