@@ -145,7 +145,7 @@ export default function ProtoPage() {
         </details>
       )}
       <div className="min-h-0 flex-1 bg-muted/50 lg:p-6">
-        <QueryView query={proto} isEmpty={(x) => !x.url && !x.html} loading={<Skeleton className="m-auto h-full w-full max-w-[375px]" />} empty={<EmptyState title={t('proto.missing')} />}>
+        <QueryView query={proto} isEmpty={(x) => !x.url && !x.html} loading={<Skeleton className="m-auto w-full max-w-(--ui-card-w-compact)" />} empty={<EmptyState title={t('proto.missing')} />}>
           {(x) => (
             // Prototypes are untrusted pages: sandboxed without same-origin, so they cannot reach the app's cookies or storage.
             <iframe

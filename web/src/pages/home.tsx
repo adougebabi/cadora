@@ -1,3 +1,5 @@
+import { MotionFold } from '@/components/common/motion-fold'
+import { staggerItem } from '@/lib/motion'
 import { useRef, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { UsersRound, ChevronDown, ChevronRight, Ellipsis, Plus, Search, Server } from 'lucide-react'
@@ -130,29 +132,29 @@ function Workbench({ desktop, sidebar }: { desktop: boolean; sidebar: boolean })
             action={{ render: <Link to="/projects/new" />, nativeButton: false, children: '新建项目' }} />}
         {!!groups.length && !projects.length && <EmptyState scope="section" reason="filtered" title="没有匹配的项目或消息"
           action={{ onClick: () => { setQuery(''); searchInput.current?.focus() }, children: '清除搜索' }} />}
-        {projects.map(({ pid, name, group, pm }) => {
+        {projects.map(({ pid, name, group, pm }, index) => {
           const open = !!term || !collapsed.includes(pid)
           const Chevron = open ? ChevronDown : ChevronRight
           const team = bots?.filter(b => b.projectId === pid)
           const pmBot = team?.find(b => b.role === 'pm')
           return (
-            <section key={pid} aria-label={name}>
+            <section key={pid} aria-label={name} {...staggerItem(index)}>
               <div className="flex flex-wrap items-center gap-2">
                 <ListRow interactive className="flex-1 text-start" render={<button type="button"
-                  aria-expanded={open} aria-controls={open ? `workbench-project-${pid}` : undefined} onClick={() => toggle(pid)} />}>
+                  aria-expanded={open} aria-controls={`workbench-project-${pid}`} onClick={() => toggle(pid)} />}>
                   <Chevron aria-hidden className="size-4 shrink-0" />
                   <span className="min-w-0 flex-1 truncate" title={name}>{name}</span>
                 </ListRow>
                 <MobileBotSlots pid={pid} title={name} spaces={slots.data} bots={team} />
               </div>
-              {open && (
-                <ul id={`workbench-project-${pid}`} className="space-y-1">
+              <MotionFold open={open} id={`workbench-project-${pid}`}>
+                <ul className="space-y-1">
                   <ConversationRow kind="pm" pid={pid} title="PM" conversation={pm}
                     avatar={pmBot ? <MemberAvatar bot={pmBot} size={40} /> : <BotAvatar role="pm" seed={7} shape="squircle" size={40} />} />
                   <ConversationRow kind="group" pid={pid} title={`${name} · 项目组`} conversation={group}
                     avatar={team?.length ? <TeamAvatar team={team} size={44} /> : <UsersRound aria-hidden="true" className="size-11 rounded-full bg-muted p-2.5 text-muted-foreground" />} />
                 </ul>
-              )}
+              </MotionFold>
             </section>
           )
         })}

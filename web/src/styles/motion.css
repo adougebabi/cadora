@@ -1,0 +1,98 @@
+@layer components {
+  [data-motion-presence] {
+    --motion-offset-x: 0;
+    --motion-offset-y: 0;
+    opacity: 1;
+    transition: opacity var(--ui-motion-enter) var(--ui-motion-emphasis),
+      transform var(--ui-motion-enter) var(--ui-motion-emphasis);
+  }
+
+  [data-motion-presence="anchor"][data-side="bottom"] { --motion-offset-y: calc(-1 * var(--ui-space-4)); }
+  [data-motion-presence="anchor"][data-side="top"] { --motion-offset-y: var(--ui-space-4); }
+  [data-motion-presence="anchor"]:is([data-side="left"], [data-side="inline-start"]:dir(ltr), [data-side="inline-end"]:dir(rtl)) { --motion-offset-x: var(--ui-space-4); }
+  [data-motion-presence="anchor"]:is([data-side="right"], [data-side="inline-end"]:dir(ltr), [data-side="inline-start"]:dir(rtl)) { --motion-offset-x: calc(-1 * var(--ui-space-4)); }
+
+  [data-motion-presence="sheet"][data-side="bottom"] { --motion-offset-y: var(--ui-space-24); }
+  [data-motion-presence="sheet"][data-side="top"] { --motion-offset-y: calc(-1 * var(--ui-space-24)); }
+  [data-motion-presence="sheet"][data-side="left"] { --motion-offset-x: calc(-1 * var(--ui-space-24)); }
+  [data-motion-presence="sheet"][data-side="right"] { --motion-offset-x: var(--ui-space-24); }
+
+  [data-motion-presence="dialog"],
+  [data-motion-presence="sheet"][data-motion-trigger] {
+    --motion-offset-x: calc(var(--motion-anchor-x, 0) * var(--ui-space-16));
+    --motion-offset-y: calc(var(--motion-anchor-y, 0) * var(--ui-space-16));
+  }
+
+  [data-motion-presence]:is([data-starting-style], [data-ending-style]) {
+    opacity: 0;
+    transform: translate(var(--motion-offset-x), var(--motion-offset-y));
+  }
+
+  [data-motion-presence][data-ending-style] {
+    transition-duration: var(--ui-motion-exit);
+    transition-timing-function: var(--ui-motion-ease-out);
+    pointer-events: none;
+  }
+
+  [data-ui-tab-indicator] {
+    transition: translate var(--ui-motion-enter) var(--ui-motion-standard),
+      width var(--ui-motion-enter) var(--ui-motion-standard);
+  }
+
+  [data-motion-fold] {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows var(--ui-motion-exit) var(--ui-motion-ease-out);
+  }
+
+  [data-motion-fold][data-open="true"] {
+    grid-template-rows: 1fr;
+    transition-duration: var(--ui-motion-enter);
+    transition-timing-function: var(--ui-motion-standard);
+  }
+
+  [data-motion-fold] > * {
+    visibility: hidden;
+    transition: visibility var(--ui-motion-exit) var(--ui-motion-ease-out);
+    min-block-size: 0;
+    overflow: clip;
+  }
+
+  [data-motion-fold][data-open="true"] > * { visibility: visible; transition: none; }
+
+  [data-motion-stagger] {
+    animation: ui-list-enter var(--ui-motion-enter) var(--ui-motion-standard)
+      calc(var(--motion-order) * var(--ui-motion-stagger)) backwards;
+  }
+
+  @keyframes ui-list-enter {
+    from { opacity: 0; transform: translateY(var(--ui-space-4)); }
+    to { opacity: 1; transform: none; }
+  }
+}
+
+/* Keep scale timing consistent across buttons and composite controls. */
+@media (prefers-reduced-motion: no-preference) {
+  :where(button, a[href], summary, [role="button"], [role="tab"], [role="switch"], [role^="menuitem"]) {
+    transition-property: background-color, border-color, color, opacity, scale;
+    transition-duration: var(--ui-motion-press);
+    transition-timing-function: var(--ui-motion-standard);
+  }
+
+  [data-motion-pressed]:not(:disabled, [aria-disabled="true"], [data-disabled]) {
+    scale: var(--ui-motion-press-scale);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-motion-presence="dialog"],
+  [data-motion-presence="sheet"][data-motion-trigger] {
+    --motion-offset-x: calc(var(--motion-anchor-x, 0) * var(--ui-space-16));
+    --motion-offset-y: calc(var(--motion-anchor-y, 0) * var(--ui-space-16));
+  }
+
+  [data-motion-presence]:is([data-starting-style], [data-ending-style]) { opacity: 1; transform: none; }
+  [data-motion-presence], [data-ui-tab-indicator], [data-motion-fold], [data-motion-fold] > * { transition: none; }
+  [data-motion-pressed] { scale: none; }
+  [data-motion-stagger] { animation: none; }
+}

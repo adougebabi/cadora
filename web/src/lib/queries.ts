@@ -1,4 +1,4 @@
-import type { BotPatch, PlanRewriteFeedback } from './types'
+import type { BotPatch, InboxItem, PlanRewriteFeedback } from './types'
 import { useCallback, useContext, useEffect, useMemo } from 'react'
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { api, demoInboxSnapshot, isMock } from './backend'
@@ -732,8 +732,20 @@ export function useDecide(projectId?: string, taskId?: string) {
 
 /** 「全部标为已读」: the server keeps read marks, so they hold across browsers. */
 export function useMarkInboxRead() {
+  const qc = useQueryClient()
   const done = useInvalidateAll()
-  return useMutation({ mutationFn: (ids: string[]) => api.markInboxRead(ids), onSuccess: done })
+  return useMutation({
+    mutationFn: (ids: string[]) => api.markInboxRead(ids),
+    onSuccess: (_result, ids) => {
+      const read = new Set(ids)
+      const apply = (items: InboxItem[] | undefined) =>
+        items?.map(item => read.has(item.id) ? { ...item, read: true } : item)
+      qc.setQueryData<InboxItem[]>(['inbox'], apply)
+      qc.setQueriesData<OverviewSnapshot>({ queryKey: [OVERVIEW_KEY] }, old =>
+        old?.data.inbox ? { ...old, data: { ...old.data, inbox: apply(old.data.inbox) } } : old)
+      return done()
+    },
+  })
 }
 
 export function useResolveInbox() {
@@ -779,24 +791,49 @@ export function useMoveTask(projectId: string) {
     qc.setQueryData<OverviewSnapshot>(key, (old) =>
       old?.data.tasks ? { ...old, data: { ...old.data, tasks: update(old.data.tasks) } } : old,
     )
-  return useMutation({
+  const mutationKey = ['move-task', projectId]
+  const canMove = useCallback(() => !qc.isMutating({ mutationKey: ['move-task', projectId] }), [qc, projectId])
+  const mutation = useMutation({
+    mutationKey,
     mutationFn: (v: { taskId: string; position?: number; top?: boolean }) =>
       api.moveTask(v.taskId, v.top ? { top: true } : { position: v.position }),
     onMutate: async (v) => {
       await qc.cancelQueries({ queryKey: key })
-      const prev = qc.getQueryData<OverviewSnapshot>(key)?.data.tasks
-      updateTasks((tasks) => applyMoveToTasks(tasks, v.taskId, v))
-      return { prev }
+      const prev = qc.getQueryData<OverviewSnapshot>(key)?.data.tasks ?? []
+      const next = applyMoveToTasks(prev, v.taskId, v)
+      updateTasks(() => next)
+      return { prev, next }
     },
     onSuccess: async (queue) => {
       await qc.cancelQueries({ queryKey: key })
-      updateTasks((tasks) => mergeQueuePositions(tasks, queue))
+      updateTasks(tasks => mergeQueuePositions(tasks, queue))
     },
-    onError: (_err, _v, ctx) => {
-      const prev = ctx?.prev
-      if (prev) updateTasks(() => prev)
+    onError: async (error, _v, ctx) => {
+      if (ctx) {
+        const previous = new Map(ctx.prev.map(task => [task.id, task]))
+        const optimistic = new Map(ctx.next.map(task => [task.id, task]))
+        updateTasks(tasks => tasks.map(task => {
+          const before = previous.get(task.id)
+          const pending = optimistic.get(task.id)
+          if (!before || !pending || before === pending) return task
+          const { queuePos, queueRank, queueReason } = pending
+          if (task.queuePos !== queuePos || task.queueRank !== queueRank || task.queueReason !== queueReason) return task
+          return { ...task, queuePos: before.queuePos, queueRank: before.queueRank, queueReason: before.queueReason }
+        }))
+      }
+      if (error instanceof ApiError && [404, 409].includes(error.status)) {
+        try {
+          await qc.invalidateQueries({ queryKey: key }, { throwOnError: true })
+          toast.error('任务顺序已变化，已同步最新结果', { id: 'board-order' })
+        } catch {
+          toast.error('任务顺序已变化，暂时无法获取最新结果，请稍后再试', { id: 'board-order' })
+        }
+      } else {
+        toast.error('排序未能保存，请检查网络后重试', { id: 'board-order' })
+      }
     },
   })
+  return { ...mutation, canMove }
 }
 
 export function useUpdateBot() {

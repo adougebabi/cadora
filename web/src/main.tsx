@@ -8,6 +8,7 @@ import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { applyTheme, useUi } from '@/store/ui'
 import { api, isMock } from '@/lib/backend'
+import { installPressMotion } from '@/lib/motion'
 import { ApiError } from '@/lib/http'
 import { createTopicInvalidator, useMe } from '@/lib/queries'
 import { clearSidebarCache } from '@/lib/sidebar-cache'
@@ -76,6 +77,7 @@ function AuthGate({ children }: { children: ReactNode }) {
 }
 
 function App() {
+  useEffect(() => installPressMotion(document), [])
   const theme = useUi((s) => s.theme)
   useEffect(() => {
     applyTheme(theme)
