@@ -129,7 +129,7 @@ await capture({page:'实际路由，含开头 /、查询串和 hash，不含域�
   // 每次新建 page，viewport.width 用 width，高度按设备设置。返回后自动关页。
   // 打开对应版本，操作到指定状态，断言变化可见，返回具体改动元素的 Playwright Locator。定位失败抛出中文原因。
 })
-- UI 修复 fix=true，自动截 390、500、768、1280、1440 五档前后对比；其他界面 fix=false 截 375、768、1280。有前后对比就 compare=true。
+- UI 修复 fix=true，自动截 390、500、768、1024、1280、1440 六档前后对比；其他界面 fix=false 截 375、768、1280。有前后对比就 compare=true。
 - before=false 只用本次验收服务 BASE_URL 或 BASE_URL_PREVIEW。before=true 用 git archive "$VISUAL_BASE" 导出到输出目录，按同一配方构建，在独立本地端口预览同一位置和状态。不要切分支或改动验收服务。完成后关闭自己启动的预览。
 - 每处都调用，包括无法复现的位置。打开图片确认能看出改动，不可用默认页、加载占位、其他任务或已有图片。截图由 capture.cjs 自动记录，不写进 verdict.json。
 `, criteria, dir)
@@ -156,7 +156,7 @@ func (n *Node) visualEvidence(ctx context.Context, run, dir, head, base string, 
 		label = t.Page + " · " + label
 		widths := []int{375, 768, 1280}
 		if t.Fix {
-			widths = []int{390, 500, 768, 1280, 1440}
+			widths = []int{390, 500, 768, 1024, 1280, 1440}
 		}
 		phases := []bool{false}
 		if t.Compare || t.Fix {
