@@ -235,3 +235,22 @@ func TestAutomationToolWhitelist(t *testing.T) {
 		t.Fatalf("calls = %d, tasks = %+v (%v), automations = %+v (%v), current = %+v (%v)", calls, tasks, taskErr, items, listErr, current, getErr)
 	}
 }
+
+func TestAutomationToolValidationAndReadOnlyList(t *testing.T) {
+	a, _, _ := automationFixture(t, provider.Mock{}, "pm")
+	tools := toolset(a.Store, "demo", "")
+
+	result, summary := tools.run("create_automation", `{"name":"无效汇报","prompt":"看进度","schedule":{"kind":"interval","minutes":20}}`)
+	if !strings.Contains(result, "30–10080 分钟") || summary != "" {
+		t.Fatalf("invalid schedule result = %s, %q", result, summary)
+	}
+	result, summary = tools.run("list_automations", "{}")
+	if !strings.Contains(result, "sys:pm_patrol") || !strings.Contains(result, `"scheduleText":"每 30 分钟"`) ||
+		!strings.Contains(result, `"lastRunAt":null`) || summary != "" {
+		t.Fatalf("list result = %s, %q", result, summary)
+	}
+	stored, err := a.Store.ListStoredAutomations("demo")
+	if err != nil || len(stored) != 1 || stored[0].Name != "查进度" {
+		t.Fatalf("stored automations = %+v, %v", stored, err)
+	}
+}

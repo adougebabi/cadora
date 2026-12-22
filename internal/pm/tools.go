@@ -3,6 +3,7 @@ package pm
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -102,8 +103,24 @@ func createTasksParams(extra map[string]any, required ...string) map[string]any 
 }
 
 func (t *tools) defs() []provider.Tool {
+	automationFields := func() map[string]any {
+		return map[string]any{
+			"name": map[string]any{"type": "string", "minLength": 1, "maxLength": 20},
+			"schedule": obj(map[string]any{
+				"kind":     map[string]any{"type": "string", "enum": []string{"daily", "weekly", "interval"}},
+				"at":       map[string]any{"type": "string", "description": "daily、weekly 必填，北京时间 HH:MM"},
+				"weekdays": map[string]any{"type": "array", "minItems": 1, "items": map[string]any{"type": "integer", "minimum": 1, "maximum": 7}, "description": "weekly 必填，1 为周一，7 为周日"},
+				"minutes":  map[string]any{"type": "integer", "minimum": 30, "maximum": 10080, "description": "interval 必填，间隔分钟数"},
+			}, "kind"),
+			"prompt":  map[string]any{"type": "string", "minLength": 1, "maxLength": 2000, "description": "原样写下他要求定时做的事"},
+			"target":  map[string]any{"type": "string", "enum": []string{"pm", "group"}, "description": "pm 发私聊，group 发群聊"},
+			"enabled": map[string]any{"type": "boolean"},
+		}
+	}
+	updateAutomation := automationFields()
+	updateAutomation["id"] = map[string]any{"type": "string", "description": "从 list_automations 查到的自动化 ID"}
 	return []provider.Tool{
-		fn("list_automations", "查看当前项目的定时自动化、启停状态和上下次运行时间", nil),
+		fn("list_automations", "只读查看当前项目的自动化（含系统巡检）、启停状态、周期和上下次运行时间。运行时间是 Unix 毫秒，回复时换算为北京时间", nil),
 		fn("list_tasks", "列出这个项目的任务（编号、标题、状态、优先级、标签、队列位置）", nil),
 		fn("get_task", "看一个任务的详情：验收标准、状态、最近的失败原因，以及它的运行用了多少 token（usage：input 含缓存读写，cost 是按 API 价格折算的美元，只用来比较任务之间的消耗）", obj(map[string]any{"id": map[string]any{"type": "string"}}, "id")),
 		fn("update_task_criteria", "修正尚未合并的开发任务的验收标准或写错的机器检查。先用 get_task 查看现有标准和检查编号，保留原来的验收要求。修改与失败检查会一并记入任务详情", updateCriteriaParams()),
@@ -133,6 +150,8 @@ func (t *tools) defs() []provider.Tool {
 			"top":      map[string]any{"type": "boolean", "description": "为 true 时移到队列最前（等价于 position=1）"},
 		}, "id")),
 		fn("record_constraint", "原样记下他说的约束（不要……、必须……、以后都……）", obj(map[string]any{"text": map[string]any{"type": "string"}}, "text")),
+		fn("create_automation", "他要求「每天/每周/定时……」做一件事时，直接用这个工具创建并立即生效。不要先发确认卡，不要用 record_constraint 或建任务代替。target 默认 pm，enabled 默认 true，时间按北京时间。成功后回复名称、周期和下次运行时间（nextRunAt 为 Unix 毫秒，为 null 时说明已停用），并告诉他可以在自动化页（url）停用或让你修改", obj(automationFields(), "name", "schedule", "prompt")),
+		fn("update_automation", "他说停掉、启用或改某个自动化的时间等设置时用。ID 不清楚就先用 list_automations 查。只传要改的字段，改时间时传完整 schedule，按北京时间。直接修改并立即生效，不发确认卡。内置每周复盘只能改 enabled，系统巡检只读", obj(updateAutomation, "id")),
 		fn("diagnose_dispatch", "队列不动、任务一直 ready、槽位说满了却没在跑、派工是不是停了——这类问题你自己直接查，不要发起调查（调查也要靠派工才能跑，派工停了就永远等不到）。立即执行、只读、不占槽位、不进队列。返回：是否停摆、原因、要他在哪台机器上执行什么命令、影响多少个排队运行、调度/worker/槽位/派工接口的依据；unclaimed 列出能开工却一直没派出去的任务和空间跳过它的原因，waitHours24h 是近 24 小时排队的时间按原因分的小时数（「为什么只有一两个 bot 在干活」先看这个）", nil),
 		fn("heal_dispatch", "派工自愈：释放被空间早就没在跑的运行空占的槽位（运行重新排队），给在等开始却没有排着运行的任务补排。立即执行，不占槽位、不进队列、不改队列顺序；做了什么会由你在群里一句话说明。先 diagnose_dispatch 看过再用", nil),
 		fn("start_investigation", "他让你分析、排查、看看什么情况（界面怪怪的、经常超时、某个报错是怎么回事）时，发起一次调查：由开发 bot 的引擎在空间上只读地去看现场（日志、页面、代码），交回结论、证据和建议，结论会直接发给他。你不要自己猜原因，也不要直接建修复任务。队列、派工、槽位、worker 的问题不要用它，用 diagnose_dispatch", obj(map[string]any{
@@ -252,15 +271,60 @@ func unavailable(what string, err error) (string, string) {
 	return jsonText(map[string]any{"available": false, "error": what + "取不到：" + err.Error()}), ""
 }
 
+func automationTime(at int64) *int64 {
+	if at <= 0 {
+		return nil
+	}
+	return &at
+}
+
 // run executes one tool call and returns the JSON result for the model plus a short line for the
 // progress summary ("" when nothing changed).
 func (t *tools) run(name, args string) (string, string) {
 	fail := func(err error) (string, string) { return jsonText(map[string]string{"error": err.Error()}), "" }
 	switch name {
 	case "list_automations":
-		items, err := t.st.ListStoredAutomations(t.projectID)
+		stored, err := t.st.ListStoredAutomations(t.projectID)
 		if err != nil {
 			return fail(err)
+		}
+		system, err := t.st.SystemAutomations(t.projectID)
+		if err != nil {
+			return fail(err)
+		}
+		type row struct {
+			ID           string                    `json:"id"`
+			Name         string                    `json:"name"`
+			Kind         string                    `json:"kind"`
+			Source       string                    `json:"source"`
+			ScheduleText string                    `json:"scheduleText"`
+			Schedule     *model.AutomationSchedule `json:"schedule,omitempty"`
+			Enabled      bool                      `json:"enabled"`
+			LastRunAt    *int64                    `json:"lastRunAt"`
+			NextRunAt    *int64                    `json:"nextRunAt"`
+			NextRunText  string                    `json:"nextRunText,omitempty"`
+		}
+		items := make([]row, 0, len(stored)+len(system))
+		for _, a := range stored {
+			item := row{ID: a.ID, Name: a.Name, Kind: a.Kind, Source: a.Source, ScheduleText: a.ScheduleText(), Enabled: a.Enabled}
+			last, next := a.LastRunAt, a.NextRunAt
+			if a.Kind == model.AutomationRetroWeekly {
+				last, next, err = t.st.WeeklyAutomationTimes(a)
+				if err != nil {
+					return fail(err)
+				}
+			} else {
+				item.Schedule = &a.Schedule
+			}
+			item.LastRunAt, item.NextRunAt = automationTime(last), automationTime(next)
+			if !a.Enabled {
+				item.NextRunText = "已停用"
+			}
+			items = append(items, item)
+		}
+		for _, a := range system {
+			items = append(items, row{ID: a.ID, Name: a.Name, Kind: "system", Source: "system", ScheduleText: a.ScheduleText, Enabled: true,
+				LastRunAt: automationTime(a.LastRunAt), NextRunAt: automationTime(a.NextRunAt), NextRunText: a.NextRunText})
 		}
 		return jsonText(items), ""
 	case "list_tasks":
@@ -564,6 +628,52 @@ func (t *tools) run(name, args string) (string, string) {
 			return fail(err)
 		}
 		return jsonText(c), "记下约束：" + truncate(c.Text, 30)
+	case "create_automation":
+		var in store.CreateAutomationInput
+		if err := json.Unmarshal([]byte(args), &in); err != nil {
+			return fail(fmt.Errorf("自动化参数格式无效：%w", err))
+		}
+		a, err := t.st.CreateAutomation(t.projectID, in, "pm", "pm", t.sourceMsg)
+		if err != nil {
+			return fail(err)
+		}
+		summary := fmt.Sprintf("建了自动化《%s》（%s）", a.Name, a.ScheduleText())
+		if a.NextRunAt > 0 {
+			summary += "，下次 " + time.UnixMilli(a.NextRunAt).In(model.Beijing).Format("01-02 15:04")
+		} else {
+			summary += "，已停用"
+		}
+		return jsonText(map[string]any{"id": a.ID, "name": a.Name, "scheduleText": a.ScheduleText(),
+			"nextRunAt": automationTime(a.NextRunAt), "url": "/p/" + url.PathEscape(t.projectID) + "/automations"}), summary
+	case "update_automation":
+		var in struct {
+			ID string
+			store.UpdateAutomationInput
+		}
+		if err := json.Unmarshal([]byte(args), &in); err != nil {
+			return fail(fmt.Errorf("自动化参数格式无效：%w", err))
+		}
+		in.ID = strings.TrimSpace(in.ID)
+		if in.ID == "" {
+			return fail(fmt.Errorf("id 必须填写自动化编号"))
+		}
+		if strings.HasPrefix(in.ID, "sys:") {
+			return fail(fmt.Errorf("这是系统巡检，保护派工和磁盘，不能在这里修改"))
+		}
+		a, err := t.st.UpdateAutomation(t.projectID, in.ID, in.UpdateAutomationInput)
+		if err != nil {
+			return fail(err)
+		}
+		action := "改了"
+		if in.Enabled != nil {
+			if a.Enabled {
+				action = "启用了"
+			} else {
+				action = "停用了"
+			}
+		}
+		return jsonText(map[string]any{"id": a.ID, "name": a.Name, "scheduleText": a.ScheduleText(), "enabled": a.Enabled}),
+			fmt.Sprintf("%s自动化《%s》", action, a.Name)
 	case "diagnose_dispatch":
 		d, err := t.st.DiagnoseDispatch(t.projectID)
 		if err != nil {
