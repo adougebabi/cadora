@@ -3000,6 +3000,9 @@ func (s *Store) sweep() (err error) {
 		if err := s.resetDailyCost(tx, now); err != nil {
 			return err
 		}
+		if err := repairReassignedPlans(tx, now); err != nil {
+			return err
+		}
 		if err := s.requeueOrphans(tx, now); err != nil {
 			return err
 		}
