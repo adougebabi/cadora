@@ -6,7 +6,7 @@ import { demoCredentials, demoStorageKey, isDemoEntry } from './config'
 import type { GlobalTiers } from '@/lib/model-tiers'
 import { addQuotedReplies } from './quoted-replies'
 import { detailTasks } from './task-detail'
-import { emptyInbox, inboxMode, investigationProposalInbox } from './inbox'
+import { emptyInbox, inboxMode, investigationProposalInbox, investigationProposalMessage } from './inbox'
 import { withIncompleteInvestigation } from './investigation-fixture'
 import { withHistoricalPlan } from './plan-fixture'
 import { withDraftOutcomes } from './draft-outcome-fixture'
@@ -44,7 +44,10 @@ const db = {
   knowledge: structuredClone(seed.knowledge),
 }
 
-if (inboxMode() === 'investigation-proposal') db.inbox = investigationProposalInbox()
+if (inboxMode() === 'investigation-proposal') {
+  db.inbox = investigationProposalInbox()
+  db.messages.push(investigationProposalMessage())
+}
 
 export function mockInboxSnapshot() {
   return structuredClone(db.inbox)

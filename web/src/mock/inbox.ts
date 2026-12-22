@@ -1,4 +1,4 @@
-import type { InboxItem, Task } from '../lib/types.ts'
+import type { InboxItem, Message, Task } from '../lib/types.ts'
 
 export const emptyInbox: InboxItem[] = []
 
@@ -13,10 +13,24 @@ export function investigationProposalInbox(now = Date.now()): InboxItem[] {
   return [{
     id: 'decision:D-investigation-proposal', kind: 'decision', decisionKind: 'investigate_proposal',
     projectId: 'mist-tide', taskId: 'T-91015', at: now,
+    source: { kind: 'proposal', conversationId: 'pm:mist-tide', messageId: 'mist-proposal-card' },
     title: 'T-91015 建议调整展签批量套用流程',
     detail: '推荐：先不做。调查发现不同展区使用的展签格式不一致，需要先核对现有模板、确认兼容范围，再安排批量套用流程的调整。',
     actions: [{ id: 'create', label: '建任务' }, { id: 'skip', label: '先不做', primary: true }],
   }]
+}
+
+/** The PM card the proposal above was raised in; 查看详情 lands on it. */
+export function investigationProposalMessage(now = Date.now()): Message {
+  return {
+    id: 'mist-proposal-card', conversationId: 'pm:mist-tide', author: 'pm', at: now - 60_000, kind: 'decision',
+    decisionId: 'D-investigation-proposal', taskId: 'T-91015',
+    question: 'T-91015 建议「调整展签批量套用流程」，但把握不大：不同展区使用的展签格式不一致。要建任务吗？',
+    options: [
+      { id: 'create', label: '建任务', detail: '按这个建议建任务，交给开发 bot' },
+      { id: 'skip', label: '先不做', detail: '记在调查报告里，不建任务', recommended: true },
+    ],
+  }
 }
 
 export function createInboxItems(tasks: Task[], now = Date.now()): InboxItem[] {
@@ -41,6 +55,7 @@ export function createInboxItems(tasks: Task[], now = Date.now()): InboxItem[] {
     },
     {
       id: 'decision:T-91099', kind: 'decision', projectId: 'cadora',
+      source: { kind: 'plan', conversationId: 'pm:cadora', messageId: 'cad-draft' },
       title: 'T-91099 跨多端公共收件箱超长标题单行省略与窄屏宽屏边界截断自动化回归验证在移动端和桌面端均应稳定触发省略号而不是撑破卡片容器',
       detail: '该条目用于验证长标题在 390px 与 1280px 宽度下触发单行截断，同时保留完整 title 提示', at: min(25), read: true,
       actions: [{ id: 'skip', label: '稍后处理' }, { id: 'approve', label: '确认方案', primary: true }],

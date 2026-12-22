@@ -225,7 +225,22 @@ export function useQuoteNavigation(list: RefObject<HTMLOListElement | null>, rel
 
   function locateQuote(messageId: string) {
     const target = list.current?.querySelector<HTMLElement>(`[data-quote-source="${CSS.escape(messageId)}"]`)
-    if (!target) return
+    if (target) jumpTo(target, messageId)
+  }
+
+  /** Any rendered message, also one folded into status updates or a process bar: unfold, scroll, flash. */
+  function locateMessage(messageId: string) {
+    const id = CSS.escape(messageId)
+    const root = list.current
+    // The innermost match: a folded row shares its id with the summary row that holds it.
+    const rows = root ? [...root.querySelectorAll<HTMLElement>(`[data-message-id="${id}"], [data-folded-message-id="${id}"]`)] : []
+    const target = root?.querySelector<HTMLElement>(`[data-quote-source="${id}"]`) ?? rows[rows.length - 1]
+    if (!target) return false
+    jumpTo(target, messageId)
+    return true
+  }
+
+  function jumpTo(target: HTMLElement, messageId: string) {
     cancelJump.current?.()
     setHighlightedQuote(undefined)
     releaseFollow()
@@ -263,7 +278,7 @@ export function useQuoteNavigation(list: RefObject<HTMLOListElement | null>, rel
     }
   }
 
-  return { highlightedQuote: highlightedQuote?.id, locateQuote }
+  return { highlightedQuote: highlightedQuote?.id, locateQuote, locateMessage }
 }
 
 const SWIPE_TRIGGER = 48

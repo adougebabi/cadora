@@ -14,6 +14,7 @@ import { decisionStepSkipError, useDecide, useInbox, useMarkInboxRead, useMessag
 import { replaceUtcWithBeijing } from '@/lib/wait-reason'
 import type { InboxItem, InboxKind, Message } from '@/lib/types'
 import { inboxHistoryStorageKey } from '@/mock/config'
+import { inboxMessageTarget, messageHash } from '@/lib/message-focus'
 import { demoInboxHistory } from '@/lib/backend'
 import type { InboxFilter } from '@/router'
 import './inbox.css'
@@ -481,12 +482,14 @@ function InboxCard({ item, unread, desktop, alignActionsToEnd }: { item: InboxIt
   const requiresTask = item.kind === 'merge' || item.kind === 'prototype' || primary?.id === 'retry'
   const showPrimary = !!primaryLabel && (!requiresTask || !!item.taskId)
   const hasTaskLink = !!(item.taskId && item.projectId) || affected.length === 1
-  const hasDetailsLink = hasTaskLink || !!(item.prototypeId || (item.projectId && (item.kind === 'knowledge' || decisionId)))
+  // Suggestions and plans open the chat message they were raised from, in that conversation.
+  const messageTarget = inboxMessageTarget(item)
+  const hasDetailsLink = hasTaskLink || !!(messageTarget || item.prototypeId || (item.projectId && (item.kind === 'knowledge' || decisionId)))
   const canView = hasDetailsLink || !!(detail || draftInfo || affected.length)
-  const inlineView = !!(draftInfo || item.quotaTarget || !hasDetailsLink)
+  const inlineView = !messageTarget && !!(draftInfo || item.quotaTarget || !hasDetailsLink)
   const viewLabel = item.kind === 'prototype' && item.prototypeId ? '查看原型'
     // Quota cards expand to the tasks they hold up (each linked), so they read 查看任务 too.
-    : issue && ((hasTaskLink && !inlineView) || (!!item.quotaTarget && affected.length > 0)) ? '查看任务' : '查看详情'
+    : issue && !messageTarget && ((hasTaskLink && !inlineView) || (!!item.quotaTarget && affected.length > 0)) ? '查看任务' : '查看详情'
   const proposalSecondary = canView ? [{ id: 'view', label: viewLabel }, ...secondary] : secondary
   const proposalActions = primary && (alignActionsToEnd ? [...proposalSecondary, primary] : [primary, ...proposalSecondary])
 
@@ -497,6 +500,12 @@ function InboxCard({ item, unread, desktop, alignActionsToEnd }: { item: InboxIt
       return
     }
     if (actionId === 'view') {
+      if (messageTarget) {
+        const { view, projectId: pid, messageId } = messageTarget
+        if (view === 'group') navigate({ to: '/p/$pid/group', params: { pid }, search: {}, hash: messageHash(messageId) })
+        else navigate({ to: '/p/$pid/pm', params: { pid }, hash: messageHash(messageId) })
+        return
+      }
       if (item.kind === 'knowledge') {
         if (item.projectId) navigate({ to: '/p/$pid/knowledge', params: { pid: item.projectId } })
         return
