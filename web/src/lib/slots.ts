@@ -41,5 +41,6 @@ export function projectSlots(spaces: Space[] | undefined, bots: Bot[] | undefine
     return { bot, used, slotLimit: bot.slotLimit ?? mine?.entry.slotLimit, space, engine, queued, limited: limit != null || engine?.state === 'limited', until: engine?.until ?? limit?.entry.until }
   })
   const queue = rows?.length && rows.every(r => r.queued != null) ? rows.reduce((n,r) => n + r.queued!, 0) : undefined
-  return { running: runs?.length, queued: queue, rows }
+  // Integrations use the separate merge slots and must not inflate the Bot slot summary.
+  return { running: runs?.filter(run => run.kind !== 'integrate').length, queued: queue, rows }
 }
