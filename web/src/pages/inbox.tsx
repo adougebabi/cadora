@@ -1,6 +1,6 @@
 import { Chip } from '@/components/ui/chip'
 import { PageTopBar, PageTopBarAction } from '@/components/layout/page-top-bar'
-import { Action, Badge, ListRow, Text } from '@/components/patterns'
+import { Action, ListRow, Text } from '@/components/patterns'
 import { Markdown } from '@/components/chat/markdown'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { useQuotaResetAction } from '@/lib/use-quota-reset-action'
@@ -551,8 +551,8 @@ function InboxCard({ item, unread, desktop, alignActionsToEnd }: { item: InboxIt
       {desktop ? (
         <>
           <div className="inbox-card-meta">
-            {projectName && <Badge tone="neutral" className="inbox-project" title={projectName}><span>{projectName}</span></Badge>}
-            {status && <Badge tone={tone} dot className="inbox-status">{status}</Badge>}
+            {projectName && <span className="inbox-project" title={projectName}>{projectName}</span>}
+            {status && <span className="inbox-status"><Icon aria-hidden />{status}</span>}
             <div className="inbox-card-time">
               {validTime(item.at) && <TimeAgo at={item.at} />}
             </div>

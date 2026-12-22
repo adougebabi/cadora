@@ -97,6 +97,7 @@ import {
 } from '@/lib/board-search'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { SubHeaderBar } from '@/components/layout/sub-header-bar'
+import { ScrollHeader } from '@/components/layout/scroll-header'
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { TaskChip } from '@/components/chat/thinking'
 import { MentionChip } from '@/components/chat/references'
@@ -126,8 +127,8 @@ const BOARD_ROW_BY_COUNT: Record<number, string> = {
   7: `${BOARD_ROW_BASE} @min-[56rem]:grid-cols-[repeat(7,minmax(12rem,1fr))]`,
   6: `${BOARD_ROW_BASE} @min-[56rem]:grid-cols-[repeat(6,minmax(12rem,1fr))]`,
 }
-const BOARD_ROW = cn(BOARD_ROW_BY_COUNT[defaultLanes.length], 'max-[769px]:[&>section:not(:first-child)]:hidden')
-const BOARD_LANE = 'flex w-full min-w-0 shrink-0 snap-start snap-always flex-col gap-1.5 rounded-lg border bg-muted/50 p-2 dark:bg-card/80 @min-[36rem]:w-auto'
+const BOARD_ROW = BOARD_ROW_BY_COUNT[defaultLanes.length]
+const BOARD_LANE = 'flex w-full min-w-0 shrink-0 snap-start snap-always flex-col gap-1.5 rounded-lg border bg-muted/50 p-2 dark:bg-background'
 const BOARD_WRAP = '@container flex min-h-full w-full flex-col pb-safe'
 
 const TOUCH_HOLD_MS = 350
@@ -208,9 +209,8 @@ function scrollMatchIntoViewIfNeeded(el: HTMLElement, boardEl: HTMLElement | nul
   const vRect = scroller
     ? scroller.getBoundingClientRect()
     : { top: 0, bottom: window.innerHeight, left: 0, right: window.innerWidth }
-  const stickyEl = boardEl?.querySelector<HTMLElement>('[data-lane-switcher]')
-  const stickyBottom = stickyEl ? stickyEl.getBoundingClientRect().bottom : 0
-  const topBound = Math.max(vRect.top, stickyBottom) + 8
+  const inset = scroller ? Number.parseFloat(getComputedStyle(scroller).scrollPaddingBlockStart) || 0 : 0
+  const topBound = vRect.top + inset
   const bottomBound = vRect.bottom - 8
   const hScroller = boardEl?.querySelector<HTMLElement>('[data-testid="kanban-board"]')
   const hRect = hScroller ? hScroller.getBoundingClientRect() : vRect
@@ -671,11 +671,14 @@ function BoardHeader({
   // Keep the primary action at the end as the toolbar wraps.
   // Narrow boards wrap controls naturally without horizontal overflow or layout shift when the limit hint disappears.
   return (
-    <SubHeaderBar role="toolbar" aria-label="看板操作" data-testid="board-toolbar" className="board-toolbar flex flex-wrap items-center gap-2 border-b bg-toolbar px-2 py-2.5 max-lg:@sm:px-5 lg:px-0">
+    <SubHeaderBar pinned={false} role="toolbar" aria-label="看板操作" data-testid="board-toolbar" className="board-toolbar flex flex-wrap items-center gap-2 bg-toolbar px-2 py-2.5 max-lg:@sm:px-5 lg:px-0">
       <div role="group" aria-label="筛选任务" data-testid="status-filters" className="filter-row @min-[66rem]:flex-none">
         {statusFilters.map(({ key, label, icon: Icon }) => (
           <ChipButton key={label} data-status-filter={key} pressed={filter === key} disabled={!onFilter} onPressedChange={() => onFilter?.(key)}>
-            {Icon && <Icon aria-hidden />}{label}<span data-testid={`status-filter-count-${key}`}>({key === 'running' ? runningLabel(runningCount) : statusFilterCount(counts, key)})</span>
+            {Icon && <Icon aria-hidden />}{label}<span data-testid={`status-filter-count-${key}`}
+              className={key === 'running' ? 'w-(--ui-slot-count-width) truncate text-center tabular-nums' : undefined}>
+              ({key === 'running' ? runningLabel(runningCount) : statusFilterCount(counts, key)})
+            </span>
           </ChipButton>
         ))}
       </div>
@@ -684,7 +687,7 @@ function BoardHeader({
       </div>
       {labelFilter}
       <Chip mode="filter" fill={false} label={t('board.hiddenLanesAria')} flow="wrap"
-        data-testid="lane-toggles" className="hidden min-[769px]:flex"
+        data-testid="lane-toggles"
         selected={TOGGLEABLE_LANES.filter(key => laneVisibility[key])}
         onChange={next => {
           const changed = TOGGLEABLE_LANES.find(key => next.includes(key) !== laneVisibility[key])
@@ -767,7 +770,7 @@ function LaneSwitcher({ tabs, counts, active, onSelect, subtasks, showCanceled, 
   ).length
   const problems = TOGGLEABLE_LANES.reduce((sum, key) => sum + problemCount(key), 0)
   return (
-    <div data-lane-switcher className="sticky top-0 z-10 bg-toolbar px-2 py-1">
+    <div data-lane-switcher className="px-2 py-1">
       <div className="flex items-center gap-1">
         <Tabs<MobileTab>
           size="compact"
@@ -862,13 +865,13 @@ function LaneHeader({
   )
 }
 
-export function TaskBoardSkeleton({ headerAction }: { headerAction?: ReactNode }) {
+export function TaskBoardSkeleton({ desktop, headerAction }: { desktop: boolean; headerAction?: ReactNode }) {
   const { t } = useTranslation()
   return (
     <div className={BOARD_WRAP} aria-busy="true">
-      <div className="max-[769px]:hidden"><BoardHeader headerAction={headerAction} /></div>
+      {desktop && <BoardHeader headerAction={headerAction} />}
       <div className={BOARD_ROW} aria-label={t('board.ariaLabel')}>
-        {defaultLanes.map((lane) => (
+        {(desktop ? defaultLanes : defaultLanes.slice(0, 1)).map((lane) => (
           <section
             key={lane.key}
             data-lane={lane.key}
@@ -901,13 +904,13 @@ export function TaskBoardSkeleton({ headerAction }: { headerAction?: ReactNode }
   )
 }
 
-export function TaskBoardError({ onRetry, headerAction }: { onRetry: () => void; headerAction?: ReactNode }) {
+export function TaskBoardError({ desktop, onRetry, headerAction }: { desktop: boolean; onRetry: () => void; headerAction?: ReactNode }) {
   const { t } = useTranslation()
   return (
     <div className={BOARD_WRAP} role="alert">
-      <div className="max-[769px]:hidden"><BoardHeader headerAction={headerAction} /></div>
+      {desktop && <BoardHeader headerAction={headerAction} />}
       <div className={BOARD_ROW} aria-label={t('board.ariaLabel')}>
-        {defaultLanes.map((lane) => {
+        {(desktop ? defaultLanes : defaultLanes.slice(0, 1)).map((lane) => {
           const laneTitle = t(`board.${lane.key}`)
           return (
             <section
@@ -937,10 +940,12 @@ export function TaskBoardError({ onRetry, headerAction }: { onRetry: () => void;
   )
 }
 
+const EMPTY_BOTS: Bot[] = []
+
 export function TaskBoard({
   projectId,
   tasks,
-  bots,
+  bots: botRecords,
   toolbar,
   headerAction,
   emptyAction,
@@ -949,7 +954,7 @@ export function TaskBoard({
 }: {
   projectId: string
   tasks: Task[]
-  bots: Bot[]
+  bots?: Bot[]
   toolbar?: 'search' | 'filter'
   headerAction?: ReactNode
   emptyAction?: ReactNode
@@ -957,6 +962,7 @@ export function TaskBoard({
   onFiltersChange: (patch: BoardFilters) => void
 }) {
   const { t } = useTranslation()
+  const bots = botRecords ?? EMPTY_BOTS
   const spaces = useSpaces()
   const limitedImpacts = useMemo(() => collectLimitedEngineImpacts(spaces.data, tasks), [spaces.data, tasks])
   const limitNotice = limitedImpacts.length > 0
@@ -1587,53 +1593,58 @@ export function TaskBoard({
 
   return (
     <div className={BOARD_WRAP} ref={boardRef}>
-      {desktop ? <BoardHeader
-        runningCount={runs?.length}
-        counts={boardCounts}
-        filter={filter}
-        query={query}
-        onQuery={setQuery}
-        onFilter={setFilter}
-        headerAction={headerAction}
-        laneVisibility={laneVisibility}
-        onToggleLane={toggleLane}
-        laneProblems={laneProblems}
-        labelFilter={(labels.length > 0 || label) && (
-          <LabelFilterButton labels={labels} label={label} onChange={setLabel} />
-        )}
-        limitNotice={limitNotice}
-      /> : toolbar === 'search' ? (
-        <div className="px-3 pt-2">
-          <Control kind="input" autoFocus id="board-search" type="search" aria-label="搜索任务" placeholder="搜索任务、负责人或标签" value={query} onChange={e => setQuery(e.target.value)} />
-        </div>
-      ) : toolbar === 'filter' && (
-        <div role="toolbar" aria-label="筛选看板" data-testid="mobile-filter-toolbar" className="flex flex-wrap items-center gap-2 px-3 pt-2">
-          <div role="group" aria-label="筛选任务" className="flex min-w-0 max-w-full flex-nowrap gap-(--ui-space-8) overflow-x-auto no-scrollbar">
-            {statusFilters.map(({ key, label }) => (
-              <ChipButton key={label} data-status-filter={key} pressed={filter === key} onPressedChange={() => setFilter(key)}>
-                {label}
-                <span data-testid={`status-filter-count-${key}`}>({key === 'running' ? runningLabel(runs?.length) : statusFilterCount(boardCounts, key)})</span>
-              </ChipButton>
-            ))}
+      <ScrollHeader secondary className="border-b border-(--ui-seam)">
+        {desktop ? <BoardHeader
+          runningCount={runs?.length}
+          counts={boardCounts}
+          filter={filter}
+          query={query}
+          onQuery={setQuery}
+          onFilter={setFilter}
+          headerAction={headerAction}
+          laneVisibility={laneVisibility}
+          onToggleLane={toggleLane}
+          laneProblems={laneProblems}
+          labelFilter={(labels.length > 0 || label) && (
+            <LabelFilterButton labels={labels} label={label} onChange={setLabel} />
+          )}
+          limitNotice={limitNotice}
+        /> : toolbar === 'search' ? (
+          <div className="px-3 pt-2">
+            <Control kind="input" autoFocus id="board-search" type="search" aria-label="搜索任务" placeholder="搜索任务、负责人或标签" value={query} onChange={e => setQuery(e.target.value)} />
           </div>
-          <LabelFilterButton labels={labels} label={label} onChange={setLabel} />
-          <Action variant="ghost" size="compact" onClick={resetFilters}>清除筛选</Action>
+        ) : toolbar === 'filter' && (
+          <div role="toolbar" aria-label="筛选看板" data-testid="mobile-filter-toolbar" className="flex flex-wrap items-center gap-2 px-3 pt-2">
+            <div role="group" aria-label="筛选任务" className="flex min-w-0 max-w-full flex-nowrap gap-(--ui-space-8) overflow-x-auto no-scrollbar">
+              {statusFilters.map(({ key, label }) => (
+                <ChipButton key={label} data-status-filter={key} pressed={filter === key} onPressedChange={() => setFilter(key)}>
+                  {label}
+                  <span data-testid={`status-filter-count-${key}`}>({key === 'running' ? runningLabel(runs?.length) : statusFilterCount(boardCounts, key)})</span>
+                </ChipButton>
+              ))}
+            </div>
+            <LabelFilterButton labels={labels} label={label} onChange={setLabel} />
+            <Action variant="ghost" size="compact" onClick={resetFilters}>清除筛选</Action>
+          </div>
+        )}
+        {!desktop && <LaneSwitcher showCanceled={activeKey === 'canceled'} onToggleCanceled={() => {
+          const open = activeKey !== 'canceled'
+          if (open !== laneVisibility.canceled) toggleLane('canceled')
+          handleSelectMobileTab(open ? 'canceled' : 'todo')
+        }} tabs={lanesMap} counts={boardCounts} active={activeKey} onSelect={handleSelectMobileTab} subtasks={subtasks} limitNotice={limitNotice} />}
+        <div className="mx-(--ui-space-12) pb-(--ui-space-8) lg:mx-0">
+          <BotSlots updatedAt={slots.dataUpdatedAt} spaces={slots.data} bots={botRecords} pid={projectId} />
         </div>
-      )}
-      {desktop && <div className="mx-3 mt-2 mb-1 lg:mx-0"><BotSlots updatedAt={slots.dataUpdatedAt} spaces={slots.data} bots={bots} pid={projectId} /></div>}
-      {!desktop && <LaneSwitcher showCanceled={activeKey === 'canceled'} onToggleCanceled={() => {
-        const open = activeKey !== 'canceled'
-        if (open !== laneVisibility.canceled) toggleLane('canceled')
-        handleSelectMobileTab(open ? 'canceled' : 'todo')
-      }} tabs={lanesMap} counts={boardCounts} active={activeKey} onSelect={handleSelectMobileTab} subtasks={subtasks} limitNotice={limitNotice} />}
+      </ScrollHeader>
       <p className="sr-only" id="board-keyboard-help">
         {t('board.keyboardHelp')}
       </p>
 
       <div
         data-testid="kanban-board"
+        data-scroll-header-content=""
         aria-label={t('board.ariaLabel')}
-        className={boardRowClass}
+        className={cn('isolate', boardRowClass)}
       >
         {displayedLanes.map((lane) => {
           const cards = lanesMap[lane.key]

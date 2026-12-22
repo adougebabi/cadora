@@ -59,7 +59,7 @@ async function gotoReady(page, route) {
   await page.goto(new URL(route.path, base).href)
   const main = page.getByRole('main')
   await expect(main).toBeVisible()
-  await expect(page.locator(route.ready).first()).toBeVisible()
+  await expect(page.locator(route.ready).first(), `${route.path}: expected ${route.ready} to render`).toBeVisible()
 }
 
 test('web-layout-no-horizontal-overflow across 5 standard viewports', async () => {

@@ -31,6 +31,7 @@
   .inbox-filter-rail {
     position: relative;
     block-size: var(--inbox-filter-row);
+    border-block-end: 1px solid var(--ui-seam);
   }
 
   /* The row shows compact 32px capsules; touch-sized chips keep their 44px hit box, which hangs below
@@ -44,6 +45,11 @@
   .inbox-filters [data-ui-chip] {
     align-items: flex-start;
     pointer-events: auto;
+  }
+
+  .dark .inbox-filters [data-ui-chip][aria-pressed="false"] [data-ui-chip-capsule] {
+    border-color: var(--ui-border-control);
+    background: var(--ui-field-surface);
   }
 
   .inbox-filter-more {
@@ -115,27 +121,30 @@
 
   .inbox-card {
     --inbox-status-accent: var(--ui-ink-3);
+    --inbox-accent-block-inset: var(--ui-space-12);
+    --inbox-accent-height: var(--ui-control-h-compact);
+    --inbox-card-padding-inline: var(--ui-space-16);
     position: relative;
     display: grid;
     min-inline-size: 0;
+    min-block-size: calc(var(--inbox-accent-height) + 2 * var(--inbox-accent-block-inset));
     gap: var(--ui-space-4);
-    padding: var(--ui-space-12) var(--ui-space-16);
+    padding-block: var(--ui-space-12);
+    padding-inline: max(var(--inbox-card-padding-inline), var(--ui-space-4) + var(--ui-card-accent-width) + var(--ui-space-4)) var(--inbox-card-padding-inline);
     border: 1px solid var(--ui-border-card);
-    border-inline-start-width: var(--ui-focus-width);
     border-radius: var(--ui-radius-card);
     background: var(--ui-surface-2);
   }
 
-  .inbox-card::before,
-  .inbox-history > li::before {
+  .inbox-card::before {
     content: "";
     position: absolute;
-    inset-block: var(--ui-space-12);
+    inset-block-start: var(--inbox-accent-block-inset);
     inset-inline-start: var(--ui-space-4);
+    block-size: var(--inbox-accent-height);
     inline-size: var(--ui-card-accent-width);
-    background: var(--inbox-status-accent, var(--ui-ink-3));
-    /* A straight inset bar with rounded ends, the same on every group. */
-    border-radius: var(--ui-radius-pill);
+    border-radius: 0;
+    background: var(--inbox-status-accent);
     pointer-events: none;
   }
 
@@ -149,10 +158,6 @@
 
   .inbox-card[data-tone="danger"] {
     --inbox-status-accent: var(--ui-danger);
-  }
-
-  .inbox-card[data-read="true"] {
-    background: var(--ui-surface-1);
   }
 
   .inbox-card[data-read="true"] .inbox-card-title {
@@ -177,13 +182,7 @@
     gap: var(--ui-space-8);
   }
 
-  .inbox-card .inbox-project {
-    min-inline-size: 0;
-    background: var(--ui-user-bubble);
-    color: var(--ui-primary-ink);
-  }
-
-  .inbox-project span,
+  .inbox-project,
   .inbox-card-title,
   .inbox-card-summary {
     min-inline-size: 0;
@@ -192,14 +191,29 @@
     white-space: nowrap;
   }
 
+  .inbox-project,
   .inbox-status {
-    flex: none;
-    white-space: nowrap;
+    color: var(--ui-ink-2);
+    font-size: var(--ui-text-3);
   }
 
-  .inbox-card[data-tone="danger"] .inbox-status {
-    background: var(--ui-danger-soft);
+  .inbox-status {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ui-space-4);
+    flex: none;
+    white-space: nowrap;
+    font-weight: 600;
   }
+
+  .inbox-status svg {
+    inline-size: var(--ui-space-12);
+    block-size: var(--ui-space-12);
+  }
+
+  .inbox-card[data-tone="warning"] :is(.inbox-status, .inbox-mobile-status) { color: var(--ui-warning-ink); }
+  .inbox-card[data-tone="success"] :is(.inbox-status, .inbox-mobile-status) { color: var(--ui-success-ink); }
+  .inbox-card[data-tone="danger"] :is(.inbox-status, .inbox-mobile-status) { color: var(--ui-danger-ink); }
 
   .inbox-card-time {
     flex: none;
@@ -263,8 +277,6 @@
     display: grid;
     gap: var(--ui-space-8);
     margin-block-start: var(--ui-space-8);
-    padding-block-start: var(--ui-space-8);
-    border-block-start: 1px solid var(--ui-border-card);
     color: var(--ui-ink-2);
     font-size: var(--ui-text-2);
     overflow-wrap: anywhere;
@@ -303,12 +315,10 @@
     background: var(--ui-surface-2);
   }
 
-  .inbox-history > li {
-    position: relative;
-  }
-
-  .inbox-history li + li {
-    border-block-start: 1px solid var(--ui-border-card);
+  .inbox-history .inbox-card {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
   }
 
   /* At 768px the shared shell still uses its tablet frame. */
@@ -323,7 +333,7 @@
     }
 
     .inbox-card {
-      padding-inline: var(--ui-space-12);
+      --inbox-card-padding-inline: var(--ui-space-12);
     }
 
     .inbox-card-end {
@@ -381,16 +391,11 @@
     }
 
     .inbox-card {
+      --inbox-card-padding-inline: var(--ui-space-12);
       --inbox-icon-width: var(--ui-space-16);
       --inbox-status-width: calc(5 * var(--ui-text-compact-meta));
       --inbox-column-gap: var(--ui-space-4);
       gap: var(--ui-space-4);
-      padding: var(--ui-space-12);
-      border-inline-start: 1px solid var(--ui-border-card);
-    }
-
-    .inbox-card[data-read="true"] {
-      background: var(--ui-surface-2);
     }
 
     .inbox-card-heading {
@@ -440,10 +445,6 @@
       font-size: var(--ui-text-compact-meta);
       font-weight: 600;
     }
-
-    .inbox-card[data-tone="warning"] .inbox-mobile-status { color: var(--ui-warning-ink); }
-    .inbox-card[data-tone="success"] .inbox-mobile-status { color: var(--ui-success-ink); }
-    .inbox-card[data-tone="danger"] .inbox-mobile-status { color: var(--ui-danger-ink); }
 
     .inbox-card-status .inbox-card-time {
       justify-content: flex-end;

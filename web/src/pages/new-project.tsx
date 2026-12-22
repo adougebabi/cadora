@@ -9,6 +9,7 @@ import { PageTopBar } from '@/components/layout/page-top-bar'
 import { useCreateProject, useSpaces } from '@/lib/queries'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { PageContainer } from '@/components/layout/page-container'
+import { ScrollHeader } from '@/components/layout/scroll-header'
 import './new-project.css'
 
 /** The repository's name from its URL: git@host:owner/name.git, https://host/owner/name(.git). */
@@ -72,17 +73,21 @@ export default function NewProjectPage() {
     : undefined
 
   return (
-    <div className="relative min-h-svh pb-10">
-      <PageTopBar
-        desktop={desktop}
-        testId="new-project-bar"
-        title={t('onboard.newTitle')}
-        mobileTitle={`cadora · ${t('onboard.newTitle')}`}
-        mobileSubtitle="仓库、目标分支与空间"
-        back="previous"
-      />
+    <div className="relative min-h-full pb-(--ui-space-24)">
+      <ScrollHeader>
+        <PageTopBar
+          desktop={desktop}
+          testId="new-project-bar"
+          title={t('onboard.newTitle')}
+          mobileTitle={`cadora · ${t('onboard.newTitle')}`}
+          mobileSubtitle="仓库、目标分支与空间"
+          back="previous"
+        />
+      </ScrollHeader>
       <PageContainer
         variant="form"
+        className="isolate"
+        data-scroll-header-content=""
         render={<form noValidate onSubmit={(e) => {
           e.preventDefault()
           setTouched({ repo: true, id: true, target: true })
