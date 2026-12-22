@@ -980,6 +980,9 @@ func (s DBReader) Inbox() ([]model.InboxItem, error) {
 	}
 	for _, d := range decisions {
 		it := model.InboxItem{ID: "decision:" + d.ID, Kind: "decision", DecisionKind: d.Kind, ProjectID: d.ProjectID, TaskID: d.TaskID, Title: d.Question, At: d.CreatedAt}
+		if it.Source, err = s.decisionSource(d); err != nil {
+			return nil, err
+		}
 		for _, o := range d.Options {
 			if o.Recommended {
 				it.Detail = "推荐：" + o.Label + "。" + o.Detail
@@ -1098,6 +1101,42 @@ func (s DBReader) Inbox() ([]model.InboxItem, error) {
 	order := map[string]int{"prototype": 0, "merge": 1, "decision": 2, "failure": 2, "knowledge": 3, "budget": 4, "quota": 5, "space": 6, "debt": 7}
 	sort.SliceStable(out, func(i, j int) bool { return order[out[i].Kind] < order[out[j].Kind] })
 	return out, nil
+}
+
+// decisionSource finds the message a suggestion or plan decision was raised from. The decision card
+// (kind decision, body.decisionId) is written in the same transaction as the decision, in the project's
+// PM chat or group; a plan's card names its draft (body.draftId), which may sit in either conversation.
+// Follow those exact links instead of searching both conversations for the decision id, so a decision
+// mirrored into the other conversation still opens where it was raised. Other decisions keep no source.
+func (s DBReader) decisionSource(d model.Decision) (*model.InboxSource, error) {
+	if d.Kind != decisionInvestigationProposal && d.Kind != "pm" {
+		return nil, nil
+	}
+	convs := []any{"pm:" + d.ProjectID, "group:" + d.ProjectID}
+	var id, conv, draft string
+	err := s.scan(`SELECT id, conversation_id, coalesce(json_extract(body,'$.draftId'),'') FROM messages
+		WHERE conversation_id IN (?,?) AND kind='decision' AND json_valid(body) AND json_extract(body,'$.decisionId')=?
+		ORDER BY at, seq LIMIT 1`, append(convs, d.ID), &id, &conv, &draft)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if draft != "" {
+		var draftConv string
+		err := s.scan("SELECT conversation_id FROM messages WHERE id=? AND conversation_id IN (?,?)", append([]any{draft}, convs...), &draftConv)
+		if err == nil {
+			return &model.InboxSource{Kind: "plan", ConversationID: draftConv, MessageID: draft}, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+	}
+	if d.Kind != decisionInvestigationProposal {
+		return nil, nil // an ordinary PM question: not a suggestion or a plan
+	}
+	return &model.InboxSource{Kind: "proposal", ConversationID: conv, MessageID: id}, nil
 }
 
 // clock formats a moment as local HH:MM, the way people read reset times.

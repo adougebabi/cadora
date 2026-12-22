@@ -113,6 +113,10 @@ function useFollowBottom(
   forceBottomKey: string,
 ) {
   const following = useRef(true)
+  // A jump in the list (quote, inbox focus) scrolls smoothly; until it ends, its own scroll events say
+  // nothing about the reader being back at the bottom.
+  const jumping = useRef(false)
+  const jumpTimer = useRef<number | undefined>(undefined)
   const mountedAt = useRef(Date.now())
   const seen = useRef(count)
   const [unseen, setUnseen] = useState(0)
@@ -124,7 +128,9 @@ function useFollowBottom(
     let raf = 0
     const onScroll = () => {
       cancelAnimationFrame(raf)
+      if (jumping.current) return
       raf = requestAnimationFrame(() => {
+        if (jumping.current) return
         // Right after mounting, scroll changes come from the page settling (route scroll reset, late
         // layout), not from the reader: hold the bottom instead of treating them as "scrolled up".
         if (following.current && Date.now() - mountedAt.current < 800) {
@@ -150,13 +156,20 @@ function useFollowBottom(
     let touchY = 0
     const onTouchStart = (e: TouchEvent) => { touchY = e.touches[0]?.clientY ?? 0 }
     const onTouchMove = (e: TouchEvent) => (e.touches[0]?.clientY ?? 0) > touchY + 4 && release()
+    const onScrollEnd = () => {
+      if (!jumping.current) return
+      jumping.current = false
+      onScroll()
+    }
     target.addEventListener('scroll', onScroll, { passive: true })
+    target.addEventListener('scrollend', onScrollEnd)
     target.addEventListener('wheel', onWheel as EventListener, { passive: true })
     target.addEventListener('touchstart', onTouchStart as EventListener, { passive: true })
     target.addEventListener('touchmove', onTouchMove as EventListener, { passive: true })
     window.addEventListener('keydown', onKey)
     return () => {
       target.removeEventListener('scroll', onScroll)
+      target.removeEventListener('scrollend', onScrollEnd)
       target.removeEventListener('wheel', onWheel as EventListener)
       target.removeEventListener('touchstart', onTouchStart as EventListener)
       target.removeEventListener('touchmove', onTouchMove as EventListener)
@@ -202,7 +215,12 @@ function useFollowBottom(
   const release = useCallback(() => {
     mountedAt.current = 0
     following.current = false
+    jumping.current = true
+    window.clearTimeout(jumpTimer.current)
+    // Browsers without scrollend: a smooth jump is over well within this.
+    jumpTimer.current = window.setTimeout(() => { jumping.current = false }, 1000)
   }, [])
+  useEffect(() => () => window.clearTimeout(jumpTimer.current), [])
   return { away: enabled && away, unseen, jump, release }
 }
 
@@ -214,6 +232,8 @@ export function MessageList({
   onTaskClick,
   focusDecisionId,
   onFocusDecisionHandled,
+  focusMessageId,
+  onFocusMessageHandled,
   autoScroll = false,
   jumpOffset = 'bottom-24',
   groupLayout,
@@ -225,6 +245,9 @@ export function MessageList({
   onTaskClick?: (taskId: string) => void
   focusDecisionId?: string
   onFocusDecisionHandled?: () => void
+  /** A message to bring into view once it renders (from the inbox's 查看详情); folded rows unfold first. */
+  focusMessageId?: string
+  onFocusMessageHandled?: () => void
   autoScroll?: boolean
   jumpOffset?: string
   groupLayout?: boolean
@@ -268,7 +291,7 @@ export function MessageList({
   }
   const follow = useFollowBottom(end, listRef, lastKey, messages.length, autoScroll, latestSendingId)
   const { release: releaseFollow } = follow
-  const { highlightedQuote, locateQuote } = useQuoteNavigation(listRef, releaseFollow, scrollParent)
+  const { highlightedQuote, locateQuote, locateMessage } = useQuoteNavigation(listRef, releaseFollow, scrollParent)
   const selectQuote = useQuoteDrafts((s) => s.select)
   const sentExcerpts = useQuoteDrafts((s) => s.sentExcerpts)
   const user = useMe().data?.user
@@ -338,6 +361,23 @@ export function MessageList({
     if (!focusDecisionId) return
     if (jumpToDecision(focusDecisionId)) onFocusDecisionHandled?.()
   }, [focusDecisionId, jumpToDecision, messages.length, onFocusDecisionHandled])
+  const focusTarget = focusMessageId ? conversationMessages.find(m => m.id === focusMessageId) : undefined
+  const focusDecision = focusTarget && 'decisionId' in focusTarget ? focusTarget.decisionId : undefined
+  const focusRendered = !!focusTarget
+  useEffect(() => {
+    if (!focusMessageId || !focusRendered) return
+    // Wait a frame so rows rendered with this batch of messages are in the DOM before measuring.
+    const frame = window.requestAnimationFrame(() => {
+      if (!locateMessage(focusMessageId)) return
+      if (focusDecision) {
+        window.clearTimeout(highlightTimer.current)
+        setHighlightedDecision(focusDecision)
+        highlightTimer.current = window.setTimeout(() => setHighlightedDecision(null), 1800)
+      }
+      onFocusMessageHandled?.()
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [focusMessageId, focusRendered, focusDecision, locateMessage, messages.length, onFocusMessageHandled])
   // Newest design version per task in this conversation: older design cards fold to one line (T-131).
   const latestDesign = new Map<string, number>()
   for (const m of messages) {
@@ -394,10 +434,12 @@ export function MessageList({
                     (group && !!lookup(update.author) && lookup(update.author) === lookup(prevUpdate.author)))
                   return (
                     <MarkdownReferences.Provider key={update.id} value={group ? references.bubble : references.standard}>
-                      <MessageBoundary message={update}>
-                        <MessageRow quoteSurface={quoteSurface(update)} {...{directPm, compact, taskById, lookup, onTaskClick, highlightedDecision}} message={update}
-                          showHead={!sameUpdateAuthor} onRetry={retrySend} onDecisionClick={jumpToDecision} quote={renderSentQuote(update)} />
-                      </MessageBoundary>
+                      <div data-folded-message-id={update.id}>
+                        <MessageBoundary message={update}>
+                          <MessageRow quoteSurface={quoteSurface(update)} {...{directPm, compact, taskById, lookup, onTaskClick, highlightedDecision}} message={update}
+                            showHead={!sameUpdateAuthor} onRetry={retrySend} onDecisionClick={jumpToDecision} quote={renderSentQuote(update)} />
+                        </MessageBoundary>
+                      </div>
                     </MarkdownReferences.Provider>
                   )
                 })}
