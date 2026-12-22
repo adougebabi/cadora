@@ -877,7 +877,7 @@ func (s *Store) DecideWithReplyAs(id, optionID, user string) (*model.Decision, *
 		return nil, nil, fail(409, "SKIP", "这张卡片已处理，请刷新任务详情查看进度")
 	}
 	if d.State != "open" {
-		return nil, nil, fail(409, "STATE", "decision %s is already answered", id)
+		return s.replayPMDraftDecision(d, optionID)
 	}
 	var chosen *model.Option
 	for i := range d.Options {
@@ -993,6 +993,10 @@ func (s *Store) DecideWithReplyAs(id, optionID, user string) (*model.Decision, *
 		return nil
 	})
 	if err != nil {
+		var conflict *Error
+		if d.Kind == "pm" && optionID == "build" && errors.As(err, &conflict) && conflict.Code == "STATE" {
+			return s.replayPMDraftDecision(d, optionID)
+		}
 		return nil, nil, err
 	}
 	d.Choice, d.State = optionID, "answered"
