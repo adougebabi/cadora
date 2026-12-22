@@ -4,6 +4,7 @@ import type { ComponentType } from 'react'
 import { toast } from 'sonner'
 import { RouteError, rememberComponentStack } from '@/components/layout/content-error'
 import { loadRoute } from '@/lib/chunk-recovery'
+import { pageChunks } from '@/lib/page-chunks'
 
 function lazyRouteComponent<T extends Record<TKey, ComponentType>, TKey extends string = 'default'>(
   importer: () => Promise<T>,
@@ -17,23 +18,23 @@ const rootRoute = createRootRoute({
   component: () => <AppShell><Outlet /></AppShell>,
 })
 
-const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', component: lazyRouteComponent(() => import('@/pages/home')) })
-const inboxRoute = createRoute({ getParentRoute: () => rootRoute, path: '/inbox', component: lazyRouteComponent(() => import('@/pages/inbox')) })
+const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', component: lazyRouteComponent(pageChunks.home) })
+const inboxRoute = createRoute({ getParentRoute: () => rootRoute, path: '/inbox', component: lazyRouteComponent(pageChunks.inbox) })
 const legacyInboxRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/p/cadora/inbox',
   beforeLoad: () => { throw redirect({ to: '/inbox', replace: true }) },
 })
-const spacesRoute = createRoute({ getParentRoute: () => rootRoute, path: '/spaces', component: lazyRouteComponent(() => import('@/pages/space')) })
+const spacesRoute = createRoute({ getParentRoute: () => rootRoute, path: '/spaces', component: lazyRouteComponent(pageChunks.space) })
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings', validateSearch: (s): { section?: 'engines' | 'model-tiers' | 'projects' } => ({
   section: s.section === 'engines' || s.section === 'model-tiers' || s.section === 'projects' ? s.section : undefined,
-}), component: lazyRouteComponent(() => import('@/pages/settings')) })
-const pmRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/pm', component: lazyRouteComponent(() => import('@/pages/pm')) })
+}), component: lazyRouteComponent(pageChunks.settings) })
+const pmRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/pm', component: lazyRouteComponent(pageChunks.pm) })
 const groupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/group', validateSearch: (s: Record<string, unknown>): { tab?: 'board'; label?: string } => ({
   tab: s.tab === 'board' || s.tab === 'queue' ? 'board' : undefined,
   label: typeof s.label === 'string' && s.label.trim() ? s.label : undefined,
-}), component: lazyRouteComponent(() => import('@/pages/group')) })
-const taskRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/task/$tid', component: lazyRouteComponent(() => import('@/pages/task')) })
+}), component: lazyRouteComponent(pageChunks.group) })
+const taskRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/task/$tid', component: lazyRouteComponent(pageChunks.task) })
 export type ProjectSettingsTab = 'members' | 'workflow' | 'repository' | 'quota'
 
 const projectSettingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/settings', validateSearch: (s): { avatar?: string; bot?: string; botTab?: 'quota'; tab?: ProjectSettingsTab } => ({
@@ -41,16 +42,16 @@ const projectSettingsRoute = createRoute({ getParentRoute: () => rootRoute, path
   avatar: typeof s.avatar === 'string' ? s.avatar : undefined,
   bot: typeof s.bot === 'string' ? s.bot : undefined,
   botTab: typeof s.bot === 'string' && s.botTab === 'quota' ? 'quota' : undefined,
-}), component: lazyRouteComponent(() => import('@/pages/project-settings')) })
+}), component: lazyRouteComponent(pageChunks.projectSettings) })
 const knowledgeRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/knowledge',
   validateSearch: (s: Record<string, unknown>): { tab?: 'library'; doc?: string } => ({
     tab: s.tab === 'library' ? 'library' : undefined,
     doc: typeof s.doc === 'string' && s.doc ? s.doc : undefined,
   }),
-  component: lazyRouteComponent(() => import('@/pages/group'), 'KnowledgePage') })
-const newProjectRoute = createRoute({ getParentRoute: () => rootRoute, path: '/projects/new', component: lazyRouteComponent(() => import('@/pages/new-project')) })
-const setupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/setup', component: lazyRouteComponent(() => import('@/pages/setup')) })
-const protoRoute = createRoute({ getParentRoute: () => rootRoute, path: '/proto/$protoId', validateSearch: (s: Record<string, unknown>): { task?: string } => (typeof s.task === 'string' ? { task: s.task } : {}), component: lazyRouteComponent(() => import('@/pages/proto')) })
+  component: lazyRouteComponent(pageChunks.group, 'KnowledgePage') })
+const newProjectRoute = createRoute({ getParentRoute: () => rootRoute, path: '/projects/new', component: lazyRouteComponent(pageChunks.newProject) })
+const setupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/setup', component: lazyRouteComponent(pageChunks.setup) })
+const protoRoute = createRoute({ getParentRoute: () => rootRoute, path: '/proto/$protoId', validateSearch: (s: Record<string, unknown>): { task?: string } => (typeof s.task === 'string' ? { task: s.task } : {}), component: lazyRouteComponent(pageChunks.proto) })
 
 const routeTree = rootRoute.addChildren([homeRoute, inboxRoute, legacyInboxRoute, spacesRoute, settingsRoute, pmRoute, groupRoute, taskRoute, projectSettingsRoute, knowledgeRoute, newProjectRoute, setupRoute, protoRoute])
 
