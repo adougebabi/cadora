@@ -42,3 +42,21 @@ func TestSpaceUpdateOffer(t *testing.T) {
 		t.Errorf("turned off: offered %+v", got)
 	}
 }
+
+// T-678 C1: a revision-10 space that runs plans but lacks plan-draft is offered the revision-11 binary.
+func TestSpaceUpdateOffersPlanDraftToRevision10(t *testing.T) {
+	if store.SpaceRevision < 11 {
+		t.Fatalf("SpaceRevision = %d, want at least 11 so revision-10 spaces get plan-draft", store.SpaceRevision)
+	}
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "releases"), 0o755)
+	bin := []byte("#!/bin/sh\necho cadora v2\n")
+	os.WriteFile(filepath.Join(dir, "releases", "cadora-linux-amd64"), bin, 0o755)
+	s := &Server{DataDir: dir, Version: "v2"}
+	old := store.Detected{OS: "linux", Arch: "amd64", Revision: 10, AutoUpdate: true,
+		Features: []string{store.FeatureAutoUpdate, store.FeatureDesignCode, "plan"}}
+	u := s.spaceUpdate("v1", old)
+	if u == nil || u.Revision != store.SpaceRevision || u.URL != "/download/cadora-linux-amd64" {
+		t.Fatalf("revision-10 space not offered the update: %+v", u)
+	}
+}
