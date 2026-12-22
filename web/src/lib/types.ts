@@ -222,6 +222,10 @@ export interface Task {
   /** Why a queued task has not started yet ("马上开始" when it starts at the next poll). */
   waiting?: string
   botId?: string
+  /** Bot of the latest queued/running run (the verify bot while verifying); absent with no unfinished run.
+   * Display only: reassignment, quota and slots stay on botId. */
+  runBotId?: string
+  runKind?: Run['kind']
   criteria: Criterion[]
   checks?: TaskCheck[]
   criteriaChanges?: CriteriaChange[]

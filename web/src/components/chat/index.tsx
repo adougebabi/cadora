@@ -47,6 +47,7 @@ import { EMPTY_OUTBOX, useOutbox } from '@/store/outbox'
 import { useUi } from '@/store/ui'
 import { displayState } from '@/lib/queue'
 import type { Author, Bot, Task, DecisionCardMessage, DispatchItem, Message, PrototypeCardMessage, ResultCardMessage, TextMessage } from '@/lib/types'
+import { stageBotId } from '@/lib/stage-bot'
 
 // ---------- authors ----------
 
@@ -598,7 +599,7 @@ function MessageRow({
         : ''
     const reference = draftDecisionId
       ? <DraftRef id={draftDecisionId} own={!failed && !quote} onClick={onDecisionClick} />
-      : m.taskId && <TaskChip id={m.taskId} task={task} bot={task?.botId ? lookup(task.botId) : undefined} onClick={onTaskClick} />
+      : m.taskId && <TaskChip id={m.taskId} task={task} bot={task && stageBotId(task) ? lookup(stageBotId(task)!) : undefined} onClick={onTaskClick} />
     const mention = target && <Mention bot={target} own={!failed && !quote} />
     const hasText = m.text.trim() !== '' || !!m.detail || !!target
     return (
@@ -922,7 +923,7 @@ function TextBubble({ m, task, lookup, onTaskClick, compact, highlighted }: Mess
   const waitingForText = m.conversationId.startsWith('pm:') && m.streaming && m.text.trim() === ''
   const hasText = m.text.trim() !== '' || !!m.detail || !!m.to || !!m.taskId || !!m.streaming
   // The task id already shows as a chip when the text names it; only add the trailing link when it does not.
-  const trailRef = m.taskId && !new RegExp(`\\b${m.taskId}\\b`).test(m.text) && <TaskChip id={m.taskId} task={task} bot={task?.botId ? lookup(task.botId) : undefined} onClick={onTaskClick} />
+  const trailRef = m.taskId && !new RegExp(`\\b${m.taskId}\\b`).test(m.text) && <TaskChip id={m.taskId} task={task} bot={task && stageBotId(task) ? lookup(stageBotId(task)!) : undefined} onClick={onTaskClick} />
   const draftCardId = m.author === 'pm' && m.decisionId && m.draftState ? m.decisionId : undefined
   return (
     <ChatCard
