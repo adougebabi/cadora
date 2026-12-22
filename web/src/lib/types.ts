@@ -39,6 +39,21 @@ export interface Project {
   settings: ProjectSettings
 }
 
+export interface AutomationItem {
+  id: string
+  name?: string | null
+  scheduleText?: string | null
+  lastRunAt?: number | null
+  nextRunAt?: number | null
+  nextRunText?: string | null
+  enabled?: boolean | null
+  toggleable?: boolean | null
+}
+
+export interface AutomationListResponse {
+  items: AutomationItem[]
+}
+
 /** Repository branches the project's spaces saw when they last checked it. */
 export interface Branches {
   target: string
