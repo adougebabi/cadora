@@ -970,7 +970,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			AND NOT EXISTS (SELECT 1 FROM runs active WHERE active.task_id=r.task_id AND active.state='running')
 			ORDER BY `+dispatchOrder, s.now(), merging < MergeSlotsPerSpace, busy < slots)
 		if err != nil {
-			return err
+			return dispatchReadFail("查询候选运行", err)
 		}
 		var cands []cand
 		for rows.Next() {
@@ -978,11 +978,16 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			if err := rows.Scan(&c.runID, &c.taskID, &c.kind, &c.botID, &c.owner, &c.attempt, &c.repair, &c.transient, &c.projectID, &c.title, &c.brief, &c.branch, &c.criteria, &c.deps, &c.areas, &c.lastReport, &c.checks, &c.prototypeID, &c.size, &c.changedFiles,
 				&c.botName, &c.engine, &c.engineKey, &c.fallback, &c.model, &c.repo, &c.target, &c.settings); err != nil {
 				rows.Close()
-				return err
+				return dispatchReadFail("读取候选运行", err)
 			}
 			cands = append(cands, c)
 		}
 		rows.Close()
+		// T-674: an iteration cut short (a busy or broken database) used to read as "nothing queued" and
+		// answer 204: the space idled while the queue looked fine.
+		if err := rows.Err(); err != nil {
+			return dispatchReadFail("遍历候选运行", err)
+		}
 		situations := map[string]*flow.Situation{}
 		plans := map[string]map[string]flow.BotShare{}
 		fixed := map[string]bool{}
@@ -1000,42 +1005,39 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			}
 			var st model.ProjectSettings
 			decodeJSON(c.settings, &st)
-			if c.kind == "plan" && !spaceHasFeature(tx, spaceID, FeaturePlan) {
-				continue // an older space would run it as development
-			}
-			if c.kind == "investigate" {
-				// Only spaces that know investigations; the one he named (by memory) when there is one.
-				if !spaceHasFeature(tx, spaceID, FeatureInvestigate) || !investigateSpaceOK(tx, c.taskID, c.projectID, spaceID, st) {
-					continue
-				}
-			} else if !spaceAllowed(tx, c.projectID, spaceID, c.kind, st) {
-				s.noteSkip(c.runID, spaceName, "项目没把这类活分给这个空间")
+			// Investigations go to the space named for them (by memory) when there is one.
+			if ok, err := runSpaceAllowed(tx, c.taskID, c.projectID, spaceID, c.kind, st); err != nil {
+				return dispatchReadFail("读取空间分配", err)
+			} else if !ok {
+				s.noteSkip(c.runID, spaceID, spaceName, "项目没把这类活分给这个空间")
 				continue
 			}
-			if c.kind == "design" && designRunsInCode(tx, c.prototypeID, c.branch, st) && !spaceHasFeature(tx, spaceID, FeatureDesignCode) {
-				// An older space would run it as a prototype and throw the bot's code away: leave it
-				// for a space that is up to date (spaces update themselves, see HelloReply.Update).
-				s.noteSkip(c.runID, spaceName, "空间版本太旧，跑不了代码模式的设计")
+			// An older space would run a plan as development, a code-mode design as a prototype (throwing
+			// the bot's code away): leave them for a space that is up to date (see HelloReply.Update).
+			if why, err := spaceCapable(tx, spaceID, c.kind, c.kind == "design" && designRunsInCode(tx, c.prototypeID, c.branch, st)); err != nil {
+				return dispatchReadFail("读取空间能力", err)
+			} else if why != "" {
+				s.noteSkip(c.runID, spaceID, spaceName, why)
 				continue
 			}
 			sit, ok := situations[c.projectID]
 			if !ok {
 				if sit, err = situation(tx, c.projectID, st, s.now()); err != nil {
-					return err
+					return dispatchReadFail("读取项目排队状况", err)
 				}
 				situations[c.projectID] = sit
 			}
 			if agentRun(c.kind) {
 				// Stop checks (design §3.2): today's budget, and how many agent runs this task may use.
 				if over, _ := overBudget(tx, c.projectID, s.day(s.now()), st); over {
-					s.noteSkip(c.runID, spaceName, "今天的预算用完了")
+					s.noteSkip(c.runID, spaceID, spaceName, "今天的预算用完了")
 					continue
 				}
 				var extra int
 				var planRepair bool
 				if err := tx.QueryRow(`SELECT extra_runs, EXISTS (SELECT 1 FROM plan_repairs WHERE task_id=tasks.id)
 					FROM tasks WHERE id=?`, c.taskID).Scan(&extra, &planRepair); err != nil {
-					return err
+					return dispatchReadFail("读取任务运行次数", err)
 				}
 				// The plan validator enforces its own bounded repair budget.
 				if !planRepair {
@@ -1052,41 +1054,39 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			decodeJSON(c.areas, &fc.Areas)
 			decodeJSON(c.changedFiles, &fc.Files)
 			if ok, why := flow.Eligible(fc, *sit); !ok {
-				s.noteSkip(c.runID, spaceName, why)
+				s.noteSkip(c.runID, spaceID, spaceName, why)
 				continue
 			}
 			agent := agentRun(c.kind)
-			pool := agent && !taskPinned(tx, c.taskID) && !c.repair && !c.transient
+			pinned, err := taskPinnedErr(tx, c.taskID)
+			if err != nil {
+				return dispatchReadFail("读取任务指派", err)
+			}
+			pool := agent && !pinned && !c.repair && !c.transient
 			useBinding := agent && !pool || c.kind == "verify" && c.botID != ""
 			if useBinding {
 				binding, err := readDispatchBinding(tx, c.botID)
 				if err != nil {
-					return err
+					return dispatchReadFail("读取 bot 绑定", err)
 				}
 				if agent {
 					binding.key = dispatchAPIKey(binding.key, taskAPIInstance(tx, c.taskID))
 				}
 				if reason := binding.unavailable(tx, c.botID, c.kind); reason != "" {
-					s.noteSkip(c.runID, spaceName, reason)
+					s.noteSkip(c.runID, spaceID, spaceName, reason)
 					if err := reportDispatchBindingFailure(tx, s.now(), c.taskID, c.projectID, c.kind, reason); err != nil {
 						return err
 					}
 					continue
 				}
 				if binding.space != spaceID {
-					s.noteSkip(c.runID, spaceName, c.botName+" 绑定在别的空间")
+					s.noteSkip(c.runID, spaceID, spaceName, c.botName+" 绑定在别的空间")
 					continue
 				}
 				c.engineKey, c.engine = binding.key, engineLabel(binding.key)
 			}
-			if c.kind == "sync" && !spaceHasFeature(tx, spaceID, FeatureSync) {
-				continue
-			}
 			if c.kind == "resolve" {
-				// Only spaces that know resolve runs; the bot is the cheapest one that can run here now.
-				if !spaceHasFeature(tx, spaceID, FeatureResolve) {
-					continue
-				}
+				// The bot is the cheapest one that can run here now.
 				b, ok := pickResolveBot(tx, spaceID, c.projectID)
 				if !ok {
 					continue
@@ -1100,10 +1100,10 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				if shares == nil {
 					plan, err := s.slotSharesTx(tx, c.projectID, sit, fixed)
 					if err != nil {
-						return err
+						return dispatchReadFail("计算槽位份额", err)
 					}
 					if plan.Free == 0 {
-						s.noteSkip(c.runID, spaceName, "项目分到的槽位都占满了")
+						s.noteSkip(c.runID, spaceID, spaceName, "项目分到的槽位都占满了")
 						continue
 					}
 					shares = map[string]flow.BotShare{}
@@ -1116,11 +1116,11 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				if c.kind == "dev" {
 					pool = pool && !fixed[c.taskID]
 					if !pool && shares[c.botID].Additional == 0 {
-						s.noteSkip(c.runID, spaceName, c.botName+" 的槽位份额已用完")
+						s.noteSkip(c.runID, spaceID, spaceName, c.botName+" 的槽位份额已用完")
 						continue
 					}
 				} else if b, exists := shares[c.owner]; exists && b.Additional == 0 {
-					s.noteSkip(c.runID, spaceName, "开发 bot 的槽位份额已用完（验收用的是它的份额）")
+					s.noteSkip(c.runID, spaceID, spaceName, "开发 bot 的槽位份额已用完（验收用的是它的份额）")
 					continue
 				}
 			}
@@ -1129,7 +1129,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				// Fresh pool work can use another grant immediately.
 				if c.kind != "dev" {
 					if _, held := botQuotaHold(tx, c.projectID, c.botID, c.kind); held {
-						s.noteSkip(c.runID, spaceName, c.botName+" 的额度用完了")
+						s.noteSkip(c.runID, spaceID, spaceName, c.botName+" 的额度用完了")
 						continue
 					}
 				}
@@ -1139,7 +1139,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				}
 				b, ok := pickGrantedBot(tx, spaceID, c.projectID, c.kind, c.size, c.botID, shares)
 				if !ok {
-					s.noteSkip(c.runID, spaceName, "这个空间上没有能接它的 bot（份额已满、额度用完或接不了这个大小）")
+					s.noteSkip(c.runID, spaceID, spaceName, "这个空间上没有能接它的 bot（份额已满、额度用完或接不了这个大小）")
 					continue
 				}
 				if b.id != c.botID {
@@ -1172,7 +1172,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 					if fallbackKey != "" && engineUsable(tx, spaceID, fallbackKey, c.botID) {
 						engineKey, engineName = fallbackKey, engineLabel(fallbackKey)
 					} else if !usable {
-						s.noteSkip(c.runID, spaceName, engineLabel(engineKey)+" 在这个空间上用不了（额度或登录）")
+						s.noteSkip(c.runID, spaceID, spaceName, engineLabel(engineKey)+" 在这个空间上用不了（额度或登录）")
 						continue
 					}
 				}
@@ -1182,7 +1182,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				// T-266: the API engine runs on one instance: the pinned one, or the first usable one.
 				k, ok := pickAPIInstance(tx, spaceID, engineKey, c.botID)
 				if !ok {
-					s.noteSkip(c.runID, spaceName, "没有可用的 API 引擎实例")
+					s.noteSkip(c.runID, spaceID, spaceName, "没有可用的 API 引擎实例")
 					continue
 				}
 				if apiInstance = apiInstanceRef(tx, k); apiInstance == nil {
@@ -1642,23 +1642,67 @@ func designRunsInCode(tx *sql.Tx, prototypeID, branch string, st model.ProjectSe
 
 // spaceHasFeature reads what the space's program supports from its last hello.
 func spaceHasFeature(tx *sql.Tx, spaceID, f string) bool {
+	ok, _ := spaceHasFeatureErr(tx, spaceID, f)
+	return ok
+}
+
+// spaceHasFeatureErr is spaceHasFeature for the dispatch path: a failed read is an error, not "no".
+func spaceHasFeatureErr(tx *sql.Tx, spaceID, f string) (bool, error) {
 	var raw string
-	tx.QueryRow("SELECT detected FROM spaces WHERE id=?", spaceID).Scan(&raw)
+	if err := tx.QueryRow("SELECT detected FROM spaces WHERE id=?", spaceID).Scan(&raw); errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
 	var d Detected
 	decodeJSON(raw, &d)
-	return d.HasFeature(f)
+	return d.HasFeature(f), nil
 }
 
 func spaceAllowed(tx *sql.Tx, projectID, spaceID, kind string, st model.ProjectSettings) bool {
+	ok, _ := spaceAllowedErr(tx, projectID, spaceID, kind, st)
+	return ok
+}
+
+// spaceAllowedErr is spaceAllowed for the dispatch path: a failed read is an error, not "not assigned".
+func spaceAllowedErr(tx *sql.Tx, projectID, spaceID, kind string, st model.ProjectSettings) (bool, error) {
 	if kind == "verify" && len(st.VerifySpaces) > 0 {
-		return contains(st.VerifySpaces, spaceID)
+		return contains(st.VerifySpaces, spaceID), nil
 	}
 	if len(st.DevSpaces) > 0 {
-		return contains(st.DevSpaces, spaceID)
+		return contains(st.DevSpaces, spaceID), nil
 	}
 	var n int
-	tx.QueryRow("SELECT COUNT(*) FROM space_assignments WHERE project_id=? AND space_id=?", projectID, spaceID).Scan(&n)
-	return n > 0
+	if err := tx.QueryRow("SELECT COUNT(*) FROM space_assignments WHERE project_id=? AND space_id=?", projectID, spaceID).Scan(&n); err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
+// spaceCapable: whether the space's program can run this kind of run for the task at all (T-674). nextRun,
+// waitReasons and the unclaimed patrol share it, so a plan run waiting for a space with plan-draft says so
+// instead of looking startable while every space passes it over. "" means capable.
+func spaceCapable(tx *sql.Tx, spaceID, kind string, designInCode bool) (string, error) {
+	var feature, why string
+	switch {
+	case kind == "plan":
+		feature, why = FeaturePlan, "空间版本太旧，不能写方案（缺 "+FeaturePlan+"）"
+	case kind == "investigate":
+		feature, why = FeatureInvestigate, "空间版本太旧，不能做调查"
+	case kind == "sync":
+		feature, why = FeatureSync, "空间版本太旧，不能同步目标分支"
+	case kind == "resolve":
+		feature, why = FeatureResolve, "空间版本太旧，不能解决冲突"
+	case kind == "design" && designInCode:
+		feature, why = FeatureDesignCode, "空间版本太旧，跑不了代码模式的设计"
+	default:
+		return "", nil
+	}
+	ok, err := spaceHasFeatureErr(tx, spaceID, feature)
+	if err != nil || ok {
+		return "", err
+	}
+	return why, nil
 }
 
 func firstNonEmpty(vals ...string) string {

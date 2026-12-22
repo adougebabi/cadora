@@ -56,6 +56,8 @@ type NextFailure struct {
 	First  int64  `json:"first"`
 	Last   int64  `json:"last"`
 	Space  string `json:"space"`
+	// Stage is the dispatch step whose read failed (DISPATCH_READ answers, T-674).
+	Stage string `json:"stage,omitempty"`
 }
 
 type nextHealth struct {
@@ -86,11 +88,12 @@ func (s *Store) noteNext(spaceID string, err error) {
 	h.start(now)
 	h.polls[spaceID] = now
 	status := 0
+	stage := ""
 	if err != nil {
 		status = 500
 		var se *Error
 		if errors.As(err, &se) {
-			status = se.Status
+			status, stage = se.Status, se.Stage
 		}
 	}
 	if status < 500 {
@@ -108,6 +111,7 @@ func (s *Store) noteNext(spaceID string, err error) {
 	h.lastFail = now
 	h.fail.Error = truncate(strings.TrimSpace(err.Error()), 300)
 	h.fail.Space = spaceID
+	h.fail.Stage = stage
 }
 
 func (s *Store) nextSnapshot(now int64) (since, lastFail int64, polls map[string]int64, fail *NextFailure) {
@@ -251,8 +255,8 @@ type DispatchDiagnosis struct {
 	Next       *NextFailure    `json:"next,omitempty"`
 	Ghosts     []GhostSlot     `json:"ghosts,omitempty"`
 	Evidence   []string        `json:"evidence"`
-	// Unclaimed: queued dev and design runs that could start but no space has taken, with the latest reason
-	// a space passed them over. WaitHours: why queued runs waited over the last day, in hours by kind.
+	// Unclaimed: queued agent runs (dev, design, plan, investigate) that could start but no space has taken,
+	// with each space's latest reason for passing them over. WaitHours: why queued runs waited over the last day, in hours by kind.
 	Unclaimed []UnclaimedRun `json:"unclaimed,omitempty"`
 	WaitHours []string       `json:"waitHours24h,omitempty"`
 }

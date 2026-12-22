@@ -281,6 +281,8 @@ type Error struct {
 	Status  int    `json:"-"`
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	// Stage names the step that failed, when the caller should know where (dispatch reads, T-674).
+	Stage string `json:"stage,omitempty"`
 }
 
 func (e *Error) Error() string { return e.Message }
