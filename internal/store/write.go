@@ -14,12 +14,13 @@ import (
 
 // Topics announced to subscribers after writes. The web client invalidates its caches per topic.
 const (
-	TopicMessages = "messages"
-	TopicTasks    = "tasks"
-	TopicBots     = "bots"
-	TopicProjects = "projects"
-	TopicInbox    = "inbox"
-	TopicSpaces   = "spaces"
+	TopicMessages    = "messages"
+	TopicTasks       = "tasks"
+	TopicBots        = "bots"
+	TopicProjects    = "projects"
+	TopicInbox       = "inbox"
+	TopicSpaces      = "spaces"
+	TopicAutomations = "automations"
 )
 
 func insertMessage(tx *sql.Tx, now int64, conv, author, kind string, body map[string]any) (model.Message, error) {
