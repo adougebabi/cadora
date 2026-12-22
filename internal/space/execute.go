@@ -1107,6 +1107,7 @@ func (n *Node) runEngine(ctx context.Context, eng engine.Engine, spec store.RunS
 		rep.steerTo(true)
 	}
 	res, err := eng.Run(engineCtx, engine.Invocation{
+		Kind:  spec.Kind,
 		Steer: steer, SteerMissed: rep.missedSteer,
 		Images:        images,
 		DependencyDir: dependencyDir(ctx),
