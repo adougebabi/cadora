@@ -49,7 +49,7 @@ func TestPlanQuestions(t *testing.T) {
 				t.Fatalf("plan run: %+v, %v", run, err)
 			}
 			var result store.RunResult
-			raw := `{"outcome":"succeeded","plan":{"summary":"同步方案摘要","approach":"按批次同步","tasks":[{"title":"实现同步","criteria":["同步成功"]}]` + tc.field + `}}`
+			raw := `{"outcome":"succeeded","plan":{"summary":"同步方案摘要","approach":"按批次同步","tasks":[{"title":"实现同步","criteria":["同步成功"],"checks":[{"criterion":1,"manual":"观察同步结果"}]}]` + tc.field + `}}`
 			if err := json.Unmarshal([]byte(raw), &result); err != nil {
 				t.Fatal(err)
 			}

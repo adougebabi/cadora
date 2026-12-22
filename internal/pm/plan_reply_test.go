@@ -20,7 +20,7 @@ func deliverTestPlan(t *testing.T, st *store.Store, sp, title string) string {
 		t.Fatalf("plan run: %+v %v", run, err)
 	}
 	plan := &model.TechPlan{Summary: "加一张表", Approach: "新表",
-		Tasks:     []model.PlanTask{{Title: "建表", Brief: "建表", Criteria: []string{"当迁移跑完时，应有表"}}},
+		Tasks:     []model.PlanTask{{Title: "建表", Brief: "建表", Criteria: []string{"当迁移跑完时，应有表"}, Checks: []model.PlanCheck{{Criterion: 1, Run: "go test ./internal/store"}}}},
 		Questions: []model.PlanQuestion{{Question: "怎么迁移？", Options: []model.PlanOption{{Label: "分批"}}}}}
 	if err := st.FinishRun(sp, run.RunID, store.RunResult{Outcome: "succeeded", Plan: plan}); err != nil {
 		t.Fatal(err)

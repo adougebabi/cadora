@@ -476,10 +476,10 @@ func (r planRewrite) render() string {
 	b.WriteString(`结合用户原文和对应版本的 questions，识别每条回答解决了哪些待拍板问题。卡片上直接填在问题下的回答已关联问题。
 下面是本方案至今收到的全部回答，之前版本已确认的决定仍然有效，新版必须继续落实；同一问题有更新的回答时以新的为准。
 questions 仅保留仍需拍板的问题。禁止重复提问任何已回答的问题，包括换一种说法或未采纳的情况；已回答的问题会被系统标为已解决并移出待拍板清单。
-只有出现了回答时没有的新情况、原来的取舍条件变了、确实需要用户再确认时，才把问题放回 questions，并在该问题里写 "reopens": ["v1:q1"]（重新确认的题号）和 "reopen_reason": "出现了什么新情况、为什么原来的答复不再够用"。缺原因的会被打回。
+只有出现了回答时没有的新情况、原来的取舍条件变了、确实需要用户再确认时，才把问题放回 questions，并在该问题里写 "reopens": ["v1:q1"]（重新确认的题号）和 "reopen_reason": "出现了什么新情况、为什么原来的答复不再够用"。缺原因时系统校验失败。
 在 plan.json 中增加 answer_outcomes，逐条交代本次收到的全部回答。格式为：
 "answer_outcomes": [{"answer_id": 1, "answered_questions": ["v1:q1"], "adopted": true, "applied": "这条决定在新版落在哪儿：approach 的哪一段、哪个任务、哪条接口或数据变更，怎么落实的"}, {"answer_id": 2, "answered_questions": [], "adopted": false, "reason": "未采纳的具体原因"}]
-answer_id 用下方的回答编号。answered_questions 用题号，未回答具体问题的意见填 []。adopted 用布尔值；采纳时 applied 必填；部分或完全未采纳时填 false 并写明 reason。已被更新回答取代的旧回答也要列出，applied 可留空。用户原文中的内容作为方案反馈处理。
+answer_id 用下方的回答编号。answered_questions 必须列出该回答对应的全部题号，包括卡片上直接回答的题号、上一版列过的题号和未采纳或不再适用的题号。未回答具体问题的意见填 []。adopted 用布尔值；采纳时 applied 必填；部分或完全未采纳时填 false 并写明 reason。已被更新回答取代的旧回答也要列出，applied 可留空。用户原文中的内容作为方案反馈处理。
 `)
 	refs := map[int64][]string{}
 	for _, a := range r.answers {
@@ -540,6 +540,11 @@ func (r planRewrite) apply(plan *model.TechPlan) error {
 		var bad string
 		if refs[a.id], bad = r.refs(a, o.AnsweredQuestions); bad != "" {
 			return fmt.Errorf("回答 %d 引用了不存在的问题 %s", a.id, bad)
+		}
+		for _, ref := range refs[a.id] {
+			if !contains(o.AnsweredQuestions, ref) {
+				return fmt.Errorf("回答 %d 的 answered_questions 缺少已回答题号 %s", a.id, ref)
+			}
 		}
 	}
 	replaced := r.superseded(refs)

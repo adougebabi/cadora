@@ -2,8 +2,11 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -18,8 +21,10 @@ import (
 // its acceptance criteria and checks. He approves it (or sends it back with what to change), and approving
 // creates those dev tasks. A plan task goes ready → designing (writing) → awaiting_approval → done.
 
-// FeaturePlan: the space runs plan runs read-only and returns plan.json.
-const FeaturePlan = "plan"
+// FeaturePlan spaces run plans read-only and return the original plan.json for server validation.
+const FeaturePlan = "plan-draft"
+
+const MaxPlanDraftBytes = 256 << 10
 
 // PlanMinutes is the time a plan run gets: reading the code and writing the plan, no building.
 const PlanMinutes = 45
@@ -28,8 +33,9 @@ const PlanMinutes = 45
 const PlanOutputPath = OutPlaceholder + "/plan.json"
 
 const (
-	minPlanTasks = 1
-	maxPlanTasks = 8
+	minPlanTasks   = 1
+	maxPlanTasks   = 8
+	maxPlanRepairs = 3
 )
 
 // NewPlan is what PM (or the person) asks a technical plan for.
@@ -129,7 +135,7 @@ func renderPlanBrief(taskID, title, brief string, criteria []model.Criterion, ta
 	if previous != nil {
 		renderPreviousPlan(&b, previous, len(rewrite.answers) > 0)
 	}
-	if failure = strings.TrimSpace(failure); failure != "" {
+	if failure != "" {
 		b.WriteString("## 上一轮没写成的原因\n")
 		b.WriteString("这是系统记录的上一轮运行结果，不是用户的意见。避开同样的问题重新写；用户的回答和修改意见仍以本说明里的原文为准，一条都不能丢。\n")
 		b.WriteString(failure + "\n\n")
@@ -139,7 +145,7 @@ func renderPlanBrief(taskID, title, brief string, criteria []model.Criterion, ta
 - 决定要说清楚为什么：至少考虑一个备选方案，写明为什么不选。
 - 接口、数据结构、迁移和回滚要具体到能照着做。
 - 拆成能各自在一次开发中完成的任务（每个 small 或 medium；同一个文件尽量不要被两个任务同时改），按先后写依赖。
-- 每个任务的验收标准用「当……时，应……」；能用机器判断的每条都配一个 check：run 是在仓库根目录跑、退出码 0 算通过的命令（比如这次要加的测试 go test ./internal/xxx -run TestYyy），url + contains 是请求验收配方里服务的路径。这些检查就是之后验收的依据。
+- 每个任务的验收标准用「当……时，应……」；每条都配一个 check，用 criterion 指向从 1 开始的标准序号。run 是在仓库根目录跑、退出码 0 算通过的命令，url + contains 是请求验收配方里服务的路径。必须人工判断时填 manual，写明人要判断什么。
 - 有需要他拍板的取舍，写进 questions。每个问题都要有问题文本和候选项，每个候选项用 recommended: true 或 false 标明是否推荐。
 - 不要改仓库里的文件，不要提交。临时文件只写在交付目录下。
 
@@ -159,7 +165,8 @@ func renderPlanBrief(taskID, title, brief string, criteria []model.Criterion, ta
 }
 没有内容的可选数组给空数组。
 tasks 只放能派给开发 bot 的任务，整个数组共 %[4]d 到 %[5]d 项，每个元素都计入总数。把纯联调写入相应开发项的 criteria/checks。确实需要独立派发的设计、调研留在方案正文，说明它们与开发项的依赖关系，由现有设计或调查入口处理。
-拆分调整后同步更新 deps，保留实际依赖。
+开发项只能填写上面列出的字段，禁止填写 kind、bot。拆分调整后同步更新 deps，保留实际依赖。
+交稿时空间会把原始文件交给系统校验，系统按本轮答复校验通过后才发布版本。
 `, target, PlanOutputPath, flow.RecipePath, minPlanTasks, maxPlanTasks)
 	b.WriteString(rewrite.render())
 	return b.String()
@@ -226,8 +233,66 @@ func validatePlan(p *model.TechPlan) error {
 		if strings.TrimSpace(t.Title) == "" || len(t.Criteria) == 0 {
 			return fmt.Errorf("第 %d 个任务缺少标题或验收标准", i+1)
 		}
+		covered := make([]bool, len(t.Criteria))
+		for j, c := range t.Checks {
+			if c.Criterion < 1 || c.Criterion > len(covered) {
+				return fmt.Errorf("第 %d 个任务的第 %d 个 check 引用了不存在的验收标准 %d", i+1, j+1, c.Criterion)
+			}
+			machine := strings.TrimSpace(c.Run) != "" || strings.TrimSpace(c.URL) != ""
+			manual := strings.TrimSpace(c.Manual) != ""
+			if machine == manual {
+				return fmt.Errorf("第 %d 个任务的第 %d 个 check 必须填写机器检查或人工判断说明", i+1, j+1)
+			}
+			covered[c.Criterion-1] = true
+		}
+		for j, c := range t.Criteria {
+			if strings.TrimSpace(c) == "" {
+				return fmt.Errorf("第 %d 个任务的第 %d 条验收标准为空", i+1, j+1)
+			}
+			if !covered[j] {
+				return fmt.Errorf("第 %d 个任务的第 %d 条验收标准缺少机器检查或人工判断说明", i+1, j+1)
+			}
+		}
 	}
 	return nil
+}
+
+// decodePlanDraft checks the original fields before the typed plan drops unknown fields.
+func decodePlanDraft(raw []byte) (*model.TechPlan, error) {
+	if raw == nil {
+		return nil, errors.New("没有写出 plan.json")
+	}
+	if len(raw) > MaxPlanDraftBytes {
+		return nil, errors.New("plan.json 太大")
+	}
+	if !utf8.Valid(raw) {
+		return nil, errors.New("plan.json 必须用 UTF-8 编码")
+	}
+	var p model.TechPlan
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return nil, fmt.Errorf("plan.json 不是合法的 JSON（%w）", err)
+	}
+	var wire struct {
+		Tasks []map[string]json.RawMessage `json:"tasks"`
+	}
+	if err := json.Unmarshal(raw, &wire); err != nil {
+		return nil, err
+	}
+	for i, task := range wire.Tasks {
+		var forbidden []string
+		for k := range task {
+			switch k {
+			case "title", "brief", "size", "deps", "areas", "criteria", "checks":
+			default:
+				forbidden = append(forbidden, k)
+			}
+		}
+		if len(forbidden) != 0 {
+			slices.Sort(forbidden)
+			return nil, fmt.Errorf("第 %d 个任务包含禁止的字段 %q", i+1, forbidden)
+		}
+	}
+	return &p, nil
 }
 
 func latestPlan(q queryer, taskID string) *model.PlanVersion {
@@ -244,23 +309,42 @@ func latestPlan(q queryer, taskID string) *model.PlanVersion {
 }
 
 // recordPlan stores a plan run's plan and asks him to look at it.
-func (f *flowTx) recordPlan(runID, botID string, r RunResult, model_, effort string) error {
-	if err := validatePlan(r.Plan); err != nil {
-		return f.rework("方案不完整："+err.Error(), "plan")
-	}
-	plan := *r.Plan
-	plan.Questions = orEmpty(plan.Questions)
+func (f *flowTx) recordPlan(runID, botID string, r RunResult, model_, effort string, after *func()) error {
 	var through int64
 	if err := f.tx.QueryRow("SELECT COALESCE(json_extract(NULLIF(spec,''),'$.planAnswerThrough'),0) FROM runs WHERE id=?", runID).Scan(&through); err != nil {
 		return err
 	}
+	if r.PlanDraft != nil || r.Plan == nil {
+		var raw []byte
+		if r.PlanDraft != nil {
+			raw = *r.PlanDraft
+		}
+		var err error
+		r.Plan, err = decodePlanDraft(raw)
+		if err != nil {
+			return f.repairPlan(runID, botID, through, err.Error())
+		}
+	}
+	if err := validatePlan(r.Plan); err != nil {
+		return f.repairPlan(runID, botID, through, "方案不完整："+err.Error())
+	}
+	plan := *r.Plan
+	if issue := plan.QuestionsError; issue != nil {
+		*after = func() {
+			line := fmt.Sprintf("警告：忽略不合法的方案 questions（%v）", issue)
+			if err := f.s.appendLog(runID, []string{line}); err != nil {
+				log.Printf("run %s: %s（写入运行日志失败：%v）", runID, line, err)
+			}
+		}
+	}
+	plan.Questions = orEmpty(plan.Questions)
 	if through > 0 {
 		rewrite, err := loadPlanRewrite(f.tx, f.t.ID, through)
 		if err != nil {
 			return err
 		}
 		if err := rewrite.apply(&plan); err != nil {
-			return f.rework("方案未交代用户回答："+err.Error(), "plan")
+			return f.repairPlan(runID, botID, through, "方案未交代用户回答："+err.Error())
 		}
 	} else {
 		plan.AnswerOutcomes, plan.ResolvedQuestions = nil, nil
@@ -272,8 +356,14 @@ func (f *flowTx) recordPlan(runID, botID string, r RunResult, model_, effort str
 		f.t.ID, version, runID, encodeJSON(plan), model_, effort, r.CostUSD, f.now); err != nil {
 		return err
 	}
+	if _, err := f.tx.Exec("UPDATE runs SET summary=? WHERE id=?", truncate(firstLineOf(plan.Summary), 300), runID); err != nil {
+		return err
+	}
 	note := truncate(plan.Summary, 90)
-	if _, err := f.tx.Exec("UPDATE tasks SET state='awaiting_approval', summary=?, last_report='', updated=? WHERE id=?", note, f.now, f.t.ID); err != nil {
+	if _, err := f.tx.Exec("DELETE FROM plan_repairs WHERE task_id=?", f.t.ID); err != nil {
+		return err
+	}
+	if _, err := f.tx.Exec("UPDATE tasks SET state='awaiting_approval', summary=?, last_report='', parked_reason='', updated=? WHERE id=?", note, f.now, f.t.ID); err != nil {
 		return err
 	}
 	next := "等你确认"
@@ -288,6 +378,32 @@ func (f *flowTx) recordPlan(runID, botID string, r RunResult, model_, effort str
 	_, err := insertMessage(f.tx, f.now, "group:"+f.t.ProjectID, "bot:"+botID, "result", map[string]any{
 		"taskId": f.t.ID, "phase": "result", "outcome": "info", "headline": fmt.Sprintf("方案 v%d 写好了，%s", version, next),
 		"detail": plan.Summary, "questions": plan.Questions, "planVersion": version,
+	})
+	return err
+}
+
+func (f *flowTx) repairPlan(runID, botID string, through int64, report string) error {
+	if _, err := f.tx.Exec(`UPDATE runs SET state='failed', summary=?, result=json_set(result,'$.outcome','failed','$.planValidationError',?) WHERE id=?`,
+		truncate(report, 300), report, runID); err != nil {
+		return err
+	}
+	var attempt int
+	if err := f.tx.QueryRow(`INSERT INTO plan_repairs(task_id,answer_through,attempt) VALUES(?,?,1)
+		ON CONFLICT(task_id) DO UPDATE SET attempt=attempt+1 RETURNING attempt`, f.t.ID, through).Scan(&attempt); err != nil {
+		return err
+	}
+	if attempt <= maxPlanRepairs {
+		if _, err := f.tx.Exec("UPDATE tasks SET state='ready', last_report=?, parked_reason='', updated=? WHERE id=?", report, f.now, f.t.ID); err != nil {
+			return err
+		}
+		return queueRun(f.tx, f.now, f.t.ID, "plan", botID, 1)
+	}
+	const stopped = "方案连续 3 次自修后仍未通过校验"
+	if _, err := f.tx.Exec("UPDATE tasks SET state='parked', last_report=?, parked_reason=?, updated=? WHERE id=?", report, stopped, f.now, f.t.ID); err != nil {
+		return err
+	}
+	_, err := insertMessage(f.tx, f.now, "group:"+f.t.ProjectID, "bot:"+botID, "result", map[string]any{
+		"taskId": f.t.ID, "phase": "result", "outcome": "fail", "headline": stopped, "detail": report,
 	})
 	return err
 }
@@ -312,13 +428,18 @@ func planTaskInputs(planTask *model.Task, p *model.TechPlan, bot string) []NewTa
 			}
 		}
 		var checks []model.Check
+		var manual strings.Builder
 		for i, c := range t.Checks {
+			if text := strings.TrimSpace(c.Manual); text != "" {
+				fmt.Fprintf(&manual, "\n- C%d：%s", c.Criterion, text)
+				continue
+			}
 			if c.Criterion < 1 || c.Criterion > len(criteria) || (strings.TrimSpace(c.Run) == "" && strings.TrimSpace(c.URL) == "") {
 				continue
 			}
 			chk := model.Check{ID: fmt.Sprintf("c%d", i+1), Run: strings.TrimSpace(c.Run), Criteria: []string{fmt.Sprintf("C%d", c.Criterion)}}
-			if c.URL != "" {
-				chk.HTTP = &model.HTTPCheck{URL: c.URL, Has: c.Contains}
+			if url := strings.TrimSpace(c.URL); url != "" {
+				chk.HTTP = &model.HTTPCheck{URL: url, Has: c.Contains}
 			}
 			checks = append(checks, chk)
 		}
@@ -326,7 +447,11 @@ func planTaskInputs(planTask *model.Task, p *model.TechPlan, bot string) []NewTa
 		if size != "small" && size != "medium" && size != "large" {
 			size = "medium"
 		}
-		out = append(out, NewTask{Title: t.Title, Brief: strings.TrimSpace(t.Brief) + context.String(), Bot: bot, Pool: true,
+		brief := strings.TrimSpace(t.Brief) + context.String()
+		if manual.Len() != 0 {
+			brief += "\n\n## 人工判断" + manual.String()
+		}
+		out = append(out, NewTask{Title: t.Title, Brief: brief, Bot: bot, Pool: true,
 			Criteria: criteria, Checks: checks, Areas: t.Areas, Deps: t.Deps, Size: size, Parent: planTask.ParentID, By: "pm",
 			DesignReason: "按已确认的技术方案 " + planTask.ID + " 拆出，后端改动，不需要界面设计"})
 	}

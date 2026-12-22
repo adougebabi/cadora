@@ -852,12 +852,13 @@ type PlanTask struct {
 	Checks   []PlanCheck `json:"checks,omitempty"`
 }
 
-// PlanCheck proves one criterion (1-based) of its task: a command, or a request on the recipe's service.
+// PlanCheck covers one criterion (1-based) by command, HTTP request, or explicit manual judgment.
 type PlanCheck struct {
 	Criterion int      `json:"criterion"`
 	Run       string   `json:"run,omitempty"`
 	URL       string   `json:"url,omitempty"`
 	Contains  []string `json:"contains,omitempty"`
+	Manual    string   `json:"manual,omitempty"`
 }
 
 type PlanQuestion struct {

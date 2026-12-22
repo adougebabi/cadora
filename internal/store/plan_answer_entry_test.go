@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -82,8 +83,8 @@ func TestPlanAnswersSavedPerQuestion(t *testing.T) {
 	}
 	next := threeQuestionPlan()
 	adopted := true
-	for _, text := range []string{"分批：每批 20 条", "保留一个版本"} {
-		next.AnswerOutcomes = append(next.AnswerOutcomes, model.PlanAnswerOutcome{AnswerID: rewriteAnswerID(t, run.Brief, text), Adopted: &adopted, Applied: "approach 第 1 段"})
+	for i, text := range []string{"分批：每批 20 条", "保留一个版本"} {
+		next.AnswerOutcomes = append(next.AnswerOutcomes, model.PlanAnswerOutcome{AnswerID: rewriteAnswerID(t, run.Brief, text), AnsweredQuestions: []string{fmt.Sprintf("v1:q%d", i+1)}, Adopted: &adopted, Applied: "approach 第 1 段"})
 	}
 	if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "succeeded", Plan: next}); err != nil {
 		t.Fatal(err)

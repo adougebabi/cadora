@@ -47,7 +47,7 @@ func TestPlanRevisionKeepsEarlierDecisions(t *testing.T) {
 	}
 	run := nextPlanRun(t, s, sp, id)
 	v2 := twoDecisionPlan() // the bot repeats the answered question; the server drops it
-	v2.AnswerOutcomes = []model.PlanAnswerOutcome{outcome(rewriteAnswerID(t, run.Brief, first), "数据变更 favorites 表建在 SQLite")}
+	v2.AnswerOutcomes = []model.PlanAnswerOutcome{outcome(rewriteAnswerID(t, run.Brief, first), "数据变更 favorites 表建在 SQLite", "v1:q1")}
 	if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "succeeded", Plan: v2}); err != nil {
 		t.Fatal(err)
 	}
@@ -74,8 +74,8 @@ func TestPlanRevisionKeepsEarlierDecisions(t *testing.T) {
 	}
 	v3 := samplePlan()
 	v3.AnswerOutcomes = []model.PlanAnswerOutcome{
-		outcome(rewriteAnswerID(t, run.Brief, first), "数据变更 favorites 表建在 SQLite"),
-		outcome(rewriteAnswerID(t, run.Brief, second), "任务 2「迁移旧收藏」：迁移后删除并留一周备份"),
+		outcome(rewriteAnswerID(t, run.Brief, first), "数据变更 favorites 表建在 SQLite", "v1:q1"),
+		outcome(rewriteAnswerID(t, run.Brief, second), "任务 2「迁移旧收藏」：迁移后删除并留一周备份", "v2:q1"),
 	}
 	if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "succeeded", Plan: v3}); err != nil {
 		t.Fatal(err)
@@ -151,7 +151,7 @@ func TestPlanAnsweredQuestionResolved(t *testing.T) {
 	answer := rewriteAnswerID(t, run.Brief, "SQLite")
 	v2 := twoDecisionPlan()
 	v2.Questions[0].Question = "收藏数据放哪 ?"
-	v2.AnswerOutcomes = []model.PlanAnswerOutcome{outcome(answer, "")}
+	v2.AnswerOutcomes = []model.PlanAnswerOutcome{outcome(answer, "", "v1:q1")}
 	if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "succeeded", Plan: v2}); err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestPlanAnsweredQuestionResolved(t *testing.T) {
 	if !strings.Contains(section(run.Brief, "上一轮没写成的原因"), "applied") {
 		t.Fatalf("retry misses why: %s", run.Brief)
 	}
-	v2.AnswerOutcomes = []model.PlanAnswerOutcome{outcome(answer, "approach 第 1 段")}
+	v2.AnswerOutcomes = []model.PlanAnswerOutcome{outcome(answer, "approach 第 1 段", "v1:q1")}
 	if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "succeeded", Plan: v2}); err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func TestPlanAnsweredQuestionResolved(t *testing.T) {
 	second := rewriteAnswerID(t, run.Brief, "迁移后删除")
 	v3 := twoDecisionPlan()
 	v3.Questions[0].Reopens = []string{"v1:q1"}
-	v3.AnswerOutcomes = []model.PlanAnswerOutcome{outcome(answer, "approach 第 1 段"), outcome(second, "任务 2")}
+	v3.AnswerOutcomes = []model.PlanAnswerOutcome{outcome(answer, "approach 第 1 段", "v1:q1"), outcome(second, "任务 2", "v2:q1")}
 	if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "succeeded", Plan: v3}); err != nil {
 		t.Fatal(err)
 	}
