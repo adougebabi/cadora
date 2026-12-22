@@ -2,7 +2,7 @@ import { PageTopBar } from '@/components/layout/page-top-bar'
 import { PageContainer } from '@/components/layout/page-container'
 import { CurrentProject } from '@/lib/overview'
 import { useIsDesktop } from '@/lib/use-desktop'
-import { BotSlots, MobileBotSlots } from '@/components/space/bot-slots'
+import { BotSlots } from '@/components/space/bot-slots'
 import { useSlotSnapshot } from '@/lib/slots'
 import { SpaceResources } from '@/components/space/resources'
 import { SpaceEngineBindings } from '@/components/space/engine-bindings'
@@ -65,13 +65,8 @@ export default function SpacesPage() {
       <PageContainer variant="wide" className="space-y-6">
         {spaces.data && <SpaceSummary spaces={spaces.data} />}
         <div className="space-y-2">
-          {visible?.map(project => desktop ? (
+          {visible?.map(project => (
             <BotSlots updatedAt={spaces.dataUpdatedAt} key={project.id} spaces={spaces.data} bots={bots.data} pid={project.id} title={project.name} />
-          ) : (
-            <div key={project.id} className="flex flex-wrap items-center justify-between gap-x-2">
-              <h2 className="min-w-0 truncate text-sm font-medium">{project.name}</h2>
-              <MobileBotSlots allowPageScroll standardAction spaces={spaces.data} bots={bots.data} pid={project.id} title={project.name} />
-            </div>
           ))}
         </div>
         <QueryView
