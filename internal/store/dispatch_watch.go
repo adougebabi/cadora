@@ -655,21 +655,12 @@ func (s *Store) healTx(tx *sql.Tx, projectID string, now int64) (*HealResult, er
 			res.Released = append(res.Released, g)
 		}
 	}
-	rows, err = tx.Query(`SELECT t.id, t.kind, t.bot_id FROM tasks t WHERE t.project_id=? AND t.state='ready' AND t.kind IN ('dev','design','knowledge','investigate')
-		AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.task_id=t.id AND r.state IN ('queued','running')) ORDER BY t.queue_pos, t.id`, projectID)
+	orphans, err := readyWithoutRun(tx, projectID)
 	if err != nil {
 		return nil, err
 	}
-	type orphan struct{ id, kind, bot string }
-	var orphans []orphan
-	for rows.Next() {
-		var o orphan
-		rows.Scan(&o.id, &o.kind, &o.bot)
-		orphans = append(orphans, o)
-	}
-	rows.Close()
 	for _, o := range orphans {
-		if err := queueRun(tx, now, o.id, o.kind, o.bot, 1); err != nil {
+		if err := queueRun(tx, now, o.id, initialRunKind(o.kind), o.bot, 1); err != nil {
 			return nil, err
 		}
 		res.Requeued = append(res.Requeued, o.id)
