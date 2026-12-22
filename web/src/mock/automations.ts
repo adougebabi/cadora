@@ -1,14 +1,5 @@
+import type { AutomationItem, AutomationListResponse } from '@/lib/types'
 import { demoStorageKey } from './config'
-
-export interface AutomationItem {
-  id: string
-  name?: string | null
-  scheduleText?: string | null
-  lastRunAt?: number | null
-  nextRunAt?: number | null
-  enabled?: boolean | null
-  toggleable?: boolean | null
-}
 
 const hour = 60 * 60 * 1000
 const now = Date.now()
@@ -39,12 +30,12 @@ function read(projectId: string, item: AutomationItem): AutomationItem {
 }
 
 export const mockAutomations = {
-  async list(projectId: string): Promise<{ items: AutomationItem[] }> {
+  async list(projectId: string): Promise<AutomationListResponse> {
     return { items: projectId === 'cadora' ? items.map(item => read(projectId, item)) : [] }
   },
 
   // Local equivalent of PATCH /projects/{projectId}/automations/{id}.
-  async patch(projectId: string, id: string, { enabled }: { enabled: boolean }): Promise<AutomationItem> {
+  async setEnabled(projectId: string, id: string, enabled: boolean): Promise<AutomationItem> {
     const item = projectId === 'cadora' ? items.find(item => item.id === id) : undefined
     if (!item?.toggleable) throw new Error('此自动化无法启停')
     const key = demoStorageKey(`automations:${projectId}:${id}`)
