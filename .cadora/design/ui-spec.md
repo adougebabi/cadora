@@ -16,23 +16,42 @@ token（值见 tokens.css，只按名字引用）：
 
 | 类别 | token | 用途 |
 |---|---|---|
-| 表面 | `--ui-surface-1..4` | 画布 / 卡片 / 卡内嵌区 / 次深表面；暗色逐级变浅 |
+| 表面 | `--ui-surface-1..4`、`--ui-field-surface` | 画布 / 卡片 / 卡内嵌区 / 次深表面；暗色逐级变浅。字段在亮色用卡片表面，暗色用卡内嵌区表面。收件箱未选中的筛选胶囊在暗色下使用字段表面与控件边框。 |
 | 文字 | `--ui-ink-1..3` | 主 / 次 / 辅助三级明度 |
-| 边框 | `--ui-border-card`、`--ui-border-control`、`--ui-focus`、`--ui-focus-width` | 静态卡片细描边、控件边框、焦点环 |
+| 边框 | `--ui-border-card`、`--ui-border-control`、`--ui-seam`、`--ui-focus`、`--ui-focus-width` | 静态卡片细描边、控件边框、页栏与内容接缝、焦点环 |
 | 语义色 | `--ui-primary`、`--ui-running`、`--ui-success`、`--ui-warning`、`--ui-danger`（各带 `-ink` 文字色） | 每个语义一个色值；`--ui-running` 只表示运行中 / 在线 |
 | 圆角 | `--ui-radius-card`、`--ui-radius-control`、`--ui-radius-pill` | 卡片、按钮与方角标签、胶囊 |
 | 间距 | `--ui-space-4..24`、`--ui-space-card` | 4 / 8 / 12 / 16 / 20 / 24 六档，卡片内边距 |
 | 控件高 | `--ui-control-h-compact`、`--ui-control-h`、`--ui-control-h-touch` | 桌面紧凑、桌面普通、触屏 |
 | 字号 | `--ui-text-1..3`、`--ui-text-tab` | 标题 / 正文与按钮 / 元信息，页签 |
 | 卡片宽 | `--ui-card-w-compact`、`-standard`、`-report`、`-wide` | 卡片最大宽度；小于它时随可用宽度流式缩放；`-wide` 也是阅读容器宽 |
+| 动效时长 | `--ui-motion-enter`、`--ui-motion-exit`、`--ui-motion-press`、`--ui-motion-stagger`、`--ui-motion-sweep`、`--ui-motion-spin`、`--ui-motion-instant` | 展开（220ms，200–240 区间）、退场（150ms）、按压 / 微反馈、错峰步长、骨架扫光、加载旋转、零时长（减少动态效果、跟手拖动） |
+| 动效缓动 | `--ui-motion-standard`、`--ui-motion-emphasis`、`--ui-motion-ease-out`、`--ui-motion-sweep-easing` | 普通过渡、浮层展开、退场、匀速扫光 |
+| 按压 | `--ui-motion-press-scale` | 指针主键或触屏按住时的缩放 |
 
-颜色规则见 web-token-color-only-tokens，对比度见 web-token-contrast。
+颜色规则见 web-token-color-only-tokens，对比度见 web-token-contrast。动效时长和缓动从动效 token 取值，CSS 使用 `var(--ui-motion-*)`，Tailwind 用 `duration-(--ui-motion-enter)`、`ease-(--ui-motion-standard)` 这类映射写法。需要在 JS 里读值时，使用 `web/src/lib/motion.ts` 的导出接口。新增或修改的代码不写毫秒 / 秒字面量、`cubic-bezier()`、`ease` / `linear` 关键字或 `duration-300` 这类数值类；检查：`node web/scripts/check-web-rules.mjs --rule=motion-tokens {target}`（tokens.css 与 mock 除外，命中时打印文件、行号与命中的写法）。减少动态效果只需关掉过渡：`motion-reduce:transition-none`，或时长取零。
+
+| 接口 | 用法 |
+|---|---|
+| `readMotionDuration(tier)` | 传入 `enter`、`exit`、`press`、`stagger`、`sweep` 或 `spin`，返回毫秒；开启减少动态效果时返回零 |
+| `readMotionEasing(tier)` | 传入 `standard`、`emphasis`、`exit` 或 `sweep`，返回对应 CSS 缓动 |
+| `prefersReducedMotion()` | 读取系统偏好；交互时可直接调用，共用 CSS 同步响应偏好变化 |
+| `presenceMotion(kind)`、`triggerDirection(trigger)` | 在 Base UI 浮层上展开传入 `anchor`、`dialog`、`sheet` 或 `fade` 的属性，使用起止状态控制进退场；弹窗用触发元素确定移动方向 |
+| `installPressMotion(document)`、`readPressScale()` | 应用根节点注册指针反馈并在卸载时销毁；读取缩放，开启减少动态效果时返回 1 |
+| `staggerItem(index)`、`motionStaggerLimit` | 按同批可见条目的顺序分配错峰，索引从零开始；一批合计至多六条 |
+| `motionVar.duration(tier)`、`motionVar.easing(tier)` | 返回 `var(--ui-motion-*)` 引用字符串，给 inline style 或动态拼接用，不读计算值 |
+| `motionTransition(properties, phase)` | 由 token 拼出 `transition` 值：`enter` 取展开时长 + 标准缓动，`exit` 取退场时长 + 退场缓动；减少动态效果时返回 `none` |
+| `presenceKeyframes(phase, offset?)`、`playPresence(element, phase, offset?)` | 进入 / 退场的 Web Animations 关键帧与选项（淡入淡出 + 可选位移，位移用 `--ui-space-*`）；减少动态效果时只有一帧「不透明、无位移」、时长零，`playPresence` 不播放直接结束 |
+| `pressStyle(pressed)` | 用 React 状态驱动按压时的 inline style，缩放取 `--ui-motion-press-scale`（0.97）；减少动态效果时返回空对象，不缩放 |
+| `durationTokens`、`easingTokens`，类型 `MotionDuration`、`MotionEasing`、`MotionPhase` | 档位名到 token 名的映射，供检查脚本和类型约束使用 |
+
+浮层、按压、页签、折叠、列表错峰已由共用组件和 `web/src/styles/motion.css` 接好，页面一般不直接调这些接口；只有自绘的动效才用上表的辅助函数。
 
 ## 2. 布局骨架
 
 **PC（≥1024）**
 - 外框固定不滚：左侧导航栏 + 右侧主区，主区画布统一 `--ui-surface-1`，页面不另加圆角外框。
-- 页头全站共用 `DesktopPageHeader`：左标题 + 一行状态副文案，右侧视图切换或操作；底部一条分割线（这是唯一允许的通栏线）。可选子栏用 `SubHeaderBar`，紧贴页头，无独立外框。见 web-layout-page-header-consistent。
+- 页头全站共用 `DesktopPageHeader`：左标题 + 一行状态副文案，右侧视图切换或操作；底部一条分割线。可选子栏用 `SubHeaderBar`，紧贴页头，无独立外框，和滚动内容的接缝用 `--ui-seam`。见 web-layout-page-header-consistent。
 - 内容区：看板、宽表流式铺满；PM 直连、群聊、收件箱、设置用阅读容器（最大宽 `--ui-card-w-wide`，居中）。聊天消息流、卡片右边缘和底部输入框共用同一宽度边界。
 - 侧栏只放导航入口与「N 运行中 · M 排队」计数，不放队列位置。
 
@@ -43,9 +62,11 @@ token（值见 tokens.css，只按名字引用）：
 - 一级页（工作台 / 收件箱 / 设置）：顶栏 + 内容 + 底部居中悬浮胶囊导航，固定 3 项：工作台、收件箱、设置。不放看板、知识库入口。
 - 二级页（PM 直连 / 项目群聊 / 看板 / 空间 / 项目设置 / 任务详情）：共用 `MobilePageHeader`（返回 + 标题 + 至多 1~2 个图标操作），可选单行筛选条；隐藏底部导航。见 web-layout-mobile-tabbar-no-cover。
 - 项目三视图（群聊 / 看板 / 知识）共用顶栏标题下拉切换：当前项用勾号标记，选项聚焦用描边，待审状态用文字；筛选栏默认收起，点搜索 / 筛选时呼出。
-- 按压反馈只做轻微透明度（`--ui-press-opacity`），不出现系统点击高亮。
+- 按钮、链接等交互控件在指针按下时轻微缩放，松手复原。悬停透明度用 `--ui-press-opacity`，禁用和键盘焦点保持原尺寸。
 
 滚动与溢出：web-layout-single-vertical-scroller、web-layout-no-horizontal-overflow、web-layout-scroll-rows-single-line。修复方式：web-layout-fix-on-component-constraints、web-layout-other-device-unchanged。
+
+- 参与吸顶的页头与子栏按实际高度依次堆叠；主滚动区用整组实际高度预留定位空间，确保聚焦或跳转到的首行出现在栏组下方。群聊页头、筛选栏和输入区位于消息滚动区之外。
 
 ## 3. 设计语言
 
@@ -82,7 +103,7 @@ token（值见 tokens.css，只按名字引用）：
 
 **颜色与层级**
 - U-22 叠放头像用负间距 + 与容器底色同色的 ring，超出用 `+N`。
-- U-23 sticky 顶栏下的卡片容器加 `isolate`，不靠大 z-index。
+- U-23 吸顶区使用不透明表面，滚动定位按吸顶区的实际高度预留空间。看板标签、筛选和槽位摘要共用吸顶区，内容接缝位于摘要下方。群聊筛选与输入区在消息滚动区之外，接缝横贯内容区。吸顶区下的卡片容器加 `isolate`。
 - U-25 只做布局的静态容器没有悬停态和手型光标；有手型的地方点了一定有动作。
 - U-26 正常 / 通过项用中性低对比文字，只给异常项上语义色，并就近给修复入口。
 - U-27 单视口高对比焦点 ≤ 3 处，`--ui-primary` 只给主焦点。
@@ -98,7 +119,7 @@ token（值见 tokens.css，只按名字引用）：
 - U-55 渐进披露最多两层：主页面 → 一个 Sheet / Dialog，不在第二层再开模态。
 - U-56 列表行最高频的 1–2 个操作外露，其余收进单层「更多」菜单。
 - U-58 筛选、标签、分页状态写进 URL search，刷新和后退能还原。
-- U-60 `prefers-reduced-motion` 下去掉位移缩放，保留加载、进度反馈。
+- U-60 `prefers-reduced-motion` 下关闭浮层位移、按压缩放、页签滑动、折叠过渡、列表错峰和扫光，内容立即可见，继续显示加载与进度的文字反馈。
 
 **表单与焦点**
 - U-61 失焦或提交后才报错，改对立即清除；错误紧贴字段，`aria-invalid` + `aria-describedby`。
@@ -114,7 +135,7 @@ token（值见 tokens.css，只按名字引用）：
 
 **去 AI 味**
 - A-01 按钮按对齐边由重到轻：右对齐左轻右重，左对齐左重右轻，竖排上重下轻，全站不混排。
-- A-02 不用单侧彩色竖条做提示块、选中态或分区，改用全周细边 + 柔和底色。
+- A-02 提示块、选中态和分区用全周细边和柔和底色。收件箱条目用单层卡片外框，直角色条从条目起始边内缩 `--ui-space-4`、从顶部内缩 `--ui-space-12`，高度统一取 `--ui-control-h-compact`，并配同一条目内的状态文字或可访问名称。已处理历史列表使用一个外框，列表项共享容器表面。
 - A-03 删掉套话（「值得注意的是」「赋能」「无缝」）。
 - A-04 界面文案客观克制，不卖萌、不连用感叹号。
 - A-05 动词直说，不留内部黑话和未解释的字段名。
@@ -130,12 +151,13 @@ token（值见 tokens.css，只按名字引用）：
 - C-03 弹窗 / 抽屉：破坏性确认、短决策用 `Dialog`；详情、筛选、长表单手机用底部 `Sheet`、桌面用右侧 `Sheet`；Sheet 内的删除就地换成确认卡，不再弹 Dialog；不用 `window.confirm`；弹窗必须有标题。
 - C-04 表格：用语义 `<table>`；少量属性用 `<dl>`；手机上逐条阅读的表转成键值卡片；横向滚动只在表格自己的容器里。
 - C-05 空状态：数据列表经 `QueryView` 渲染四态。按容器三种规格：整页线框版、区块图标版（`--ui-empty-icon`）、侧栏迷你单行版。「还没有数据」（引导新建）与「筛选无结果」（重置筛选）文案不同。
-- C-06 加载：首屏用与内容等高的 Skeleton；二次拉取保留旧列表（`keepPreviousData`），不换成整页转圈。
+- C-06 加载使用共用 `Skeleton`。同一占位线条等高，通过宽度与行数呼应内容结构。首屏条目按阅读顺序错峰，最多六条，其余立即显示。
 - C-07 分页：管理列表、日志用分页；聊天历史可自动加载但保持阅读位置。
 - C-08 提示：主动操作的回执用 Toast；外部异步事件进收件箱；自动刷新失败在内容顶部持续显示行内提示。
 - C-09 Tooltip 只放只读短文字；有按钮或链接就用 Popover；手机上不靠 Tooltip 传达必要信息。
+- Bot 槽位摘要行固定为 `--ui-control-h-touch` 高；详情在摘要行旁的 Popover 中查看，详情列表的数量变化只改变浮层内容。
 - C-10 拨动即生效用 `Switch`（失败回滚并提示）；随表单保存的布尔项用 checkbox。
-- C-11 导航与筛选：切视图用下划线 Tabs，筛数据用 Chip，不用分段灰底容器（web-component-tabs-and-chips）。
+- C-11 切视图用下划线 Tabs，选中线沿页签行滑到下一项。筛数据用 Chip（web-component-tabs-and-chips）。
 - C-12 标签四分：Badge 只读无悬停；Chip 可切换筛选（`aria-pressed`）；Pill 是高频胶囊动作；Tag 是可移除分类（带独立删除按钮）。
 - C-13 详情：需连续切换多条记录时 PC 双栏、手机进详情页；偶尔看单条用 Sheet；需要可分享网址用整页路由。
 - C-14 Markdown：聊天正文统一经 `components/chat/markdown.tsx`；只生成 React 元素，不用 `dangerouslySetInnerHTML`；代码块、表格在块内横向滚动。
@@ -151,13 +173,13 @@ token（值见 tokens.css，只按名字引用）：
 
 - P-01 短标题 `text-balance`，正文段落 `text-pretty`，正文行高约 1.5。
 - P-02 带单侧图标的按钮用 `data-icon` 收窄图标侧内边距。
-- P-03 浮层进场慢、退场快，只过渡 transform 和 opacity，不用 `linear`。
+- P-03 浮层从触发元素方向短距离进入和退回，透明度一同过渡。贴边 Sheet 沿所在边移动，关联触发键时沿触发方向轻移。无触发元素的居中弹窗使用淡入淡出。
 - P-04 低频高级选项收进折叠区；校验出错时自动展开。
-- P-05 高度动画用 `grid-template-rows: 0fr→1fr`，不写 `max-height: 999px`。
+- P-05 区块折叠共用 `MotionFold`，高度在零和内容自然高度之间过渡。原生 `details` 使用相同档位。折叠内容退出键盘顺序，展开后显示完整内容。
 - P-06 时间显示相对时间，悬停 / 聚焦 / 点按显示带时区的绝对时间。
-- P-07 可逆高频操作乐观更新，失败回滚并原位给「重试」；删除等不可逆操作不乐观更新。
+- P-07 收件箱已读、同列任务置顶和拖动排序即时反映操作结果。失败时回滚并提示，冲突时读取服务端结果。自动化启停可能影响实际执行，额度、权限和状态机操作也依赖服务端确认，这些操作等待确认后更新界面。
 - P-08 Tooltip 冷启动有延时（不为 0），键盘聚焦立即显示。
-- P-09 重新拉取期间旧列表 `aria-busy`，切项目时清空旧数据。
+- P-09 筛选请求进行时保留旧列表并设置 `aria-busy`，新结果到达后整批替换，失败时保留旧结果并提示。切项目时清空旧项目的数据。
 - P-10 名单用 `Intl.ListFormat` 拼接，不手写 `join('、')`。
 - P-11 新增颜色在 OKLCH 里固定亮度和色度只改色相，并加进 tokens.css。
 - P-13 会放进不同宽度容器的卡片用 `@container` 判断自身宽度，不用视口断点。

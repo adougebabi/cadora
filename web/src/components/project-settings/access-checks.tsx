@@ -16,7 +16,7 @@ export function AccessChecks({ project, checks, recheckButton }: { project: Proj
       完整接入设置
     </Action>
   )
-  if (checks.isPending) return <Skeleton className="h-32 w-full" aria-label={t('onboard.checking')} />
+  if (checks.isPending) return <Skeleton className="w-full" aria-label={t('onboard.checking')} />
   if (!checks.data?.length) {
     return (
       <Card width="wide" className="max-w-none!">

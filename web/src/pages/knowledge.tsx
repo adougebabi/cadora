@@ -1,3 +1,4 @@
+import { staggerItem } from '@/lib/motion'
 import { createPortal } from 'react-dom'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate, useSearch } from '@tanstack/react-router'
@@ -13,8 +14,8 @@ import type { KnowledgeDoc, KnowledgeView, Proposal } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { isMock } from '@/lib/backend'
 import { SubHeaderBar } from '@/components/layout/sub-header-bar'
+import type { KnowledgeFilter as FilterKey } from '@/router'
 
-type FilterKey = 'all' | 'pending' | typeof groups[number][0] | 'archive'
 const sourceName = { pm: 'PM', design: '设计', person: '你' }
 
 export default function KnowledgePanel({ pid, toolbar, scrollInMain }: {
@@ -22,19 +23,17 @@ export default function KnowledgePanel({ pid, toolbar, scrollInMain }: {
   toolbar: HTMLElement | null
   scrollInMain: boolean
 }) {
-  const { doc: docId } = useSearch({ from: '/p/$pid/knowledge' })
+  const { doc: docId, filter: urlFilter, q: search = '' } = useSearch({ from: '/p/$pid/knowledge' })
   const navigate = useNavigate({ from: '/p/$pid/knowledge' })
   const query = useKnowledge(pid)
   const k = query.data
-  const [filter, setFilter] = useState<FilterKey>('all')
-  const [search, setSearch] = useState('')
   const searchInput = useRef<HTMLInputElement>(null)
   const hash = useLocation({ select: location => location.hash })
+  const linkedProposal = /^KP-\d+$/.test(hash) && k?.proposals.some(p => p.id === hash && p.state === 'open')
+  const filter = urlFilter ?? (linkedProposal ? 'pending' : 'all')
 
   useLayoutEffect(() => {
     if (!k || !/^KP-\d+$/.test(hash)) return
-    const proposal = k.proposals.find(p => p.id === hash)
-    if (proposal && proposal.state === 'open') setFilter('pending')
     const target = document.getElementById(hash)
     target?.scrollIntoView({ block: 'center' })
     target?.focus({ preventScroll: true })
@@ -49,17 +48,23 @@ export default function KnowledgePanel({ pid, toolbar, scrollInMain }: {
   const activeProposal = !activeDoc && docId ? pending?.find(p => p.id === docId) : undefined
   const term = search.trim().toLowerCase()
 
+  function setSearch(q: string) {
+    void navigate({ search: previous => ({ ...previous, q: q || undefined }), hash: true, replace: true })
+  }
+
   function changeFilter(next: FilterKey) {
-    setFilter(next)
-    if (docId) void navigate({ search: { tab: 'library' }, hash: '' })
+    void navigate({
+      search: previous => ({ ...previous, doc: undefined, filter: next === 'all' ? undefined : next }),
+      hash: '', replace: !docId,
+    })
   }
 
   function openItem(id: string) {
-    void navigate({ search: { tab: 'library', doc: id } })
+    void navigate({ search: previous => ({ ...previous, tab: 'library', doc: id, filter: filter === 'all' ? undefined : filter }) })
   }
 
   function closeDetail() {
-    void navigate({ search: { tab: 'library' } })
+    void navigate({ search: previous => ({ ...previous, tab: 'library', doc: undefined }) })
   }
 
   const renderRefresh = (inHeader = false) => (
@@ -164,8 +169,8 @@ export default function KnowledgePanel({ pid, toolbar, scrollInMain }: {
         ) : filter === 'pending' ? (
           filteredPending.length > 0 ? (
             <div className="grid gap-3 @xl:grid-cols-2 @4xl:grid-cols-3">
-              {filteredPending.map(p => (
-                <div key={p.id} className="flex min-w-0">
+              {filteredPending.map((p, index) => (
+                <div key={p.id} {...staggerItem(index)} className="flex min-w-0">
                   <ProposalCard p={p} onOpen={() => openItem(p.id)} />
                 </div>
               ))}
@@ -187,8 +192,8 @@ export default function KnowledgePanel({ pid, toolbar, scrollInMain }: {
             ))}
             {filteredDocs.length > 0 ? (
               <div className="grid gap-3 @xl:grid-cols-2 @4xl:grid-cols-3">
-                {filteredDocs.map(d => (
-                  <div key={d.id} className="flex min-w-0">
+                {filteredDocs.map((d, index) => (
+                  <div key={d.id} {...staggerItem(index)} className="flex min-w-0">
                     <KnowledgeCard
                       badge={<RuleType doc={d} />}
                       path={shortPath(d.path)}
@@ -207,7 +212,10 @@ export default function KnowledgePanel({ pid, toolbar, scrollInMain }: {
                 scope="section"
                 reason={term || filter !== 'all' ? 'filtered' : 'new'}
                 title={term || filter !== 'all' ? '没有匹配的规则' : '该目录暂无规则'}
-                action={term || filter !== 'all' ? { onClick: () => { setSearch(''); setFilter('all') }, children: '重置筛选' } : undefined}
+                action={term || filter !== 'all' ? {
+                  onClick: () => void navigate({ search: { tab: 'library' }, hash: '', replace: true }),
+                  children: '重置筛选',
+                } : undefined}
               />
             )}
           </section>

@@ -6,9 +6,10 @@ import { demoCredentials, demoStorageKey, isDemoEntry } from './config'
 import type { GlobalTiers } from '@/lib/model-tiers'
 import { addQuotedReplies } from './quoted-replies'
 import { detailTasks } from './task-detail'
-import { emptyInbox, inboxMode, investigationProposalInbox } from './inbox'
+import { emptyInbox, inboxMode, investigationProposalInbox, investigationProposalMessage } from './inbox'
 import { withIncompleteInvestigation } from './investigation-fixture'
 import { withHistoricalPlan } from './plan-fixture'
+import { withDraftOutcomes } from './draft-outcome-fixture'
 import { withPmStreamFixture } from './pm-stream-fixture'
 import * as mockQuota from './quota'
 import { toPlainText } from '@/lib/markdown'
@@ -43,9 +44,17 @@ const db = {
   knowledge: structuredClone(seed.knowledge),
 }
 
-if (inboxMode() === 'investigation-proposal') db.inbox = investigationProposalInbox()
+if (inboxMode() === 'investigation-proposal') {
+  db.inbox = investigationProposalInbox()
+  db.messages.push(investigationProposalMessage())
+}
+
+function motionFixture(key: string) {
+  return new URLSearchParams(globalThis.location?.search).get(key)
+}
 
 export function mockInboxSnapshot() {
+  if (motionFixture('motion-list') === 'slow') return undefined
   return structuredClone(db.inbox)
 }
 
@@ -265,6 +274,8 @@ function withMockBinding(bot: Bot): Bot {
     : bot.engineBinding?.spaceId
   return { ...bot, engineBinding: mockEngineBinding(bot.engineKey, spaceId, bot.id) }
 }
+
+let mentionFailures = 0
 
 /** Availability reason for @mention candidates and AckMention (matches store.mentionTarget). */
 function mentionUnavailableReason(b: Bot): string {
@@ -534,6 +545,13 @@ export const api = {
     if (!db.projects.some(p => p.id === projectId)) {
       throw new ApiError(404, 'NOT_FOUND', `找不到项目 ${projectId}`)
     }
+    // Try the panel states by hand: append ?mentions=empty or ?mentions=error to the group route.
+    // "error" fails the first load (and its automatic retries); the panel's retry button then succeeds.
+    const mentionMode = typeof location === 'undefined' ? null : new URLSearchParams(location.hash.split('?')[1] ?? location.search).get('mentions')
+    if (mentionMode === 'empty') return respond([], [])
+    if (mentionMode === 'error' && mentionFailures++ < 4) {
+      return wait(80).then(() => { throw new ApiError(500, 'INTERNAL', '候选接口暂时不可用') })
+    }
     const candidates: MentionCandidate[] = db.bots
       .filter(b => b.projectId === projectId && !b.deleted && !mentionUnavailableReason(b))
       .map(b => ({
@@ -619,12 +637,15 @@ export const api = {
     return respond(total, total)
   },
   spaces: () => respond(slotSnapshot(), []),
-  inbox: () => respond(db.inbox, []),
+  async inbox() {
+    if (motionFixture('motion-list') === 'slow') await wait(750)
+    return respond(db.inbox, [])
+  },
   messages: (conversationId: string) => {
     startVerification(conversationId)
     startPreviewInvestigation(conversationId)
     const messages = db.messages.filter((m) => m.conversationId === conversationId).sort((a, b) => a.at - b.at)
-    const fixtures = withHistoricalPlan(withIncompleteInvestigation(messages))
+    const fixtures = withDraftOutcomes(conversationId, withHistoricalPlan(withIncompleteInvestigation(messages)))
     return respond(withPmStreamFixture(conversationId, fixtures), [])
   },
   async messagePage(conversationId: string, _before: string, signal: AbortSignal) {
@@ -1201,7 +1222,15 @@ export const api = {
   },
 
   async markInboxRead(ids: string[]) {
-    await wait(150)
+    const fixture = motionFixture('motion-read')
+    await wait(fixture ? 900 : 250)
+    if (fixture === 'error') throw new ApiError(503, 'UNAVAILABLE', '暂时无法保存已读状态')
+    if (fixture === 'conflict') {
+      // Another session marked just one of these items before this request arrived.
+      const first = db.inbox.find(item => item.id === ids[0])
+      if (first) first.read = true
+      throw new ApiError(409, 'CONFLICT', '已读状态已在其他页面更新')
+    }
     for (const item of db.inbox) if (!ids.length || ids.includes(item.id)) item.read = true
   },
 

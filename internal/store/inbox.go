@@ -84,9 +84,13 @@ func (s DBReader) blockedInbox(decisions []model.Decision, dismissed map[string]
 		return nil, err
 	}
 
+	// A decision card about the task already carries its failure; drop only that duplicate.
+	// A suggestion raised from an investigation names the task but is not about its failure.
 	deciding := map[string]bool{}
 	for _, d := range decisions {
-		deciding[d.TaskID] = true
+		if d.TaskID != "" && d.Kind != decisionInvestigationProposal {
+			deciding[d.TaskID] = true
+		}
 	}
 	var project string
 	var waits waitSnapshot

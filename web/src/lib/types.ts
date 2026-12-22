@@ -222,6 +222,10 @@ export interface Task {
   /** Why a queued task has not started yet ("马上开始" when it starts at the next poll). */
   waiting?: string
   botId?: string
+  /** Bot of the latest queued/running run (the verify bot while verifying); absent with no unfinished run.
+   * Display only: reassignment, quota and slots stay on botId. */
+  runBotId?: string
+  runKind?: Run['kind']
   criteria: Criterion[]
   checks?: TaskCheck[]
   criteriaChanges?: CriteriaChange[]
@@ -591,6 +595,13 @@ export interface NewProject {
 
 export type InboxKind = 'failure' | 'prototype' | 'merge' | 'decision' | 'knowledge' | 'budget' | 'quota' | 'space' | 'debt'
 
+/** The chat message an inbox suggestion or plan was raised from; 查看详情 opens it there. */
+export interface InboxSource {
+  kind: 'proposal' | 'plan'
+  conversationId: string
+  messageId: string
+}
+
 export interface InboxItem {
   waiting?: boolean
   /** Marked read with 「全部标为已读」; the item still waits on the person. */
@@ -600,6 +611,7 @@ export interface InboxItem {
   id: string
   kind: InboxKind
   decisionKind?: string
+  source?: InboxSource
   projectId?: string
   taskId?: string
   prototypeId?: string
@@ -670,6 +682,8 @@ interface PMChoice {
   chosenAt?: number
   taskIds?: string[]
   botNames?: string[]
+  /** Open tasks a confirmed draft matched instead of creating them again. */
+  existingTaskIds?: string[]
   resolved?: boolean
 }
 
@@ -678,6 +692,7 @@ export interface TextMessage extends MessageBase, PMChoice, ReplyStatus, StatusU
   draft?: string
   replyToMessageId?: string
   draftState?: 'open' | 'created' | 'superseded'
+  draftTaskIds?: string[]
   summary?: string
   tasks?: { title: string; side: '前端' | '后端'; botName: string; criteria: string[] }[]
   criteriaCount?: number

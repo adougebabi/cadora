@@ -47,9 +47,9 @@ function QuotaError({ error, onRetry }: { error: unknown; onRetry: () => void })
 function Loading() {
   return (
     <div className="space-y-2" aria-busy aria-label="正在读取用量">
-      <Skeleton className="h-4 w-2/3" />
-      <Skeleton className="h-4 w-1/2" />
-      <Skeleton className="h-4 w-3/5" />
+      <Skeleton className="w-2/3" />
+      <Skeleton className="w-1/2" />
+      <Skeleton className="w-3/5" />
     </div>
   )
 }

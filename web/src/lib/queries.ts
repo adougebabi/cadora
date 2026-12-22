@@ -1,4 +1,4 @@
-import type { BotPatch, PlanRewriteFeedback } from './types'
+import type { BotPatch, InboxItem, PlanRewriteFeedback } from './types'
 import { useCallback, useContext, useEffect, useMemo } from 'react'
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { api, demoInboxSnapshot, isMock } from './backend'
@@ -280,6 +280,50 @@ function hasRunningAcceptance(list: Message[] | undefined): boolean {
   return !!list?.some((m) => m.kind === 'result' && m.acceptanceResult?.state === 'running')
 }
 
+// Older pages loaded to reach a message the inbox points at. The chat query reads only the newest page,
+// so a refresh keeps these in front of it instead of dropping the message out from under the reader.
+const earlierPages = new Map<string, Message[]>()
+
+function withEarlier(conversationId: string, fresh: Message[]): Message[] {
+  const earlier = earlierPages.get(conversationId)
+  const first = fresh.find(m => !m.id.startsWith('local-'))
+  if (!earlier?.length || !first) return fresh
+  const ids = new Set(fresh.map(m => m.id))
+  const kept = earlier.filter(m => !ids.has(m.id) && m.at <= first.at)
+  return kept.length ? [...kept, ...fresh] : fresh
+}
+
+/**
+ * Pages back through a conversation until messageId is loaded (the chat starts with the newest page only).
+ * Calls onMissing when the whole history was read and the message is not there.
+ */
+export function useLoadMessage(conversationId: string, messageId: string | undefined, loaded: Message[] | undefined, onMissing?: () => void) {
+  const qc = useQueryClient()
+  const has = !!messageId && !!loaded?.some(m => m.id === messageId)
+  const oldest = loaded?.find(m => !m.id.startsWith('local-'))?.id
+  useEffect(() => {
+    if (!messageId || !loaded || has) return
+    const controller = new AbortController()
+    void (async () => {
+      const pages: Message[] = []
+      let before = oldest ?? ''
+      let found = false
+      for (let i = 0; before && i < 40 && !found; i++) {
+        const page = await api.messagePage(conversationId, before, controller.signal)
+        pages.unshift(...page.messages)
+        found = page.messages.some(m => m.id === messageId)
+        before = page.nextBefore
+      }
+      if (!found) return onMissing?.()
+      const seen = new Set<string>()
+      earlierPages.set(conversationId, [...pages, ...(earlierPages.get(conversationId) ?? [])].filter(m => !seen.has(m.id) && !!seen.add(m.id)))
+      qc.setQueryData<Message[]>(['messages', conversationId], prev => prev && withEarlier(conversationId, prev))
+    })().catch(() => { if (!controller.signal.aborted) onMissing?.() })
+    return () => controller.abort()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversationId, messageId, has, !loaded, oldest])
+}
+
 export function useMessages(conversationId: string, enabled = true) {
   const live = useLive((s) => s.live)
   const query = useQuery({
@@ -287,7 +331,7 @@ export function useMessages(conversationId: string, enabled = true) {
     queryFn: async () => {
       const messages = await api.messages(conversationId)
       const now = Date.now()
-      return messages.filter(m => !isThinking(m) || now - m.at <= PM_PROGRESS_MAX_AGE_MS)
+      return withEarlier(conversationId, messages.filter(m => !isThinking(m) || now - m.at <= PM_PROGRESS_MAX_AGE_MS))
     },
     select: withMessageDefaults,
     enabled,
@@ -732,8 +776,20 @@ export function useDecide(projectId?: string, taskId?: string) {
 
 /** 「全部标为已读」: the server keeps read marks, so they hold across browsers. */
 export function useMarkInboxRead() {
+  const qc = useQueryClient()
   const done = useInvalidateAll()
-  return useMutation({ mutationFn: (ids: string[]) => api.markInboxRead(ids), onSuccess: done })
+  return useMutation({
+    mutationFn: (ids: string[]) => api.markInboxRead(ids),
+    onSuccess: (_result, ids) => {
+      const read = new Set(ids)
+      const apply = (items: InboxItem[] | undefined) =>
+        items?.map(item => read.has(item.id) ? { ...item, read: true } : item)
+      qc.setQueryData<InboxItem[]>(['inbox'], apply)
+      qc.setQueriesData<OverviewSnapshot>({ queryKey: [OVERVIEW_KEY] }, old =>
+        old?.data.inbox ? { ...old, data: { ...old.data, inbox: apply(old.data.inbox) } } : old)
+      return done()
+    },
+  })
 }
 
 export function useResolveInbox() {
@@ -779,24 +835,49 @@ export function useMoveTask(projectId: string) {
     qc.setQueryData<OverviewSnapshot>(key, (old) =>
       old?.data.tasks ? { ...old, data: { ...old.data, tasks: update(old.data.tasks) } } : old,
     )
-  return useMutation({
+  const mutationKey = ['move-task', projectId]
+  const canMove = useCallback(() => !qc.isMutating({ mutationKey: ['move-task', projectId] }), [qc, projectId])
+  const mutation = useMutation({
+    mutationKey,
     mutationFn: (v: { taskId: string; position?: number; top?: boolean }) =>
       api.moveTask(v.taskId, v.top ? { top: true } : { position: v.position }),
     onMutate: async (v) => {
       await qc.cancelQueries({ queryKey: key })
-      const prev = qc.getQueryData<OverviewSnapshot>(key)?.data.tasks
-      updateTasks((tasks) => applyMoveToTasks(tasks, v.taskId, v))
-      return { prev }
+      const prev = qc.getQueryData<OverviewSnapshot>(key)?.data.tasks ?? []
+      const next = applyMoveToTasks(prev, v.taskId, v)
+      updateTasks(() => next)
+      return { prev, next }
     },
     onSuccess: async (queue) => {
       await qc.cancelQueries({ queryKey: key })
-      updateTasks((tasks) => mergeQueuePositions(tasks, queue))
+      updateTasks(tasks => mergeQueuePositions(tasks, queue))
     },
-    onError: (_err, _v, ctx) => {
-      const prev = ctx?.prev
-      if (prev) updateTasks(() => prev)
+    onError: async (error, _v, ctx) => {
+      if (ctx) {
+        const previous = new Map(ctx.prev.map(task => [task.id, task]))
+        const optimistic = new Map(ctx.next.map(task => [task.id, task]))
+        updateTasks(tasks => tasks.map(task => {
+          const before = previous.get(task.id)
+          const pending = optimistic.get(task.id)
+          if (!before || !pending || before === pending) return task
+          const { queuePos, queueRank, queueReason } = pending
+          if (task.queuePos !== queuePos || task.queueRank !== queueRank || task.queueReason !== queueReason) return task
+          return { ...task, queuePos: before.queuePos, queueRank: before.queueRank, queueReason: before.queueReason }
+        }))
+      }
+      if (error instanceof ApiError && [404, 409].includes(error.status)) {
+        try {
+          await qc.invalidateQueries({ queryKey: key }, { throwOnError: true })
+          toast.error('任务顺序已变化，已同步最新结果', { id: 'board-order' })
+        } catch {
+          toast.error('任务顺序已变化，暂时无法获取最新结果，请稍后再试', { id: 'board-order' })
+        }
+      } else {
+        toast.error('排序未能保存，请检查网络后重试', { id: 'board-order' })
+      }
     },
   })
+  return { ...mutation, canMove }
 }
 
 export function useUpdateBot() {

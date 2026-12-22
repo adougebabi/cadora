@@ -8,7 +8,9 @@ import { Settings } from 'lucide-react'
 import { ListSkeleton, QueryView } from '@/components/common'
 import { MessageList } from '@/components/chat'
 import { ChatPane } from '@/components/chat/pane'
-import { awaitingReply, useBots, useMarkRead, useMessages, useProject, useTasks } from '@/lib/queries'
+import { awaitingReply, useBots, useLoadMessage, useMarkRead, useMessages, useProject, useTasks } from '@/lib/queries'
+import { focusedMessageId } from '@/lib/message-focus'
+import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import type { Bot, DecisionCardMessage, Message } from '@/lib/types'
 
@@ -27,6 +29,14 @@ export default function PmPage() {
   const clearFocusDecision = useCallback(() => {
     void navigate({ to: '/p/$pid/pm', params: { pid }, hash: '', replace: true })
   }, [navigate, pid])
+  const focusMessageId = focusedMessageId(hash)
+  const clearFocusMessage = useCallback(() => {
+    void navigate({ to: '/p/$pid/pm', params: { pid }, hash: '', replace: true })
+  }, [navigate, pid])
+  useLoadMessage(`pm:${pid}`, focusMessageId, messages.data, () => {
+    toast.error('这条消息已不在私聊记录里')
+    clearFocusMessage()
+  })
   const markRead = useMarkRead()
   const lastId = [...(messages.data ?? [])].reverse().find((m) => !(m.kind === 'text' && m.localStatus))?.id
   useEffect(() => {
@@ -41,7 +51,7 @@ export default function PmPage() {
       <PmBar name={name} pm={pm} loading={bots.isPending} error={bots.isError} />
       <ChatPane layout="pm" conversationId={`pm:${pid}`} placeholder={`问 ${name || '项目'} · PM…`}>
         <QueryView query={messages} loading={<ListSkeleton rows={4} />} empty={<EmptyState scope="section" reason="new" title={t('chat.empty')} detail={t('chat.emptyDetail')} />}>
-          {(list) => <MessageList autoScroll directPm={pm} messages={pmCards(list)} tasks={tasks.data} projectId={pid} focusDecisionId={focusDecisionId} onFocusDecisionHandled={clearFocusDecision} onTaskClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: { pid, tid } })} />}
+          {(list) => <MessageList autoScroll directPm={pm} messages={pmCards(list)} tasks={tasks.data} projectId={pid} focusDecisionId={focusDecisionId} onFocusDecisionHandled={clearFocusDecision} focusMessageId={focusMessageId} onFocusMessageHandled={clearFocusMessage} onTaskClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: { pid, tid } })} />}
         </QueryView>
       </ChatPane>
     </div>
@@ -107,7 +117,7 @@ function pmCards(messages: Message[]): Message[] {
       resolved: m.resolved || m.draftState === 'created' || m.draftState === 'superseded',
       draft: {
         summary: m.summary || m.text,
-        tasks: m.tasks.map(({ side, title, botName, criteria }) => ({
+        tasks: m.tasks.filter((_, i) => !m.draftTaskIds?.[i]).map(({ side, title, botName, criteria }) => ({
           title: side + '：' + title.replace(/^(前端|后端)\s*[:：]\s*/, ''),
           assignee: botName, criteria: criteria ?? [],
         })),

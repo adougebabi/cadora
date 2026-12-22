@@ -34,7 +34,7 @@ export function MobilePageHeader({ title, subtitle, titleMenu, actions, back = '
         onClick={goBack}>
         <ArrowLeft aria-hidden className="size-(--ui-space-20)" />
       </Button>}
-      <div className={cn('min-w-0 flex-1 py-(--ui-space-4)', titleMenu && 'group/title-menu relative flex min-h-(--ui-control-h-touch) flex-col justify-center')} data-mobile-header-titles>
+      <div className={cn('min-w-0 flex-1', !search && 'py-(--ui-space-4)', titleMenu && 'group/title-menu relative flex min-h-(--ui-control-h-touch) flex-col justify-center')} data-mobile-header-titles>
         <div className="flex min-w-0 items-center">
           <h1 className={cn('min-w-0 truncate text-(length:--ui-text-page-header-mobile) leading-(--ui-space-20) font-semibold', titleMenu && 'inline-flex items-center gap-(--ui-space-4)', search && 'sr-only')} title={title} data-mobile-header-title>
             {titleMenu ? <>

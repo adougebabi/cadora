@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode, type RefObject } from 'react'
+import { readableDraftOutcome } from '@/lib/draft-outcome'
 import { Copy, ListPlus, Quote, Reply, UserRound, X } from 'lucide-react'
 import { create } from 'zustand'
 import { BotAvatar } from '@/components/bot/avatar'
@@ -71,7 +72,10 @@ export function firstCoreSentence(text: string) {
 /** Plain text of the whole message, for 复制 and 转任务. */
 export function messagePlainText(message: Message) {
   switch (message.kind) {
-    case 'text': return toPlainText(message.text || '') + (message.detail ? '\n' + toPlainText(message.detail) : '')
+    case 'text': {
+      const m = readableDraftOutcome(message)
+      return toPlainText(m.text || '') + (m.detail ? '\n' + toPlainText(m.detail) : '')
+    }
     case 'event': return toPlainText(message.text)
     case 'dispatch': return [message.taskId, message.title].filter(Boolean).join(' ')
     case 'dispatch_batch': return message.items?.map((item) => `${item.taskId} ${item.title}`).join('\n') ?? ''
@@ -221,7 +225,22 @@ export function useQuoteNavigation(list: RefObject<HTMLOListElement | null>, rel
 
   function locateQuote(messageId: string) {
     const target = list.current?.querySelector<HTMLElement>(`[data-quote-source="${CSS.escape(messageId)}"]`)
-    if (!target) return
+    if (target) jumpTo(target, messageId)
+  }
+
+  /** Any rendered message, also one folded into status updates or a process bar: unfold, scroll, flash. */
+  function locateMessage(messageId: string) {
+    const id = CSS.escape(messageId)
+    const root = list.current
+    // The innermost match: a folded row shares its id with the summary row that holds it.
+    const rows = root ? [...root.querySelectorAll<HTMLElement>(`[data-message-id="${id}"], [data-folded-message-id="${id}"]`)] : []
+    const target = root?.querySelector<HTMLElement>(`[data-quote-source="${id}"]`) ?? rows[rows.length - 1]
+    if (!target) return false
+    jumpTo(target, messageId)
+    return true
+  }
+
+  function jumpTo(target: HTMLElement, messageId: string) {
     cancelJump.current?.()
     setHighlightedQuote(undefined)
     releaseFollow()
@@ -259,7 +278,7 @@ export function useQuoteNavigation(list: RefObject<HTMLOListElement | null>, rel
     }
   }
 
-  return { highlightedQuote: highlightedQuote?.id, locateQuote }
+  return { highlightedQuote: highlightedQuote?.id, locateQuote, locateMessage }
 }
 
 const SWIPE_TRIGGER = 48

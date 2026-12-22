@@ -170,6 +170,8 @@ const (
 	taskMetaCols = taskCols + ",target_branch,priority,size,labels,parent_id,module,bot_pinned,"
 	taskTailCols = `,design_reason,design_skip,
  CASE WHEN state IN ('parked','verifying') THEN coalesce((SELECT kind FROM runs WHERE task_id=tasks.id ORDER BY rowid DESC LIMIT 1),'') ELSE '' END,
+ coalesce((SELECT bot_id FROM runs WHERE task_id=tasks.id AND state IN ('queued','running') ORDER BY rowid DESC LIMIT 1),''),
+ coalesce((SELECT kind FROM runs WHERE task_id=tasks.id AND state IN ('queued','running') ORDER BY rowid DESC LIMIT 1),''),
  (SELECT json_group_array(json(record) ORDER BY rowid) FROM step_skips WHERE task_id=tasks.id),
  CASE WHEN state='done' THEN coalesce((
    SELECT result FROM runs WHERE task_id=tasks.id AND kind='integrate' AND state='succeeded'
@@ -230,7 +232,7 @@ func readMergedCommit(t *model.Task, result string) {
 func scanTask(sc interface{ Scan(...any) error }) (model.Task, error) {
 	var t model.Task
 	var criteria, deps, flags, areas, checks, labels, skip, history, merge string
-	err := sc.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.State, &t.ParkedReason, &t.BotID, &criteria, &deps, &t.ReworkCount, &t.Branch, &t.Milestone, &t.PrototypeID, &t.Summary, &flags, &t.UpdatedAt, &t.Brief, &areas, &t.LastReport, &checks, &t.TargetBranch, &t.Priority, &t.Size, &labels, &t.ParentID, &t.Module, &t.BotPinned, &t.QueuePos, &t.DesignReason, &skip, &t.CurrentRunKind, &history, &merge)
+	err := sc.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.State, &t.ParkedReason, &t.BotID, &criteria, &deps, &t.ReworkCount, &t.Branch, &t.Milestone, &t.PrototypeID, &t.Summary, &flags, &t.UpdatedAt, &t.Brief, &areas, &t.LastReport, &checks, &t.TargetBranch, &t.Priority, &t.Size, &labels, &t.ParentID, &t.Module, &t.BotPinned, &t.QueuePos, &t.DesignReason, &skip, &t.CurrentRunKind, &t.RunBotID, &t.RunKind, &history, &merge)
 	if merge != "" {
 		readMergedCommit(&t, merge)
 	}
@@ -978,6 +980,9 @@ func (s DBReader) Inbox() ([]model.InboxItem, error) {
 	}
 	for _, d := range decisions {
 		it := model.InboxItem{ID: "decision:" + d.ID, Kind: "decision", DecisionKind: d.Kind, ProjectID: d.ProjectID, TaskID: d.TaskID, Title: d.Question, At: d.CreatedAt}
+		if it.Source, err = s.decisionSource(d); err != nil {
+			return nil, err
+		}
 		for _, o := range d.Options {
 			if o.Recommended {
 				it.Detail = "推荐：" + o.Label + "。" + o.Detail
@@ -1096,6 +1101,42 @@ func (s DBReader) Inbox() ([]model.InboxItem, error) {
 	order := map[string]int{"prototype": 0, "merge": 1, "decision": 2, "failure": 2, "knowledge": 3, "budget": 4, "quota": 5, "space": 6, "debt": 7}
 	sort.SliceStable(out, func(i, j int) bool { return order[out[i].Kind] < order[out[j].Kind] })
 	return out, nil
+}
+
+// decisionSource finds the message a suggestion or plan decision was raised from. The decision card
+// (kind decision, body.decisionId) is written in the same transaction as the decision, in the project's
+// PM chat or group; a plan's card names its draft (body.draftId), which may sit in either conversation.
+// Follow those exact links instead of searching both conversations for the decision id, so a decision
+// mirrored into the other conversation still opens where it was raised. Other decisions keep no source.
+func (s DBReader) decisionSource(d model.Decision) (*model.InboxSource, error) {
+	if d.Kind != decisionInvestigationProposal && d.Kind != "pm" {
+		return nil, nil
+	}
+	convs := []any{"pm:" + d.ProjectID, "group:" + d.ProjectID}
+	var id, conv, draft string
+	err := s.scan(`SELECT id, conversation_id, coalesce(json_extract(body,'$.draftId'),'') FROM messages
+		WHERE conversation_id IN (?,?) AND kind='decision' AND json_valid(body) AND json_extract(body,'$.decisionId')=?
+		ORDER BY at, seq LIMIT 1`, append(convs, d.ID), &id, &conv, &draft)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if draft != "" {
+		var draftConv string
+		err := s.scan("SELECT conversation_id FROM messages WHERE id=? AND conversation_id IN (?,?)", append([]any{draft}, convs...), &draftConv)
+		if err == nil {
+			return &model.InboxSource{Kind: "plan", ConversationID: draftConv, MessageID: draft}, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+	}
+	if d.Kind != decisionInvestigationProposal {
+		return nil, nil // an ordinary PM question: not a suggestion or a plan
+	}
+	return &model.InboxSource{Kind: "proposal", ConversationID: conv, MessageID: id}, nil
 }
 
 // clock formats a moment as local HH:MM, the way people read reset times.
