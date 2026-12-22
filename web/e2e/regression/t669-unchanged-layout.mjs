@@ -4,8 +4,10 @@ import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
+import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { gunzipSync } from 'node:zlib'
 import { chromium, expect } from '@playwright/test'
 import { build } from 'vite'
 
@@ -14,6 +16,8 @@ const repo = fileURLToPath(new URL('../../../', import.meta.url))
 const preview = new URL(process.argv[2])
 const localBaseline = 'http://t669-baseline.test'
 const readGit = promisify(execFile)
+const pageTimeout = 45_000
+const suiteTimeout = 540_000
 const mobileWidths = [390, 500, 768]
 const desktopWidths = [1024, 1280, 1440]
 const unaffected = [
@@ -105,7 +109,7 @@ async function open(page, url, ready) {
 }
 
 async function visibleLayout(page) {
-  return page.evaluate(async () => {
+  const snapshot = await page.evaluate(async () => {
     function elementPath(element) {
       const path = []
       for (let node = element; node && node !== document.body; node = node.parentElement) {
@@ -120,10 +124,12 @@ async function visibleLayout(page) {
       return width > 0 && height > 0 && right > 0 && bottom > 0 && x < innerWidth && y < innerHeight &&
         element.checkVisibility({ visibilityProperty: true, opacityProperty: true })
     })
-    if (!candidates.length) return {}
-
     // IntersectionObserver also accounts for clipping by scroll containers.
     const visible = await new Promise(resolve => {
+      if (!candidates.length) {
+        resolve(new Set())
+        return
+      }
       const pending = new Set(candidates)
       const intersecting = new Set()
       const observer = new IntersectionObserver(entries => {
@@ -139,16 +145,37 @@ async function visibleLayout(page) {
       for (const element of candidates) observer.observe(element)
     })
 
-    return Object.fromEntries(candidates.filter(element => visible.has(element) && element.isConnected).map(element => {
+    const elements = []
+    const styles = new Map()
+    const origin = location.origin
+    for (const element of candidates) {
+      if (!visible.has(element) || !element.isConnected) continue
       const { x, y, width, height } = element.getBoundingClientRect()
       const computed = getComputedStyle(element)
-      const style = Object.fromEntries([...computed].map(property => [
-        property,
-        computed.getPropertyValue(property).trim().replaceAll(location.origin, ''),
-      ]))
-      return [elementPath(element), { box: { x, y, width, height }, style }]
-    }))
+      // CSSOM returns an empty cssText for computed styles. Read each value in
+      // the renderer and canonicalize by name before interning identical styles.
+      const declarations = []
+      for (const property of [...computed].sort()) {
+        const value = computed.getPropertyValue(property).trim()
+        declarations.push([property, value.includes(origin) ? value.replaceAll(origin, '') : value])
+      }
+      const style = JSON.stringify(declarations)
+      if (!styles.has(style)) styles.set(style, styles.size)
+      elements.push([elementPath(element), { box: { x, y, width, height }, style: styles.get(style) }])
+    }
+
+    // Transfer one lossless payload. Keep the complete values for diagnostics.
+    const stream = new Blob([JSON.stringify({ elements, styles: [...styles.keys()] })])
+      .stream().pipeThrough(new CompressionStream('gzip'))
+    const bytes = new Uint8Array(await new Response(stream).arrayBuffer())
+    let binary = ''
+    for (let offset = 0; offset < bytes.length; offset += 8192) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192))
+    }
+    return btoa(binary)
   })
+  const { elements, styles } = JSON.parse(gunzipSync(Buffer.from(snapshot, 'base64')))
+  return Object.fromEntries(elements.map(([path, { box, style }]) => [path, { box, style: styles[style] }]))
 }
 
 function compare(before, after) {
@@ -158,20 +185,25 @@ function compare(before, after) {
     const a = before[path]
     const b = after[path]
     if (!a || !b) {
-      differences.push(`${path} ${a ? '在当前预览中不可见' : '在基线预览中不可见'}`)
+      const beforeBox = a ? JSON.stringify(a.box) : '不可见'
+      const afterBox = b ? JSON.stringify(b.box) : '不可见'
+      differences.push(`${path}\n  几何 ${beforeBox} → ${afterBox}`)
       continue
     }
     const changes = []
     for (const [coordinate, value] of Object.entries(a.box)) {
       if (value !== b.box[coordinate]) changes.push(`几何 ${coordinate} ${value} → ${b.box[coordinate]}`)
     }
-    // CSSOM can enumerate the same computed properties in a different order.
-    const properties = new Set([...Object.keys(a.style), ...Object.keys(b.style)])
-    for (const property of [...properties].sort()) {
-      const beforeValue = a.style[property]
-      const afterValue = b.style[property]
-      if (beforeValue !== afterValue) {
-        changes.push(`${property} ${beforeValue ?? '未定义'} → ${afterValue ?? '未定义'}`)
+    if (a.style !== b.style) {
+      const oldStyle = new Map(JSON.parse(a.style))
+      const newStyle = new Map(JSON.parse(b.style))
+      const properties = new Set([...oldStyle.keys(), ...newStyle.keys()])
+      for (const property of [...properties].sort()) {
+        const beforeValue = oldStyle.get(property)
+        const afterValue = newStyle.get(property)
+        if (beforeValue !== afterValue) {
+          changes.push(`${property} ${beforeValue ?? '未定义'} → ${afterValue ?? '未定义'}`)
+        }
       }
     }
     if (changes.length) differences.push(`${path}\n  ${changes.join('\n  ')}`)
@@ -179,52 +211,65 @@ function compare(before, after) {
   return differences
 }
 
-const directory = mkdtempSync(join(tmpdir(), 't669-baseline-'))
-let browser
-try {
-  const dist = await buildBaseline(directory)
-  browser = await chromium.launch()
-  for (const width of [...mobileWidths, ...desktopWidths]) {
-    const context = await browser.newContext({
-      viewport: { width, height: 844 },
-      hasTouch: mobileWidths.includes(width),
-      reducedMotion: 'reduce',
-      serviceWorkers: 'block',
-    })
-    try {
-      await context.route(`${localBaseline}/**`, route => {
-        const path = new URL(route.request().url()).pathname
-        const file = path === '/' ? 'index.html' : path === '/api/space/usage' ? 'api/space/usage.json' : path.slice(1)
-        const target = join(dist, file)
-        return existsSync(target) ? route.fulfill({ path: target }) : route.fulfill({ status: 404 })
+await test('T-669 C3 layout matches the pre-task baseline', { timeout: suiteTimeout }, async ({ signal }) => {
+  const directory = mkdtempSync(join(tmpdir(), 't669-baseline-'))
+  let browser
+  try {
+    const dist = await buildBaseline(directory)
+    browser = await chromium.launch()
+    for (const width of [...mobileWidths, ...desktopWidths]) {
+      const context = await browser.newContext({
+        viewport: { width, height: 844 },
+        hasTouch: mobileWidths.includes(width),
+        reducedMotion: 'reduce',
+        serviceWorkers: 'block',
       })
-      const oldPage = await context.newPage()
-      const newPage = await context.newPage()
-      for (const page of [oldPage, newPage]) {
-        await page.clock.setFixedTime(new Date('2026-12-22T12:00:00Z'))
-      }
-      for (const [path, ready] of [...unaffected, ...(desktopWidths.includes(width) ? projectViews : [])]) {
-        await Promise.all([
-          open(oldPage, new URL(path, localBaseline).href, ready),
-          open(newPage, new URL(path, preview).href, ready),
-        ])
-        let differences
-        try {
-          await expect.poll(async () => {
-            const [before, after] = await Promise.all([visibleLayout(oldPage), visibleLayout(newPage)])
-            differences = compare(before, after)
-            return differences.length
-          }, { timeout: 10000 }).toBe(0)
-        } catch (error) {
-          if (!differences?.length) throw error
-          assert.fail(`${width}px ${path} 有 ${differences.length} 个元素与基线不同\n${differences.join('\n')}`)
+      try {
+        await context.route(`${localBaseline}/**`, route => {
+          const path = new URL(route.request().url()).pathname
+          const file = path === '/' ? 'index.html' : path === '/api/space/usage' ? 'api/space/usage.json' : path.slice(1)
+          const target = join(dist, file)
+          return existsSync(target) ? route.fulfill({ path: target }) : route.fulfill({ status: 404 })
+        })
+        const oldPage = await context.newPage()
+        const newPage = await context.newPage()
+        for (const page of [oldPage, newPage]) {
+          await page.clock.setFixedTime(new Date('2026-12-22T12:00:00Z'))
         }
+        for (const [path, ready] of [...unaffected, ...(desktopWidths.includes(width) ? projectViews : [])]) {
+          signal.throwIfAborted()
+          const label = `${width}px ${path}`
+          try {
+            await Promise.all([
+              open(oldPage, new URL(path, localBaseline).href, ready),
+              open(newPage, new URL(path, preview).href, ready),
+            ])
+          } catch (cause) {
+            throw new Error(`${label} 未完成页面就绪检查（${ready}）`, { cause })
+          }
+          let differences
+          let sampledElements = 0
+          try {
+            await expect.poll(async () => {
+              const [before, after] = await Promise.all([visibleLayout(oldPage), visibleLayout(newPage)])
+              sampledElements = Math.max(Object.keys(before).length, Object.keys(after).length)
+              assert.ok(sampledElements > 0, '必须采集到可见元素')
+              differences = compare(before, after)
+              return differences.length
+            }, { timeout: pageTimeout, intervals: [250, 500, 1_000] }).toBe(0)
+          } catch (cause) {
+            if (differences?.length) {
+              assert.fail(`${label} 有 ${differences.length} 个元素与基线不同\n${differences.join('\n')}`)
+            }
+            throw new Error(`${label} 未完成几何和计算样式比对，最近采集 ${sampledElements} 个元素（就绪选择器 ${ready}）`, { cause })
+          }
+        }
+      } finally {
+        await context.close()
       }
-    } finally {
-      await context.close()
     }
+  } finally {
+    await browser?.close()
+    rmSync(directory, { recursive: true, force: true })
   }
-} finally {
-  await browser?.close()
-  rmSync(directory, { recursive: true, force: true })
-}
+})
