@@ -176,6 +176,7 @@ const filterEvidence = [
 const filterFollowUp = { id: 'T-247', title: '切换项目时清空旧标签筛选' }
 
 const cueClipsPlanSummary = '新增消息摘录表和两个摘录接口，重复摘录时返回同一条记录。'
+const archivePlanSummary = '归档查询沿用现有筛选条件，新增游标分页，切换筛选后从第一页开始。'
 
 export const tasks: Task[] = [
   guideDecisionTask,
@@ -248,15 +249,51 @@ export const tasks: Task[] = [
         data: [{ entity: 'cue_clips', change: '新表', migration: 'demo_cue_index.sql 建表加索引', rollback: 'DROP TABLE cue_clips' }],
         areas: ['demo/notes/', 'demo/index/'],
         risks: [
-          { risk: '旧项目的收藏数据迁移需要单独验证', level: 'medium' },
-          { risk: '消息被删除后摘录失去来源', level: 'medium', mitigation: '外键 ON DELETE CASCADE' },
+          { risk: '收藏数据迁移需验证', level: 'medium' },
         ],
         tasks: [
-          { title: '摘录索引和迁移', brief: '建表、索引、store 方法', size: 'small', criteria: ['当迁移跑完时，应有 cue_clips 表和唯一索引'], checks: [{ criterion: 1, run: 'go test ./demo/index -run TestCueClips' }] },
+          { title: '摘录索引和迁移', brief: '建表、索引、store 方法', size: 'small', criteria: ['迁移后有摘录表和唯一索引'], checks: [{ criterion: 1, run: 'go test ./demo/index -run TestCueClips' }] },
           { title: '摘录接口', brief: 'POST 和 GET 两个接口', size: 'medium', deps: ['摘录索引和迁移'], criteria: ['当 POST 摘录时，应返回 201', '当重复摘录时，应返回同一条记录'], checks: [{ criterion: 1, url: '/api/v1/cue_clips', contains: ['id'] }] },
-          { title: '删除消息时清理摘录', brief: '级联删除', size: 'small', deps: ['摘录索引和迁移'], criteria: ['当消息被删除时，应同时删除它的摘录'] },
+          { title: '删除消息时清理摘录', brief: '按拍板结果处理来源删除', size: 'small', deps: ['摘录索引和迁移'], criteria: ['按拍板结果处理关联摘录'] },
         ],
-        questions: [{ question: '摘录册要不要分页', options: [{ label: '要，每页 50 条', recommended: true }, { label: '先不分页' }] }],
+        questions: [
+          {
+            question: '摘录册要不要分页？',
+            options: [{ label: '要，每页 50 条', recommended: true }, { label: '先不分页' }],
+          },
+          {
+            question: '来源删除后，摘录如何处理？',
+            options: [
+              { label: '同时删除对应摘录', recommended: true },
+              { label: '保留摘录，标注来源已删除' },
+            ],
+          },
+        ],
+        answer_outcomes: [{ answer_id: 1, adopted: true, applied: '数据变更：新建 cue_clips 表，messages 表不动；任务 1「摘录索引和迁移」建表' }],
+        resolved_questions: [{
+          refs: ['v1:q1'], question: '摘录记录放在哪张表', answer_ids: [1], answer: '单独建表，不动 messages', adopted: true,
+          applied: '数据变更：新建 cue_clips 表，messages 表不动；任务 1「摘录索引和迁移」建表',
+        }],
+      },
+      answers: [
+        { id: 1, version: 1, question: 1, questionText: '摘录记录放在哪张表', text: '单独建表，不动 messages' },
+        { id: 2, version: 2, question: 1, questionText: '摘录册要不要分页？', text: '要，每页 50 条' },
+      ],
+    },
+  },
+  {
+    id: 'T-61', projectId: 'cadora', kind: 'plan', title: '归档查询分页方案', state: 'awaiting_approval', botId: 'cad-plan',
+    criteria: [], deps: [], reworkCount: 0, updatedAt: min(4), flags: [],
+    plan: {
+      version: 1, runId: 'R-61-1', created: min(4),
+      plan: {
+        summary: archivePlanSummary,
+        approach: '按归档时间和记录 ID 稳定排序，复用现有归档查询接口。',
+        tasks: [{
+          title: '归档查询支持游标分页',
+          brief: '接入归档接口游标，切换筛选时清除旧游标。',
+          criteria: ['连续翻页时记录不重复，切换筛选后返回结果第一页。'],
+        }],
       },
     },
   },
@@ -753,11 +790,7 @@ export const messages: Message[] = [
     report: { conclusion: filterInvestigation.conclusion, reproduction: filterInvestigation.reproduction, evidence_level: 'code',
       evidence: filterEvidence.map(source => ({ task_id: source.id, note: source.label })) },
     routed: { tasks: [filterFollowUp.id], decisions: [], memories: [] } },
-  { id: 'cad-plan-note', conversationId: 'group:cadora', author: 'bot:cad-plan', at: min(0.004), kind: 'text',
-    taskId: 'T-60', text: '我按反馈把 T-60 的方案改到了 v2，拆成 3 个开发任务。' },
-  { id: 'cad-plan-ready', conversationId: 'group:cadora', author: 'bot:cad-plan', at: min(0.003), kind: 'result',
-    taskId: 'T-60', phase: 'result', outcome: 'info', headline: '方案 v2 已完成，待确认', detail: cueClipsPlanSummary },
-  { id: 'cad-guide-acceptance', conversationId: 'group:cadora', author: 'bot:cad-qa', at: now,
+  { id: 'cad-guide-acceptance', conversationId: 'group:cadora', author: 'bot:cad-qa', at: min(0.008),
     kind: 'result', taskId: guideDecisionTask.id, taskTitle: guideDecisionTask.title, phase: 'result', outcome: 'pass',
     headline: '我已通过 6 项检查，交付指引可以合并。',
     acceptanceResult: guideDecisionTask.acceptanceResult,
@@ -767,6 +800,12 @@ export const messages: Message[] = [
     ],
     actions: [{ id: 'merge', label: '确认并合并', primary: true }],
   },
+  { id: 'cad-plan-archive', conversationId: 'group:cadora', author: 'bot:cad-plan', at: min(0.005), kind: 'result',
+    taskId: 'T-61', phase: 'result', outcome: 'info', headline: '方案 v1 已完成，待确认', detail: archivePlanSummary },
+  { id: 'cad-plan-note', conversationId: 'group:cadora', author: 'bot:cad-plan', at: min(0.004), kind: 'text',
+    taskId: 'T-60', text: '我按反馈把 T-60 的方案改到了 v2，拆成 3 个开发任务。' },
+  { id: 'cad-plan-ready', conversationId: 'group:cadora', author: 'bot:cad-plan', at: now, kind: 'result',
+    taskId: 'T-60', phase: 'result', outcome: 'info', planVersion: 2, headline: '技术方案已完成，待确认', detail: cueClipsPlanSummary },
   { id: 'cad-p2', conversationId: 'pm:cadora', author: 'pm', at: min(6), kind: 'text', text: '我查了另外两项任务。\n\n1. T-91049 已跑满 11 次，送审路由检查仍未通过。我会等你调整重试上限。\n2. T-91048 正在验收，刻度 Bot 在检查切换项目后能否清空批次选择。' },
   { id: 'cad-p3', conversationId: 'pm:cadora', author: 'user', at: min(2), kind: 'text', text: '请验收先看工作区切换，送审选项等失败输出齐了再定。' },
   favoriteDesign('pm:cadora', min(1.71)),
@@ -777,6 +816,11 @@ export const messages: Message[] = [
       evidence: [{ file: 'demo-ui/board/batch-filter.tsx', note: '批次选择存在全局状态里，没有按项目分开' }] },
     routed: { tasks: ['T-91247'], decisions: [], memories: [] } },
   batchFilterCommit('pm:cadora'),
+  { id: 'cad-pm-plan-old', conversationId: 'pm:cadora', author: 'pm', at: min(0.004), kind: 'result',
+    taskId: 'T-60', phase: 'result', outcome: 'info', headline: 'T-60 消息摘录 方案 v1 好了：等你确认', detail: '新增消息摘录表和接口。',
+    actions: [{ id: 'approve', label: '按方案开工', primary: true }] },
+  { id: 'cad-pm-plan-current', conversationId: 'pm:cadora', author: 'pm', at: min(0.003), kind: 'result',
+    taskId: 'T-60', phase: 'result', outcome: 'info', headline: '方案 v2 写好了，等你拍板', detail: cueClipsPlanSummary, planVersion: 2 },
   { id: 'cad-p4', conversationId: 'pm:cadora', author: 'pm', at: min(1), kind: 'text', text: '我会盯着 T-91048 的验收结果，归档索引的草案在 KP-12 里。' },
   {
     id: 'cad-progress-done', conversationId: 'pm:cadora', author: 'pm', at: min(0.16), kind: 'progress', done: true,

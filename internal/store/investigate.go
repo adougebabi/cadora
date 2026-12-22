@@ -41,6 +41,10 @@ const (
 	maxQuestions = 3
 	maxMemories  = 5
 	MaxEvidence  = 20
+
+	decisionInvestigationProposal = "investigate_proposal"
+	investigationProposalCreate   = "create"
+	investigationProposalDecline  = "skip"
 )
 
 func (s *Store) StartInvestigation(projectID string, in NewInvestigation) (*model.Task, error) {
@@ -408,11 +412,11 @@ func (s *Store) proposalDecision(projectID, taskID string, p model.Investigation
 		}
 		q := fmt.Sprintf("%s 建议「%s」，但把握不大：%s。要建任务吗？", taskID, p.Title, truncate(p.Brief, 120))
 		opts := []model.Option{
-			{ID: "create", Label: "建任务", Detail: "按这个建议建任务，交给开发 bot"},
-			{ID: "skip", Label: "先不做", Detail: "记在调查报告里，不建任务", Recommended: true},
+			{ID: investigationProposalCreate, Label: "建任务", Detail: "按这个建议建任务，交给开发 bot"},
+			{ID: investigationProposalDecline, Label: "先不做", Detail: "记在调查报告里，不建任务", Recommended: true},
 		}
 		now := s.now()
-		if _, err := tx.Exec("INSERT INTO decisions(id,project_id,task_id,question,options,state,created,kind) VALUES(?,?,?,?,?,'open',?,'investigate_proposal')", id, projectID, taskID, q, encodeJSON(opts), now); err != nil {
+		if _, err := tx.Exec("INSERT INTO decisions(id,project_id,task_id,question,options,state,created,kind) VALUES(?,?,?,?,?,'open',?,?)", id, projectID, taskID, q, encodeJSON(opts), now, decisionInvestigationProposal); err != nil {
 			return err
 		}
 		if _, err := tx.Exec("INSERT INTO investigation_proposals(decision_id,project_id,task_id,proposal) VALUES(?,?,?,?)", id, projectID, taskID, encodeJSON(p)); err != nil {
@@ -424,31 +428,37 @@ func (s *Store) proposalDecision(projectID, taskID string, p model.Investigation
 	return id, err
 }
 
-// createFromProposal: he chose "建任务" on a doubtful proposal.
-func (s *Store) createFromProposal(d model.Decision) error {
+func (s *Store) prepareProposalTask(d model.Decision) (*preparedTask, error) {
 	var raw string
 	if err := s.db.QueryRow("SELECT proposal FROM investigation_proposals WHERE decision_id=?", d.ID).Scan(&raw); err != nil {
-		return err
+		return nil, err
 	}
 	var p model.InvestigationProposal
 	if err := json.Unmarshal([]byte(raw), &p); err != nil {
-		return err
+		return nil, err
 	}
 	bot := s.firstDevBot(d.ProjectID)
 	if bot == "" {
-		return fail(409, "NO_BOT", "没有可用的开发 bot")
+		return nil, fail(409, "NO_BOT", "没有可用的开发 bot")
 	}
-	tasks, err := s.CreateTasks(d.ProjectID, "", []NewTask{proposalTask(p, d.TaskID, bot)})
+	return s.prepareTask(d.ProjectID, proposalTask(p, d.TaskID, bot))
+}
+
+func (s *Store) createFromProposal(tx *sql.Tx, d model.Decision, task *preparedTask) error {
+	deps, err := loadDepIndex(tx, d.ProjectID)
 	if err != nil {
 		return err
 	}
-	var conv, origin string
-	s.db.QueryRow("SELECT origin_conv, origin_msg FROM tasks WHERE id=?", d.TaskID).Scan(&conv, &origin)
-	ids := []string{}
-	for _, t := range tasks {
-		ids = append(ids, t.ID)
+	var cards dispatchBatch
+	if err := s.insertTask(tx, d.ProjectID, task, nil, &cards, deps); err != nil {
+		return err
 	}
-	return s.SetTaskOrigin(d.ProjectID, ids, conv, origin)
+	if _, err := tx.Exec(`UPDATE tasks AS created SET origin_conv=source.origin_conv, origin_msg=source.origin_msg
+		FROM tasks AS source WHERE created.id=? AND source.id=? AND source.origin_conv<>'' AND source.origin_msg<>''`,
+		task.id, d.TaskID); err != nil {
+		return err
+	}
+	return cards.post(tx, s.now(), d.ProjectID)
 }
 
 // firstDevBot is the first enabled dev bot with an engine: the pool's starting point for tasks the flow

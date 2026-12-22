@@ -276,7 +276,8 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 	}))
 	mux.Handle("POST /space/v1/runs/{id}/result", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
 		var res store.RunResult
-		if err := decode(r, &res, 64<<10); err != nil {
+		// Plan drafts travel as bytes so malformed plan.json can reach the system validator.
+		if err := decode(r, &res, (64<<10)+((store.MaxPlanDraftBytes+3)/3)*4); err != nil {
 			return nil, err
 		}
 		err := s.Store.FinishRun(id, r.PathValue("id"), res)

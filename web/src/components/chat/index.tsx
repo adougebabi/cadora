@@ -19,7 +19,7 @@ import { CardLabels } from '@/components/task/labels'
 import { DesignChatCard, DesignProgress } from '@/components/design/chat-card'
 import { TraceButton } from '@/components/task/trace'
 import { ScreenshotThumb } from '@/components/task/screens'
-import { skipError, useAllBots, useDecide, useMe, useProjects, useRetrySend, useSend, useTask, useTaskAction } from '@/lib/queries'
+import { decisionStepSkipError, useAllBots, useDecide, useMe, useProjects, useRetrySend, useSend, useTask, useTaskAction } from '@/lib/queries'
 import { api } from '@/lib/backend'
 import { CommitCard, DevelopmentCard } from './replies'
 import { AcceptanceProgress, StructuredAcceptanceCard } from './acceptance-card'
@@ -662,11 +662,14 @@ function MessageRow({
   const acceptance = group && m.kind === 'result' && !mergeConfirmation && !m.actions?.length
     ? m.acceptanceResult?.state ?? (m.acceptance && m.outcome === 'pass' ? 'passed' : undefined) : undefined
   const development = group && m.kind === 'result' && (m.development || m.commit)
-  const planVersion = group && m.kind === 'result' && m.phase === 'result' && m.outcome === 'info' && task?.kind === 'plan'
-    ? Number(m.headline.match(/^方案 v(\d+)\b/)?.[1])
-    : undefined
-  const reportRole = group && (m.kind === 'investigation' ? role : planVersion ? '架构设计' : undefined)
-  const head = showHead || !!planVersion || (group && m.kind === 'investigation')
+  const planMatch = m.kind === 'result' && m.phase === 'result' && m.outcome === 'info'
+    ? m.headline.match(/^(?:T-\d+ .* )?方案 v(\d+)\b/)
+    : null
+  const planVersion = m.kind === 'result' ? m.planVersion ?? (planMatch ? Number(planMatch[1]) : undefined) : undefined
+  const isPlanCard = m.kind === 'result' && (planVersion != null ||
+    (task?.kind === 'plan' && m.actions?.some(action => action.id === 'approve')))
+  const reportRole = group && (m.kind === 'investigation' ? role : isPlanCard ? '架构设计' : undefined)
+  const head = showHead || isPlanCard || (group && m.kind === 'investigation')
   const quota = group && m.kind === 'text' ? m.quota : undefined
   const hasCard = m.kind === 'text'
     ? !!quota || !!(!compact && m.retry && m.taskId)
@@ -711,8 +714,8 @@ function MessageRow({
         {(m.kind === 'dispatch_batch' || m.kind === 'dispatch') && (
           <DispatchCard group={group} items={m.kind === 'dispatch' ? [m] : m.items} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} />
         )}
-        {m.kind === 'result' && (planVersion && task ? (
-          <PlanCard m={m} task={task} version={planVersion} onTaskClick={onTaskClick} />
+        {m.kind === 'result' && (isPlanCard ? (
+          <PlanCard key={`${m.taskId}:${planVersion}`} m={m} task={task} version={planVersion} onTaskClick={onTaskClick} />
         ) : group && m.phase === 'progress' && task?.state === 'designing' && (m.designVersion != null || bot?.role === 'design') ? (
           <DesignProgress at={m.at}>
             <TaskRef id={task.id} title={task.title} onClick={onTaskClick} /> {task.title}
@@ -1116,6 +1119,7 @@ function GeneralResult({ m, planTitle, onTaskClick }: { m: ResultCardMessage; pl
     act.mutate(
       { taskId: m.taskId, action: id },
       {
+        onError: error => { if (id === 'approve') toast.error(error.message) },
         onSuccess: () => {
           setDone(id)
           if (id === 'merge') toast.success(t('toast.merged', { task: m.taskId }))
@@ -1226,6 +1230,7 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
   const { t } = useTranslation()
   const decide = useDecide(m.conversationId.split(':')[1], m.taskId)
   const attempted = decide.variables?.optionId
+  const stepSkipError = decisionStepSkipError(decide.error)
   const chosen = m.chosen || (decide.isSuccess ? attempted : undefined)
   const choose = (optionId: string) => {
     if (!chosen && !decide.isPending) decide.mutate({ decisionId: m.decisionId, optionId, label: m.options.find(o => o.id === optionId)?.label })
@@ -1363,11 +1368,11 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
           <div role="alert" className="flex flex-wrap items-center gap-2 px-2 text-[13px] text-destructive">
             <AlertCircle className="size-4 shrink-0" aria-hidden />
             <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-              {attempted === 'skip' ? skipError(decide.error) : t('chat.decisionFailed', { option: m.options.find(o => o.id === attempted)?.label })}
+              {stepSkipError ?? t('chat.decisionFailed', { option: m.options.find(o => o.id === attempted)?.label })}
             </span>
             <Action variant="ghost" onClick={() => choose(attempted)}>
               <RotateCw data-icon="inline-start" aria-hidden />
-              {attempted === 'skip' ? '重新跳过' : t('chat.retrySendFull')}
+              {stepSkipError ? '重新跳过' : t('chat.retrySendFull')}
             </Action>
           </div>
         )}

@@ -201,6 +201,8 @@ export interface Task {
   runLimit?: number
   execution?: { attempt: number; total: number; percent: number; trace: string }
   parkedReason?: string
+  /** Latest failure or rework report, omitted by the server when empty. */
+  lastReport?: string | null
   /** One-based task rank in the project scheduler, independent of board position. */
   queueRank?: number
   queueReason?: string
@@ -580,6 +582,7 @@ export interface InboxItem {
   quotaTarget?: QuotaTarget
   id: string
   kind: InboxKind
+  decisionKind?: string
   projectId?: string
   taskId?: string
   prototypeId?: string
@@ -817,6 +820,7 @@ export interface ResultCardMessage extends MessageBase {
     | { state: 'stopped'; reason: string; canSubmit?: boolean; resolved?: boolean }
   designVersion?: number
   designRuntime?: string
+  planVersion?: number
   commit?: CommitSummary
   acceptance?: AcceptanceSummary
   acceptanceResult?: AcceptanceResult
@@ -1125,18 +1129,25 @@ export interface TechPlan {
   data?: { entity: string; change: string; migration?: string; rollback?: string }[]
   areas?: string[]
   risks?: { risk: string; level: 'high' | 'medium' | 'low' | string; mitigation?: string }[]
-  tasks: { title: string; brief: string; size?: string; deps?: string[]; areas?: string[]; criteria: string[]; checks?: { criterion: number; run?: string; url?: string; contains?: string[] }[] }[]
-  questions?: { question: string; options?: { label: string; detail?: string; recommended?: boolean }[] }[]
-  answer_outcomes?: { answer_id: number; adopted: boolean; reason?: string; text?: string }[]
+  tasks: { title: string; brief: string; size?: string; deps?: string[]; areas?: string[]; criteria: string[]; checks?: { criterion: number; run?: string; url?: string; contains?: string[]; manual?: string }[] }[]
+  /** reopens/reopen_reason: an answered question asked again because something changed, and what. */
+  questions?: { question: string; options?: { label: string; detail?: string; recommended?: boolean }[]; reopens?: string[]; reopen_reason?: string }[]
+  /** applied: where an adopted answer lands in this version. */
+  answer_outcomes?: { answer_id: number; adopted: boolean; reason?: string; applied?: string; text?: string }[]
+  /** Questions answered so far whose trade-off still holds: the answer in force and where it lands. */
+  resolved_questions?: { refs: string[]; question: string; answer_ids: number[]; answer: string; adopted: boolean; applied?: string; reason?: string }[]
 }
 
 export interface PlanRewriteFeedback {
   planVersion: number
   answers: { question: number; text: string }[]
+  /** 按答复完善方案: the server requires at least one answered question of this version. */
+  refine?: boolean
 }
 
 /** One version of a plan task's plan. */
 export interface PlanVersion {
+  approval?: { openQuestions: number; pendingAnswers: number; message?: string }
   version: number
   runId: string
   plan: TechPlan
@@ -1147,4 +1158,17 @@ export interface PlanVersion {
   created: number
   /** Dev tasks created when this version was approved. */
   tasks?: string[]
+  /** Every stored answer of this plan task, all versions, oldest first (task detail only). */
+  answers?: PlanAnswer[]
+}
+
+/** One stored answer: typed under a question (question ≥ 1) or a chat reply / free note (question 0). */
+export interface PlanAnswer {
+  id: number
+  version: number
+  question: number
+  questionText?: string
+  text: string
+  /** The chat message it came from. */
+  messageId?: string
 }

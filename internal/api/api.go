@@ -391,6 +391,20 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		if ses != nil {
 			user = ses.User
 		}
+		if r.PathValue("action") == "approve" {
+			var version int
+			if raw := r.URL.Query().Get("planVersion"); raw != "" {
+				var err error
+				if version, err = strconv.Atoi(raw); err != nil || version < 1 {
+					return nil, store.Fail(400, "INVALID", "方案版本必须是正整数")
+				}
+			}
+			t, err := s.Store.ApproveTaskByUser(r.PathValue("id"), user, version)
+			if err == nil {
+				s.wakeSpaces()
+			}
+			return t, err
+		}
 		t, err := s.Store.TaskActionByUser(r.PathValue("id"), r.PathValue("action"), input.Reason, user, r.URL.Query().Get("acceptanceRun"))
 		if err == nil {
 			s.wakeSpaces()
@@ -581,18 +595,35 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		}
 		return t, err
 	})
+	// Answers typed under a waiting plan's questions, saved without sending the plan back.
+	a("PUT /api/v1/tasks/{id}/plan-answers", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		var in struct {
+			PlanVersion int                    `json:"planVersion"`
+			Answers     []store.PlanCardAnswer `json:"answers"`
+		}
+		if err := decode(r, &in, 64<<10); err != nil {
+			return nil, err
+		}
+		return s.Store.SavePlanAnswers(r.PathValue("id"), in.PlanVersion, in.Answers)
+	})
 	a("POST /api/v1/tasks/{id}/feedback", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		var in struct {
 			Images      []string               `json:"images"`
 			Text        string                 `json:"text"`
 			PlanVersion int                    `json:"planVersion"`
 			Answers     []store.PlanCardAnswer `json:"answers"`
+			// Refine: "按答复完善方案" — the answers are the point, so at least one is required.
+			Refine bool `json:"refine"`
 		}
-		if err := decode(r, &in, 16<<10); err != nil {
+		if err := decode(r, &in, 64<<10); err != nil {
 			return nil, err
 		}
 		if t, err := s.Store.Task(r.PathValue("id")); err == nil && t.Kind == "plan" {
-			revised, err := s.Store.RevisePlanWithAnswers(t.ID, in.PlanVersion, in.Text, in.Answers)
+			revise := s.Store.RevisePlanWithAnswers
+			if in.Refine {
+				revise = s.Store.RefinePlanWithAnswers
+			}
+			revised, err := revise(t.ID, in.PlanVersion, in.Text, in.Answers)
 			if err == nil {
 				s.wakeSpaces()
 			}

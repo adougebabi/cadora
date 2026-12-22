@@ -628,6 +628,7 @@ type InboxItem struct {
 	Read          bool         `json:"read,omitempty"`
 	AffectedTasks []InboxTask  `json:"affectedTasks,omitempty"`
 	QuotaTarget   *QuotaTarget `json:"quotaTarget,omitempty"`
+	DecisionKind  string       `json:"decisionKind,omitempty"`
 	// AutoAt (decisions): when the recommended option is taken if he has not answered; 0 when it waits.
 	AutoAt      int64    `json:"autoAt,omitempty"`
 	ID          string   `json:"id"`
@@ -808,6 +809,9 @@ type TechPlan struct {
 	Tasks          []PlanTask          `json:"tasks"`
 	Questions      []PlanQuestion      `json:"questions"`
 	AnswerOutcomes []PlanAnswerOutcome `json:"answer_outcomes,omitempty"`
+	// ResolvedQuestions are the questions answered in earlier versions whose trade-off still holds,
+	// with the decision in force and where this version carries it out (server-computed).
+	ResolvedQuestions []PlanResolvedQuestion `json:"resolved_questions,omitempty"`
 
 	// QuestionsError records a recoverable decode error for the caller's run log.
 	QuestionsError error `json:"-"`
@@ -848,17 +852,32 @@ type PlanTask struct {
 	Checks   []PlanCheck `json:"checks,omitempty"`
 }
 
-// PlanCheck proves one criterion (1-based) of its task: a command, or a request on the recipe's service.
+// PlanCheck covers one criterion (1-based) by command, HTTP request, or explicit manual judgment.
 type PlanCheck struct {
 	Criterion int      `json:"criterion"`
 	Run       string   `json:"run,omitempty"`
 	URL       string   `json:"url,omitempty"`
 	Contains  []string `json:"contains,omitempty"`
+	Manual    string   `json:"manual,omitempty"`
 }
 
 type PlanQuestion struct {
 	Question string       `json:"question"`
 	Options  []PlanOption `json:"options"`
+	// Reopens names answered questions ("v1:q2") asked again because something changed; ReopenReason says what.
+	Reopens      []string `json:"reopens,omitempty"`
+	ReopenReason string   `json:"reopen_reason,omitempty"`
+}
+
+// PlanResolvedQuestion is a question the person answered and the plan no longer asks.
+type PlanResolvedQuestion struct {
+	Refs      []string `json:"refs"` // the question in each version that asked it, e.g. v1:q2, v2:q1
+	Question  string   `json:"question"`
+	AnswerIDs []int64  `json:"answer_ids"`
+	Answer    string   `json:"answer"` // the latest answer, which is the one in force
+	Adopted   bool     `json:"adopted"`
+	Applied   string   `json:"applied,omitempty"` // where this version carries the decision out
+	Reason    string   `json:"reason,omitempty"`  // why it was not adopted
 }
 
 // PlanAnswerOutcome records the bot's disposition of one stored user answer.
@@ -867,7 +886,8 @@ type PlanAnswerOutcome struct {
 	AnsweredQuestions []string `json:"answered_questions"`
 	Adopted           *bool    `json:"adopted"`
 	Reason            string   `json:"reason,omitempty"`
-	Text              string   `json:"text,omitempty"` // server-provided original for a declined answer
+	Applied           string   `json:"applied,omitempty"` // where an adopted answer lands in this version
+	Text              string   `json:"text,omitempty"`    // server-provided original for a declined answer
 }
 
 type PlanOption struct {
@@ -888,4 +908,24 @@ type PlanVersion struct {
 	Created  int64    `json:"created"`
 	// Tasks are the dev tasks approving this version created.
 	Tasks []string `json:"tasks,omitempty"`
+	// Answers are every answer stored for this plan task, all versions, oldest first (task detail only).
+	Answers  []PlanAnswer  `json:"answers,omitempty"`
+	Approval *PlanApproval `json:"approval,omitempty"` // present on the version waiting for approval
+}
+
+// PlanApproval reports what must be addressed before the version can be approved.
+type PlanApproval struct {
+	OpenQuestions  int    `json:"openQuestions"`
+	PendingAnswers int    `json:"pendingAnswers"`
+	Message        string `json:"message,omitempty"`
+}
+
+// PlanAnswer is one stored answer: typed under a question on the plan, or a chat reply / free note (Question 0).
+type PlanAnswer struct {
+	ID           int64  `json:"id"`
+	Version      int    `json:"version"`
+	Question     int    `json:"question"` // 1-based in that version's questions; 0 = not tied to one
+	QuestionText string `json:"questionText,omitempty"`
+	Text         string `json:"text"`
+	MessageID    string `json:"messageId,omitempty"` // the chat message it came from
 }

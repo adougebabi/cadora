@@ -276,7 +276,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	}
 	text, _ := j.message.Body["text"].(string)
 	if to, _ := j.message.Body["to"].(string); to != "" && to != "pm" {
-		return a.noteToBot(projectID, j.conversation, to, text)
+		return a.noteToBot(projectID, j.conversation, to, text, j.message)
 	}
 	// Card clicks are explicit instructions. Never let a later message or the
 	// model's choice of draft redirect them to another open proposal.
@@ -745,16 +745,47 @@ func (a *Agent) setPM(b *model.Bot, status, activity string) {
 }
 
 // noteToBot: "@bot …" in a group becomes an addition to that bot's current task, copied to PM.
-func (a *Agent) noteToBot(projectID, conv, botID, text string) error {
+func (a *Agent) noteToBot(projectID, conv, botID, text string, m *model.Message) error {
 	b, err := a.Store.Bot(botID)
 	if err != nil {
 		return err
 	}
+	// A reply filed under a plan (the quoted plan card, or the bot's only waiting plan) belongs to that plan:
+	// it waits with the plan's other answers until the plan is sent back, and never lands on another task.
+	if r := a.Store.PlanReplyOf(m.ID); r != nil {
+		next := fmt.Sprintf("可在方案详情点「按答复完善方案」，一起交给 @%s", b.Name)
+		if task, err := a.Store.Task(r.TaskID); err == nil && (task.State == "ready" || task.State == "designing") {
+			next = "请等新版发出后，在方案详情查看是否还需交给方案 bot 处理"
+		}
+		_, err := a.Store.PostMessage(conv, "pm", "event", map[string]any{
+			"text": fmt.Sprintf("我把这条记为 %s 方案 v%d 的回复，%s。", r.TaskID, r.Version, next), "taskId": r.TaskID, "to": botID})
+		return err
+	}
 	tasks, _ := a.Store.Tasks(projectID)
 	var target *model.Task
+	// A quoted message about a task (its card, its dispatch) names the task.
+	if replyTo, _ := m.Body["replyToMessageId"].(string); replyTo != "" {
+		if q := a.Store.QuotedMessage(replyTo); q != nil {
+			if id, _ := q.Body["taskId"].(string); id != "" {
+				for i := range tasks {
+					if t := &tasks[i]; t.ID == id && t.State != "done" && t.State != "canceled" {
+						target = t
+					}
+				}
+			}
+		}
+	}
+	quoted := target != nil
+	if !quoted {
+		if waiting, err := a.Store.WaitingPlans(projectID, botID); err == nil && len(waiting) > 1 {
+			_, err := a.Store.PostMessage(conv, "pm", "event", map[string]any{
+				"text": fmt.Sprintf("@%s 有 %d 份待确认方案（%s），我分不清这条说的是哪份。请引用对应的方案卡再回复", b.Name, len(waiting), strings.Join(waiting, "、")), "to": botID})
+			return err
+		}
+	}
 	for i := range tasks {
 		t := &tasks[i]
-		if t.BotID == botID && t.State != "done" && t.State != "canceled" {
+		if !quoted && t.BotID == botID && t.State != "done" && t.State != "canceled" {
 			// The task it is working on right now comes first: that run can take the message.
 			working := func(x *model.Task) bool { return isWorkingState(x.State) }
 			if target == nil || working(t) && !working(target) || working(t) == working(target) && t.UpdatedAt > target.UpdatedAt {

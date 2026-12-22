@@ -313,7 +313,11 @@ export const usePrototypeInfo = (id?: string) => useQuery({ queryKey: ['prototyp
 
 export function useFeedback() {
   const qc = useQueryClient()
-  return useMutation({ mutationFn: (v: { taskId: string; text: string; images?: string[]; plan?: PlanRewriteFeedback }) => api.feedback(v.taskId, v.text, v.images, v.plan), onSuccess: () => qc.invalidateQueries() })
+  return useMutation({ mutationFn: (v: { taskId: string; text: string; images?: string[]; plan?: PlanRewriteFeedback }) => api.feedback(v.taskId, v.text, v.images, v.plan), onSettled: () => qc.invalidateQueries() })
+}
+export function useSavePlanAnswers() {
+  const qc = useQueryClient()
+  return useMutation({ mutationFn: (v: { taskId: string; plan: PlanRewriteFeedback }) => api.savePlanAnswers(v.taskId, v.plan), onSuccess: () => qc.invalidateQueries() })
 }
 export const useEngines = () => useQuery({ queryKey: ['engines'], queryFn: api.engines })
 export const useProjectChecks = (projectId: string) =>
@@ -669,17 +673,21 @@ export function skipError(error: Error) {
   return '未收到操作结果，请检查网络并刷新任务详情后再试'
 }
 
+export function decisionStepSkipError(error: unknown) {
+  return error instanceof ApiError && error.code === 'SKIP' ? error.message : undefined
+}
+
 export function useTaskAction(projectId?: string) {
   const qc = useQueryClient()
   const project = useContext(OverviewContext)?.projectId
   return useMutation({
-    mutationFn: ({ taskId, action, reason, echo = true, acceptanceRun }: {
-      taskId: string; action: string; reason?: string; echo?: boolean; acceptanceRun?: string
+    mutationFn: ({ taskId, action, reason, echo = true, acceptanceRun, planVersion }: {
+      taskId: string; action: string; reason?: string; echo?: boolean; acceptanceRun?: string; planVersion?: number
     }) =>
       withActionEcho(qc, {
         projectId: projectId ?? qc.getQueryData<Task>(['task', taskId])?.projectId ?? project,
         taskId, line: echo ? actionLines[action] : undefined,
-      }, () => api.act(taskId, action, reason, acceptanceRun)),
+      }, () => api.act(taskId, action, reason, acceptanceRun, planVersion)),
     onSuccess: (task, { action }) => {
       if (action === 'skip') showSkip(task?.stepSkips?.at(-1))
     },
@@ -708,11 +716,12 @@ export function useDecide(projectId?: string, taskId?: string) {
       withActionEcho(qc, {
         projectId, decisionId, taskId: taskId ?? '', line: taskId && label && optionId !== 'skip' ? `就「${label}」吧` : undefined,
       }, () => api.decide(decisionId, optionId)),
-    onSuccess: (result, { optionId }) => {
-      if (optionId === 'skip') showSkip(result?.stepSkip)
+    onSuccess: result => {
+      if (result?.stepSkip) showSkip(result.stepSkip)
     },
-    onError: (error, { optionId }) => {
-      if (optionId === 'skip') toast.error(skipError(error))
+    onError: error => {
+      const message = decisionStepSkipError(error)
+      if (message) toast.error(message)
     },
     onSettled: useInvalidateAll(),
   })

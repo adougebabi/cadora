@@ -132,8 +132,8 @@ export const httpApi = {
   },
   imageUrl: (id: string, download = false) => `/api/v1/images/${enc(id)}${download ? '?download=1' : ''}`,
   markRead: (conversationId: string) => call('POST', `/conversations/${enc(conversationId)}/read`),
-  act: (taskId: string, action: string, reason?: string, acceptanceRun?: string) =>
-    call<Task>('POST', `/tasks/${enc(taskId)}/actions/${enc(action)}${acceptanceRun ? `?acceptanceRun=${enc(acceptanceRun)}` : ''}`, reason ? { reason } : undefined),
+  act: (taskId: string, action: string, reason?: string, acceptanceRun?: string, planVersion?: number) =>
+    call<Task>('POST', `/tasks/${enc(taskId)}/actions/${enc(action)}${planVersion ? `?planVersion=${planVersion}` : acceptanceRun ? `?acceptanceRun=${enc(acceptanceRun)}` : ''}`, reason ? { reason } : undefined),
   decide: (decisionId: string, optionId: string) => call<{ stepSkip?: StepSkip }>('POST', `/decisions/${enc(decisionId)}/choose`, { option: optionId }),
   resolveInbox: (id: string) => call('POST', `/inbox/${enc(id)}/dismiss`),
   markInboxRead: (ids: string[]) => call('POST', '/inbox/read', { ids }),
@@ -184,6 +184,7 @@ export const httpApi = {
 
   prototypeInfo: (id: string) => call<PrototypeInfo>('GET', `/prototypes/${enc(id)}`),
   feedback: (taskId: string, text: string, images?: string[], plan?: PlanRewriteFeedback) => call<Task>('POST', `/tasks/${enc(taskId)}/feedback`, { text, images, ...plan }),
+  savePlanAnswers: (taskId: string, plan: PlanRewriteFeedback) => call<Task>('PUT', `/tasks/${enc(taskId)}/plan-answers`, plan),
   rejections: (taskId: string) => call<Rejection[]>('GET', `/tasks/${enc(taskId)}/rejections`),
   reject: (taskId: string, notes: RejectNote[]) => call<Task>('POST', `/tasks/${enc(taskId)}/reject`, { notes }),
   rejectWithPMReview: (taskId: string) => call<Task>('POST', `/tasks/${enc(taskId)}/reject-with-pm-review`),

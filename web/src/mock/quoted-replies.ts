@@ -1,8 +1,11 @@
 import type { Message, TextMessage } from '@/lib/types'
 
 export function addQuotedReplies(messages: Message[]): Message[] {
+  const latestTime = (conversationId: string) => Math.max(...messages.filter(message => message.conversationId === conversationId).map(message => message.at))
+  const groupTime = messages.find(message => message.id === 'cad-g-progress')?.at ?? latestTime('group:cadora')
+
   function reply(id: string, conversationId: string, text: string, replyToMessageId: string, offset: number) {
-    const at = Math.max(...messages.filter((message) => message.conversationId === conversationId).map((message) => message.at))
+    const at = conversationId === 'group:cadora' ? groupTime : latestTime(conversationId)
     const message: TextMessage = {
       id, conversationId, author: 'user', kind: 'text', at: at + offset, text, replyToMessageId,
     }
@@ -11,9 +14,8 @@ export function addQuotedReplies(messages: Message[]): Message[] {
 
   // A long bot message: the quote keeps the speaker, time and only the first core sentence in two lines at most.
   function longBotMessage(offset: number): TextMessage {
-    const at = Math.max(...messages.filter((message) => message.conversationId === 'group:cadora').map((message) => message.at))
     return {
-      id: 'cad-g-long', conversationId: 'group:cadora', author: 'bot:cad-dev', kind: 'text', taskId: 'T-91247', at: at + offset,
+      id: 'cad-g-long', conversationId: 'group:cadora', author: 'bot:cad-dev', kind: 'text', taskId: 'T-91247', at: groupTime + offset,
       text: '我排查了预览网格在切换项目后尺寸漂移的原因，问题出在批次过滤清空后网格容器没有重新测量宽度，导致缩略图沿用上一个项目的列数和间距继续渲染。\n\n修复方案是在项目切换时重置测量缓存，并在首帧渲染后重新计算列数；同时补一条 390px 下切换三次项目的回归检查，确认不会再出现横向溢出。',
     }
   }

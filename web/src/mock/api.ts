@@ -6,7 +6,7 @@ import { demoCredentials, demoStorageKey, isDemoEntry } from './config'
 import type { GlobalTiers } from '@/lib/model-tiers'
 import { addQuotedReplies } from './quoted-replies'
 import { detailTasks } from './task-detail'
-import { emptyInbox, inboxMode } from './inbox'
+import { emptyInbox, inboxMode, investigationProposalInbox } from './inbox'
 import { withIncompleteInvestigation } from './investigation-fixture'
 import { withHistoricalPlan } from './plan-fixture'
 import { withPmStreamFixture } from './pm-stream-fixture'
@@ -42,6 +42,8 @@ const db = {
   messages: addQuotedReplies(structuredClone(seed.messages)),
   knowledge: structuredClone(seed.knowledge),
 }
+
+if (inboxMode() === 'investigation-proposal') db.inbox = investigationProposalInbox()
 
 export function mockInboxSnapshot() {
   return structuredClone(db.inbox)
@@ -353,6 +355,33 @@ const rejections = new Map<string, Rejection[]>([
     { no: 2, category: 'requirement', text: '占位图形太灰，要和展签底色区分开', criterion: 'R1.2', images: [] },
   ] }]],
 ])
+/** One card answer per question of the waiting version, as the server keeps them. */
+function saveMockPlanAnswers(version: import('@/lib/types').PlanVersion, plan: import('@/lib/types').PlanRewriteFeedback) {
+  let answers = version.answers ?? []
+  for (const { question, text } of plan.answers) {
+    const questionText = version.plan.questions?.[question - 1]?.question
+    if (!questionText) throw new ApiError(400, 'INVALID', '回答必须对应本版方案中的不同问题')
+    const saved = answers.find(a => a.version === version.version && a.question === question && !a.messageId)
+    if (!text.trim()) answers = answers.filter(a => a !== saved)
+    else if (saved) saved.text = text
+    else answers = [...answers, { id: Math.max(0, ...answers.map(a => a.id)) + 1, version: version.version, question, questionText, text }]
+  }
+  version.answers = answers
+}
+
+function mockPlanApproval(version: import('@/lib/types').PlanVersion) {
+  const handled = new Set(version.plan.answer_outcomes?.filter(outcome => outcome.adopted != null).map(outcome => outcome.answer_id))
+  const answers = version.answers?.filter(answer => answer.text.trim()) ?? []
+  const answered = new Set(answers.filter(answer => answer.version === version.version && answer.question > 0).map(answer => answer.question))
+  const openQuestions = (version.plan.questions?.length ?? 0) - answered.size
+  const pendingAnswers = answers.filter(answer => !handled.has(answer.id)).length
+  const message = openQuestions > 0 && pendingAnswers > 0
+    ? `还有 ${openQuestions} 个问题待拍板，${pendingAnswers} 条答复待处理。请继续答复，或先按已有答复完善方案。`
+    : openQuestions > 0 ? `还有 ${openQuestions} 个问题待拍板。请先回答待拍板问题。`
+      : pendingAnswers > 0 ? `有 ${pendingAnswers} 条答复待方案 bot 处理。请先按答复完善方案。` : undefined
+  return { openQuestions, pendingAnswers, message }
+}
+
 const revisions = new Map<string, { feedback: string; feedbackImages: ChatImage[]; state: 'rejected' }>()
 const images = new Map<string, { url: string; image: ChatImage }>()
 // The helper model: an API engine instance key, or '' for each project's PM model.
@@ -505,6 +534,7 @@ export const api = {
   },
   task: (id: string) => {
     const t = taskById(id)
+    if (t?.plan && t.state === 'awaiting_approval') t.plan.approval = mockPlanApproval(t.plan)
     return respond(t ? withGate(t) : null, null)
   },
   runs: (taskId: string) => respond(db.runs.filter((r) => r.taskId === taskId).sort((a, b) => b.startedAt - a.startedAt), []),
@@ -641,18 +671,48 @@ export const api = {
     push({ id: nextId('g'), conversationId: 'group:' + task.projectId, author: 'pm', at: Date.now(), kind: 'dispatch', to: task.botId ?? 'mist-tide-dev-1', taskId, title: task.title, note: `被你打回（第 ${task.reworkCount} 次），意见逐条见任务`, criteria: criteria.length, rework: true })
     return structuredClone(task)
   },
+  async savePlanAnswers(taskId: string, plan: import('@/lib/types').PlanRewriteFeedback) {
+    await wait(200)
+    const task = taskById(taskId)
+    if (!task?.plan) throw new ApiError(404, 'NOT_FOUND', `找不到任务 ${taskId}`)
+    if (task.state !== 'awaiting_approval' || plan.planVersion !== task.plan.version) {
+      throw new ApiError(409, 'CONFLICT', '方案已有新版本，请刷新后填写')
+    }
+    saveMockPlanAnswers(task.plan, plan)
+    task.updatedAt = Date.now()
+    return structuredClone(task)
+  },
   async feedback(taskId: string, text: string, ids: string[] = [], plan?: import('@/lib/types').PlanRewriteFeedback) {
     await wait(200)
     const task = taskById(taskId)
     if (!task) throw new ApiError(404, 'NOT_FOUND', `找不到任务 ${taskId}`)
-    if (task.kind === 'plan' && task.plan) {
-      if (task.state !== 'awaiting_approval' || (plan && plan.planVersion !== task.plan.version)) {
+    if (task.kind === 'plan') {
+      if (!task.plan) throw new ApiError(409, 'CONFLICT', `${taskId} 还没有方案`)
+      const current = task.plan.version
+      if (plan && plan.planVersion < current) throw new ApiError(409, 'CONFLICT', `这是旧版 v${plan.planVersion}，当前是方案 v${current}，请刷新后在当前版本上填写`)
+      if (task.state === 'ready' || task.state === 'designing') throw new ApiError(409, 'CONFLICT', `方案 v${current} 已交给方案 bot 完善（${task.state === 'designing' ? '方案 bot 正在写新版' : '排队等方案 bot 写新版'}），不会重复派发，新版写好后会通知你`)
+      if (task.state !== 'awaiting_approval' || (plan && plan.planVersion !== current)) {
         throw new ApiError(409, 'CONFLICT', '方案已有新版本，请刷新后填写')
       }
-      task.plan.feedback = text
-      task.state = 'ready'
-      task.updatedAt = Date.now()
-      push({ id: nextId('g'), conversationId: 'group:' + task.projectId, author: 'user', at: Date.now(), kind: 'text', taskId, text: `${taskId} 我把方案 v${task.plan.version} 退回修改。` })
+      if (plan?.refine) {
+        const draft = structuredClone(task.plan)
+        saveMockPlanAnswers(draft, plan)
+        if (!mockPlanApproval(draft).pendingAnswers) {
+          throw new ApiError(400, 'INVALID', '还没有答复，先回答至少一个问题再交给方案 bot 完善')
+        }
+      }
+      if (plan) saveMockPlanAnswers(task.plan, plan)
+      if (text.trim()) {
+        const answers = task.plan.answers ?? []
+        task.plan.answers = [...answers, { id: Math.max(0, ...answers.map(a => a.id)) + 1, version: task.plan.version, question: 0, text }]
+      }
+      task.plan.feedback = text.trim() ? text : ''
+      setTask(task, 'ready')
+      const answered = new Set(task.plan.answers?.filter(a => a.version === current && a.question > 0 && !a.messageId).map(a => a.question)).size
+      const note = plan?.refine
+        ? `${taskId} 我回答了方案 v${current} 的 ${answered} / ${task.plan.plan.questions?.length ?? 0} 个问题，请按答复完善方案。`
+        : `${taskId} 我把方案 v${current} 退回修改。`
+      push({ id: nextId('g'), conversationId: 'group:' + task.projectId, author: 'user', at: Date.now(), kind: 'text', taskId, to: task.botId, text: note })
       return structuredClone(task)
     }
     if (task.prototypeId) revisions.set(task.prototypeId, { feedback: text, feedbackImages: ids.flatMap(id => images.get(id)?.image ?? []), state: 'rejected' })
@@ -811,7 +871,7 @@ export const api = {
     return { messageId: original.id }
   },
 
-  async act(taskId: string, action: string, reason?: string, acceptanceRun?: string, source = '详情菜单') {
+  async act(taskId: string, action: string, reason?: string, acceptanceRun?: string, planVersion?: number, source = '详情菜单') {
     await wait(200)
     const t = taskById(taskId)
     if (!t) throw new ApiError(404, 'NOT_FOUND', `找不到任务 ${taskId}`)
@@ -819,6 +879,29 @@ export const api = {
       throw new ApiError(409, 'ACCEPTANCE_CHANGED', '验收结果已更新，请查看当前任务')
     }
     const group = `group:${t.projectId}`
+    if (action === 'approve' && t.kind === 'plan') {
+      const plan = t.plan
+      if (!plan || plan.version !== planVersion) throw new ApiError(409, 'PLAN_VERSION_CHANGED', '请打开当前方案，再确认按此版本开工。')
+      if (t.state !== 'awaiting_approval') throw new ApiError(409, 'CONFLICT', '请查看方案当前状态。')
+      const { message } = mockPlanApproval(plan)
+      if (message) throw new ApiError(409, 'PLAN_NEEDS_REFINEMENT', message)
+      const created = plan.plan.tasks.map(spec => ({
+        ...t,
+        id: nextId('T-'),
+        kind: 'dev' as const,
+        state: 'ready' as const,
+        title: spec.title,
+        brief: spec.brief,
+        plan: undefined,
+        criteria: spec.criteria.map((text, index) => ({ id: `C${index + 1}`, text })),
+        deps: [],
+      }))
+      db.tasks.push(...created)
+      plan.tasks = created.map(task => task.id)
+      setTask(t, 'done')
+      push({ id: nextId('g'), conversationId: group, author: 'user', at: Date.now(), kind: 'text', taskId, text: `${taskId} 我确认按方案 v${plan.version} 开工。` })
+      return structuredClone(t)
+    }
     if (action === 'merge' || action === 'back') {
       const card = db.messages.findLast(m => m.kind === 'result' && m.conversationId === group && m.taskId === taskId &&
         !!m.unverifiedMerge)
@@ -950,7 +1033,7 @@ export const api = {
   async decide(decisionId: string, optionId: string) {
     await wait(200)
     if (optionId === 'skip' && decisionId === 'D-7') {
-      const task = await api.act('T-91016', 'skip', undefined, undefined, '决策卡片')
+      const task = await api.act('T-91016', 'skip', undefined, undefined, undefined, '决策卡片')
       return { stepSkip: task?.stepSkips?.at(-1) }
     }
     let chosenLabel: string | undefined
