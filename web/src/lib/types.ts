@@ -669,6 +669,8 @@ interface PMChoice {
   chosenAt?: number
   taskIds?: string[]
   botNames?: string[]
+  /** Open tasks a confirmed draft matched instead of creating them again. */
+  existingTaskIds?: string[]
   resolved?: boolean
 }
 
