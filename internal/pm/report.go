@@ -396,8 +396,9 @@ func (a *Agent) triageNote(r *store.Report, t *model.Task) string {
 	if t.LastReport != "" {
 		fmt.Fprintf(&b, "\n最近的失败报告：\n%s\n", truncate(t.LastReport, 1500))
 	}
+	b.WriteString(a.runsDigest(t.ID))
 	b.WriteString(`
-怎么做（先用 get_task、task_runs、task_log 看清楚再决定，三选一）：
+怎么做（最近的运行和日志附在上面，不够再用 task_runs、task_log 查；三选一）：
 1. 标准本身有问题：写死了像素（「= N px」）、文案不是他说过的、和设计稿或别的标准矛盾、根本没法检查、检查命令写错了。用 update_task_criteria 改成能验证的说法（尺寸写成约束：≥、≤、不溢出、跨页一致；文案只保留他原话里有的），reason 写清为什么原来的过不了。改完系统会拿同一份代码重新验收，不用再开发一轮。不能为了让它通过而降低他明确要求的东西。
 2. 标准没问题，是做法不对：用 task_action retry，note 里写清楚开发 bot 这次具体要怎么改（哪个文件、哪个思路换掉、上次的报告说明了什么），不要只说「再试一次」。
 3. 你判断不了，或者要他取舍（要不要放宽他说过的要求、还做不做）：什么都不改，回复里一两句说清卡在哪、你的建议，系统会把决定交给他。
@@ -448,8 +449,9 @@ func (a *Agent) engineeringTriageNote(r *store.Report, t *model.Task, kind strin
 	if t.LastReport != "" {
 		fmt.Fprintf(&b, "\n最近的报告：\n%s\n", truncate(t.LastReport, 1200))
 	}
+	b.WriteString(a.runsDigest(t.ID))
 	b.WriteString(`
-怎么做（先用 task_runs、task_log、diagnose 看清楚原因再决定）：
+怎么做（最近的运行和日志附在上面，不够再用 task_runs、task_log、diagnose 查）：
 1. 一次性的（网络抖动、目标分支刚好在动、空间刚重启）：用 task_action retry 再跑这一步，note 写清你看到的原因。
 2. 这个 bot 或引擎处理不了（冲突反复解不开、引擎一直报错）：用 reassign_task 换一个 bot，再 task_action retry。
 3. 环境或仓库本身有问题（验收环境起不来、检查命令坏了、目标分支有问题）、原因看不出来：用 start_investigation 让 bot 去现场查，question 写清楚现象。
@@ -479,12 +481,37 @@ func (a *Agent) stallNote(r *store.Report, t *model.Task) string {
 	if t.LastReport != "" {
 		fmt.Fprintf(&b, "最近的失败报告：\n%s\n", truncate(t.LastReport, 1000))
 	}
+	b.WriteString(a.runsDigest(t.ID))
 	b.WriteString(`
-怎么做（先用 get_task、task_runs、task_log 看最近几次运行，找共同的原因）：
+怎么做（最近的运行和日志附在上面，从里面找共同的原因，不够再用 task_runs、task_log 查）：
 1. 在等他的：看他有没有办法处理——bot 提的问题他有没有地方回答、卡片上的选项能不能解决问题。没有办法就是 cadora 缺了一环：用 create_tasks 建修复任务写清缺什么，再对这个任务用 task_action wait 等它。他有办法、只是还没顾上，就只回复 SKIP，不要催。
 2. 反复失败的：同一个原因（工具被拦、环境坏了、cadora 的 bug）就建修复任务再 wait；做法不对就 task_action retry，note 写清要怎么改；这个 bot 做不了就 reassign_task；原因看不出来用 start_investigation。
 3. 停着或者没在跑的：能接着做的用 task_action retry 或 resume；看不出原因的用 start_investigation。
 不要取消，不要让他点「重试」。
 回复：做了什么一句话；需要他做的一两句说清是什么、为什么；没什么要他知道的只回复 SKIP。`)
+	return b.String()
+}
+
+// runsDigest is the task's recent runs and the newest run's log tail, put into a note so PM does not spend
+// two or three model steps fetching them first (8e).
+func (a *Agent) runsDigest(taskID string) string {
+	runs, err := a.Store.Runs(taskID)
+	if err != nil || len(runs) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\n最近的运行（新的在前）：\n")
+	for i, r := range runs {
+		if i == 6 {
+			break
+		}
+		fmt.Fprintf(&b, "- %s %s %s %d 分钟 %s：%s\n", r.ID, r.Kind, r.State, r.Minutes, r.Engine, truncate(strings.ReplaceAll(r.Summary, "\n", " "), 160))
+	}
+	if run, _, lines, err := a.Store.TaskLogTail(taskID, 20); err == nil {
+		fmt.Fprintf(&b, "\n%s 的日志最后 %d 行：\n", run, len(lines))
+		for _, l := range lines {
+			fmt.Fprintf(&b, "  %s\n", truncate(l, 160))
+		}
+	}
 	return b.String()
 }

@@ -62,7 +62,8 @@ func TestPMTriagesRepeatedFailure(t *testing.T) {
 	p := &triageModel{call: func(n int, req provider.Request) provider.Response {
 		if n == 1 {
 			last := req.Messages[len(req.Messages)-1].Content
-			if !strings.Contains(last, "update_task_criteria") || !strings.Contains(last, "找不到保存按钮") {
+			// The recent runs come with the note: PM does not spend steps fetching them (8e).
+			if !strings.Contains(last, "update_task_criteria") || !strings.Contains(last, "找不到保存按钮") || !strings.Contains(last, "最近的运行") {
 				t.Errorf("triage note = %q", last)
 			}
 			args, _ := json.Marshal(map[string]any{"id": task.ID, "action": "retry", "note": "保存按钮要放在表单底部的操作栏里，不是顶栏"})
