@@ -1129,7 +1129,7 @@ export interface TechPlan {
   data?: { entity: string; change: string; migration?: string; rollback?: string }[]
   areas?: string[]
   risks?: { risk: string; level: 'high' | 'medium' | 'low' | string; mitigation?: string }[]
-  tasks: { title: string; brief: string; size?: string; deps?: string[]; areas?: string[]; criteria: string[]; checks?: { criterion: number; run?: string; url?: string; contains?: string[] }[] }[]
+  tasks: { title: string; brief: string; size?: string; deps?: string[]; areas?: string[]; criteria: string[]; checks?: { criterion: number; run?: string; url?: string; contains?: string[]; manual?: string }[] }[]
   /** reopens/reopen_reason: an answered question asked again because something changed, and what. */
   questions?: { question: string; options?: { label: string; detail?: string; recommended?: boolean }[]; reopens?: string[]; reopen_reason?: string }[]
   /** applied: where an adopted answer lands in this version. */
