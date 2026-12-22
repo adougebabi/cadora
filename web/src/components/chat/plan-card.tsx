@@ -229,20 +229,20 @@ export function PlanCard({ m, task, version, onTaskClick }: {
               : draft.trim() ? '请先把填写的答复交给方案 bot。'
                 : approvalHint || '审批状态未知，暂未读取到方案审批信息。'}
           </Text>
-          <div className="ms-auto flex max-w-full flex-wrap justify-end gap-(--ui-space-8)">
+          <div className="ms-auto flex max-w-full flex-wrap justify-end gap-(--ui-space-8) max-md:ms-0 max-md:basis-full max-md:min-w-0">
             {!canAnswer && returnAction}
             {canAnswer && (draft.trim() || !approval?.pendingAnswers) && (
-              <Action type="submit" form={formId} variant="primary" size="compact" busy={rewrite.isPending} disabled={!draft.trim()}>
+              <Action type="submit" form={formId} variant="primary" size="compact" busy={rewrite.isPending} disabled={!draft.trim()} className="max-md:shrink-0 max-md:whitespace-nowrap">
                 按这个重写
               </Action>
             )}
             {!!approval?.pendingAnswers && !draft.trim() && (
-              <Action variant="primary" size="compact" render={<Link {...taskRoute} hash="plan-approve" />} nativeButton={false} role="link">
+              <Action variant="primary" size="compact" className="max-md:shrink-0 max-md:whitespace-nowrap" render={<Link {...taskRoute} hash="plan-approve" />} nativeButton={false} role="link">
                 按答复完善方案
               </Action>
             )}
             {canApprove && (
-              <Action variant="primary" size="compact" render={<Link {...taskRoute} hash="plan-approve" />} nativeButton={false} role="link">
+              <Action variant="primary" size="compact" className="max-md:shrink-0 max-md:whitespace-nowrap" render={<Link {...taskRoute} hash="plan-approve" />} nativeButton={false} role="link">
                 确认方案并开任务
               </Action>
             )}
