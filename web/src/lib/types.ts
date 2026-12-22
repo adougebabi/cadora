@@ -361,6 +361,11 @@ export interface TaskUsage {
 }
 
 export interface Space {
+  mergeSlots?: {
+    limit?: number | null
+    used?: number | null
+    queued?: number | null
+  } | null
   id: string
   name: string
   state: SpaceState

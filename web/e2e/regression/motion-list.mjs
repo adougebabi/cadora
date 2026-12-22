@@ -1,8 +1,10 @@
 // cadora: T-713 C10 C11 C12 C13
 import assert from 'node:assert/strict'
 import { chromium, expect } from '@playwright/test'
+import { previewBase } from '../preview-base.mjs'
 
-const base = (process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
+const preview = await previewBase()
+const { base } = preview
 const browser = await chromium.launch()
 
 try {
@@ -61,4 +63,5 @@ try {
   console.log('ok motion-list')
 } finally {
   await browser.close()
+  preview.close()
 }

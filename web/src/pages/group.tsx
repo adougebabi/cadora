@@ -143,6 +143,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
   const renderBoard = (list: NonNullable<typeof tasks.data>) => (
     <TaskBoard
       projectId={pid}
+      mergeSpaceIds={project.data?.settings.devSpaces}
       tasks={list}
       toolbar={toolbar}
       filters={boardFilters}

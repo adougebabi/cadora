@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { ChevronDown, Hourglass } from 'lucide-react'
+import { ChevronDown, GitMerge, Hourglass } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { projectSlots } from '@/lib/slots'
 import { formatBeijingTime } from '@/lib/wait-reason'
@@ -47,6 +47,54 @@ function SlotPanel({ spaces, bots, pid, title, updatedAt }: BotSlotsProps) {
         </PopoverContent>
       </Popover>
     </section>
+  )
+}
+
+export function BoardMergeSlots({ pid, spaces, cachedSpaces, mergeSpaceIds }: {
+  pid: string
+  spaces?: Space[]
+  cachedSpaces?: Space[]
+  mergeSpaceIds?: string[]
+}) {
+  // Keep the same space rows during a read error, with unavailable counts marked unknown.
+  const sources = (spaces ?? cachedSpaces)?.filter(space => {
+    const assigned = mergeSpaceIds?.length ? mergeSpaceIds.includes(space.id) : space.projects.includes(pid)
+    return assigned || space.running?.some(run => run.kind === 'integrate' && run.projectId === pid)
+  })
+  return (
+    <div role="group" aria-label="合并槽位" className="@container rounded-(--ui-radius-card) border-t bg-card px-(--ui-space-12)">
+      {sources?.length ? sources.map((space, index) => (
+        <MergeSlotRow
+          key={space.id}
+          merge={spaces ? space.mergeSlots : undefined}
+          showLabel={index === 0}
+          spaceName={sources.length > 1 ? space.name : undefined}
+        />
+      )) : <MergeSlotRow />}
+    </div>
+  )
+}
+
+export function MergeSlotRow({ merge, showLabel = true, spaceName, alignQueue }: {
+  merge?: Space['mergeSlots']
+  showLabel?: boolean
+  spaceName?: string
+  alignQueue?: boolean
+}) {
+  const usage = merge?.used == null || merge.limit == null ? undefined : `${merge.used}/${merge.limit}`
+  return (
+    <div className="flex flex-wrap items-center gap-x-(--ui-space-12) gap-y-(--ui-space-4) py-(--ui-space-8) text-(length:--ui-text-tab) tabular-nums @sm:gap-x-(--ui-space-20)">
+      {showLabel && <span className="inline-flex items-center gap-(--ui-space-4) font-medium">
+        <GitMerge aria-hidden className="size-(--ui-space-16) text-muted-foreground" />合并槽位
+      </span>}
+      {spaceName && <span className="min-w-0 break-words text-muted-foreground">{spaceName}</span>}
+      <span className="text-muted-foreground">
+        占用 <strong className="font-medium text-foreground" title={usage == null ? '空间数据未返回合并槽位占用或上限' : undefined}>{usage ?? '未知'}</strong>
+      </span>
+      <span className={cn('text-muted-foreground', alignQueue && 'ml-auto')} title={merge?.queued == null ? '空间数据未返回排队合并数' : undefined}>
+        排队合并 {merge?.queued ?? '未知'}
+      </span>
+    </div>
   )
 }
 
