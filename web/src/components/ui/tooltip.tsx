@@ -1,3 +1,4 @@
+import { presenceMotion } from '@/lib/motion'
 import { useEffect, useId, useState } from "react"
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip"
 import { cn } from "cn"
@@ -56,8 +57,9 @@ function TooltipContent({
         <TooltipPrimitive.Popup
           role="tooltip"
           data-slot="tooltip-content"
+            {...presenceMotion("anchor")}
           className={cn(
-            "max-h-[min(60dvh,var(--available-height))] max-w-[min(22rem,calc(100vw-2rem))] overflow-y-auto rounded-md border bg-popover px-3 py-1.5 text-xs whitespace-pre-wrap text-popover-foreground [overflow-wrap:anywhere] transition-opacity data-starting-style:opacity-0 data-ending-style:opacity-0",
+            "max-h-[min(60dvh,var(--available-height))] max-w-[min(22rem,calc(100vw-2rem))] overflow-y-auto rounded-md border bg-popover px-3 py-1.5 text-xs whitespace-pre-wrap text-popover-foreground [overflow-wrap:anywhere]",
             className
           )}
           {...props}

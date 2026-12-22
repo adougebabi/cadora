@@ -307,6 +307,7 @@ function InstanceRow({ item, edit, reports, status, spaceNames }: {
 }
 
 function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }) {
+  const [open, setOpen] = useState(true)
   const save = useSaveApiEngine()
   const [error, setError] = useState('')
   const errorRef = useRef<HTMLParagraphElement>(null)
@@ -324,8 +325,9 @@ function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }
   const canSave = Boolean(name.trim() && baseUrl.trim() && model.trim() && (item?.hasKey || secret.trim()) && concurrency.trim())
   return (
     <FormOverlay
-      open
-      onOpenChange={open => { if (!open && !save.isPending) close() }}
+      open={open}
+      onOpenChange={next => { if (!save.isPending) setOpen(next) }}
+      onOpenChangeComplete={next => { if (!next) close() }}
       mode="dialog"
       title={`${item ? '编辑' : '添加'} API 引擎`}
     >
@@ -346,7 +348,7 @@ function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }
         setError('')
         save.mutate({ id: item?.id, input: { name: get('name'), baseUrl, model: get('model'), key: get('secret') || undefined,
           protocol, concurrency, vision, thinking, priceIn, priceOut } }, {
-          onSuccess: v => { close(); toast.success(`${v.name} 已保存`) },
+          onSuccess: v => { setOpen(false); toast.success(`${v.name} 已保存`) },
           onError: e => setError(message(e)),
         })
       }}>
@@ -416,6 +418,7 @@ function EngineSheet({ initial, examples, onClose }: {
   onClose: () => void
 }) {
   const { t } = useTranslation()
+  const [open, setOpen] = useState(true)
   const isNew = !initial.key
   const [v, setV] = useState<CustomEngine>(initial)
   const save = useSaveEngine()
@@ -423,8 +426,9 @@ function EngineSheet({ initial, examples, onClose }: {
   const set = (patch: Partial<CustomEngine>) => setV((x) => ({ ...x, ...patch }))
   return (
     <FormOverlay
-      open
-      onOpenChange={(o) => !o && onClose()}
+      open={open}
+      onOpenChange={setOpen}
+      onOpenChangeComplete={next => { if (!next) onClose() }}
       title={isNew ? '添加自定义引擎' : '编辑自定义引擎'}
       description={t('engines.hint')}
     >
@@ -438,7 +442,7 @@ function EngineSheet({ initial, examples, onClose }: {
             {
               onSuccess: (d) => {
                 toast.success(t('engines.saved', { key: d.key }))
-                onClose()
+                setOpen(false)
               },
               onError: (err) => toast.error(err.message),
             },
@@ -496,7 +500,7 @@ function EngineSheet({ initial, examples, onClose }: {
               remove.mutate(v.key, {
                 onSuccess: () => {
                   toast.success(t('engines.removed', { key: v.key }))
-                  onClose()
+                  setOpen(false)
                 },
                 onError: (err) => toast.error(err.message),
               }),

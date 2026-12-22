@@ -31,7 +31,6 @@
     user-select: none;
     touch-action: manipulation;
     -webkit-tap-highlight-color: var(--ui-transparent);
-    transition: background-color var(--interaction-duration) ease-out, color var(--interaction-duration) ease-out;
   }
 
   [data-button-size="sm"] {
@@ -117,7 +116,6 @@
 
   [data-button-variant]:not(:disabled, [aria-disabled="true"]):is(:active, [data-touch-pressed]) {
     background-color: var(--button-active);
-    transition: none;
   }
 
   [data-button-variant]:is(:disabled, [aria-disabled="true"]) {
@@ -153,7 +151,7 @@
     border-inline-end-color: var(--ui-transparent);
     border-radius: var(--ui-radius-pill);
     pointer-events: none;
-    animation: button-loading-spin 700ms linear infinite;
+    animation: button-loading-spin var(--ui-motion-spin) var(--ui-motion-sweep-easing) infinite;
   }
 
   @keyframes button-loading-spin {

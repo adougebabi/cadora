@@ -2,6 +2,7 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "./styles/tokens.css";
+@import "./styles/motion.css";
 @import "./components/ui/button.css";
 
 @custom-variant dark (&:is(.dark *));
@@ -79,7 +80,7 @@
 }
 
 :root {
-    --interaction-duration: 150ms;
+    --interaction-duration: var(--ui-motion-exit);
     --radius: 0.625rem;
 
     --pill-success-bg: var(--ui-pill-success-bg);
@@ -152,15 +153,10 @@
     transition-duration: var(--interaction-duration);
   }
   input, textarea, select { font-size: 16px; }
-  @media (prefers-reduced-motion: reduce) {
-    /* Remove movement, keep feedback: spinners, progress and status pulses still run (ui-spec M-06). */
-    [data-slot='sheet-content'], [data-slot='dropdown-menu-content'], [data-slot='popover-content'] { translate: none !important; scale: none !important; }
-    /* Dialogs are centred with translate, so only drop the zoom here. */
-    [data-slot='dialog-content'] { scale: none !important; --tw-enter-scale: 1; --tw-exit-scale: 1; }
-  }
+
 }
 @media (prefers-reduced-motion: reduce) {
-  :root { --interaction-duration: 0ms; }
+  :root { --interaction-duration: var(--ui-motion-instant); }
 }
 @layer components {
 /* Keep disabled controls available to pointer hover (U-38, C-09). */
@@ -263,9 +259,9 @@
 .board-btn {
   min-height: 44px;
   min-width: 44px;
-  transition: opacity var(--interaction-duration) ease-out, transform var(--interaction-duration) ease-out, background-color var(--interaction-duration) ease-out, color var(--interaction-duration) ease-out;
+  transition: opacity var(--interaction-duration) var(--ui-motion-standard), scale var(--interaction-duration) var(--ui-motion-standard), background-color var(--interaction-duration) var(--ui-motion-standard), color var(--interaction-duration) var(--ui-motion-standard);
 }
-.board-btn:active { transform: scale(0.97); background: var(--muted); }
+.board-btn:active { background: var(--muted); }
 .board-handle[data-pattern-action] { cursor: grab; user-select: none; -webkit-touch-callout: none; }
 .board-handle[data-holding='true'] { background: color-mix(in oklch, var(--primary) 10%, var(--card)); color: var(--primary); }
 .board-moving {
@@ -286,16 +282,6 @@
 @media (min-width: 48rem) and (pointer: fine) {
   .board-btn { min-height: 32px; min-width: 32px; }
 }
-/* Sub-tasks folded under a parent card (C-19): height to auto via grid rows (P-05), not max-height. */
-.board-fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 240ms cubic-bezier(0.32, 0.72, 0, 1); }
-.board-fold[data-open='true'] { grid-template-rows: 1fr; }
-.board-fold > * { min-height: 0; overflow: hidden; }
-@media (prefers-reduced-motion: reduce) {
-  .board-btn { transition: none; }
-  .board-btn:active { transform: none; }
-  .board-fold { transition: none; }
-}
-
 /* ---------- Bot thinking line (components/chat/thinking) ---------- */
 .shimmer-text {
   background-image: linear-gradient(

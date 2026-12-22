@@ -13,7 +13,7 @@ import { Box, ChevronDown, GitBranch, Info, Loader2, MessageSquare, Bot as BotIc
 import { Action, ActionRow, Card, Control, Field, ListRow, SwitchField } from '@/components/patterns'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { EmptyState, ErrorState, QueryView, StatusDot } from '@/components/common'
+import { EmptyState, ErrorState, ListSkeleton, QueryView, StatusDot } from '@/components/common'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { ProjectQuotaSection } from '@/components/quota'
 import { AddBotSheet } from '@/components/bot/add-bot'
@@ -99,10 +99,10 @@ export default function ProjectSettingsPage() {
         query={project}
         loading={
           <PageContainer variant="form" aria-busy="true" aria-label={t('repo.loading')}>
-            {[116, 300, 96].map((h, i) => (
+            {[2, 5, 2].map((rows, i) => (
               <div key={i} className="space-y-2">
-                <Skeleton className="mx-1 h-3.5 w-16" />
-                <Skeleton className="w-full rounded-xl" style={{ height: h }} />
+                <Skeleton className="mx-1 w-16" />
+                <ListSkeleton rows={rows} avatar={false} />
               </div>
             ))}
           </PageContainer>
@@ -183,7 +183,7 @@ function Members({ team, tasks, addButton }: {
       </div>
       <QueryView
         query={team}
-        loading={<Skeleton className="h-[300px] w-full rounded-xl" />}
+        loading={<ListSkeleton rows={5} avatar={false} />}
         empty={<EmptyState icon={<BotIcon className="size-5" />} title={t('botList.emptyTitle')} detail={t('botList.emptyDetail')} />}
       >
         {() => (
@@ -421,7 +421,7 @@ function BranchForm({ project, onDone }: { project: Project; onDone: () => void 
         <p className="mb-1.5 text-[13px] text-muted-foreground">{t('repo.repoBranches')}</p>
         {branches.isPending ? (
           <div className="flex flex-wrap gap-2" aria-busy="true" aria-label={t('repo.branchesLoading')}>
-            {[56, 72, 88, 104].map((w) => <Skeleton key={w} className="h-9 rounded-lg" style={{ width: w }} />)}
+            {[56, 72, 88, 104].map((w) => <Skeleton key={w} className="rounded-lg" style={{ width: w }} />)}
           </div>
         ) : branches.isError ? (
           <p className="text-[13px] text-muted-foreground">

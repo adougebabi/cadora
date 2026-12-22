@@ -47,72 +47,72 @@ export function NewTaskButton({ projectId, bots, iconOnly = false, headless }: {
     return () => window.removeEventListener(NEW_TASK_EVENT, open)
   }, [headless, projectId])
   return (
-    <>
-      {!headless && <Action variant="primary" {...triggerIcon} onClick={() => setOpen(true)}>
-        <Plus />
-        {!iconOnly && <span>{t('group.newTask')}</span>}
-      </Action>}
-      <FormOverlay
-        open={open}
-        onOpenChange={setOpen}
-        title={t('group.newTask')}
-        description={t('group.newTaskHint')}
-      >
-        <form
-          className="flex flex-col gap-5"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (create.isPending || !title.trim()) return
-            create.mutate(
-              { title, brief, bot: chosen, instanceId },
-              {
-                onSuccess: () => {
-                  toast.success(t('group.created'))
-                  setOpen(false)
-                  setTitle('')
-                  setBrief('')
-                  setInstance('')
-                },
-                onError: (err) => toast.error(err.message),
+    <FormOverlay
+      open={open}
+      onOpenChange={setOpen}
+      title={t('group.newTask')}
+      description={t('group.newTaskHint')}
+      trigger={headless ? undefined : (
+        <Action variant="primary" {...triggerIcon}>
+          <Plus />
+          {!iconOnly && <span>{t('group.newTask')}</span>}
+        </Action>
+      )}
+    >
+      <form
+        className="flex flex-col gap-5"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (create.isPending || !title.trim()) return
+          create.mutate(
+            { title, brief, bot: chosen, instanceId },
+            {
+              onSuccess: () => {
+                toast.success(t('group.created'))
+                setOpen(false)
+                setTitle('')
+                setBrief('')
+                setInstance('')
               },
-            )
-          }}
-        >
-          {devs.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t('group.noDevBot')}</p>
-          ) : (
-            <>
-              <div>
-                <Field id="task-title" label={t('group.taskTitle')}>
-                  <Control kind="input" required maxLength={120} value={title} onChange={e => setTitle(e.target.value)} />
-                </Field>
-                <Field id="task-brief" label={t('group.taskBrief')} hint={t('group.taskBriefHint')}>
-                  <Control kind="textarea" rows={4} value={brief} onChange={e => setBrief(e.target.value)} />
-                </Field>
-              </div>
-              <fieldset className="space-y-2">
-                <legend className="text-xs text-muted-foreground">{t('group.taskBot')}</legend>
-                <div className="flex flex-wrap gap-2">
-                  <Chip pressed={chosen === ''} onPressedChange={() => setBot('')}>
-                    {t('group.taskBotAuto')}
+              onError: (err) => toast.error(err.message),
+            },
+          )
+        }}
+      >
+        {devs.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t('group.noDevBot')}</p>
+        ) : (
+          <>
+            <div>
+              <Field id="task-title" label={t('group.taskTitle')}>
+                <Control kind="input" required maxLength={120} value={title} onChange={e => setTitle(e.target.value)} />
+              </Field>
+              <Field id="task-brief" label={t('group.taskBrief')} hint={t('group.taskBriefHint')}>
+                <Control kind="textarea" rows={4} value={brief} onChange={e => setBrief(e.target.value)} />
+              </Field>
+            </div>
+            <fieldset className="space-y-2">
+              <legend className="text-xs text-muted-foreground">{t('group.taskBot')}</legend>
+              <div className="flex flex-wrap gap-2">
+                <Chip pressed={chosen === ''} onPressedChange={() => setBot('')}>
+                  {t('group.taskBotAuto')}
+                </Chip>
+                {devs.map((b) => (
+                  <Chip key={b.id} pressed={chosen === b.id} onPressedChange={() => setBot(b.id)}>
+                    <MemberAvatar bot={b} size={30} />
+                    {b.name} · {b.engine}
                   </Chip>
-                  {devs.map((b) => (
-                    <Chip key={b.id} pressed={chosen === b.id} onPressedChange={() => setBot(b.id)}>
-                      <MemberAvatar bot={b} size={30} />
-                      {b.name} · {b.engine}
-                    </Chip>
-                  ))}
-                </div>
-                {chosen === '' && <p className="text-xs text-muted-foreground">{t('group.taskBotAuto')}：{t('group.taskBotAutoHint')}</p>}
-              </fieldset>
-              <InstanceOptions value={instanceId} select={id => setInstance(id === instanceId ? '' : id)} />
-              <Action type="submit" variant="primary" disabled={!title.trim()} busy={create.isPending}>
-                {t('group.create')}
-              </Action>
-            </>
-          )}
-        </form>
-      </FormOverlay>
-    </>
+                ))}
+              </div>
+              {chosen === '' && <p className="text-xs text-muted-foreground">{t('group.taskBotAuto')}：{t('group.taskBotAutoHint')}</p>}
+            </fieldset>
+            <InstanceOptions value={instanceId} select={id => setInstance(id === instanceId ? '' : id)} />
+            <Action type="submit" variant="primary" disabled={!title.trim()} busy={create.isPending}>
+              {t('group.create')}
+            </Action>
+          </>
+        )}
+      </form>
+    </FormOverlay>
   )
 }

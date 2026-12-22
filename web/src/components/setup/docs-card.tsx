@@ -1,3 +1,4 @@
+import { Skeleton } from '@/components/ui/skeleton'
 import type { ReactNode } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link } from '@tanstack/react-router'
@@ -48,8 +49,8 @@ function Checking() {
         label={t('onboard.docs.checking')}
         actions={<Badge tone="running" icon={<Loader2 className="animate-spin" />}>{t('onboard.docs.checkingPill')}</Badge>}
       />
-      <div className="h-3 w-[92%] animate-pulse rounded-md bg-muted" />
-      <div className="h-3 w-[68%] animate-pulse rounded-md bg-muted" />
+      <Skeleton className="w-11/12" />
+      <Skeleton className="w-2/3" />
     </Card>
   )
 }

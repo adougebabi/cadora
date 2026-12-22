@@ -1,3 +1,6 @@
+import { MotionFold } from '@/components/common/motion-fold'
+import { ApiError } from '@/lib/http'
+import { staggerItem } from '@/lib/motion'
 import { Chip } from '@/components/ui/chip'
 import { PageTopBar, PageTopBarAction } from '@/components/layout/page-top-bar'
 import { Action, Badge, ListRow, Text } from '@/components/patterns'
@@ -185,7 +188,10 @@ export default function InboxPage() {
   const desktopHeader = useIsDesktop('(min-width: 769px)')
   const inbox = useInbox()
   const storedHistory = useHandled()
-  const [selectedFilter, setFilter] = useState<InboxFilter>('all')
+  const [selectedFilter, setSelectedFilter] = useState<InboxFilter>('all')
+  const [filter, setFilter] = useState<InboxFilter>('all')
+  const filterRequest = useRef(0)
+  const filterPending = selectedFilter !== filter
   const [demoHistory] = useState(() => demoInboxHistory?.() ?? [])
   const storedIds = new Set(storedHistory.map(entry => entry.item.id))
   const handled = [...storedHistory, ...demoHistory.filter(entry => !storedIds.has(entry.item.id))]
@@ -196,7 +202,7 @@ export default function InboxPage() {
   const markRead = useMarkInboxRead()
   // Show the read mark immediately and remove it if the server rejects the write.
   const [marked, setMarked] = useState<ReadonlySet<string>>(() => new Set())
-  const filter = selectedFilter
+  const markInFlight = useRef(false)
   const items = inbox.data ?? []
   const liveIds = new Set(items.map(item => item.id))
   // An item can return to the inbox after another failed attempt.
@@ -218,6 +224,8 @@ export default function InboxPage() {
   ] as const
   const visibleGroups = groups.filter(group => (filter === 'all' || filter === group.id) && group.items.length > 0)
   const noticesOpen = noticesExpanded ?? !desktop
+  const visibleNotices = (filter === 'notices' || (filter === 'all' && noticesOpen)) ? notices.length : 0
+  const noticeOffset = visibleGroups.reduce((count, group) => count + group.items.length, 0)
   const filterCount = filters.find(item => item.id === filter)?.count ?? 0
   const showEmptyGroup = desktop && filter === 'all'
     ? !visibleGroups.length && !history.length && !notices.length
@@ -243,35 +251,55 @@ export default function InboxPage() {
     }
   }, [countKey, countsReady])
 
-  function markAllRead() {
+  async function markAllRead() {
     const ids = unread.map(item => item.id)
-    if (markRead.isPending || !ids.length) return
-    setMarked(prev => new Set([...prev, ...ids]))
-    markRead.mutate(ids, {
-      onError: () => {
-        setMarked(prev => new Set([...prev].filter(id => !ids.includes(id))))
+    if (markInFlight.current || !ids.length) return
+    markInFlight.current = true
+    setMarked(new Set(ids))
+    try {
+      await markRead.mutateAsync(ids)
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        const result = await inbox.refetch({ cancelRefetch: false })
+        toast.error(result.isError
+          ? '已读状态已变化，暂时无法获取最新状态，请稍后再试'
+          : '已读状态已变化，已同步最新结果')
+      } else {
         toast.error('标为已读没有成功，请稍后再试')
-      },
-    })
+      }
+    } finally {
+      setMarked(new Set())
+      markInFlight.current = false
+    }
   }
 
-  function selectFilter(next: InboxFilter) {
-    if (filter === next) return
+  async function selectFilter(next: InboxFilter) {
+    if (selectedFilter === next) return
+    const request = ++filterRequest.current
+    setSelectedFilter(next)
+    if (next === filter) return
+    const result = await inbox.refetch({ cancelRefetch: false })
+    if (request !== filterRequest.current) return
+    if (result.isError) {
+      setSelectedFilter(filter)
+      toast.error('无法获取筛选结果，请稍后再试')
+      return
+    }
     setFilter(next)
     filterRail.current?.closest('main')?.scrollTo({ top: 0 })
   }
 
   const markReadAction = (
-    <PageTopBarAction disabled={!unread.length || markRead.isPending} aria-busy={markRead.isPending} onClick={markAllRead}>
+    <PageTopBarAction disabled={!unread.length || marked.size > 0} aria-busy={marked.size > 0} onClick={markAllRead}>
       {desktopHeader ? '全部标为已读' : <><CheckCheck aria-hidden />全部已读</>}
     </PageTopBarAction>
   )
 
   const filterChips = (
-    <Chip fill className="inbox-filters lg:reading-width" label="筛选收件箱" value={filter} onChange={selectFilter}
+    <Chip fill className="inbox-filters lg:reading-width" label="筛选收件箱" value={selectedFilter} onChange={selectFilter}
       items={filters.map(({ id, label, count }) => ({
         value: id,
-        label: <>{label}{(desktop || countsReady) && ` (${count})`}{id === 'all' && !desktop && countsReady && <span className="inbox-count-note">含已处理</span>}</>,
+        label: <>{label}{countsReady && ` (${count})`}{id === 'all' && !desktop && countsReady && <span className="inbox-count-note">含已处理</span>}</>,
         title: id === 'all' && countsReady ? allCountDetail : undefined,
         'aria-description': id === 'all' && countsReady ? allCountDetail : undefined,
       }))} />
@@ -295,7 +323,7 @@ export default function InboxPage() {
         </div>
       </div>
 
-      <div className="inbox-content lg:reading-width">
+      <div className="inbox-content lg:reading-width" aria-busy={filterPending}>
         <QueryView
           query={{ ...inbox, data: inbox.data && { items, history } }}
           isEmpty={data => !data.items.length && !data.history.length}
@@ -306,12 +334,12 @@ export default function InboxPage() {
         >
           {() => (
             <>
-              {visibleGroups.map(group => (
+              {visibleGroups.map((group, groupIndex) => (
                 <section key={group.id} aria-labelledby={`inbox-group-${group.id}`} className="inbox-group">
                   <h2 id={`inbox-group-${group.id}`}>{group.title} <span>({group.items.length})</span></h2>
                   <ul>
-                    {group.items.map(item => (
-                      <li key={item.id}>
+                    {group.items.map((item, index) => (
+                      <li key={item.id} {...staggerItem(index + (groupIndex === 0 ? 0 : visibleGroups[0].items.length))}>
                         <InboxCard item={item} unread={!isRead(item)} desktop={desktop} alignActionsToEnd={desktopHeader} />
                       </li>
                     ))}
@@ -325,19 +353,19 @@ export default function InboxPage() {
                 <section aria-label="其他通知" className="inbox-group" data-testid="inbox-notices">
                   <InboxSectionTitle title="其他通知" count={notices.length} open={noticesOpen}
                     onToggle={filter === 'all' ? () => setNoticesExpanded(!noticesOpen) : undefined} />
-                  {(filter === 'notices' || noticesOpen) && (
+                  <MotionFold open={filter === 'notices' || noticesOpen}>
                     <ul>
-                      {notices.map(item => (
-                        <li key={item.id}>
+                      {notices.map((item, index) => (
+                        <li key={item.id} {...staggerItem(visibleNotices ? noticeOffset + index : Infinity)}>
                           <InboxCard item={item} unread={!isRead(item)} desktop={desktop} alignActionsToEnd={desktopHeader} />
                         </li>
                       ))}
                     </ul>
-                  )}
+                  </MotionFold>
                 </section>
               )}
               {(filter === 'all' || filter === 'handled') && <HandledSection entries={history} desktop={desktop}
-                open={historyOpen} onToggle={filter === 'all' ? () => setHistoryOpen(open => !open) : undefined} />}
+                staggerOffset={noticeOffset + visibleNotices} open={historyOpen} onToggle={filter === 'all' ? () => setHistoryOpen(open => !open) : undefined} />}
             </>
           )}
         </QueryView>
@@ -360,19 +388,20 @@ function InboxSectionTitle({ title, count, open, onToggle }: { title: string; co
 }
 
 /** Handled items, newest first, below everything still waiting on the user. */
-function HandledSection({ entries, desktop, open, onToggle }: { entries: Handled[]; desktop: boolean; open: boolean; onToggle?: () => void }) {
+function HandledSection({ entries, desktop, open, onToggle, staggerOffset }: { entries: Handled[]; desktop: boolean; open: boolean; onToggle?: () => void; staggerOffset: number }) {
   const { t } = useTranslation()
   const projects = useProjects()
   if (entries.length === 0) return null
   return (
     <section aria-label="已处理" className="inbox-group" data-testid="inbox-handled">
       <InboxSectionTitle title="已处理" count={entries.length} open={open} onToggle={onToggle} />
-      {(!onToggle || open) && (
+      <MotionFold open={!onToggle || open}>
         <ul className="inbox-history">
-          {entries.map(({ item, outcome, at }) => {
+          {entries.map(({ item, outcome, at }, index) => {
+            const motion = staggerItem(!onToggle || open ? staggerOffset + index : Infinity)
             const project = projects.data?.find(p => p.id === item.projectId)
             if (!desktop) return (
-              <li key={item.id}>
+              <li key={item.id} {...motion}>
                 <article className="inbox-card" data-tone="neutral" data-read="true">
                   <MobileCardHeading title={item.title} project={project?.name} summary={item.detail?.trim().split(/\r?\n/, 1)[0]} status={outcome} at={at} icon={<Check />} />
                 </article>
@@ -382,6 +411,7 @@ function HandledSection({ entries, desktop, open, onToggle }: { entries: Handled
               <ListRow
                 as="li"
                 key={item.id}
+                {...motion}
                 leading={<Check aria-hidden className="size-4 text-muted-foreground" />}
                 label={<span title={item.title}>{item.title}</span>}
                 meta={[project?.name, statusLabels[item.kind] && t(`inbox.kind.${item.kind}`)].filter(Boolean).join(' · ')}
@@ -394,7 +424,7 @@ function HandledSection({ entries, desktop, open, onToggle }: { entries: Handled
             )
           })}
         </ul>
-      )}
+      </MotionFold>
     </section>
   )
 }
@@ -565,7 +595,7 @@ function InboxCard({ item, unread, desktop, alignActionsToEnd }: { item: InboxIt
               return (
                 <Action key={action.id} size="responsive" variant={action === primary ? 'primary' : 'secondary'}
                   disabled={!view && busy} busy={!view && decide.isPending && decide.variables?.optionId === action.id}
-                  aria-expanded={view && inlineView ? detailsOpen : undefined} aria-controls={view && inlineView && detailsOpen ? detailsId : undefined}
+                  aria-expanded={view && inlineView ? detailsOpen : undefined} aria-controls={view && inlineView ? detailsId : undefined}
                   onClick={() => run(action.id)}>{action.label}</Action>
               )
             })}
@@ -573,7 +603,7 @@ function InboxCard({ item, unread, desktop, alignActionsToEnd }: { item: InboxIt
         ) : (canView || showPrimary || item.quotaTarget) && (
           <div className="inbox-card-actions">
             {canView && (
-              <Action size="compact" onClick={() => run('view')} aria-expanded={inlineView ? detailsOpen : undefined} aria-controls={inlineView && detailsOpen ? detailsId : undefined}>
+              <Action size="compact" onClick={() => run('view')} aria-expanded={inlineView ? detailsOpen : undefined} aria-controls={inlineView ? detailsId : undefined}>
                 {viewLabel}
               </Action>
             )}
@@ -586,8 +616,8 @@ function InboxCard({ item, unread, desktop, alignActionsToEnd }: { item: InboxIt
           </div>
         )}
       </div>
-      {detailsOpen && (
-        <div id={detailsId} className="inbox-card-details">
+      <MotionFold open={detailsOpen} id={detailsId}>
+        {inlineView && <div className="inbox-card-details">
           {(draftInfo?.summary || detail) && <Markdown text={draftInfo?.summary || detail} />}
           {!!draftInfo?.tasks.length && (
             <ol className="list-decimal ps-(--ui-space-20)">
@@ -618,8 +648,8 @@ function InboxCard({ item, unread, desktop, alignActionsToEnd }: { item: InboxIt
               ))}
             </div>
           )}
-        </div>
-      )}
+        </div>}
+      </MotionFold>
     </article>
   )
 }
