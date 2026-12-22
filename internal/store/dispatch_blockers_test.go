@@ -170,3 +170,41 @@ func TestNextRunEligibilityReadFailure(t *testing.T) {
 		t.Fatalf("stage = %q", stage)
 	}
 }
+
+// T-678 C2: once a revision-10 space updates and says hello as revision 11 with plan-draft, it takes the
+// plan, and the plan no longer waits for plan-draft.
+func TestPlanTakenAfterSpaceUpdatesToPlanDraft(t *testing.T) {
+	s, _, vps, _ := spaceSetup(t)
+	s.AssignSpace("demo", vps)
+	if _, err := s.AddBot("demo", "plan", "方案", "claude"); err != nil {
+		t.Fatal(err)
+	}
+	old := store.Detected{OS: "linux", CPUs: 4, MemoryM: 8192, Engines: []string{"claude", "script"}, Revision: 10, AutoUpdate: true,
+		Features: []string{store.FeatureAutoUpdate, store.FeatureDesignCode, "plan"}}
+	if _, err := s.Hello(vps, "v1", old, nil); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := s.CreatePlanTask("demo", store.NewPlan{Title: "收藏", Brief: "x", Reason: "要加表", By: "pm"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := s.NextRun(vps); r != nil {
+		t.Fatalf("revision-10 space took the plan: %+v", r)
+	}
+	if got := waiting(t, s, plan.ID); !strings.Contains(got, store.FeaturePlan) {
+		t.Fatalf("waiting = %q, want the missing plan-draft named", got)
+	}
+
+	updated := old
+	updated.Revision = store.SpaceRevision
+	updated.Features = append(append([]string{}, old.Features...), store.FeaturePlan)
+	if _, err := s.Hello(vps, "v2", updated, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := waiting(t, s, plan.ID); strings.Contains(got, store.FeaturePlan) {
+		t.Fatalf("waiting = %q after the update, still names plan-draft", got)
+	}
+	if r, err := s.NextRun(vps); err != nil || r == nil || r.TaskID != plan.ID || r.Kind != "plan" {
+		t.Fatalf("updated space did not take the plan: %+v %v", r, err)
+	}
+}
