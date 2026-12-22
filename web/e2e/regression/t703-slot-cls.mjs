@@ -5,10 +5,11 @@ import { chromium, expect } from '@playwright/test'
 const base = (process.env.BASE_URL_PREVIEW || process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
 const browser = await chromium.launch()
 
-async function positions(panel, content) {
+async function positions(panel, board, firstTask) {
   const summary = await panel.boundingBox()
-  const below = await content.boundingBox()
-  return { top: summary.y, height: summary.height, below: below.y }
+  const content = await board.boundingBox()
+  const task = await firstTask.boundingBox()
+  return { top: summary.y, height: summary.height, boardTop: content.y, taskTop: task.y }
 }
 
 function assertStable(before, after, context) {
@@ -23,21 +24,22 @@ try {
     try {
       await page.goto(`${base}/#/p/cadora/group?tab=board`)
       const board = page.getByTestId('kanban-board')
+      const firstTask = board.locator('.task-card').first()
       const panel = page.getByRole('region', { name: 'Bot 槽位', exact: true })
       const trigger = panel.getByRole('button', { name: /运行中.*排队/ })
       const detail = page.getByRole('dialog', { name: 'Bot 槽位详情' })
-      await expect(board.locator('.task-card').first()).toBeVisible()
+      await expect(firstTask).toBeVisible()
       await expect(trigger).toBeVisible()
-      const closed = await positions(panel, board)
+      const closed = await positions(panel, board, firstTask)
       await trigger.click()
       await expect(trigger).toHaveAttribute('aria-expanded', 'true')
-      assertStable(closed, await positions(panel, board), `${width}px · 展开`)
+      assertStable(closed, await positions(panel, board, firstTask), `${width}px · 展开`)
       const bots = detail.getByRole('listitem')
       await expect(bots.first()).toBeVisible()
       const count = await bots.count()
       await page.keyboard.press('Escape')
       await expect(trigger).toHaveAttribute('aria-expanded', 'false')
-      assertStable(closed, await positions(panel, board), `${width}px · 收起`)
+      assertStable(closed, await positions(panel, board, firstTask), `${width}px · 收起`)
 
       // Change a real mock Bot through project settings. Hash navigation keeps the same mock session.
       await page.evaluate(() => { location.hash = '/p/cadora/settings' })
@@ -52,7 +54,7 @@ try {
       await expect(trigger).toBeVisible()
       await trigger.click()
       await expect(bots).toHaveCount(count + 1)
-      assertStable(closed, await positions(panel, board), `${width}px · Bot 数量增加`)
+      assertStable(closed, await positions(panel, board, firstTask), `${width}px · Bot 数量增加`)
     } finally {
       await page.close()
     }

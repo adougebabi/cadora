@@ -22,9 +22,14 @@ async function firstLineInside(target, top, bottom, context) {
   await expect(target).toBeVisible()
   const line = await target.evaluate(el => {
     const range = document.createRange()
-    range.selectNodeContents(el)
-    const rect = [...range.getClientRects()].find(rect => rect.width > 0) ?? el.getBoundingClientRect()
-    return { top: rect.top, bottom: rect.bottom }
+    const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    for (let node = text.nextNode(); node; node = text.nextNode()) {
+      if (!node.textContent.trim() || node.parentElement.closest('.sr-only, [aria-hidden="true"]')) continue
+      range.selectNodeContents(node)
+      const rect = [...range.getClientRects()].find(rect => rect.width > 0)
+      if (rect) return { top: rect.top, bottom: rect.bottom }
+    }
+    throw new Error('No rendered text in the target')
   })
   assert.ok(line.top >= top - 1 && line.bottom <= bottom + 1,
     `${context}: first line [${line.top}, ${line.bottom}] falls outside [${top}, ${bottom}]`)
@@ -53,7 +58,7 @@ try {
 
       await page.goto(`${base}/#/p/cadora/group?tab=board`)
       const board = page.getByTestId('kanban-board')
-      const cardTitle = board.locator('.task-card a[title]').first()
+      const cardTitle = board.locator('.task-card :is(h4 a, a[title])').first()
       await expect(cardTitle).toBeVisible()
       const pageHeader = main.locator('header:has(h1)').first()
       const boardBar = width <= 768 ? page.locator('[data-lane-switcher]') : page.getByTestId('board-toolbar')
@@ -67,11 +72,17 @@ try {
       assert.ok(Math.abs(pageTop.y - mainBounds.y) <= 1, `${width}: 看板页头没有贴在滚动区顶部`)
       assert.ok(bounds.y >= pageTop.y + pageTop.height - 1, `${width}: 看板工具栏压住页头`)
 
-      await page.goto(`${base}/#/p/cadora/group`)
+      const chatUrl = `${base}/#/p/cadora/group`
+      // Load the entry document from scratch instead of reusing the board's router state.
+      await page.goto('about:blank')
+      await page.goto(chatUrl)
       const chat = page.locator('#group-chat-scroll')
       const messages = chat.locator('[data-message-id]')
-      await expect(messages.first()).toBeVisible()
-      await chat.evaluate(el => { el.scrollTop = 0 })
+      // A direct load must put a real message inside the chat viewport.
+      await expect(messages.last()).toBeInViewport()
+      await chat.hover()
+      await page.mouse.wheel(0, -100_000)
+      await expect.poll(() => chat.evaluate(el => el.scrollTop)).toBe(0)
       const chatHeader = await main.locator('header:has(h1)').first().boundingBox()
       const chatBounds = await chat.boundingBox()
       assert.ok(chatBounds.y >= chatHeader.y + chatHeader.height - 1, `${width}: 群聊页头压住消息区`)

@@ -16,8 +16,7 @@ export function BotSlots(props: BotSlotsProps) {
 
 function SlotPanel({ spaces, bots, pid, title, updatedAt }: BotSlotsProps) {
   const { rows, running, queued } = projectSlots(spaces, bots, pid)
-  const storageKey = `cadora:bot-slots:${pid}`
-  const [expanded, setExpanded] = useExpansion(storageKey)
+  const [expanded, setExpanded] = useState(false)
   const limited = rows?.some(row => row.limited)
 
   return (
