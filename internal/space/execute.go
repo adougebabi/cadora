@@ -1155,5 +1155,14 @@ func (n *Node) runEngine(ctx context.Context, eng engine.Engine, spec store.RunS
 			res.Quota.Raw = quotaText
 		}
 	}
+	if len(res.Denied) > 0 {
+		line := engine.DeniedMark + strings.Join(res.Denied, "、")
+		rep.log(line)
+		// A failed run (or a plan that may come back without a draft) says what was refused: the server
+		// stops retrying a run that hit the same wall (store/repeat_stop.go).
+		if !res.OK || spec.Kind == "plan" {
+			res.Summary = strings.TrimSpace(res.Summary + "\n" + line)
+		}
+	}
 	return res, quotaReset, err
 }

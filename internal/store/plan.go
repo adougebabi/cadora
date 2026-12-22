@@ -392,6 +392,13 @@ func (f *flowTx) repairPlan(runID, botID string, through int64, report string) e
 		ON CONFLICT(task_id) DO UPDATE SET attempt=attempt+1 RETURNING attempt`, f.t.ID, through).Scan(&attempt); err != nil {
 		return err
 	}
+	if attempt > 1 && sameFailure(report, f.t.LastReport) {
+		// The bot could not fix what the validator found last time either: more repairs will not.
+		if _, err := f.tx.Exec("DELETE FROM plan_repairs WHERE task_id=?", f.t.ID); err != nil {
+			return err
+		}
+		return f.stopForPM(stopRepeat, report, "方案连续两次没通过校验，原因一样，自修不会好")
+	}
 	if attempt <= maxPlanRepairs {
 		if _, err := f.tx.Exec("UPDATE tasks SET state='ready', last_report=?, parked_reason='', updated=? WHERE id=?", report, f.now, f.t.ID); err != nil {
 			return err
@@ -402,10 +409,16 @@ func (f *flowTx) repairPlan(runID, botID string, through int64, report string) e
 	if _, err := f.tx.Exec("UPDATE tasks SET state='parked', last_report=?, parked_reason=?, updated=? WHERE id=?", report, stopped, f.now, f.t.ID); err != nil {
 		return err
 	}
-	_, err := insertMessage(f.tx, f.now, "group:"+f.t.ProjectID, "bot:"+botID, "result", map[string]any{
+	if _, err := insertMessage(f.tx, f.now, "group:"+f.t.ProjectID, "bot:"+botID, "result", map[string]any{
 		"taskId": f.t.ID, "phase": "result", "outcome": "fail", "headline": stopped, "detail": report,
-	})
-	return err
+	}); err != nil {
+		return err
+	}
+	if f.stopsGoToPM() {
+		_, err := f.triageEngineering("plan_failed", report)
+		return err
+	}
+	return nil
 }
 
 // planTaskInputs turns an approved plan's breakdown into dev tasks: the plan's decisions go into every

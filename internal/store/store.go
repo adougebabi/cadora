@@ -270,6 +270,10 @@ type Store struct {
 	// PMGatesPrototypes holds new prototypes for PM's review before the person sees them (prototype_gate.go).
 	// The server turns it on when PM watches the projects; off, prototypes go straight to the person.
 	PMGatesPrototypes bool
+	// PMTriagesStops hands every stop of a task (a step that cannot be retried by itself, the same failure
+	// twice, a tool the engine refused) to PM before the person is asked (triage.go, repeat_stop.go).
+	// The server turns it on when PM watches the projects; off, the person gets the card at once.
+	PMTriagesStops bool
 }
 
 // Error is a request-level failure with an HTTP-like status.

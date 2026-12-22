@@ -2134,6 +2134,12 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			return notice.post(tx, now, t.ProjectID, f.by)
 		}
 
+		if repeatStopSteps[kind] && (outcome == "failed" || kind == "plan" && r.PlanDraft == nil) {
+			// The engine refused a tool it needed: the same run would be refused again (repeat_stop.go).
+			if stop, err := f.toolBlocked(r.Summary); stop || err != nil {
+				return err
+			}
+		}
 		switch kind {
 		case "investigate":
 			return f.finishInvestigation(outcome, r, botID, summary, &after)
@@ -2573,6 +2579,9 @@ func (f *flowTx) debt(text string) error {
 // decision for the person with a recommended next step.
 // tally (verify only) is the short count of failed checks for the hand-back line, e.g. "2/5 项未通过".
 func (f *flowTx) rework(report, from string, tally ...string) error {
+	if stop, err := f.repeatStop(report, from); stop || err != nil {
+		return err
+	}
 	back, decide := flow.Rework(f.t.ReworkCount, f.p.Settings.ReworkCap)
 	count := f.t.ReworkCount + 1
 	if back {
@@ -2723,9 +2732,9 @@ func (f *flowTx) park(reason, kind string) error {
 	if _, err := f.tx.Exec("UPDATE tasks SET state='parked', parked_reason=?, updated=? WHERE id=?", parked, f.now, f.t.ID); err != nil {
 		return err
 	}
-	if kind == "merge_failed" {
-		// A merge that keeps failing is an engineering problem: PM looks first (triage.go). Other stops
-		// (verification that cannot start, design, plan, knowledge) still go to him directly.
+	if kind == "merge_failed" || f.stopsGoToPM() {
+		// A step that stopped is an engineering problem: PM looks first (triage.go). Without PM (tests
+		// driving the flow alone) only a failing merge waits for it; the other stops go to him directly.
 		if ok, err := f.triageEngineering(kind, reason); err != nil || ok {
 			return err
 		}
@@ -2752,6 +2761,12 @@ func (f *flowTx) parkCard(kind, reason string) error {
 		text = fmt.Sprintf(" 还没合进去，我查了合并记录，连续 %d 次都没成功，建议先核对目标分支再重试。", MaxAttempts)
 	case "knowledge_failed":
 		text = " 的知识更新没入库，我查了提交记录，没能确认写入成功，建议核对仓库后重试。"
+	case stopRepeat:
+		text = " 连续两次因为同一个原因失败，PM 也没能处理，重试多半还是一样，建议先看详情里的原因。"
+	case stopToolBlocked:
+		text = " 要用的工具被引擎的权限拦住了，PM 也没能处理，重试还会被拦，建议先放开权限或换引擎。"
+	case "plan_failed":
+		text = " 的技术方案没写出来，PM 也没能处理，建议先看详情里的原因再重试。"
 	default:
 		text = " 的设计停下来了，我查了运行报告，这次失败不能自动重试，建议先处理报错再重新派工。"
 	}
