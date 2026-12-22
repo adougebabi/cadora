@@ -181,10 +181,12 @@ func (t *tools) defs() []provider.Tool {
 			"id":    map[string]any{"type": "string", "description": "任务编号，如 T-5"},
 			"lines": map[string]any{"type": "integer", "description": "要最后几行，默认 60，最多 300"},
 		}, "id")),
-		fn("task_action", "对已有任务操作：retry 让它重跑当前这一步（重做、重派、再来一次都用这个；原型等他确认、开发任务待合并时不能 retry，用 send_back），pause 暂停（不占槽位、不算待处理），resume 继续，cancel 取消（只在他明确要取消时用）。note 写他补充的要求，会交给下一次运行的 bot", obj(map[string]any{
+		fn("task_action", "对已有任务操作：retry 让它重跑当前这一步（重做、重派、再来一次都用这个；原型等他确认、开发任务待合并时不能 retry，用 send_back），pause 暂停（不占槽位、不算待处理），resume 继续，wait 等 wait_for 那个任务（多半是你刚建的修复任务）完成后自动接着做这一步、已有的方案和原型都保留——任务被系统 bug、缺的功能挡住时用它，不要取消重建；cancel 取消（只在他明确要取消时用，已经有方案、原型或改动的任务要在 user_said 填他的原话）。note 写他补充的要求，会交给下一次运行的 bot", obj(map[string]any{
 			"id":         map[string]any{"type": "string"},
-			"action":     map[string]any{"type": "string", "enum": []string{"retry", "pause", "resume", "cancel"}},
-			"note":       map[string]any{"type": "string", "description": "cancel 时填写用户说明的取消原因，retry、resume 时填写给下一次运行的补充要求"},
+			"action":     map[string]any{"type": "string", "enum": []string{"retry", "pause", "resume", "wait", "cancel"}},
+			"wait_for":   map[string]any{"type": "string", "description": "wait 时填要等的任务编号"},
+			"user_said":  map[string]any{"type": "string", "description": "cancel 一个已有产出的任务时，填他要求取消的原话（系统会核对他最近说过）"},
+			"note":       map[string]any{"type": "string", "description": "cancel 时填写用户说明的取消原因，retry、resume、wait 时填写给下一次运行的补充要求"},
 			"hotspot_ok": map[string]any{"type": "string", "description": "这个任务在复盘后等他确认、工具拒绝了，而他在对话里已经明确说继续时，填他的原话"},
 		}, "id", "action")),
 		fn("view_evidence", "看一个开发任务最近一次验收的截图证据（图会直接给你看）和每条验收标准的结论。签字合并前先用它自己看", obj(map[string]any{
@@ -864,11 +866,21 @@ func (t *tools) run(name, args string) (string, string) {
 		var in struct {
 			ID, Action, Note string
 			HotspotOK        string `json:"hotspot_ok"`
+			WaitFor          string `json:"wait_for"`
+			UserSaid         string `json:"user_said"`
 		}
 		json.Unmarshal([]byte(args), &in)
 		task, err := t.st.Task(in.ID)
 		if err != nil || task.ProjectID != t.projectID {
 			return fail(fmt.Errorf("没有任务 %s", in.ID))
+		}
+		if in.Action == "cancel" {
+			if out := t.st.TaskOutput(task.ID); len(out) > 0 && !t.st.UserSaid(t.projectID, in.UserSaid) {
+				return fail(fmt.Errorf("%s 已经有%s，取消会丢掉这些。被 bug 或缺的功能挡住时用 action=wait 等修复任务；他明确要取消时，在 user_said 填他最近说的原话", task.ID, strings.Join(out, "、")))
+			}
+		}
+		if in.Action == "wait" {
+			return t.waitFor(task, strings.ToUpper(strings.TrimSpace(in.WaitFor)), in.Note)
 		}
 		if (in.Action == "retry" || in.Action == "resume") && strings.TrimSpace(in.HotspotOK) == "" {
 			if err := t.retroHold(nil, task.ID); err != nil {
@@ -1238,4 +1250,38 @@ func DispatchQuestion(q string) bool {
 		}
 	}
 	return false
+}
+
+// waitFor makes a task wait for another (a fix for the bug that blocks it) and carry on with its current
+// step once that is done: the dependency holds the queued step back, nothing it made is lost.
+func (t *tools) waitFor(task *model.Task, fix, note string) (string, string) {
+	fail := func(err error) (string, string) { return jsonText(map[string]string{"error": err.Error()}), "" }
+	if fix == "" || fix == task.ID {
+		return fail(fmt.Errorf("wait 要在 wait_for 填另一个任务的编号"))
+	}
+	if other, err := t.st.Task(fix); err != nil || other.ProjectID != t.projectID {
+		return fail(fmt.Errorf("没有任务 %s", fix))
+	}
+	if !slices.Contains(task.Deps, fix) {
+		if err := t.st.SetDeps(task.ID, append(slices.Clone(task.Deps), fix)); err != nil {
+			return fail(err)
+		}
+	}
+	if note != "" {
+		if err := t.st.NoteForNextRun(task.ID, note); err != nil {
+			return fail(err)
+		}
+	}
+	if task.State == "parked" || task.State == "paused" {
+		action := map[string]string{"parked": "retry", "paused": "resume"}[task.State]
+		if _, err := t.st.TaskActionWithReason(task.ID, action, "pm", note); err != nil {
+			return fail(err)
+		}
+	}
+	got, _ := t.st.Task(task.ID)
+	state := task.State
+	if got != nil {
+		state = got.State
+	}
+	return jsonText(map[string]string{"id": task.ID, "waitFor": fix, "state": state}), task.ID + " 等 " + fix + " 完成后接着做"
 }

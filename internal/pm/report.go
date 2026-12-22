@@ -362,7 +362,7 @@ func (a *Agent) AutoDecisions() {
 }
 
 // triageTools are the tools PM may change things with while triaging a stuck verification.
-var triageTools = []string{"update_task_criteria", "task_action", "reassign_task", "start_investigation"}
+var triageTools = []string{"update_task_criteria", "task_action", "reassign_task", "start_investigation", "create_tasks"}
 
 // triageNote asks PM to decide why a verification keeps failing before the person is asked (store/triage.go).
 func (a *Agent) triageNote(r *store.Report, t *model.Task) string {
@@ -430,6 +430,8 @@ func (a *Agent) engineeringTriageNote(r *store.Report, t *model.Task, kind strin
 		"knowledge_failed":   "知识更新没能写进仓库",
 		"plan_failed":        "技术方案没写出来",
 		"design_failed":      "设计停下来了，不能自动重试",
+		"repeat_failure":     "连续两次因为同一个原因失败，系统没有再重试",
+		"tool_blocked":       "要用的工具被引擎的权限拦住了，系统没有再重试",
 	}[kind]
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s%s「%s」%s。\n\n", ReportMarker, t.ID, t.Title, firstOr(what, "停下来了"))
@@ -444,8 +446,10 @@ func (a *Agent) engineeringTriageNote(r *store.Report, t *model.Task, kind strin
 怎么做（先用 task_runs、task_log、diagnose 看清楚原因再决定）：
 1. 一次性的（网络抖动、目标分支刚好在动、空间刚重启）：用 task_action retry 再跑这一步，note 写清你看到的原因。
 2. 这个 bot 或引擎处理不了（冲突反复解不开、引擎一直报错）：用 reassign_task 换一个 bot，再 task_action retry。
-3. 环境或仓库本身有问题（验收环境起不来、检查命令坏了、目标分支有问题）：用 start_investigation 让 bot 去现场查，question 写清楚现象。
-4. 都不合适、或者要他取舍（要不要放弃这个改动）：什么都不做，回复一两句说清卡在哪、你的建议，系统会把决定交给他。
-回复：做了 1～3 时一句话说做了什么；他不需要知道的只回复 SKIP。`)
+3. 环境或仓库本身有问题（验收环境起不来、检查命令坏了、目标分支有问题）、原因看不出来：用 start_investigation 让 bot 去现场查，question 写清楚现象。
+4. 是 cadora 自己的 bug 或缺了一环（工具被权限拦住、bot 提的问题他没处没法回答、流程走不下去）：用 create_tasks 建一个修复任务，写清现象和期望；再对这个任务用 task_action wait（wait_for 填修复任务），修好后它自动接着做，已有的方案、原型都保留。不要取消重建。
+5. 都不合适、或者要他取舍（要不要放弃这个改动）：什么都不做，回复一两句说清卡在哪、你的建议，系统会把决定交给他。
+同一个原因已经失败过两次的，不要 retry、也不要让他「重试一下」：先找到原因（2～4）。
+回复：做了 1～4 时一句话说做了什么；他不需要知道的只回复 SKIP。`)
 	return b.String()
 }
