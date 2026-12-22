@@ -132,7 +132,7 @@ export function PlanCard({ m, task, version, onTaskClick }: {
   }
 
   return (
-    <ChatCard className="w-full scroll-my-(--ui-space-8) gap-(--ui-space-8) max-md:px-(--ui-space-16) max-md:py-(--ui-space-8) md:gap-(--ui-space-12)">
+    <ChatCard className="chat-plan-card w-full scroll-my-(--ui-space-8) gap-(--ui-space-8) max-md:px-(--ui-space-16) max-md:py-(--ui-space-8) md:gap-(--ui-space-12)">
       <ChatCardText>
         <ChatCardMeta className="min-w-0 justify-between gap-x-(--ui-space-4) text-(--ui-ink-2)">
           <div className="flex min-w-0 flex-wrap items-center gap-(--ui-space-4)">
@@ -222,27 +222,27 @@ export function PlanCard({ m, task, version, onTaskClick }: {
         <Text kind="meta" role="status" className="text-(--ui-ink-2)">方案 bot {state === 'ready' ? '排队等写新版' : '正在写新版'}，新版完成后会发到这里。</Text>
       )}
       {waiting && (
-        <footer data-plan-actions="" className="flex min-w-0 flex-wrap items-center gap-(--ui-space-4) md:gap-(--ui-space-8)">
+        <footer data-plan-actions="" className="chat-plan-actions min-w-0 gap-(--ui-space-4) md:gap-(--ui-space-8)">
           <Text kind="meta" className="min-w-0 text-(--ui-ink-2)">
             {canApprove
               ? count == null ? '开发任务数量未知，方案未附任务清单。' : `确认后自动创建 ${count} 个开发任务`
               : draft.trim() ? '请先把填写的答复交给方案 bot。'
                 : approvalHint || '审批状态未知，暂未读取到方案审批信息。'}
           </Text>
-          <div className="ms-auto flex max-w-full flex-wrap justify-end gap-(--ui-space-8) max-md:min-w-0">
+          <div className="ms-auto flex max-w-full flex-wrap justify-end gap-(--ui-space-8)">
             {!canAnswer && returnAction}
             {canAnswer && (draft.trim() || !approval?.pendingAnswers) && (
-              <Action type="submit" form={formId} variant="primary" size="compact" busy={rewrite.isPending} disabled={!draft.trim()} className="max-md:shrink-0 max-md:whitespace-nowrap">
+              <Action type="submit" form={formId} variant="primary" size="compact" busy={rewrite.isPending} disabled={!draft.trim()}>
                 按这个重写
               </Action>
             )}
             {!!approval?.pendingAnswers && !draft.trim() && (
-              <Action variant="primary" size="compact" className="max-md:shrink-0 max-md:whitespace-nowrap" render={<Link {...taskRoute} hash="plan-approve" />} nativeButton={false} role="link">
+              <Action variant="primary" size="compact" render={<Link {...taskRoute} hash="plan-approve" />} nativeButton={false} role="link">
                 按答复完善方案
               </Action>
             )}
             {canApprove && (
-              <Action variant="primary" size="compact" className="max-md:shrink-0 max-md:whitespace-nowrap" render={<Link {...taskRoute} hash="plan-approve" />} nativeButton={false} role="link">
+              <Action variant="primary" size="compact" render={<Link {...taskRoute} hash="plan-approve" />} nativeButton={false} role="link">
                 确认方案并开任务
               </Action>
             )}

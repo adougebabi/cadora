@@ -9,7 +9,7 @@ const preview = process.argv[2] || process.env.BASE_URL_PREVIEW
 const base = (preview || 'http://cadora.test').replace(/\/$/, '')
 const evidenceDir = process.env.CADORA_EVIDENCE_DIR || '/tmp/cadora-t724-evidence'
 const captures = [375, 390, 500, 768, 1280, 1440]
-const browser = await chromium.launch()
+const browser = await chromium.launch({ args: ['--no-sandbox', '--disable-setuid-sandbox'] })
 
 try {
   await mkdir(evidenceDir, { recursive: true })

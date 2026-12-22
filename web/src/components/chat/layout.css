@@ -147,6 +147,35 @@ main:has(> [data-group-chat-page]) {
     padding-block: var(--ui-space-8);
   }
 
+  /* Plan actions follow the card's available width: the copy and controls get separate rows when the card is narrow. */
+  .chat-plan-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  @container (max-width: 32rem) {
+    .chat-plan-card .chat-plan-actions {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      align-items: stretch;
+    }
+
+    .chat-plan-card .chat-plan-actions > * {
+      min-inline-size: 0;
+    }
+
+    .chat-plan-card .chat-plan-actions > :last-child {
+      justify-self: end;
+      margin-inline-start: 0;
+    }
+
+    .chat-plan-card .chat-plan-actions [data-pattern-action] {
+      flex: none;
+      white-space: nowrap;
+    }
+  }
+
   @media (max-width: 769px) {
     [data-chat-layout="pm"] :is(.chat-column-scroll, .chat-column-composer) {
       scrollbar-gutter: stable both-edges;

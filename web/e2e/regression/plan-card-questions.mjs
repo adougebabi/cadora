@@ -8,14 +8,15 @@ import { chromium, expect } from '@playwright/test'
 const preview = process.argv[2] || process.env.BASE_URL_PREVIEW
 const base = (preview || 'http://cadora.test').replace(/\/$/, '')
 const screenshotDir = process.env.PLAN_CARD_SCREENSHOT_DIR
-const browser = await chromium.launch()
+const browser = await chromium.launch({ args: ['--no-sandbox', '--disable-setuid-sandbox'] })
 
 async function expectInMessageArea(locator) {
+  await locator.evaluate(element => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   await expect.poll(() => locator.evaluate(element => {
     const box = element.getBoundingClientRect()
     const scroller = element.closest('#group-chat-scroll').getBoundingClientRect()
     return box.top >= scroller.top && box.bottom <= scroller.bottom
-  })).toBe(true)
+  }), { timeout: 15_000 }).toBe(true)
 }
 
 try {
@@ -35,6 +36,7 @@ try {
       const card = message.locator('article')
       const section = card.getByRole('region', { name: '待拍板问题', exact: true })
       await expect(section).toBeVisible({ timeout: 15_000 })
+      await page.evaluate(() => document.fonts.ready.then(() => undefined))
       await expectInMessageArea(card)
       for (const label of ['T-60', '待拍板', '方案文档']) {
         const headerItem = card.getByText(label, { exact: true })
