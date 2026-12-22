@@ -105,6 +105,7 @@ import { shortWaitReason } from '@/lib/wait-reason'
 import { stageBotId, stageLabel } from '@/lib/stage-bot'
 import { useSpaces, useMoveTask, useTaskAction } from '@/lib/queries'
 import type { Bot, Criterion, Task } from '@/lib/types'
+import './board.css'
 
 const LANE_META: Record<BoardLaneKey, { icon: LucideIcon; iconClass: string; skeletonCount: number }> = {
   todo: { icon: ListOrdered, iconClass: 'text-warning-ink', skeletonCount: 3 },
