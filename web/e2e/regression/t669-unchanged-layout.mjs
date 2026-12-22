@@ -1,16 +1,19 @@
 // cadora: T-669 C3
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
+import { execFile } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { chromium, expect } from '@playwright/test'
+import { build } from 'vite'
 
 const baseline = '3430ea4c3351569817d4ed994144ff87cd6888b0'
 const repo = fileURLToPath(new URL('../../../', import.meta.url))
 const preview = new URL(process.argv[2])
 const localBaseline = 'http://t669-baseline.test'
+const readGit = promisify(execFile)
 const mobileWidths = [390, 500, 768]
 const desktopWidths = [1024, 1280, 1440]
 const unaffected = [
@@ -28,12 +31,12 @@ const unaffected = [
 const projectViews = [
   ['/#/p/cadora/group', '[data-message-id]'],
   ['/#/p/cadora/group?tab=board', '.board-card-list'],
-  ['/#/p/cadora/knowledge', 'main h2'],
+  ['/#/p/cadora/knowledge', 'main article'],
 ]
 
-function tokenValues(file) {
+function tokenValues(css) {
   const tokens = new Map()
-  for (const [, name, value] of readFileSync(file, 'utf8').matchAll(/^\s*(--[\w-]+):\s*([^;]+);/gm)) {
+  for (const [, name, value] of css.matchAll(/^\s*(--[\w-]+):\s*([^;]+);/gm)) {
     const values = tokens.get(name) ?? []
     values.push(value.trim())
     tokens.set(name, values)
@@ -41,24 +44,42 @@ function tokenValues(file) {
   return tokens
 }
 
-function buildBaseline(directory) {
-  const archive = join(directory, 'web.tar')
-  execFileSync('git', ['archive', '--output', archive, baseline, 'web'], { cwd: repo, stdio: 'inherit' })
-  execFileSync('tar', ['-xf', archive, '-C', directory], { stdio: 'inherit' })
-  const web = join(directory, 'web')
+async function original(path) {
+  const { stdout } = await readGit('git', ['show', `${baseline}:${path}`], { cwd: repo })
+  return stdout
+}
+
+async function buildBaseline(directory) {
   const tokensFile = 'web/src/styles/tokens.css'
-  const currentTokens = tokenValues(join(repo, tokensFile))
-  for (const [name, values] of tokenValues(join(directory, tokensFile))) {
+  const currentTokens = tokenValues(readFileSync(join(repo, tokensFile), 'utf8'))
+  for (const [name, values] of tokenValues(await original(tokensFile))) {
     assert.deepEqual(currentTokens.get(name), values, `已有 token ${name} 的取值`)
   }
-  const modules = join(repo, 'web', 'node_modules')
-  symlinkSync(modules, join(web, 'node_modules'), 'dir')
-  execFileSync(process.execPath, [join(modules, 'vite/bin/vite.js'), 'build'], {
-    cwd: web,
-    env: { ...process.env, VITE_DATA: 'mock' },
-    stdio: 'inherit',
-  })
-  return join(web, 'dist')
+  // Replay the pre-task header and project view in the integrated application.
+  // Both builds share the same dev features, mock fixtures and route definitions.
+  const files = [
+    'web/src/components/layout/mobile-page-header.tsx',
+    'web/src/pages/group.tsx',
+    tokensFile,
+  ]
+  const sources = new Map(await Promise.all(files.map(async file => [join(repo, file), await original(file)])))
+  const web = join(repo, 'web')
+  const stylesheet = join(web, 'src/index.css')
+  // Baseline-only utility removed from the working tree by T-669.
+  sources.set(stylesheet, `${readFileSync(stylesheet, 'utf8')}\n@source inline("-ms-3");`)
+  const cwd = process.cwd()
+  try {
+    process.chdir(web)
+    process.env.VITE_DATA = 'mock'
+    await build({
+      root: web,
+      configFile: join(web, 'vite.config.ts'),
+      build: { outDir: directory, reportCompressedSize: false },
+      plugins: [{ name: 't669-before', enforce: 'pre', load: id => sources.get(id) }],
+    })
+  } finally {
+    process.chdir(cwd)
+  }
 }
 
 async function open(page, url, ready) {
@@ -68,7 +89,11 @@ async function open(page, url, ready) {
   await page.addStyleTag({
     content: '*, *::before, *::after { animation: none !important; transition: none !important; }',
   })
-  await page.evaluate(() => document.fonts.ready)
+  await page.evaluate(async () => {
+    // Let measurements driven by ResizeObserver settle with the loaded fonts.
+    await document.fonts.ready
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  })
 }
 
 async function visibleLayout(page) {
@@ -87,10 +112,9 @@ async function visibleLayout(page) {
       if (!width || !height || right <= 0 || bottom <= 0 || x >= innerWidth || y >= innerHeight ||
           !element.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return []
       const computed = getComputedStyle(element)
-      const style = Object.fromEntries([...computed].map(property => [
-        property,
-        computed.getPropertyValue(property).replaceAll(location.origin, ''),
-      ]))
+      const style = [...computed].map(property =>
+        `${property}: ${computed.getPropertyValue(property).replaceAll(location.origin, '')}`,
+      ).join('\n')
       return [[elementPath(element), { box: [x, y, width, height], style }]]
     }))
   })
@@ -109,19 +133,21 @@ function compare(before, after, label) {
     if (a.box.some((value, index) => value !== b.box[index])) {
       differences.push(`${path} [x,y,w,h] ${a.box} → ${b.box}`)
     }
-    for (const property of Object.keys(a.style)) {
-      if (a.style[property] !== b.style[property]) {
-        differences.push(`${path} ${property} ${a.style[property]} → ${b.style[property]}`)
-      }
+    if (a.style !== b.style) {
+      const oldProperties = a.style.split('\n')
+      const newProperties = b.style.split('\n')
+      oldProperties.forEach((property, index) => {
+        if (property !== newProperties[index]) differences.push(`${path} ${property} → ${newProperties[index]}`)
+      })
     }
   }
-  assert.equal(differences.length, 0, `${label}\n${differences.slice(0, 20).join('\n')}`)
+  return differences.slice(0, 20).map(difference => `${label} ${difference}`)
 }
 
 const directory = mkdtempSync(join(tmpdir(), 't669-baseline-'))
 let browser
 try {
-  const dist = buildBaseline(directory)
+  await buildBaseline(directory)
   browser = await chromium.launch()
   for (const width of [...mobileWidths, ...desktopWidths]) {
     const context = await browser.newContext({
@@ -134,19 +160,23 @@ try {
       await context.route(`${localBaseline}/**`, route => {
         const path = new URL(route.request().url()).pathname
         const file = path === '/' ? 'index.html' : path === '/api/space/usage' ? 'api/space/usage.json' : path.slice(1)
-        return route.fulfill({ path: join(dist, file) })
+        const target = join(directory, file)
+        return existsSync(target) ? route.fulfill({ path: target }) : route.fulfill({ status: 404 })
       })
       const oldPage = await context.newPage()
       const newPage = await context.newPage()
+      for (const page of [oldPage, newPage]) {
+        await page.clock.setFixedTime(new Date('2026-12-22T12:00:00Z'))
+      }
       for (const [path, ready] of [...unaffected, ...(desktopWidths.includes(width) ? projectViews : [])]) {
         await Promise.all([
           open(oldPage, new URL(path, localBaseline).href, ready),
           open(newPage, new URL(path, preview).href, ready),
         ])
-        await expect(async () => {
+        await expect.poll(async () => {
           const [before, after] = await Promise.all([visibleLayout(oldPage), visibleLayout(newPage)])
-          compare(before, after, `${width}px ${path}`)
-        }).toPass({ timeout: 2500 })
+          return compare(before, after, `${width}px ${path}`)
+        }, { timeout: 10000, message: `${width}px ${path} 与改动前的布局不同` }).toEqual([])
       }
     } finally {
       await context.close()

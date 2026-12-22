@@ -55,7 +55,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
   const setTab = (value: unknown) => {
     setToolbar(undefined)
     setMobileFilterOpen(false)
-    if (value === 'knowledge') return navigate({ to: '/p/$pid/knowledge', params: { pid }, search: desktop ? {} : {tab:'library'} })
+    if (value === 'knowledge') return navigate({ to: '/p/$pid/knowledge', params: { pid }, search: {} })
     return navigate({
       to: '/p/$pid/group', params: { pid },
       search: { tab: value === 'board' ? 'board' : undefined, label }, replace: tab !== 'knowledge',
@@ -169,7 +169,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
                 <Action variant="ghost" iconOnly aria-label="搜索" onClick={async () => {
                   if (tab === 'chat') toggleFilter(true)
                   if (tab === 'knowledge') await navigate({to:'/p/$pid/knowledge', params:{pid}, search:{tab:'library'}})
-                  requestAnimationFrame(() => document.querySelector<HTMLInputElement>(tab === 'chat' ? '[aria-label="搜索消息"]' : tab === 'knowledge' ? '[aria-label="搜索规则"]' : '#board-search')?.focus())
+                  requestAnimationFrame(() => document.querySelector<HTMLInputElement>(tab === 'chat' ? '[aria-label="搜索消息"]' : tab === 'knowledge' ? '[aria-label="搜索知识"]' : '#board-search')?.focus())
                 }}><Search /></Action>
                 <Action variant="ghost" iconOnly aria-label="项目设置" onClick={() => navigate({ to: '/p/$pid/settings', params: { pid } })}><Settings /></Action>
                 <DropdownMenu>

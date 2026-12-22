@@ -391,23 +391,8 @@ func (s *Store) fillWaiting(projectID string, tasks []model.Task) {
 // requeueOrphans queues a run for ready tasks that have none (a lost update, an old bug): without it
 // they would never be picked up.
 func (s *Store) requeueOrphans(tx *sql.Tx, now int64) error {
-	rows, err := tx.Query(`SELECT t.id, t.kind, t.bot_id FROM tasks t WHERE t.state='ready' AND t.kind IN ('dev','design','knowledge','investigate')
-		AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.task_id=t.id AND r.state IN ('queued','running'))`)
+	list, err := readyWithoutRun(tx, "")
 	if err != nil {
-		return err
-	}
-	type orphan struct{ id, kind, bot string }
-	var list []orphan
-	for rows.Next() {
-		var o orphan
-		if err := rows.Scan(&o.id, &o.kind, &o.bot); err != nil {
-			rows.Close()
-			return err
-		}
-		list = append(list, o)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
 		return err
 	}
 	for _, o := range list {
@@ -422,7 +407,7 @@ func (s *Store) requeueOrphans(tx *sql.Tx, now int64) error {
 					bot = choice
 				}
 			}
-			if err := queueRun(tx, now, o.id, o.kind, bot, 1); err != nil {
+			if err := queueRun(tx, now, o.id, initialRunKind(o.kind), bot, 1); err != nil {
 				return err
 			}
 			var run string

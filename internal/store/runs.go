@@ -1253,7 +1253,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				html, protoBranch, protoCommit := prototypeRef(tx, c.prototypeID)
 				if html != "" {
 					sp.Files = append(sp.Files, RunFile{ArtifactID: html, Path: "prototype/index.html"})
-					sp.Brief = strings.Replace(sp.Brief, "## 工作方式", designDevBriefSection+"## 工作方式", 1)
+					sp.Brief = strings.Replace(sp.Brief, "## 工作方式", designDevBriefSection(prototypeSpecUpdates(tx, c.prototypeID))+"## 工作方式", 1)
 				} else if protoBranch != "" || protoCommit != "" {
 					if protoBranch != "" {
 						sp.Repo.StartBranch = protoBranch
@@ -2998,6 +2998,9 @@ func (s *Store) sweep() (err error) {
 			}
 		}
 		if err := s.resetDailyCost(tx, now); err != nil {
+			return err
+		}
+		if err := repairReassignedPlans(tx, now); err != nil {
 			return err
 		}
 		if err := s.requeueOrphans(tx, now); err != nil {
