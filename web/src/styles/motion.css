@@ -68,6 +68,13 @@
       calc(var(--motion-order) * var(--ui-motion-stagger)) backwards;
   }
 
+  /* The one loading sweep: skeleton blocks and the bot thinking line both run this keyframe
+     with --ui-motion-sweep / --ui-motion-sweep-easing; no page defines its own. */
+  @keyframes ui-skeleton-shimmer {
+    from { background-position-x: 100%; }
+    to { background-position-x: 0%; }
+  }
+
   @keyframes ui-list-enter {
     from { opacity: 0; transform: translateY(var(--ui-space-4)); }
     to { opacity: 1; transform: none; }

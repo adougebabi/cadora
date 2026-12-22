@@ -421,7 +421,7 @@ function BranchForm({ project, onDone }: { project: Project; onDone: () => void 
         <p className="mb-1.5 text-[13px] text-muted-foreground">{t('repo.repoBranches')}</p>
         {branches.isPending ? (
           <div className="flex flex-wrap gap-2" aria-busy="true" aria-label={t('repo.branchesLoading')}>
-            {[56, 72, 88, 104].map((w) => <Skeleton key={w} className="rounded-lg" style={{ width: w }} />)}
+            {['w-14', 'w-18', 'w-22', 'w-26'].map((w) => <Skeleton key={w} className={cn('rounded-lg', w)} />)}
           </div>
         ) : branches.isError ? (
           <p className="text-[13px] text-muted-foreground">
