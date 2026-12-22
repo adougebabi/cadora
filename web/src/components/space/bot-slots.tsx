@@ -6,7 +6,7 @@ import { formatBeijingTime } from '@/lib/wait-reason'
 import type { Bot, Space } from '@/lib/types'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { EngineLimit } from '@/components/engine-limit'
-import { Action, ModalDialog, SideSheet } from '@/components/patterns'
+import { Action, ModalDialog } from '@/components/patterns'
 
 export function BotSlots(props: BotSlotsProps) {
   return <SlotPanel key={props.pid} {...props} />
@@ -68,7 +68,7 @@ function useExpansion(storageKey: string) {
   return [expanded, change] as const
 }
 
-export function MobileBotSlots({ pid, title, spaces, bots, allowPageScroll, standardAction }: Omit<BotSlotsProps, 'updatedAt'> & {
+export function MobileBotSlots({ pid, title, spaces, bots, standardAction }: Omit<BotSlotsProps, 'updatedAt'> & {
   allowPageScroll?: boolean
   standardAction?: boolean
 }) {
@@ -78,12 +78,9 @@ export function MobileBotSlots({ pid, title, spaces, bots, allowPageScroll, stan
   const count = `运行中 ${running ?? '未知'} · 排队 ${queued ?? '未知'}`
 
   return (
-    <SideSheet
-      modal={allowPageScroll ? 'trap-focus' : true}
+    <ModalDialog
       open={open}
       onOpenChange={setOpen}
-      side="bottom"
-      overlayClassName={allowPageScroll ? 'pointer-events-none' : undefined}
       title={`${title} · Bot 槽位`}
       description={count}
       trigger={
@@ -103,7 +100,7 @@ export function MobileBotSlots({ pid, title, spaces, bots, allowPageScroll, stan
         {rows?.length ? <SlotRows rows={rows} mobile standardAction={standardAction} /> :
           <p className="text-muted-foreground">{bots ? '暂无可用的 Bot' : '正在加载 Bot…'}</p>}
       </div>
-    </SideSheet>
+    </ModalDialog>
   )
 }
 

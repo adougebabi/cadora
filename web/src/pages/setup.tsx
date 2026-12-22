@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from '@tanstack/react-router'
 import { CheckCircle2, CircleDashed, Loader2, Plus, RotateCw, Server, XCircle } from 'lucide-react'
-import { Button } from '@/components/ui/button'
 import { PageContainer } from '@/components/layout/page-container'
 import { CopyCommand, EmptyState, Pill, QueryView, Section, StatusDot, useTimeAgo } from '@/components/common'
 import { PageTopBar } from '@/components/layout/page-top-bar'
@@ -24,10 +23,10 @@ export default function SetupPage() {
   const project = useProject(pid)
   const recheck = useRecheck(pid)
   const recheckButton = (
-    <Button variant="secondary" size="sm" disabled={recheck.isPending} onClick={() => recheck.mutate()}>
+    <Action variant="secondary" size="compact" disabled={recheck.isPending} onClick={() => recheck.mutate()}>
       <RotateCw />
       {t('onboard.recheck')}
-    </Button>
+    </Action>
   )
   return (
     <div className="min-h-svh pb-10">
@@ -86,7 +85,7 @@ function SetupBody({ project }: { project: Project }) {
 
       <Section
         title={t('onboard.botsTitle')}
-        action={<Button variant="primary" size="md" onClick={() => setAdding(true)}><Plus />{t('addBot.title')}</Button>}
+        action={<Action variant="primary" onClick={() => setAdding(true)}><Plus />{t('addBot.title')}</Action>}
       >
         <ul className="rounded-xl border bg-card p-1">
           {workers.map((b) => {
@@ -113,7 +112,7 @@ function SetupBody({ project }: { project: Project }) {
           <p className="min-w-0 flex-1 text-[13px] [overflow-wrap:anywhere]">
             {modelOk ? t('onboard.modelSet', { name: pmModel!.name }) : pmModel ? t('onboard.modelNotReady', { name: pmModel.name }) : t('onboard.modelNone')}
           </p>
-          {pm && <Button variant="secondary" size="sm" onClick={() => openBot(pm.id)}>{t('onboard.configure')}</Button>}
+          {pm && <Action variant="secondary" size="compact" onClick={() => openBot(pm.id)}>{t('onboard.configure')}</Action>}
         </div>
       </Section>
 
