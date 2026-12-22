@@ -593,14 +593,14 @@
 }
 
 /* T-182 — mobile floating tab capsule (ui-spec.md §2). Keep the scroll viewport above the fixed capsule. */
-/* Settings scrolls inside main. */
-html:has(main > .settings-page) {
+/* Settings and spaces scroll inside main. */
+html:has(main > :is(.settings-page, .spaces-page)) {
   overflow: clip;
   @media (width < 64rem) {
     scrollbar-gutter: auto;
   }
 }
-main:has(> .settings-page) { overscroll-behavior-y: contain; }
+main:has(> :is(.settings-page, .spaces-page)) { overscroll-behavior-y: contain; }
 
 .tab-shell {
   --tab-bar-gap: 14px;

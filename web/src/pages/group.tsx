@@ -93,6 +93,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
   const renderBoard = (list: NonNullable<typeof tasks.data>) => (
     <TaskBoard
       projectId={pid}
+      mergeSpaceIds={project.data?.settings.devSpaces}
       tasks={list}
       toolbar={toolbar}
       label={label}

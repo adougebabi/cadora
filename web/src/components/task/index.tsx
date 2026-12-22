@@ -937,6 +937,7 @@ export function TaskBoardError({ onRetry, headerAction }: { onRetry: () => void;
 
 export function TaskBoard({
   projectId,
+  mergeSpaceIds,
   tasks,
   bots,
   toolbar,
@@ -946,6 +947,7 @@ export function TaskBoard({
   onLabelChange,
 }: {
   projectId: string
+  mergeSpaceIds?: string[]
   tasks: Task[]
   bots: Bot[]
   toolbar?: 'search' | 'filter'
@@ -1617,7 +1619,9 @@ export function TaskBoard({
           <Action variant="ghost" size="compact" onClick={resetFilters}>清除筛选</Action>
         </div>
       )}
-      {desktop && <div className="mx-3 mt-2 mb-1 lg:mx-0"><BotSlots updatedAt={slots.dataUpdatedAt} spaces={slots.data} bots={bots} pid={projectId} /></div>}
+      <div className="mx-(--ui-space-12) mt-(--ui-space-8) mb-(--ui-space-4) lg:mx-0">
+        <BotSlots boardLayout={desktop ? 'desktop' : 'mobile'} mergeSpaceIds={mergeSpaceIds} updatedAt={slots.dataUpdatedAt} spaces={slots.data} bots={bots} pid={projectId} />
+      </div>
       {!desktop && <LaneSwitcher showCanceled={activeKey === 'canceled'} onToggleCanceled={() => {
         const open = activeKey !== 'canceled'
         if (open !== laneVisibility.canceled) toggleLane('canceled')

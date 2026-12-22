@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronDown, Hourglass } from 'lucide-react'
+import { ChevronDown, GitMerge, Hourglass } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { projectSlots } from '@/lib/slots'
 import { formatBeijingTime } from '@/lib/wait-reason'
@@ -13,15 +13,15 @@ export function BotSlots(props: BotSlotsProps) {
   return <SlotPanel key={props.pid} {...props} />
 }
 
-function SlotPanel({ spaces, bots, pid, title, updatedAt }: BotSlotsProps) {
+function SlotPanel({ spaces, bots, pid, title, updatedAt, boardLayout, mergeSpaceIds }: BotSlotsProps) {
   const { rows, running, queued } = projectSlots(spaces, bots, pid)
   const storageKey = `cadora:bot-slots:${pid}`
-  const [expanded, setExpanded] = useExpansion(storageKey)
+  const [expanded, setExpanded] = useExpansion(storageKey, boardLayout === 'desktop')
   const limited = rows?.some(row => row.limited)
   const toggle = () => setExpanded(!expanded)
 
   return (
-    <section aria-label="Bot 槽位" className="@container rounded-2xl bg-card text-[13px] tabular-nums">
+    <section aria-label={boardLayout ? '看板槽位' : 'Bot 槽位'} className="@container rounded-2xl bg-card text-(length:--ui-text-tab) tabular-nums">
       <h3>
         <button
           type="button"
@@ -44,16 +44,60 @@ function SlotPanel({ spaces, bots, pid, title, updatedAt }: BotSlotsProps) {
         </button>
       </h3>
       {expanded && <SlotRows rows={rows} updatedAt={updatedAt} standardAction />}
+      {boardLayout && <BoardMergeSlots pid={pid} spaces={spaces} mergeSpaceIds={mergeSpaceIds} />}
     </section>
   )
 }
 
-function useExpansion(storageKey: string) {
+function BoardMergeSlots({ pid, spaces, mergeSpaceIds }: Pick<BotSlotsProps, 'pid' | 'spaces' | 'mergeSpaceIds'>) {
+  const sources = spaces?.filter(space => {
+    const assigned = mergeSpaceIds?.length ? mergeSpaceIds.includes(space.id) : space.projects.includes(pid)
+    return assigned || space.running?.some(run => run.kind === 'integrate' && run.projectId === pid)
+  })
+  return (
+    <div role="group" aria-label="合并槽位" className="mx-(--ui-space-12) border-t @sm:mx-(--ui-space-16)">
+      {sources?.length ? sources.map((space, index) => (
+        <MergeSlotRow
+          key={space.id}
+          merge={space.mergeSlots}
+          showLabel={index === 0}
+          spaceName={sources.length > 1 ? space.name : undefined}
+        />
+      )) : <MergeSlotRow />}
+    </div>
+  )
+}
+
+export function MergeSlotRow({ merge, showLabel = true, spaceName, alignQueue }: {
+  merge?: Space['mergeSlots']
+  showLabel?: boolean
+  spaceName?: string
+  alignQueue?: boolean
+}) {
+  const usage = merge?.used == null || merge.limit == null ? undefined : `${merge.used}/${merge.limit}`
+  return (
+    <div className="flex flex-wrap items-center gap-x-(--ui-space-12) gap-y-(--ui-space-4) py-(--ui-space-8) text-(length:--ui-text-tab) tabular-nums @sm:gap-x-(--ui-space-20)">
+      {showLabel && <span className="inline-flex items-center gap-(--ui-space-4) font-medium">
+        <GitMerge aria-hidden className="size-(--ui-space-16) text-muted-foreground" />合并槽位
+      </span>}
+      {spaceName && <span className="min-w-0 break-words text-muted-foreground">{spaceName}</span>}
+      <span className="text-muted-foreground">
+        占用 <strong className="font-medium text-foreground" title={usage == null ? '空间数据未返回合并槽位占用或上限' : undefined}>{usage ?? '未知'}</strong>
+      </span>
+      <span className={cn('text-muted-foreground', alignQueue && 'ml-auto')} title={merge?.queued == null ? '空间数据未返回排队合并数' : undefined}>
+        排队合并 {merge?.queued ?? '未知'}
+      </span>
+    </div>
+  )
+}
+
+function useExpansion(storageKey: string, defaultExpanded = false) {
   const [expanded, setExpanded] = useState(() => {
     try {
-      return localStorage.getItem(storageKey) === 'true'
+      const saved = localStorage.getItem(storageKey)
+      return saved === null ? defaultExpanded : saved === 'true'
     } catch {
-      return false
+      return defaultExpanded
     }
   })
 
@@ -178,5 +222,7 @@ type BotSlotsProps = {
   bots?: Bot[]
   pid: string
   title?: string
+  boardLayout?: 'desktop' | 'mobile'
+  mergeSpaceIds?: string[]
   updatedAt: number
 }
