@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { chromium, expect } from '@playwright/test'
 
-const base = process.argv[2].replace(/\/$/, '')
+const base = (process.argv[2] || process.env.BASE_URL_PREVIEW || 'http://127.0.0.1:4173').replace(/\/$/, '')
 const browser = await chromium.launch()
 try {
   for (const width of [390, 1280]) {
