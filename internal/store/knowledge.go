@@ -519,8 +519,8 @@ func knowledgeWrites(tx *sql.Tx, taskID string) map[string]string {
 	return out
 }
 
-// designNotesProposal turns the "设计规范更新" part of a design bot's notes into a proposal (design §8).
-func designNotesProposal(notes string) string {
+// designSpecUpdates is the "设计规范更新" part of a design bot's notes.
+func designSpecUpdates(notes string) string {
 	i := strings.Index(notes, "设计规范更新")
 	if i < 0 {
 		return ""

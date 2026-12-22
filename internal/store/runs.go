@@ -1253,7 +1253,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				html, protoBranch, protoCommit := prototypeRef(tx, c.prototypeID)
 				if html != "" {
 					sp.Files = append(sp.Files, RunFile{ArtifactID: html, Path: "prototype/index.html"})
-					sp.Brief = strings.Replace(sp.Brief, "## 工作方式", designDevBriefSection+"## 工作方式", 1)
+					sp.Brief = strings.Replace(sp.Brief, "## 工作方式", designDevBriefSection(prototypeSpecUpdates(tx, c.prototypeID))+"## 工作方式", 1)
 				} else if protoBranch != "" || protoCommit != "" {
 					if protoBranch != "" {
 						sp.Repo.StartBranch = protoBranch
