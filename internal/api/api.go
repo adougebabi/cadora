@@ -218,6 +218,10 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 			return s.Store.BotsOnRecord(p)
 		})
 	})
+	// Bots the group chat can @ now. Not cached: availability follows space heartbeats.
+	a("GET /api/v1/projects/{p}/mention-candidates", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return s.Store.MentionCandidates(r.PathValue("p"))
+	})
 	a("GET /api/v1/projects/{p}/tasks", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		if _, err := s.Store.Project(r.PathValue("p")); err != nil {
 			return nil, err
