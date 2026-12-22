@@ -11,6 +11,6 @@ import { cn } from '@/lib/utils'
  */
 export const SUB_HEADER_BAR = 'lg:sticky lg:top-0 lg:z-20 lg:shrink-0 lg:border-b lg:border-(--ui-seam) lg:bg-background lg:py-(--ui-space-8)'
 
-export function SubHeaderBar({ className, ...props }: ComponentProps<'div'>) {
-  return <div data-sub-header-bar {...props} className={cn(SUB_HEADER_BAR, className)} />
+export function SubHeaderBar({ className, pinned = true, ...props }: ComponentProps<'div'> & { pinned?: boolean }) {
+  return <div data-sub-header-bar {...props} className={cn(pinned && SUB_HEADER_BAR, className)} />
 }

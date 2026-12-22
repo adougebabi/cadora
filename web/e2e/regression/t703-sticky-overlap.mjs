@@ -62,15 +62,22 @@ try {
       await expect(cardTitle).toBeVisible()
       const pageHeader = main.locator('header:has(h1)').first()
       const boardBar = width <= 768 ? page.locator('[data-lane-switcher]') : page.getByTestId('board-toolbar')
+      const boardChrome = page.locator('[data-scroll-header="secondary"]')
+      const slots = page.getByRole('region', { name: 'Bot 槽位', exact: true })
       await alignStart(cardTitle)
       mainBounds = await main.boundingBox()
-      bounds = await boardBar.boundingBox()
+      bounds = await boardChrome.boundingBox()
       await firstLineInside(cardTitle, bounds.y + bounds.height, mainBounds.y + mainBounds.height, `${width}: 看板 · 任务标题`)
       await bottom(main)
       const pageTop = await pageHeader.boundingBox()
       bounds = await boardBar.boundingBox()
       assert.ok(Math.abs(pageTop.y - mainBounds.y) <= 1, `${width}: 看板页头没有贴在滚动区顶部`)
       assert.ok(bounds.y >= pageTop.y + pageTop.height - 1, `${width}: 看板工具栏压住页头`)
+      const chrome = await boardChrome.boundingBox()
+      const slot = await slots.boundingBox()
+      assert.ok(slot.y >= bounds.y + bounds.height - 1 && slot.y + slot.height < chrome.y + chrome.height,
+        `${width}: 吸顶区接缝、标签和槽位摘要重叠`)
+      await firstLineInside(slots.getByRole('heading'), bounds.y + bounds.height, chrome.y + chrome.height, `${width}: 看板 · 槽位摘要`)
 
       const chatUrl = `${base}/#/p/cadora/group`
       // Load the entry document from scratch instead of reusing the board's router state.
@@ -86,7 +93,17 @@ try {
       const chatHeader = await main.locator('header:has(h1)').first().boundingBox()
       const chatBounds = await chat.boundingBox()
       assert.ok(chatBounds.y >= chatHeader.y + chatHeader.height - 1, `${width}: 群聊页头压住消息区`)
+      if (width > 768) {
+        const filter = await page.getByRole('group', { name: '筛选群聊' }).boundingBox()
+        assert.ok(filter && filter.y + filter.height < chatBounds.y, `${width}: 群聊筛选栏与消息区没有留出接缝`)
+      }
       await firstLineInside(messages.first(), chatBounds.y, chatBounds.y + chatBounds.height, `${width}: 群聊 · 第一条消息`)
+      const firstCard = chat.locator('[data-pattern-card]').first()
+      await expect(firstCard).toBeVisible()
+      await alignStart(firstCard)
+      const card = await firstCard.boundingBox()
+      assert.ok(card.y > chatBounds.y && card.y < chatBounds.y + chatBounds.height,
+        `${width}: 群聊 · 第一张卡片上边缘被裁切`)
       await bottom(chat)
       const composer = await page.getByTestId('composer-frame').boundingBox()
       const lastMessage = await messages.last().boundingBox()

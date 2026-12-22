@@ -20,7 +20,7 @@ function assertStable(before, after, context) {
 
 try {
   for (const width of [1280, 1024, 768, 500, 390, 375, 1440]) {
-    const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: width <= 768 })
+    const page = await browser.newPage({ viewport: { width, height: 600 }, hasTouch: width <= 768 })
     try {
       await page.goto(`${base}/#/p/cadora/group?tab=board`)
       const board = page.getByTestId('kanban-board')
@@ -30,6 +30,10 @@ try {
       const detail = page.getByRole('dialog', { name: 'Bot 槽位详情' })
       await expect(firstTask).toBeVisible()
       await expect(trigger).toBeVisible()
+      assert.equal(await panel.evaluate(el => {
+        const height = getComputedStyle(el).getPropertyValue('--ui-control-h-touch')
+        return el.getBoundingClientRect().height === Number.parseFloat(height)
+      }), true, `${width}px · 摘要行应按控件 token 预留高度`)
       const closed = await positions(panel, board, firstTask)
       await trigger.click()
       await expect(trigger).toHaveAttribute('aria-expanded', 'true')
@@ -40,6 +44,21 @@ try {
       await page.keyboard.press('Escape')
       await expect(trigger).toHaveAttribute('aria-expanded', 'false')
       assertStable(closed, await positions(panel, board, firstTask), `${width}px · 收起`)
+
+      const main = page.getByRole('main')
+      const scrolled = await main.evaluate(el => {
+        el.scrollTop = el.scrollHeight
+        return el.scrollTop
+      })
+      assert.ok(scrolled > 0, `${width}px · 看板应有滚动内容`)
+      const pinned = await positions(panel, board, firstTask)
+      await trigger.click()
+      await expect(detail).toBeVisible()
+      assertStable(pinned, await positions(panel, board, firstTask), `${width}px · 滚到底后展开`)
+      await page.keyboard.press('Escape')
+      await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+      assertStable(pinned, await positions(panel, board, firstTask), `${width}px · 滚到底后收起`)
+      await main.evaluate(el => { el.scrollTop = 0 })
 
       // Change a real mock Bot through project settings. Hash navigation keeps the same mock session.
       await page.evaluate(() => { location.hash = '/p/cadora/settings' })
@@ -52,6 +71,7 @@ try {
       await expect(enabled).toBeEnabled()
       await page.evaluate(() => { location.hash = '/p/cadora/group?tab=board' })
       await expect(trigger).toBeVisible()
+      await main.evaluate(el => { el.scrollTop = 0 })
       await trigger.click()
       await expect(bots).toHaveCount(count + 1)
       assertStable(closed, await positions(panel, board, firstTask), `${width}px · Bot 数量增加`)

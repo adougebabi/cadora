@@ -33,6 +33,12 @@
     scrollbar-width: thin;
   }
 
+  .group-chat-chrome {
+    margin-block-end: var(--ui-space-8);
+    border-block-end: 1px solid var(--ui-seam);
+    background: var(--ui-surface-2);
+  }
+
   .group-chat-scroll {
     scroll-padding-block: var(--ui-space-12);
     overscroll-behavior-block: contain;

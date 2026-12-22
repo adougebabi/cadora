@@ -125,7 +125,7 @@ const BOARD_ROW_BY_COUNT: Record<number, string> = {
   6: `${BOARD_ROW_BASE} @min-[56rem]:grid-cols-[repeat(6,minmax(12rem,1fr))]`,
 }
 const BOARD_ROW = cn(BOARD_ROW_BY_COUNT[defaultLanes.length], 'max-[769px]:[&>section:not(:first-child)]:hidden')
-const BOARD_LANE = 'flex w-full min-w-0 shrink-0 snap-start snap-always flex-col gap-1.5 rounded-lg border bg-muted/50 p-2 dark:bg-card/80 @min-[36rem]:w-auto'
+const BOARD_LANE = 'flex w-full min-w-0 shrink-0 snap-start snap-always flex-col gap-1.5 rounded-lg border bg-muted/50 p-2 dark:bg-background @min-[36rem]:w-auto'
 const BOARD_WRAP = '@container flex min-h-full w-full flex-col pb-safe'
 
 const TOUCH_HOLD_MS = 350
@@ -669,7 +669,7 @@ function BoardHeader({
   // Keep the primary action at the end as the toolbar wraps.
   // Narrow boards wrap controls naturally without horizontal overflow or layout shift when the limit hint disappears.
   return (
-    <SubHeaderBar data-testid="board-toolbar" className="board-toolbar flex flex-wrap items-center gap-2 border-b border-(--ui-seam) bg-toolbar px-2 py-2.5 max-lg:@sm:px-5 lg:px-0">
+    <SubHeaderBar pinned={false} data-testid="board-toolbar" className="board-toolbar flex flex-wrap items-center gap-2 bg-toolbar px-2 py-2.5 max-lg:@sm:px-5 lg:px-0">
       <div role="group" aria-label="筛选任务" data-testid="status-filters" className="filter-row @min-[66rem]:flex-none">
         {filters.map(({ key, label, icon: Icon }, i) => (
           <ChipButton fill key={label} data-status-filter={key} pressed={filter === i} disabled={!onFilter} onPressedChange={() => onFilter?.(i)}>
@@ -765,7 +765,7 @@ function LaneSwitcher({ tabs, counts, active, onSelect, subtasks, showCanceled, 
   ).length
   const problems = TOGGLEABLE_LANES.reduce((sum, key) => sum + problemCount(key), 0)
   return (
-    <div data-lane-switcher className="border-b border-(--ui-seam) px-2 py-1">
+    <div data-lane-switcher className="px-2 py-1">
       <div className="flex items-center gap-1">
         <Tabs<MobileTab>
           size="compact"
@@ -1582,7 +1582,7 @@ export function TaskBoard({
 
   return (
     <div className={BOARD_WRAP} ref={boardRef}>
-      <ScrollHeader secondary>
+      <ScrollHeader secondary className="border-b border-(--ui-seam)">
         {desktop ? <BoardHeader
           runningCount={runs?.length}
           counts={boardCounts}
@@ -1623,10 +1623,10 @@ export function TaskBoard({
           if (open !== laneVisibility.canceled) toggleLane('canceled')
           handleSelectMobileTab(open ? 'canceled' : 'todo')
         }} tabs={lanesMap} counts={boardCounts} active={activeKey} onSelect={handleSelectMobileTab} subtasks={subtasks} limitNotice={limitNotice} />}
+        <div className="mx-(--ui-space-12) pb-(--ui-space-8) lg:mx-0">
+          <BotSlots updatedAt={slots.dataUpdatedAt} spaces={slots.data} bots={bots} pid={projectId} />
+        </div>
       </ScrollHeader>
-      <div className="mx-(--ui-space-12) my-(--ui-space-8) lg:mx-0">
-        <BotSlots updatedAt={slots.dataUpdatedAt} spaces={slots.data} bots={bots} pid={projectId} />
-      </div>
       <p className="sr-only" id="board-keyboard-help">
         {t('board.keyboardHelp')}
       </p>

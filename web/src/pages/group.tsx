@@ -264,7 +264,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
               extra={bots.data && <NewTaskButton projectId={pid} bots={team} headless />}
               topSlot={
                 <>
-                  {desktop && (filtering || dispatched.length > 0) && <SubHeaderBar id="group-chat-filter" className="flex min-w-0 shrink-0 items-center gap-2 no-scrollbar overflow-x-auto border-b border-(--ui-seam) bg-background px-3 py-2 sm:px-5 lg:reading-width lg:px-0" role="group" aria-label="筛选群聊">
+                  {desktop && (filtering || dispatched.length > 0) && <SubHeaderBar pinned={false} id="group-chat-filter" className="flex min-w-0 shrink-0 items-center gap-2 no-scrollbar overflow-x-auto px-3 py-2 sm:px-5 lg:reading-width lg:px-0" role="group" aria-label="筛选群聊">
                     {renderFilterChips(filtering ? threads : threads.filter((task, i) => i < 3 || task === current))}
                   </SubHeaderBar>}
                   {desktop && filtering && <div id="group-chat-search" className="shrink-0 px-3 py-2 sm:px-5 lg:reading-width lg:px-0">

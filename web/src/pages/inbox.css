@@ -47,6 +47,11 @@
     pointer-events: auto;
   }
 
+  .dark .inbox-filters [data-ui-chip][aria-pressed="false"] [data-ui-chip-capsule] {
+    border-color: var(--ui-border-control);
+    background: var(--ui-field-surface);
+  }
+
   .inbox-filter-more {
     position: absolute;
     inset-block: 0;
@@ -116,9 +121,12 @@
 
   .inbox-card {
     --inbox-status-accent: var(--ui-ink-3);
+    --inbox-accent-block-inset: var(--ui-space-12);
+    --inbox-accent-height: var(--ui-control-h-compact);
     position: relative;
     display: grid;
     min-inline-size: 0;
+    min-block-size: calc(var(--inbox-accent-height) + 2 * var(--inbox-accent-block-inset));
     gap: var(--ui-space-4);
     padding: var(--ui-space-12) var(--ui-space-16);
     border: 1px solid var(--ui-border-card);
@@ -126,14 +134,14 @@
     background: var(--ui-surface-2);
   }
 
-  .inbox-card:not(.inbox-history .inbox-card)::before,
-  .inbox-history > li::before {
+  .inbox-card::before {
     content: "";
     position: absolute;
-    inset-block: var(--ui-space-12);
+    inset-block-start: var(--inbox-accent-block-inset);
     inset-inline-start: var(--ui-space-4);
+    block-size: var(--inbox-accent-height);
     inline-size: var(--ui-card-accent-width);
-    background: var(--inbox-status-accent, var(--ui-ink-3));
+    background: var(--inbox-status-accent);
     pointer-events: none;
   }
 
@@ -287,11 +295,6 @@
     border: 1px solid var(--ui-border-card);
     border-radius: var(--ui-radius-card);
     background: var(--ui-surface-2);
-  }
-
-  .inbox-history > li {
-    position: relative;
-    padding-inline-start: var(--ui-space-4);
   }
 
   .inbox-history > li + li {

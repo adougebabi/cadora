@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
 /** Keep native focus and scrollIntoView targets below the actual height of the pinned rows. */
-export function ScrollHeader({ children, secondary = false }: { children: ReactNode; secondary?: boolean }) {
+export function ScrollHeader({ children, secondary = false, className }: { children: ReactNode; secondary?: boolean; className?: string }) {
   const ref = useRef<HTMLDivElement>(null)
 
   useLayoutEffect(() => {
@@ -24,7 +24,7 @@ export function ScrollHeader({ children, secondary = false }: { children: ReactN
   return <div ref={ref} data-scroll-header={secondary ? 'secondary' : 'primary'}
     className={cn('sticky shrink-0 bg-card', secondary
       ? 'top-(--scroll-header-height) z-20'
-      : 'top-0 z-30 *:static')}>
+      : 'top-0 z-30 *:static', className)}>
     {children}
   </div>
 }

@@ -31,7 +31,7 @@ export function ChatPane({
       conversationId={conversationId}
       className={cn('flex h-full min-h-0 flex-1 flex-col lg:@container', className)}
     >
-      {isGroup && topSlot ? <div className="shrink-0 empty:hidden">{topSlot}</div> : topSlot}
+      {isGroup && topSlot ? <div className="group-chat-chrome shrink-0 empty:hidden">{topSlot}</div> : topSlot}
       {isGroup ? (
         <div id="group-chat-scroll" className="group-chat-scroll isolate min-h-0 flex-1 overflow-y-auto">
           {children}

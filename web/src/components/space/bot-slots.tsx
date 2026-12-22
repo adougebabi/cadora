@@ -20,10 +20,10 @@ function SlotPanel({ spaces, bots, pid, title, updatedAt }: BotSlotsProps) {
   const limited = rows?.some(row => row.limited)
 
   return (
-    <section aria-label="Bot 槽位" className="@container rounded-(--ui-radius-card) bg-card text-(length:--ui-text-tab) tabular-nums">
+    <section aria-label="Bot 槽位" className="@container h-(--ui-control-h-touch) rounded-(--ui-radius-card) bg-card text-(length:--ui-text-tab) tabular-nums">
       <Popover open={expanded} onOpenChange={setExpanded}>
         <h3>
-          <PopoverTrigger render={<Action variant="ghost" className="h-(--ui-control-h-touch) w-full gap-(--ui-space-8) rounded-(--ui-radius-card) px-(--ui-space-12) text-start" />}>
+          <PopoverTrigger render={<Action variant="ghost" className="flex h-(--ui-control-h-touch) w-full gap-(--ui-space-8) rounded-(--ui-radius-card) px-(--ui-space-12) text-start" />}>
             <span className="min-w-0 flex-1 truncate font-medium text-foreground">{title ?? 'Bot 槽位'}</span>
             <span className="hidden shrink-0 text-muted-foreground @sm:inline">每 3 秒更新</span>
             {limited && <span className="shrink-0 text-warning-ink">额度受限</span>}

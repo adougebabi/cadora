@@ -178,13 +178,15 @@ function useFollowBottom(
     seen.current = count
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, count, enabled])
-  // Content that grows after rendering (avatars, cards, fonts) keeps the reader at the bottom while following.
+  // Follow changes in content height and in the space available to the group log.
   useEffect(() => {
     if (!enabled || !list.current || typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(() => {
       if (following.current) toBottom('instant')
     })
     ro.observe(list.current)
+    const groupScroller = list.current.closest('#group-chat-scroll')
+    if (groupScroller) ro.observe(groupScroller)
     return () => ro.disconnect()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, list])
