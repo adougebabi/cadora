@@ -11,8 +11,6 @@ const screenshotDir = process.env.PLAN_CARD_SCREENSHOT_DIR
 const browser = await chromium.launch()
 
 async function expectInMessageArea(locator) {
-  await locator.evaluate(element => element.scrollIntoView({ block: 'nearest', behavior: 'instant' }))
-  await locator.evaluate(element => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   await expect.poll(() => locator.evaluate(element => {
     const box = element.getBoundingClientRect()
     const scroller = element.closest('#group-chat-scroll').getBoundingClientRect()
