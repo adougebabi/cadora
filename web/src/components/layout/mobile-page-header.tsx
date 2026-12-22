@@ -33,11 +33,11 @@ export function MobilePageHeader({ title, subtitle, titleMenu, actions, back = '
         onClick={goBack}>
         <ArrowLeft aria-hidden className="size-(--ui-space-20)" />
       </Button>}
-      <div className={cn('min-w-0 flex-1 py-(--ui-space-4)', titleMenu && 'relative flex min-h-(--ui-control-h-touch) flex-col justify-center')} data-mobile-header-titles>
+      <div className={cn('min-w-0 flex-1 py-(--ui-space-4)', titleMenu && 'group/title-menu relative flex min-h-(--ui-control-h-touch) flex-col justify-center')} data-mobile-header-titles>
         <div className="flex min-w-0 items-center">
           <h1 className={cn('min-w-0 truncate text-(length:--ui-text-page-header-mobile) leading-(--ui-space-20) font-semibold', titleMenu && 'inline-flex items-center gap-(--ui-space-4)', search && 'sr-only')} title={title} data-mobile-header-title>
             {titleMenu ? <>
-              <span className="min-w-0 truncate">{title}</span>
+              <span className="min-w-0 truncate group-hover/title-menu:opacity-(--ui-press-opacity) group-has-[[data-touch-pressed]]/title-menu:opacity-(--ui-press-opacity)">{title}</span>
               <ChevronDown className="size-(--ui-text-2) shrink-0 text-muted-foreground" aria-hidden />
             </> : title}
           </h1>
@@ -47,10 +47,9 @@ export function MobilePageHeader({ title, subtitle, titleMenu, actions, back = '
         {titleMenu && (
           <DropdownMenu>
             <DropdownMenuTrigger
-              render={<Action variant="ghost" className="absolute inset-0 min-w-(--ui-control-h-touch)" />}
+              render={<Action variant="ghost" className="absolute inset-0 min-w-(--ui-control-h-touch) [--button-hover:var(--ui-transparent)] [--button-active:var(--ui-transparent)] focus-visible:-outline-offset-(--ui-focus-width)" />}
               aria-label={titleMenu.label}
               data-testid={titleMenu.testId}
-              title={title}
             />
             <DropdownMenuContent className="w-48 rounded-xl p-1.5">
               {titleMenu.items}

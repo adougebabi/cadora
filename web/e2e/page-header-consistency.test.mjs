@@ -281,3 +281,41 @@ for (const width of [390, 500, 768, 769, 900, 1023, 1024, 1280, 1440]) {
     }
   })
 }
+
+test('390px: project view switcher keeps its surface clear and shows keyboard focus', async () => {
+  const page = await newPage(390, 844)
+  const transparent = 'rgba(0, 0, 0, 0)'
+  try {
+    await openPage(page, projectViews[1])
+    const header = page.getByTestId('group-bar')
+    const trigger = header.getByTestId('group-view-switcher')
+    await trigger.dispatchEvent('pointerdown', { pointerType: 'touch', isPrimary: true, button: 0, bubbles: true })
+    await expect(trigger).toHaveAttribute('data-touch-pressed', '')
+    await expect(trigger).toHaveCSS('background-color', transparent)
+    await expect(header.locator('h1 span')).toHaveCSS('opacity', '0.6')
+    await trigger.dispatchEvent('pointercancel', { pointerType: 'touch', isPrimary: true, bubbles: true })
+    await expect(header.locator('h1 span')).toHaveCSS('opacity', '1')
+
+    await trigger.focus()
+    await trigger.dispatchEvent('keydown', { key: 'ArrowDown', bubbles: true })
+
+    const menu = page.getByRole('menu')
+    await expect(menu).toBeVisible()
+    await expect(trigger).toHaveCSS('background-color', transparent)
+    const board = menu.getByRole('menuitemradio', { name: /任务看板/ })
+    await expect(board).toHaveAttribute('aria-checked', 'true')
+    await expect(board).toHaveCSS('background-color', transparent)
+    await expect(board.locator('[data-slot="dropdown-menu-radio-item-indicator"] svg')).toBeVisible()
+
+    const chat = menu.getByRole('menuitemradio', { name: '群聊' })
+    await chat.focus()
+    await expect(chat).toHaveCSS('background-color', transparent)
+    await expect(chat).toHaveCSS('outline-style', 'solid')
+    await expect(chat).toHaveCSS('outline-width', '2px')
+    await chat.evaluate(item => item.click())
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    await expect(header.getByRole('heading', { name: projectViews[0].title })).toBeVisible()
+  } finally {
+    await page.close()
+  }
+})

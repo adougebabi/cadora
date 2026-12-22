@@ -183,10 +183,10 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
                   <DropdownMenuRadioGroup value={tab} onValueChange={setTab}>
                     {PROJECT_VIEWS.map(({ value, label, icon: Icon }) => (
                       <DropdownMenuRadioItem key={value} value={value} closeOnClick
-                        className="min-h-11 gap-2.5 rounded-lg ps-2.5 data-checked:bg-accent data-checked:font-medium"
+                        className="group/view-option min-h-(--ui-control-h-touch) gap-2.5 rounded-lg ps-2.5 data-checked:font-medium focus:bg-transparent focus:**:text-inherit focus-visible:outline-solid focus-visible:outline-(length:--ui-focus-width) focus-visible:-outline-offset-(--ui-focus-width) focus-visible:outline-ring"
                       >
                         <Icon className="text-muted-foreground" />
-                        {label}
+                        <span className="group-hover/view-option:opacity-(--ui-press-opacity)">{label}</span>
                         {value === 'board' && boardTotal !== undefined && <span className="text-xs text-muted-foreground tabular-nums">{boardTotal}</span>}
                       </DropdownMenuRadioItem>
                     ))}
