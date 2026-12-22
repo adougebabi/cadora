@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -412,10 +413,23 @@ func engineLabel(key string) string {
 
 // SpaceByToken authenticates a space.
 func (s *Store) SpaceByToken(token string) (string, error) {
+	return s.SpaceByTokenContext(context.Background(), token, "space.auth")
+}
+
+func (s *Store) SpaceByTokenContext(ctx context.Context, token, operation string) (string, error) {
 	var id, state string
-	err := s.db.QueryRow("SELECT id, state FROM spaces WHERE token_hash=?", secretHash(token)).Scan(&id, &state)
+	reader := s.ReadDB(ctx, operation, "")
+	alias := ""
+	if operation == "/next.auth" && s.dbTiming != nil {
+		alias = s.dbTiming.authAlias(token)
+		reader.trace.target.Space, reader.trace.target.Resource = alias, alias
+	}
+	err := reader.scan("SELECT id, state FROM spaces WHERE token_hash=?", []any{secretHash(token)}, &id, &state)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", fail(401, "UNAUTHORIZED", "unknown space token; join again with a new invite")
+	}
+	if err == nil && alias != "" {
+		s.dbTiming.rememberSpace(alias, id)
 	}
 	if err == nil && state == "disabled" {
 		return "", fail(403, "DISABLED", "this space is disabled")
@@ -929,17 +943,35 @@ func liveRunsOnSpace(spaceExpr string) string {
 // NextRun hands a space its next run (nil: nothing for it now). Every answer is recorded for the
 // dispatch watch (T-171): a failing /next stops all dispatch while the control plane looks healthy.
 func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
-	spec, err := s.nextRun(spaceID)
-	s.noteNext(spaceID, err)
-	return spec, err
+	return s.NextRunContext(context.Background(), spaceID)
 }
 
-func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
+func (s *Store) NextRunContext(ctx context.Context, spaceID string) (*RunSpec, error) {
+	trace := s.dbTrace("/next", spaceID, "")
 	var spec *RunSpec
-	err := s.write([]string{TopicTasks, TopicMessages, TopicBots, TopicSpaces}, func(tx *sql.Tx) error {
+	var planUnsupported bool
+	outcome := trace.start("attempt")
+	err := s.writeDB(ctx, &trace, []string{TopicTasks, TopicMessages, TopicBots, TopicSpaces}, func(tx *sql.Tx, trace *dbTrace) (err error) {
+		phase := trace.start("heartbeat_write")
+		defer func() {
+			phase.end(err)
+			if err == nil {
+				trace.holdResult = "empty"
+				if spec != nil {
+					trace.holdResult = "claimed"
+				} else if planUnsupported {
+					trace.holdResult = "plan_unsupported"
+				}
+			}
+		}()
+		step := func(stage string) {
+			phase.end(nil)
+			phase = trace.start(stage)
+		}
 		if err := s.touchSpace(tx, spaceID); err != nil {
 			return err
 		}
+		step("eligibility")
 		var slots, busy int
 		var spaceName, spaceState string
 		if err := tx.QueryRow("SELECT slots, name, state FROM spaces WHERE id=?", spaceID).Scan(&slots, &spaceName, &spaceState); errors.Is(err, sql.ErrNoRows) {
@@ -994,14 +1026,17 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 		for _, c := range cands {
 			if c.kind == "dev" || c.kind == "verify" || c.kind == "integrate" {
 				// Sub-tasks were hung under it after it was queued: it is a container now, not work to run.
+				step("container_repair")
 				if ok, err := adoptAsContainer(tx, s.now(), c.taskID); err != nil {
 					return err
 				} else if ok {
 					if err := say(tx, s.now(), c.projectID, "pm", adoptLine(c.taskID)); err != nil {
 						return err
 					}
+					step("eligibility")
 					continue
 				}
+				step("eligibility")
 			}
 			var st model.ProjectSettings
 			decodeJSON(c.settings, &st)
@@ -1017,6 +1052,9 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			if why, err := spaceCapable(tx, spaceID, c.kind, c.kind == "design" && designRunsInCode(tx, c.prototypeID, c.branch, st)); err != nil {
 				return dispatchReadFail("读取空间能力", err)
 			} else if why != "" {
+				if c.kind == "plan" {
+					planUnsupported = true
+				}
 				s.noteSkip(c.runID, spaceID, spaceName, why)
 				continue
 			}
@@ -1029,7 +1067,11 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			}
 			if agentRun(c.kind) {
 				// Stop checks (design §3.2): today's budget, and how many agent runs this task may use.
-				if over, _ := overBudget(tx, c.projectID, s.day(s.now()), st); over {
+				spend, err := readSpend(tx, c.projectID, s.day(s.now()))
+				if err != nil {
+					return dispatchReadFail("读取今日用量", err)
+				}
+				if st.DailyBudget > 0 && spend.Cost >= st.DailyBudget {
 					s.noteSkip(c.runID, spaceID, spaceName, "今天的预算用完了")
 					continue
 				}
@@ -1042,9 +1084,11 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				// The plan validator enforces its own bounded repair budget.
 				if !planRepair {
 					if used := agentRunsUsed(tx, c.taskID); used >= taskMaxRunsFor(st, c.size)+extra {
+						step("write")
 						if err := s.parkOverRuns(tx, c.runID, c.taskID, used); err != nil {
 							return err
 						}
+						step("eligibility")
 						continue
 					}
 				}
@@ -1074,9 +1118,11 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				}
 				if reason := binding.unavailable(tx, c.botID, c.kind); reason != "" {
 					s.noteSkip(c.runID, spaceID, spaceName, reason)
+					step("write")
 					if err := reportDispatchBindingFailure(tx, s.now(), c.taskID, c.projectID, c.kind, reason); err != nil {
 						return err
 					}
+					step("eligibility")
 					continue
 				}
 				if binding.space != spaceID {
@@ -1092,7 +1138,12 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 					continue
 				}
 				c.botID, c.botName, c.engine, c.engineKey, c.fallback, c.model = b.id, b.name, b.engine, b.engineKey, "", b.model
-				tx.Exec("UPDATE runs SET bot_id=?, engine=? WHERE id=?", b.id, b.engine, c.runID)
+				step("write")
+				_, err := tx.Exec("UPDATE runs SET bot_id=?, engine=? WHERE id=?", b.id, b.engine, c.runID)
+				if err != nil {
+					return err
+				}
+				step("eligibility")
 			}
 			var shares map[string]flow.BotShare
 			if c.kind == "dev" || c.kind == "verify" {
@@ -1144,6 +1195,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				}
 				if b.id != c.botID {
 					c.botID, c.botName, c.engine, c.engineKey, c.fallback, c.model = b.id, b.name, b.engine, b.engineKey, b.fallback, b.model
+					step("write")
 					if _, err := tx.Exec("UPDATE runs SET bot_id=?, engine=? WHERE id=?", b.id, b.engine, c.runID); err != nil {
 						return err
 					}
@@ -1153,6 +1205,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 					if err := syncDispatch(tx, c.projectID, c.taskID, b.id); err != nil {
 						return err
 					}
+					step("eligibility")
 				}
 			}
 			engineKey := c.engineKey
@@ -1189,6 +1242,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 					continue
 				}
 			}
+			step("prepare")
 			maxMins := runMinutes(c.size)
 			if c.kind == "dev" {
 				maxMins = devTimeoutMinutes(st)
@@ -1266,7 +1320,11 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				if designRunsInCode(tx, c.prototypeID, c.branch, st) {
 					sp.DesignMode = model.DesignModeCode
 					sp.Repo.Branch = firstNonEmpty(prevBranch, sp.Repo.Branch, brand.BranchPrefix+c.taskID)
-					tx.Exec("UPDATE tasks SET branch=? WHERE id=? AND branch=''", sp.Repo.Branch, c.taskID)
+					step("write")
+					if _, err := tx.Exec("UPDATE tasks SET branch=? WHERE id=? AND branch=''", sp.Repo.Branch, c.taskID); err != nil {
+						return err
+					}
+					step("prepare")
 					sp.Brief = renderCodeDesignBrief(c.taskID, c.title, c.brief, sp.Repo.Branch, criteria, c.lastReport, c.prototypeID != "")
 				} else {
 					sp.DesignMode = model.DesignModePrototype
@@ -1394,6 +1452,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 					}
 				}
 			}
+			step("write")
 			spec = &sp
 			now := s.now()
 			if _, err := tx.Exec("UPDATE runs SET state='running', space_id=?, started=?, heartbeat=?, spec=?, engine=?, summary='开工' WHERE id=?", spaceID, now, now, encodeJSON(redactSpec(sp)), firstNonEmpty(engineName, "git"), sp.RunID); err != nil {
@@ -1462,6 +1521,16 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 		}
 		return nil
 	})
+	switch {
+	case err != nil:
+		outcome.end(err)
+		spec = nil
+	default:
+		outcome.result(trace.holdResult)
+	}
+	if ctx.Err() == nil {
+		s.noteNext(spaceID, err)
+	}
 	return spec, err
 }
 
@@ -2960,7 +3029,7 @@ func (s *Store) sweep() (err error) {
 	// It does not stop the rest of the tick either.
 	released := s.releaseEndedRuns()
 	defer func() { err = errors.Join(released, err) }()
-	err = s.write([]string{TopicSpaces, TopicTasks, TopicMessages, TopicBots, TopicInbox}, func(tx *sql.Tx) error {
+	err = s.writeNamed("sweep", []string{TopicSpaces, TopicTasks, TopicMessages, TopicBots, TopicInbox}, func(tx *sql.Tx) error {
 		now := s.now()
 		if _, err := tx.Exec("UPDATE spaces SET state='offline' WHERE state='online' AND last_seen < ?", now-SpaceOfflineAfter.Milliseconds()); err != nil {
 			return err
@@ -3083,7 +3152,7 @@ func (s *Store) sweep() (err error) {
 // releaseEndedRuns retires runs whose task already left that run's phase (merged, canceled, requeued):
 // the run is over in fact, so its slot is freed and it no longer shows as running anywhere.
 func (s *Store) releaseEndedRuns() error {
-	return s.write([]string{TopicSpaces, TopicTasks, TopicMessages, TopicBots}, func(tx *sql.Tx) error {
+	return s.writeNamed("sweep.release_ended", []string{TopicSpaces, TopicTasks, TopicMessages, TopicBots}, func(tx *sql.Tx) error {
 		now := s.now()
 		// Record any occupied slot before retiring incompatible legacy claims.
 		if err := s.reportStaleSlots(tx, now); err != nil {

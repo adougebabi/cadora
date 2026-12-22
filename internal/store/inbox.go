@@ -4,7 +4,7 @@ import "cadora/internal/model"
 
 // Derive membership on each read. Keep the account key used by dismiss and
 // reset: accounts on different spaces can have different retry times.
-func (s *Store) blockedInbox(decisions []model.Decision, dismissed map[string]bool) ([]model.InboxItem, error) {
+func (s DBReader) blockedInbox(decisions []model.Decision, dismissed map[string]bool) ([]model.InboxItem, error) {
 	var items []model.InboxItem
 	accounts := map[model.QuotaTarget]int{}
 	quota := func(target model.QuotaTarget, title, detail string, at int64, limited bool) *model.InboxItem {
@@ -27,7 +27,7 @@ func (s *Store) blockedInbox(decisions []model.Decision, dismissed map[string]bo
 		return &items[len(items)-1]
 	}
 
-	rows, err := s.db.Query(`SELECT e.space_id, s.name, e.engine, e.limited_until,e.limit_reason,e.limit_reset,e.limit_source,e.probe_at,e.probe_note
+	rows, err := s.query(`SELECT e.space_id, s.name, e.engine, e.limited_until,e.limit_reason,e.limit_reset,e.limit_source,e.probe_at,e.probe_note
 		FROM engine_accounts e JOIN spaces s ON s.id=e.space_id
 		WHERE e.state='limited' AND e.limit_source!='quick_failure' ORDER BY s.id,e.engine`)
 	if err != nil {
@@ -54,7 +54,7 @@ func (s *Store) blockedInbox(decisions []model.Decision, dismissed map[string]bo
 
 	// A suspended run can outlive its account limit until the next sweep.
 	// Only the latest run counts. A successful retry must retire the old alert.
-	rows, err = s.db.Query(`SELECT t.id,t.project_id,t.title,t.state,t.parked_reason,t.updated,
+	rows, err = s.query(`SELECT t.id,t.project_id,t.title,t.state,t.parked_reason,t.updated,
 		coalesce(r.space_id,''),coalesce(r.engine,''),coalesce(r.state='queued',0),coalesce(`+quotaWaitingRun+`,0)
 		FROM tasks t LEFT JOIN runs r ON r.rowid=(SELECT n.rowid FROM runs n WHERE n.task_id=t.id ORDER BY n.rowid DESC LIMIT 1)
 		WHERE t.kind<>'parent' AND (t.state IN ('parked','failed')

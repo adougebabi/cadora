@@ -81,9 +81,15 @@ func botQuotaHold(tx *sql.Tx, projectID, botID, kind string) (quotaHold, bool) {
 // taskStarted reports whether a task has any progress a new bot would lose: a run that did something
 // (anything but a quota stop that changed nothing), a commit, or changes on its branch. why says which.
 func taskStarted(tx dbq, taskID string) (started bool, why string) {
+	return readTaskStarted(sqlScan(tx), func(query string, args ...any) (dbRows, error) {
+		return tx.Query(query, args...)
+	}, taskID)
+}
+
+func readTaskStarted(scan func(string, []any, ...any) error, query func(string, ...any) (dbRows, error), taskID string) (started bool, why string) {
 	var changed string
 	var rework int
-	if err := tx.QueryRow("SELECT changed_files, rework_count FROM tasks WHERE id=?", taskID).Scan(&changed, &rework); err != nil {
+	if err := scan("SELECT changed_files, rework_count FROM tasks WHERE id=?", []any{taskID}, &changed, &rework); err != nil {
 		return true, "读不到任务，按已开工处理"
 	}
 	var files []string
@@ -94,7 +100,7 @@ func taskStarted(tx dbq, taskID string) (started bool, why string) {
 	if rework > 0 {
 		return true, "任务已返工过"
 	}
-	rows, err := tx.Query("SELECT id, state, COALESCE(result,'') FROM runs WHERE task_id=? AND (started>0 OR state='running') ORDER BY rowid", taskID)
+	rows, err := query("SELECT id, state, COALESCE(result,'') FROM runs WHERE task_id=? AND (started>0 OR state='running') ORDER BY rowid", taskID)
 	if err != nil {
 		return true, "读不到运行记录，按已开工处理"
 	}

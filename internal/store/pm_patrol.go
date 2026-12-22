@@ -64,7 +64,7 @@ type PatrolResult struct {
 // self-check started by an event.
 func (s *Store) Patrol(trigger string) (*PatrolResult, error) {
 	var res *PatrolResult
-	err := s.write(nil, func(tx *sql.Tx) error {
+	err := s.writeNamed("pm_patrol", nil, func(tx *sql.Tx) error {
 		var err error
 		res, err = patrolTx(tx, s.now(), trigger)
 		return err
@@ -76,7 +76,7 @@ func (s *Store) Patrol(trigger string) (*PatrolResult, error) {
 // otherwise a self-check as soon as any watched condition appears that is not already on record.
 func (s *Store) PatrolTick() (*PatrolResult, error) {
 	var res *PatrolResult
-	err := s.write(nil, func(tx *sql.Tx) error {
+	err := s.writeNamed("pm_patrol.tick", nil, func(tx *sql.Tx) error {
 		now := s.now()
 		var last sql.NullInt64
 		if err := tx.QueryRow("SELECT MAX(at) FROM patrol_runs").Scan(&last); err != nil {
@@ -101,7 +101,7 @@ func (s *Store) PatrolTick() (*PatrolResult, error) {
 // condition not yet on record. It returns nil when there was nothing new.
 func (s *Store) SelfCheck() (*PatrolResult, error) {
 	var res *PatrolResult
-	err := s.write(nil, func(tx *sql.Tx) error {
+	err := s.writeNamed("pm_patrol.self_check", nil, func(tx *sql.Tx) error {
 		now := s.now()
 		trigger, err := newEventTrigger(tx, now)
 		if err != nil || trigger == "" {

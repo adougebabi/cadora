@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"os"
@@ -34,11 +35,15 @@ type waitSnapshot struct {
 
 // waitReasons follows NextRun. Dependency and quota waits have no dispatch rank.
 func (s *Store) waitReasons(projectID string) waitSnapshot {
-	tx, err := s.db.Begin()
+	return s.ReadDB(context.Background(), "wait_reasons", projectID).waitReasons(projectID)
+}
+
+func (s DBReader) waitReasons(projectID string) waitSnapshot {
+	tx, finish, err := s.begin()
 	if err != nil {
 		return waitSnapshot{}
 	}
-	defer tx.Rollback()
+	defer finish(nil)
 	return s.waitReasonsTx(tx, projectID)
 }
 
@@ -402,6 +407,10 @@ func (w waitSnapshot) apply(t *model.Task) {
 }
 
 func (s *Store) fillWaiting(projectID string, tasks []model.Task) {
+	s.ReadDB(context.Background(), "wait_reasons", projectID).fillWaiting(projectID, tasks)
+}
+
+func (s DBReader) fillWaiting(projectID string, tasks []model.Task) {
 	w := s.waitReasons(projectID)
 	for i := range tasks {
 		w.apply(&tasks[i])
@@ -455,7 +464,11 @@ func (s *Store) requeueOrphans(tx *sql.Tx, now int64) error {
 
 // slotRuns lists what is running on a space: one entry per occupied slot.
 func (s *Store) slotRuns(spaceID string) ([]model.SlotRun, error) {
-	rows, err := s.db.Query(`SELECT r.id, r.task_id, t.project_id, t.title, r.kind, r.started, r.heartbeat,
+	return s.ReadDB(context.Background(), "space_runs", spaceID).slotRuns(spaceID)
+}
+
+func (s DBReader) slotRuns(spaceID string) ([]model.SlotRun, error) {
+	rows, err := s.query(`SELECT r.id, r.task_id, t.project_id, t.title, r.kind, r.started, r.heartbeat,
 		CASE WHEN r.kind='integrate' THEN '' ELSE COALESCE(b.name,'') END,
 		CASE WHEN r.kind='integrate' THEN '' ELSE COALESCE(NULLIF(r.bot_id,''),t.bot_id,'') END FROM runs r
 		JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id AND b.enabled AND NOT b.deleted WHERE r.space_id=? AND `+liveRun+` ORDER BY r.started`, spaceID)

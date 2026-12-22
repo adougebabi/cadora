@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -438,7 +439,11 @@ func (s *Store) Proposal(id string) (*Proposal, error) {
 }
 
 func (s *Store) Proposals(state string) ([]Proposal, error) {
-	rows, err := s.db.Query("SELECT "+proposalCols+" FROM knowledge_proposals WHERE state=? OR ?='' ORDER BY created", state, state)
+	return s.ReadDB(context.Background(), "proposals", "").Proposals(state)
+}
+
+func (s DBReader) Proposals(state string) ([]Proposal, error) {
+	rows, err := s.query("SELECT "+proposalCols+" FROM knowledge_proposals WHERE state=? OR ?='' ORDER BY created", state, state)
 	if err != nil {
 		return nil, err
 	}
