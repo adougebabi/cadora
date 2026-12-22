@@ -8,9 +8,10 @@ import { chromium, expect } from '@playwright/test'
 const preview = process.argv[2] || process.env.BASE_URL_PREVIEW
 const base = (preview || 'http://cadora.test').replace(/\/$/, '')
 const screenshotDir = process.env.PLAN_CARD_SCREENSHOT_DIR
-const browser = await chromium.launch({ args: ['--no-sandbox', '--disable-setuid-sandbox'] })
+const browser = await chromium.launch()
 
 async function expectInMessageArea(locator) {
+  await locator.evaluate(element => element.scrollIntoView({ block: 'nearest', behavior: 'instant' }))
   await locator.evaluate(element => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   await expect.poll(() => locator.evaluate(element => {
     const box = element.getBoundingClientRect()

@@ -155,6 +155,10 @@ main:has(> [data-group-chat-page]) {
   }
 
   @container (max-width: 32rem) {
+    .chat-plan-card .chat-plan-answer-input {
+      field-sizing: fixed !important;
+    }
+
     .chat-plan-card .chat-plan-actions {
       display: grid;
       grid-template-columns: minmax(0, 1fr);
