@@ -9,6 +9,7 @@ import { PageTopBar } from '@/components/layout/page-top-bar'
 import { useCreateProject, useSpaces } from '@/lib/queries'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { PageContainer } from '@/components/layout/page-container'
+import './new-project.css'
 
 /** The repository's name from its URL: git@host:owner/name.git, https://host/owner/name(.git). */
 function repoName(url: string) {
@@ -95,7 +96,7 @@ export default function NewProjectPage() {
           </div>
         </Card>
 
-        <Card as="section" width="wide" aria-labelledby="np-spaces">
+        <Card as="section" width="wide" aria-labelledby="np-spaces" className="new-project-options">
           <Text kind="title" render={<h2 />} id="np-spaces">{t('onboard.spaces')}</Text>
           {list.length === 0 ? (
             <EmptyState scope="section" reason="new" title={t('onboard.spacesNone')}
@@ -123,11 +124,10 @@ export default function NewProjectPage() {
           )}
         </Card>
 
-        <Card as="section" width="wide" aria-labelledby="np-merge">
+        <Card as="section" width="wide" aria-labelledby="np-merge" className="new-project-options">
           <Text kind="title" render={<h2 />} id="np-merge">{t('onboard.merge')}</Text>
           <div className="space-y-2">
             <ChipGroup<'pr' | 'direct'>
-              fill
               label={t('onboard.merge')}
               value={mergeMode}
               onChange={setMergeMode}

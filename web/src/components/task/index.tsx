@@ -669,10 +669,10 @@ function BoardHeader({
   // Keep the primary action at the end as the toolbar wraps.
   // Narrow boards wrap controls naturally without horizontal overflow or layout shift when the limit hint disappears.
   return (
-    <SubHeaderBar data-testid="board-toolbar" className="board-toolbar flex flex-wrap items-center gap-2 border-b bg-toolbar px-2 py-2.5 max-lg:@sm:px-5 lg:px-0">
+    <SubHeaderBar role="toolbar" aria-label="看板操作" data-testid="board-toolbar" className="board-toolbar flex flex-wrap items-center gap-2 border-b bg-toolbar px-2 py-2.5 max-lg:@sm:px-5 lg:px-0">
       <div role="group" aria-label="筛选任务" data-testid="status-filters" className="filter-row @min-[66rem]:flex-none">
         {filters.map(({ key, label, icon: Icon }, i) => (
-          <ChipButton fill key={label} data-status-filter={key} pressed={filter === i} disabled={!onFilter} onPressedChange={() => onFilter?.(i)}>
+          <ChipButton key={label} data-status-filter={key} pressed={filter === i} disabled={!onFilter} onPressedChange={() => onFilter?.(i)}>
             {Icon && <Icon aria-hidden />}{label}<span data-testid={`status-filter-count-${key}`}>({key === 'running' ? runningLabel(runningCount) : statusFilterCount(counts, key)})</span>
           </ChipButton>
         ))}
@@ -681,7 +681,7 @@ function BoardHeader({
         <Control kind="input" id="board-search" aria-label="筛选任务、负责人或标签" type="search" placeholder="筛选任务、负责人或标签…" value={query} disabled={!onQuery} onChange={e => onQuery?.(e.target.value)} />
       </div>
       {labelFilter}
-      <Chip mode="filter" label={t('board.hiddenLanesAria')} flow="wrap"
+      <Chip mode="filter" fill={false} label={t('board.hiddenLanesAria')} flow="wrap"
         data-testid="lane-toggles" className="hidden min-[769px]:flex"
         selected={TOGGLEABLE_LANES.filter(key => laneVisibility[key])}
         onChange={next => {
@@ -1605,9 +1605,9 @@ export function TaskBoard({
           <Control kind="input" autoFocus id="board-search" type="search" aria-label="搜索任务" placeholder="搜索任务、负责人或标签" value={query} onChange={e => setQuery(e.target.value)} />
         </div>
       ) : toolbar === 'filter' && (
-        <div data-testid="mobile-filter-toolbar" className="flex flex-wrap items-center gap-2 px-3 pt-2">
+        <div role="toolbar" aria-label="筛选看板" data-testid="mobile-filter-toolbar" className="flex flex-wrap items-center gap-2 px-3 pt-2">
           {filters.map(({ key, label }, index) => (
-            <ChipButton fill key={label} data-status-filter={key} pressed={filter === index}
+            <ChipButton key={label} data-status-filter={key} pressed={filter === index}
               onPressedChange={() => { setFilter(index); if (index === 2) setActiveTab('doing') }}>
               {label}
               <span data-testid={`status-filter-count-${key}`}>({key === 'running' ? runningLabel(runs?.length) : statusFilterCount(boardCounts, key)})</span>
