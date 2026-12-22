@@ -1,33 +1,95 @@
+/**
+ * Shared motion helpers. Durations and easings come only from the --ui-motion-* tokens in
+ * styles/tokens.css; when the user asks for reduced motion every helper returns a static result
+ * (zero duration, no offset, scale 1) so content is visible immediately.
+ */
 import type { CSSProperties } from 'react'
 
 const preference = '(prefers-reduced-motion: reduce)'
-const durationTokens = {
+export const durationTokens = {
   enter: '--ui-motion-enter',
   exit: '--ui-motion-exit',
   press: '--ui-motion-press',
   stagger: '--ui-motion-stagger',
   sweep: '--ui-motion-sweep',
+  spin: '--ui-motion-spin',
 } as const
-const easingTokens = {
+export const easingTokens = {
   standard: '--ui-motion-standard',
   emphasis: '--ui-motion-emphasis',
   exit: '--ui-motion-ease-out',
   sweep: '--ui-motion-sweep-easing',
 } as const
 
+export type MotionDuration = keyof typeof durationTokens
+export type MotionEasing = keyof typeof easingTokens
+export type MotionPhase = 'enter' | 'exit'
+
 export function prefersReducedMotion() {
   return typeof window !== 'undefined' && window.matchMedia(preference).matches
 }
 
-export function readMotionDuration(tier: keyof typeof durationTokens) {
+export function readMotionDuration(tier: MotionDuration) {
   if (prefersReducedMotion() || typeof document === 'undefined') return 0
   const value = getComputedStyle(document.documentElement).getPropertyValue(durationTokens[tier]).trim()
   return (parseFloat(value) || 0) * (value.endsWith('ms') ? 1 : 1000)
 }
 
-export function readMotionEasing(tier: keyof typeof easingTokens) {
+export function readMotionEasing(tier: MotionEasing) {
   if (typeof document === 'undefined') return ''
   return getComputedStyle(document.documentElement).getPropertyValue(easingTokens[tier]).trim()
+}
+
+/** CSS `var()` references for the token tiers, for inline styles and Tailwind arbitrary values. */
+export const motionVar = {
+  duration: (tier: MotionDuration) => `var(${durationTokens[tier]})`,
+  easing: (tier: MotionEasing) => `var(${easingTokens[tier]})`,
+} as const
+
+const phaseTiming = {
+  enter: { duration: 'enter', easing: 'standard' },
+  exit: { duration: 'exit', easing: 'exit' },
+} as const satisfies Record<MotionPhase, { duration: MotionDuration; easing: MotionEasing }>
+
+/**
+ * CSS `transition` value for the given properties in one phase, built from token references.
+ * Returns 'none' under reduced motion.
+ */
+export function motionTransition(properties: string | readonly string[], phase: MotionPhase = 'enter') {
+  if (prefersReducedMotion()) return 'none'
+  const { duration, easing } = phaseTiming[phase]
+  const list = typeof properties === 'string' ? [properties] : properties
+  return list.map(property => `${property} ${motionVar.duration(duration)} ${motionVar.easing(easing)}`).join(', ')
+}
+
+export type PresenceKeyframes = {
+  keyframes: Keyframe[]
+  options: KeyframeAnimationOptions
+}
+
+/**
+ * Web Animations keyframes for an element appearing (`enter`) or leaving (`exit`): fade plus an
+ * optional offset given as CSS lengths (use --ui-space-* tokens). Under reduced motion the result
+ * is static: one frame at full opacity, no translate, duration 0.
+ */
+export function presenceKeyframes(phase: MotionPhase, offset: { x?: string; y?: string } = {}): PresenceKeyframes {
+  if (prefersReducedMotion()) {
+    return { keyframes: [{ opacity: 1, transform: 'none' }], options: { duration: 0, fill: 'none' } }
+  }
+  const { duration, easing } = phaseTiming[phase]
+  const hidden = { opacity: 0, transform: `translate(${offset.x ?? '0'}, ${offset.y ?? '0'})` }
+  const shown = { opacity: 1, transform: 'none' }
+  return {
+    keyframes: phase === 'enter' ? [hidden, shown] : [shown, hidden],
+    options: { duration: readMotionDuration(duration), easing: readMotionEasing(easing), fill: 'both' },
+  }
+}
+
+/** Plays presenceKeyframes on an element; resolves once finished (immediately under reduced motion). */
+export async function playPresence(element: Element, phase: MotionPhase, offset?: { x?: string; y?: string }) {
+  const { keyframes, options } = presenceKeyframes(phase, offset)
+  if (!options.duration || typeof element.animate !== 'function') return
+  await element.animate(keyframes, options).finished.catch(() => undefined)
 }
 
 // Applies both phases using the Base UI starting/ending attributes.
@@ -47,6 +109,18 @@ export function triggerDirection(trigger?: Element) {
 export function readPressScale() {
   if (prefersReducedMotion() || typeof document === 'undefined') return 1
   return Number(getComputedStyle(document.documentElement).getPropertyValue('--ui-motion-press-scale').trim() || 1)
+}
+
+/**
+ * Inline style for a pressed state driven by React state instead of installPressMotion.
+ * Scale is the --ui-motion-press-scale token (0.97); reduced motion or not pressed gives no scale.
+ */
+export function pressStyle(pressed: boolean): CSSProperties {
+  if (prefersReducedMotion()) return {}
+  return {
+    scale: pressed ? 'var(--ui-motion-press-scale)' : undefined,
+    transition: `scale ${motionVar.duration('press')} ${motionVar.easing('standard')}`,
+  }
 }
 
 const pressable = 'button, a[href], summary, [role=button], [role=tab], [role=switch], [role^=menuitem]'

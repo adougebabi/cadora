@@ -3,6 +3,10 @@
 }
 
 :root {
+  /* Motion: the only source of durations/easings (rule C1); read in JS via web/src/lib/motion.ts.
+     Duration tiers: enter = expand/appear (200–240ms), exit = leave/collapse, press = press/micro feedback,
+     stagger = list step, sweep/spin = loading loops, instant = reduced motion / swipe tracking.
+     Easing tiers: standard = ordinary transitions, emphasis = overlays expanding, ease-out = leaving. */
   --ui-motion-enter: 220ms;
   --ui-motion-exit: 150ms;
   --ui-motion-press: 100ms;

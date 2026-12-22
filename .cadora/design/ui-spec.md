@@ -25,20 +25,27 @@ token（值见 tokens.css，只按名字引用）：
 | 控件高 | `--ui-control-h-compact`、`--ui-control-h`、`--ui-control-h-touch` | 桌面紧凑、桌面普通、触屏 |
 | 字号 | `--ui-text-1..3`、`--ui-text-tab` | 标题 / 正文与按钮 / 元信息，页签 |
 | 卡片宽 | `--ui-card-w-compact`、`-standard`、`-report`、`-wide` | 卡片最大宽度；小于它时随可用宽度流式缩放；`-wide` 也是阅读容器宽 |
-| 动效时长 | `--ui-motion-enter`、`--ui-motion-exit`、`--ui-motion-press`、`--ui-motion-stagger`、`--ui-motion-sweep` | 展开、退场、按压、错峰步长、骨架扫光 |
+| 动效时长 | `--ui-motion-enter`、`--ui-motion-exit`、`--ui-motion-press`、`--ui-motion-stagger`、`--ui-motion-sweep`、`--ui-motion-spin`、`--ui-motion-instant` | 展开（220ms，200–240 区间）、退场（150ms）、按压 / 微反馈、错峰步长、骨架扫光、加载旋转、零时长（减少动态效果、跟手拖动） |
 | 动效缓动 | `--ui-motion-standard`、`--ui-motion-emphasis`、`--ui-motion-ease-out`、`--ui-motion-sweep-easing` | 普通过渡、浮层展开、退场、匀速扫光 |
 | 按压 | `--ui-motion-press-scale` | 指针主键或触屏按住时的缩放 |
 
-颜色规则见 web-token-color-only-tokens，对比度见 web-token-contrast。动效时长和缓动从动效 token 取值，CSS 使用 `var(--ui-motion-*)`。需要在 JS 里读值时，使用 `web/src/lib/motion.ts` 的导出接口。
+颜色规则见 web-token-color-only-tokens，对比度见 web-token-contrast。动效时长和缓动从动效 token 取值，CSS 使用 `var(--ui-motion-*)`，Tailwind 用 `duration-(--ui-motion-enter)`、`ease-(--ui-motion-standard)` 这类映射写法。需要在 JS 里读值时，使用 `web/src/lib/motion.ts` 的导出接口。新增或修改的代码不写毫秒 / 秒字面量、`cubic-bezier()`、`ease` / `linear` 关键字或 `duration-300` 这类数值类；检查：`node web/scripts/check-web-rules.mjs --rule=motion-tokens {target}`（tokens.css 与 mock 除外，命中时打印文件、行号与命中的写法）。减少动态效果只需关掉过渡：`motion-reduce:transition-none`，或时长取零。
 
 | 接口 | 用法 |
 |---|---|
-| `readMotionDuration(tier)` | 传入 `enter`、`exit`、`press`、`stagger` 或 `sweep`，返回毫秒；开启减少动态效果时返回零 |
+| `readMotionDuration(tier)` | 传入 `enter`、`exit`、`press`、`stagger`、`sweep` 或 `spin`，返回毫秒；开启减少动态效果时返回零 |
 | `readMotionEasing(tier)` | 传入 `standard`、`emphasis`、`exit` 或 `sweep`，返回对应 CSS 缓动 |
 | `prefersReducedMotion()` | 读取系统偏好；交互时可直接调用，共用 CSS 同步响应偏好变化 |
 | `presenceMotion(kind)`、`triggerDirection(trigger)` | 在 Base UI 浮层上展开传入 `anchor`、`dialog`、`sheet` 或 `fade` 的属性，使用起止状态控制进退场；弹窗用触发元素确定移动方向 |
 | `installPressMotion(document)`、`readPressScale()` | 应用根节点注册指针反馈并在卸载时销毁；读取缩放，开启减少动态效果时返回 1 |
 | `staggerItem(index)`、`motionStaggerLimit` | 按同批可见条目的顺序分配错峰，索引从零开始；一批合计至多六条 |
+| `motionVar.duration(tier)`、`motionVar.easing(tier)` | 返回 `var(--ui-motion-*)` 引用字符串，给 inline style 或动态拼接用，不读计算值 |
+| `motionTransition(properties, phase)` | 由 token 拼出 `transition` 值：`enter` 取展开时长 + 标准缓动，`exit` 取退场时长 + 退场缓动；减少动态效果时返回 `none` |
+| `presenceKeyframes(phase, offset?)`、`playPresence(element, phase, offset?)` | 进入 / 退场的 Web Animations 关键帧与选项（淡入淡出 + 可选位移，位移用 `--ui-space-*`）；减少动态效果时只有一帧「不透明、无位移」、时长零，`playPresence` 不播放直接结束 |
+| `pressStyle(pressed)` | 用 React 状态驱动按压时的 inline style，缩放取 `--ui-motion-press-scale`（0.97）；减少动态效果时返回空对象，不缩放 |
+| `durationTokens`、`easingTokens`，类型 `MotionDuration`、`MotionEasing`、`MotionPhase` | 档位名到 token 名的映射，供检查脚本和类型约束使用 |
+
+浮层、按压、页签、折叠、列表错峰已由共用组件和 `web/src/styles/motion.css` 接好，页面一般不直接调这些接口；只有自绘的动效才用上表的辅助函数。
 
 ## 2. 布局骨架
 

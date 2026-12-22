@@ -15,7 +15,7 @@ for (const arg of args) {
   }
 }
 
-const VALID_RULES = new Set(['all', 'numeric-values', 'component-constraints', 'tabs-and-chips', 'css-boundaries', 'pattern-lockout'])
+const VALID_RULES = new Set(['all', 'numeric-values', 'component-constraints', 'tabs-and-chips', 'css-boundaries', 'pattern-lockout', 'motion-tokens'])
 if (!VALID_RULES.has(ruleFilter)) {
   console.error(`Unknown rule: ${ruleFilter}. Expected one of: ${Array.from(VALID_RULES).join(', ')}`)
   exit(2)
@@ -75,6 +75,24 @@ const STANDARD_REM_BREAKPOINTS = new Set([48, 64])
 const ARBITRARY_BREAKPOINT_RE = /\b(?:max|min)-\[\d+(?:\.\d+)?(?:px|rem)\]:/
 const INNER_WIDTH_RE = /\bwindow\.innerWidth\s*[<>!=]=?\s*\d+/
 
+// web-motion-tokens (T-714 C1): durations and easings come only from --ui-motion-* tokens.
+const MOTION_CONTEXT_RE = /\b(?:transition|animation|duration|easing|delay)\b|transition-|animation-|\.animate\(/i
+const MOTION_RULES = [
+  { re: /cubic-bezier\(|steps\(\s*\d/g, what: 'custom easing curve' },
+  { re: /(?<![\w-])duration-(?:\d+|\[[^\]]+\])(?![\w-])/g, what: 'Tailwind duration class' },
+  { re: /(?<![\w-])(?:delay|ease)-\[(?!var\(--ui-motion-)[^\]]+\]/g, what: 'Tailwind arbitrary delay/ease' },
+  { re: /(?<![\w-])ease-(?:linear|in|out|in-out)(?![\w-])/g, what: 'Tailwind easing class', css: false },
+]
+const MOTION_CONTEXT_RULES = [
+  { re: /(?<![\w.-])\d*\.?\d+m?s\b/g, what: 'literal duration' },
+  { re: /(?<![\w-])(?:ease|ease-in|ease-out|ease-in-out|linear)(?![\w-])/g, what: 'keyword easing' },
+  { re: /\bduration\s*:\s*(?!0(?![\d.]))\d+(?:\.\d+)?/g, what: 'numeric duration option (0 is allowed for reduced motion)' },
+]
+
+function isExemptMotion(file) {
+  return file.endsWith('/styles/tokens.css') || file.includes('/mock/')
+}
+
 const SEGMENTED_OR_TOGGLE_RE = /(?:<Segmented\b|<ToggleGroup\b|components\/patterns\/segmented|components\/ui\/toggle-group)/
 
 function parseAddedLines(diffText, prefixes) {
@@ -117,6 +135,7 @@ const checkConstraints = ruleFilter === 'all' || ruleFilter === 'component-const
 const checkTabs = ruleFilter === 'all' || ruleFilter === 'tabs-and-chips'
 const checkBoundaries = ruleFilter === 'all' || ruleFilter === 'css-boundaries'
 const checkPatternLockout = ruleFilter === 'all' || ruleFilter === 'pattern-lockout'
+const checkMotion = ruleFilter === 'all' || ruleFilter === 'motion-tokens'
 
 for (const { file, line, text } of added) {
   const trimmed = text.trim()
@@ -145,6 +164,23 @@ for (const { file, line, text } of added) {
     }
     if (INNER_WIDTH_RE.test(text)) {
       errors.push(`${file}:${line} [web-layout-fix-on-component-constraints] Avoid window.innerWidth numeric branch; use useIsDesktop() or CSS constraints.`)
+    }
+  }
+
+  if (checkMotion && !isExemptMotion(file)) {
+    const hits = new Set()
+    const isCss = file.endsWith('.css')
+    for (const { re, what, css } of MOTION_RULES) {
+      if (isCss && css === false) continue
+      for (const match of text.matchAll(re)) hits.add(`${what} "${match[0]}"`)
+    }
+    if (MOTION_CONTEXT_RE.test(text)) {
+      for (const { re, what } of MOTION_CONTEXT_RULES) {
+        for (const match of text.matchAll(re)) hits.add(`${what} "${match[0].trim()}"`)
+      }
+    }
+    for (const hit of hits) {
+      errors.push(`${file}:${line} [web-motion-tokens] Hardcoded ${hit}; use var(--ui-motion-*) or the helpers in web/src/lib/motion.ts.`)
     }
   }
 
