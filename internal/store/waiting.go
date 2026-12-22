@@ -169,12 +169,20 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 				continue
 			}
 		}
-		// Which spaces could take it: allowed for this kind, online, and (for agent runs) with the engine.
-		var allowed, online, withEngine []*spaceInfo
-
+		// Which spaces could take it: allowed for this kind, online, able to run it (plan-draft for a plan...)
+		// and (for agent runs) with the engine. The same checks, in the same terms, as nextRun (T-674).
+		var allowed, online, capable, withEngine []*spaceInfo
+		var incapable string
+		var readFailed error
+		designInCode := q.kind == "design" && designRunsInCode(tx, q.prototype, q.branch, st)
 		for i := range spaces {
 			sp := &spaces[i]
-			if !spaceAllowed(tx, projectID, sp.id, q.kind, st) {
+			ok, err := runSpaceAllowed(tx, q.task, projectID, sp.id, q.kind, st)
+			if err != nil {
+				readFailed = err
+				break
+			}
+			if !ok {
 				continue
 			}
 			if bound && sp.id != boundSpace {
@@ -185,11 +193,18 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 				continue
 			}
 			online = append(online, sp)
-			if q.kind == "sync" && !spaceHasFeature(tx, sp.id, FeatureSync) {
+			why, err := spaceCapable(tx, sp.id, q.kind, designInCode)
+			if err != nil {
+				readFailed = err
+				break
+			}
+			if why != "" {
+				incapable = why
 				continue
 			}
+			capable = append(capable, sp)
 			if q.kind == "resolve" {
-				if _, ok := pickResolveBot(tx, sp.id, projectID); ok && spaceHasFeature(tx, sp.id, FeatureResolve) {
+				if _, ok := pickResolveBot(tx, sp.id, projectID); ok {
 					withEngine = append(withEngine, sp)
 				}
 				continue
@@ -214,11 +229,17 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 			}
 		}
 		switch {
+		case readFailed != nil:
+			out[q.task] = "读取空间分配或能力失败，稍后再看"
+			continue
 		case len(allowed) == 0:
 			out[q.task] = "项目还没有分配能做这一步的空间"
 			continue
 		case len(online) == 0:
 			out[q.task] = "能做这一步的空间都不在线"
+			continue
+		case len(capable) == 0:
+			out[q.task] = "在线的空间都" + strings.TrimPrefix(incapable, "空间") + "，等空间自动更新后开工"
 			continue
 		case len(withEngine) == 0:
 			keys := []string{q.engine, q.fallback}
@@ -469,12 +490,13 @@ type queuedRun struct {
 	priority, parent, owner                                     string
 	step                                                        int
 	apiInstance                                                 int64 // T-266: the instance the task is pinned to
+	prototype, branch                                           string
 }
 
 func queuedRuns(tx *sql.Tx, projectID string) ([]queuedRun, error) {
 	rows, err := tx.Query(`SELECT coalesce(json_extract(nullif(r.result,''),'$.retryAt'),0),r.summary,r.task_id, r.kind, t.deps, t.areas, t.changed_files, t.size, COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), r.bot_id, (t.bot_pinned OR r.repair OR json_extract(nullif(r.result,''),'$.transientCount') IS NOT NULL),
 			t.priority, t.parent_id, t.bot_id, t.queue_manual, CASE WHEN t.parent_id<>'' THEN
-			(SELECT COUNT(*) FROM tasks sibling WHERE sibling.parent_id=t.parent_id AND sibling.rowid<=t.rowid) ELSE 0 END, t.api_instance_id
+			(SELECT COUNT(*) FROM tasks sibling WHERE sibling.parent_id=t.parent_id AND sibling.rowid<=t.rowid) ELSE 0 END, t.api_instance_id, t.prototype_id, t.branch
 		FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id AND b.enabled AND NOT b.deleted
 		WHERE r.state='queued' AND r.cancel=0 AND (`+runnableTaskState+`) AND t.project_id=?
 			AND NOT EXISTS (SELECT 1 FROM runs r2 WHERE r2.task_id=r.task_id AND r2.state='running')
@@ -485,7 +507,7 @@ func queuedRuns(tx *sql.Tx, projectID string) ([]queuedRun, error) {
 	var queued []queuedRun
 	for rows.Next() {
 		var q queuedRun
-		if err := rows.Scan(&q.retryAt, &q.retryLabel, &q.task, &q.kind, &q.deps, &q.areas, &q.files, &q.size, &q.engine, &q.fallback, &q.bot, &q.pinned, &q.priority, &q.parent, &q.owner, &q.manual, &q.step, &q.apiInstance); err != nil {
+		if err := rows.Scan(&q.retryAt, &q.retryLabel, &q.task, &q.kind, &q.deps, &q.areas, &q.files, &q.size, &q.engine, &q.fallback, &q.bot, &q.pinned, &q.priority, &q.parent, &q.owner, &q.manual, &q.step, &q.apiInstance, &q.prototype, &q.branch); err != nil {
 			rows.Close()
 			return nil, err
 		}
