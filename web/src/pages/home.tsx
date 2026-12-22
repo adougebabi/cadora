@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { UsersRound, ChevronDown, ChevronRight, Ellipsis, Plus, Search, Server } from 'lucide-react'
 import { PageContainer } from '@/components/layout/page-container'
 import { PageTopBar, PageTopBarAction } from '@/components/layout/page-top-bar'
@@ -43,8 +43,13 @@ function formatUpdated(at: number, now = new Date()) {
 function Workbench({ desktop, sidebar }: { desktop: boolean; sidebar: boolean }) {
   const conversations = useConversations()
   const bots = useAllBots().data?.filter(b => !b.deleted)
-  const [searching, setSearching] = useState(false)
-  const [query, setQuery] = useState('')
+  const { q: query = '' } = useSearch({ from: '/' })
+  const navigate = useNavigate({ from: '/' })
+  const [searchOpen, setSearching] = useState(false)
+  const searching = searchOpen || Boolean(query)
+  const setQuery = (q: string) => {
+    void navigate({ search: { q: q || undefined }, replace: true })
+  }
   const searchInput = useRef<HTMLInputElement>(null)
   const desktopSearchButton = useRef<HTMLButtonElement>(null)
   const restoreMenuFocus = useRef(false)
@@ -72,8 +77,8 @@ function Workbench({ desktop, sidebar }: { desktop: boolean; sidebar: boolean })
   }).filter(p => !term || [p.name, p.group.preview, p.pm?.preview ?? ''].join(' ').toLowerCase().includes(term))
 
   const search = searching && (
-    <Control kind="input" ref={searchInput} autoFocus type="search" className="min-h-0! max-w-sm" aria-label="搜索项目或消息" placeholder="搜索项目或消息"
-      value={query} onChange={event => setQuery(event.target.value)}
+    <Control kind="input" ref={searchInput} autoFocus type="search" className="max-w-sm" aria-label="搜索项目或消息" placeholder="搜索项目或消息"
+      value={query} onChange={event => { setSearching(true); setQuery(event.target.value) }}
       onKeyDown={event => { if (event.key === 'Escape') closeSearch() }} />
   )
   const action = searching ? <PageTopBarAction onClick={closeSearch}>取消</PageTopBarAction> : (

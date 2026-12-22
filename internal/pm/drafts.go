@@ -350,3 +350,52 @@ func (a *Agent) draftState(conv string) string {
 	detail, _ := m.Body["detail"].(string)
 	return fmt.Sprintf("\n## 等他确认的任务草案（%s）\n%s\n%s\n他同意（点了「没问题，开工吧」或口头说可以）就调用 confirm_draft；他要改，就按他的意见重新 propose_tasks。\n", m.ID, truncate(text, 200), truncate(detail, 800))
 }
+
+// draftOutcome turns a create_tasks result into PM's reply after the person
+// confirmed a draft: what was created, which items matched tasks that already
+// exist, and why nothing was built. The tool JSON (and its hints for the model,
+// such as task_action and duplicate_ok) never reaches the chat.
+// summary is the tool's one-line summary, kept when every item was created.
+func draftOutcome(out, summary string) (text, detail string) {
+	var res struct {
+		Error      string
+		Created    []struct{ ID string }
+		NotCreated []struct{ ID string }
+	}
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		return "我这次没能读到建单结果，可以在任务列表里核对。", ""
+	}
+	ids := func(items []struct{ ID string }) string {
+		var s []string
+		for _, it := range items {
+			if it.ID != "" {
+				s = append(s, it.ID)
+			}
+		}
+		return strings.Join(s, "、")
+	}
+	created, existing := ids(res.Created), ids(res.NotCreated)
+	var parts []string
+	switch {
+	case created != "" && existing != "":
+		parts = append(parts, fmt.Sprintf("我新建了 %s 并派工；另外 %d 项已经建过，这次没有重复建：%s", created, len(res.NotCreated), existing))
+	case created != "" && summary != "":
+		parts = append(parts, "我"+summary)
+	case created != "":
+		parts = append(parts, fmt.Sprintf("我建了 %s 并派工", created))
+	case existing != "":
+		parts = append(parts, fmt.Sprintf("这 %d 项已经建过，这次没有重复建：%s", len(res.NotCreated), existing))
+	}
+	if res.Error != "" {
+		if len(parts) == 0 {
+			parts = append(parts, "我这次没能建任务，原因见下方")
+		} else {
+			parts = append(parts, "还有部分没建成，原因见下方")
+		}
+		detail = res.Error
+	}
+	if len(parts) == 0 {
+		parts = append(parts, "我这次没有新建任务")
+	}
+	return strings.Join(parts, "；") + "。", detail
+}

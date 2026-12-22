@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Server } from 'lucide-react'
+import { CircleAlert, Info, Server } from 'lucide-react'
 import { Action, Card, Chip, Control, EmptyState, Field, Text } from '@/components/patterns'
 import { Chip as ChipGroup } from '@/components/ui/chip'
 import { PageTopBar } from '@/components/layout/page-top-bar'
@@ -25,6 +25,18 @@ function slug(s: string) {
     .slice(0, 40)
 }
 
+function validRepositoryAddress(address: string) {
+  if (/[\s\\]/.test(address)) return false
+  if (address.includes('://')) {
+    if (!/^(?:https?|ssh|git):\/\/[^/]/i.test(address) || !URL.canParse(address)) return false
+    const url = new URL(address)
+    return !!url.hostname && /[^/]/.test(url.pathname)
+  }
+  // Git accepts [user@]host:path in addition to URL syntax.
+  const path = address.match(/^(?:[^@/:]+@)?(?:\[[\da-f:]+\]|[\w.-]+):(.+)$/i)?.[1]
+  return !!path && /[^/]/.test(path)
+}
+
 export default function NewProjectPage() {
   const { t } = useTranslation()
   const desktop = useIsDesktop('(min-width: 769px)')
@@ -35,18 +47,32 @@ export default function NewProjectPage() {
   const [name, setName] = useState('')
   const [id, setId] = useState('')
   const [target, setTarget] = useState('main')
+  const [touched, setTouched] = useState({ repo: false, id: false, target: false })
   const [mergeMode, setMergeMode] = useState<'pr' | 'direct'>('pr')
   const [picked, setPicked] = useState<string[] | null>(null)
   const list = spaces.data ?? []
   // All online spaces are picked until the person changes it.
   const chosen = picked ?? list.filter((s) => s.state === 'online').map((s) => s.id)
-  const autoName = repoName(repo)
+  const repoAddress = repo.trim()
+  const repoError = !repoAddress ? t('onboard.repoRequired')
+    : !validRepositoryAddress(repoAddress) ? t('onboard.repoInvalid') : undefined
+  const idError = id && !/^[a-z0-9][a-z0-9-]{0,39}$/.test(id) ? t('onboard.idInvalid') : undefined
+  const targetError = !target.trim() ? t('onboard.targetRequired') : undefined
+  const autoName = repoError ? '' : repoName(repoAddress)
   // A name in Chinese has no letters to make an ID from: fall back to the repository's name.
   const projectId = id || slug(name) || slug(autoName) || 'project'
-  const canCreate = !!repo.trim() && !!projectId && chosen.length > 0
+  const disabledReason = [
+    !repoAddress && t('onboard.repoRequired'),
+    targetError,
+    chosen.length === 0 && t('onboard.spaceRequired'),
+  ].filter(Boolean).join('。')
+  const touch = (field: keyof typeof touched) => setTouched(prev => ({ ...prev, [field]: true }))
+  const fieldError = (field: keyof typeof touched, error?: string) => touched[field] && error
+    ? <><CircleAlert aria-hidden="true" className="me-(--ui-space-4) inline size-(--ui-text-2)" />{error}</>
+    : undefined
 
   return (
-    <div className="min-h-svh pb-10">
+    <div className="relative min-h-svh pb-10">
       <PageTopBar
         desktop={desktop}
         testId="new-project-bar"
@@ -57,11 +83,12 @@ export default function NewProjectPage() {
       />
       <PageContainer
         variant="form"
-        render={<form onSubmit={(e) => {
+        render={<form noValidate onSubmit={(e) => {
           e.preventDefault()
-          if (!canCreate || create.isPending) return
+          setTouched({ repo: true, id: true, target: true })
+          if (disabledReason || repoError || idError || create.isPending) return
           create.mutate(
-            { id: projectId, name: name.trim() || autoName, repo: repo.trim(), targetBranch: target.trim() || 'main', mergeMode, spaces: chosen },
+            { id: projectId, name: name.trim() || autoName, repo: repoAddress, targetBranch: target.trim(), mergeMode, spaces: chosen },
             {
               onSuccess: (p) => {
                 toast.success(t('onboard.created'))
@@ -75,8 +102,9 @@ export default function NewProjectPage() {
         <p className="px-1 text-[13px] text-muted-foreground">{t('onboard.newHint')}</p>
         <Card as="div" width="wide">
           <div className="space-y-6">
-            <Field id="np-repo" label={t('onboard.repo')} hint={t('onboard.repoHint')}>
-              <Control kind="input" required autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder="git@github.com:you/app.git" value={repo} onChange={(e) => setRepo(e.target.value)} />
+            <Field id="np-repo" label={t('onboard.repo')} hint={touched.repo && repoError ? undefined : t('onboard.repoHint')}
+              error={fieldError('repo', repoError)}>
+              <Control kind="input" required autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder="git@github.com:you/app.git" value={repo} onChange={(e) => setRepo(e.target.value)} onBlur={() => touch('repo')} />
             </Field>
             <div className="grid gap-6 sm:grid-cols-2">
               <div>
@@ -85,13 +113,14 @@ export default function NewProjectPage() {
                 </Field>
               </div>
               <div>
-                <Field id="np-target" label={t('onboard.target')}>
-                  <Control kind="input" required autoCapitalize="off" spellCheck={false} value={target} onChange={(e) => setTarget(e.target.value)} />
+                <Field id="np-target" label={t('onboard.target')} error={fieldError('target', targetError)}>
+                  <Control kind="input" required autoCapitalize="off" spellCheck={false} value={target} onChange={(e) => setTarget(e.target.value)} onBlur={() => touch('target')} />
                 </Field>
               </div>
             </div>
-            <Field id="np-id" label={t('onboard.id')} hint={t('onboard.idHint')}>
-              <Control kind="input" pattern="[a-z0-9][a-z0-9\-]{0,39}" autoCapitalize="off" spellCheck={false} placeholder={projectId} value={id} onChange={(e) => setId(e.target.value)} />
+            <Field id="np-id" label={t('onboard.id')} hint={touched.id && idError ? undefined : t('onboard.idHint')}
+              error={fieldError('id', idError)}>
+              <Control kind="input" autoCapitalize="off" spellCheck={false} placeholder={projectId} value={id} onChange={(e) => setId(e.target.value)} onBlur={() => touch('id')} />
             </Field>
           </div>
         </Card>
@@ -140,9 +169,18 @@ export default function NewProjectPage() {
           </div>
         </Card>
 
-        <Action type="submit" variant="primary" disabled={!canCreate} busy={create.isPending}>
-          {t('onboard.create')}
-        </Action>
+        <div className="space-y-(--ui-space-8)">
+          {disabledReason && (
+            <p id="np-submit-hint" className="flex items-start gap-(--ui-space-4) text-(length:--ui-text-3) font-medium text-(--ui-primary-ink)">
+              <Info aria-hidden="true" className="size-(--ui-text-2) shrink-0" />
+              <span>{disabledReason}。</span>
+            </p>
+          )}
+          <Action type="submit" variant="primary" disabled={!!disabledReason} busy={create.isPending}
+            aria-describedby={disabledReason ? 'np-submit-hint' : undefined}>
+            {t('onboard.create')}
+          </Action>
+        </div>
       </PageContainer>
     </div>
   )
