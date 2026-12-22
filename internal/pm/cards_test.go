@@ -147,8 +147,9 @@ func TestConfirmThreePendingDraftsByDecision(t *testing.T) {
 		a.Handle(reply)
 		a.Wait()
 		check(i + 1)
-		if _, again, err := st.DecideWithReplyAs(id, "build", ""); err == nil || again != nil {
-			t.Fatalf("accepted duplicate %s", id)
+		d, again, err := st.DecideWithReplyAs(id, "build", "")
+		if err != nil || again != nil || d.PMAnswer == nil || len(d.TaskIDs) != 1 {
+			t.Fatalf("repeat build %s: decision=%+v reply=%+v err=%v", id, d, again, err)
 		}
 		a.Handle(reply)
 		a.Wait()
