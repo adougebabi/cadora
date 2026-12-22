@@ -17,6 +17,7 @@ const ROUTES = [
   { path: '/#/settings', ready: '[role="tabpanel"]' },
   { path: '/#/spaces', ready: '[aria-label="空间概况"]' },
   { path: '/#/p/cadora/group', ready: '[data-message-id]' },
+  { path: '/#/p/cadora/automations', ready: '[aria-label="项目自动化"]' },
   { path: '/#/p/cadora/pm', ready: '[data-message-id]' },
   { path: '/#/p/mist-tide/group?tab=board', ready: '.board-card-list' },
   { path: '/#/p/mist-tide/task/T-91021', ready: 'main header h1' },
@@ -27,6 +28,7 @@ const PRIMARY_ROUTES = ['/', '/#/inbox', '/#/settings']
 const SECONDARY_ROUTES = [
   '/#/p/cadora/pm',
   '/#/p/cadora/group',
+  '/#/p/cadora/automations',
   '/#/spaces',
   '/#/p/cadora/settings',
   '/#/p/mist-tide/task/T-91021',

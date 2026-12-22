@@ -21,7 +21,7 @@ const byPath: [RegExp, keyof typeof pageChunks][] = [
   [/^\/spaces$/, 'space'],
   [/^\/settings$/, 'settings'],
   [/^\/p\/[^/]+\/pm$/, 'pm'],
-  [/^\/p\/[^/]+\/(?:group|knowledge)$/, 'group'],
+  [/^\/p\/[^/]+\/(?:group|knowledge|automations)$/, 'group'],
   [/^\/p\/[^/]+\/task\/[^/]+$/, 'task'],
   [/^\/p\/[^/]+\/settings$/, 'projectSettings'],
   [/^\/projects\/new$/, 'newProject'],
