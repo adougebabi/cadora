@@ -2625,10 +2625,66 @@ func (f *flowTx) reworkCapCard(count int, report string) error {
 	if back, _ := flow.Rework(count-1, f.p.Settings.ReworkCap); back {
 		text = fmt.Sprintf("%s 的验收连续没过，我看了标准和失败报告，没找到能改的地方，建议让原来的 bot 带着报告再试两次。", f.t.ID)
 	}
-	return f.escalate("rework_cap", text, report, f.t.ID+" 要继续尝试吗？", []model.Option{
+	return f.escalate("rework_cap", text, summarizeVerificationReport(report), f.t.ID+" 要继续尝试吗？", []model.Option{
 		{ID: "continue", Label: "再给 2 次机会", Detail: "让原来的 bot 带着失败报告继续处理", Recommended: true},
 		{ID: "cancel", Label: "取消任务", Detail: "先不做了，分支保留"},
 	})
+}
+
+var failedCheckLineRE = regexp.MustCompile(`^\s*(?:[-*•]\s+)?([A-Za-z0-9_.-]+)\s+未通过\s*[:：]\s*(.*)$`)
+
+// summarizeVerificationReport condenses a raw verification report (which may contain full test output
+// or dozens of lint paths) into one short line per failed check for chat notifications.
+func summarizeVerificationReport(report string) string {
+	stripped := strings.TrimSpace(fencedCodeRE.ReplaceAllString(strings.ReplaceAll(report, "\r\n", "\n"), ""))
+	if stripped == "" {
+		return ""
+	}
+	type checkItem struct {
+		id    string
+		first string
+		extra int
+	}
+	var items []checkItem
+	for _, rawLine := range strings.Split(stripped, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" || strings.HasPrefix(line, "验收没有通过") || line == "•" {
+			continue
+		}
+		if m := failedCheckLineRE.FindStringSubmatch(line); len(m) == 3 {
+			items = append(items, checkItem{id: m[1], first: strings.TrimSpace(m[2])})
+			continue
+		}
+		if len(items) > 0 {
+			cur := &items[len(items)-1]
+			if cur.first == "" {
+				cur.first = line
+			} else {
+				cur.extra++
+			}
+		}
+	}
+	if len(items) == 0 {
+		return truncate(stripped, 240)
+	}
+	const maxItems = 6
+	var out []string
+	for i, it := range items {
+		if i >= maxItems {
+			out = append(out, fmt.Sprintf("…等共 %d 项检查未通过", len(items)))
+			break
+		}
+		summary := truncate(it.first, 80)
+		if it.extra > 0 {
+			summary += fmt.Sprintf("（共 %d 处）", it.extra+1)
+		}
+		if summary == "" {
+			out = append(out, fmt.Sprintf("- %s 未通过", it.id))
+		} else {
+			out = append(out, fmt.Sprintf("- %s 未通过：%s", it.id, summary))
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 // gateBlocked keeps a task whose dev run failed the completion check (spec cadora/dev-output-gate) in
