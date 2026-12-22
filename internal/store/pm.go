@@ -333,8 +333,9 @@ func answerPMCard(tx *sql.Tx, d *model.Decision, chosen model.Option, at int64) 
 }
 
 // finishPMDraft also closes the inbox entry for verbal approval.
-func finishPMDraft(tx *sql.Tx, now int64, project, id string, ids, names []string) error {
-	fields := map[string]any{"resolved": true, "taskIds": ids, "botNames": names}
+// existing are tasks the draft matched instead of creating them again.
+func finishPMDraft(tx *sql.Tx, now int64, project, id string, ids, names, existing []string) error {
+	fields := map[string]any{"resolved": true, "taskIds": ids, "botNames": names, "existingTaskIds": existing}
 	res, err := tx.Exec("UPDATE decisions SET state='answered',choice='build' WHERE id=? AND project_id=? AND kind='pm' AND state='open'", id, project)
 	if err != nil {
 		return err

@@ -349,9 +349,10 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		if json.Unmarshal([]byte(out), &result) == nil && result.Retryable {
 			return a.postDraftRetry(j, result.Error)
 		}
-		body := map[string]any{"text": "我" + summary + "。"}
-		if summary == "" {
-			body = map[string]any{"text": "我这次没有新建任务。", "detail": out}
+		text, detail := draftOutcome(out, summary)
+		body := map[string]any{"text": text}
+		if detail != "" {
+			body["detail"] = detail
 		}
 		_, err = a.Store.PostMessage(j.conversation, "pm", "text", body)
 		return err
