@@ -10,12 +10,14 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"cadora/internal/model"
 )
 
 // Mock is a rule-based stand-in for a chat model. It speaks the same protocol — including tool calls — so
 // the PM's whole loop (context, tools, progress, replies) runs without an API key. It is deliberately
-// simple: a question gets list_tasks and a status answer; "不要/别/必须…" records a constraint; anything
-// else becomes one task with acceptance criteria derived from the wording.
+// simple: a question gets a status answer, daily reports can be scheduled or stopped, and other
+// requests become tasks with acceptance criteria derived from the wording.
 type Mock struct {
 	// Delay is the pause between streamed pieces of a reply (Request.OnDelta), so the app shows a reply being
 	// written the way a real model does. Zero streams without pausing.
@@ -35,6 +37,9 @@ var (
 	investigateRe  = regexp.MustCompile(`分析|排查|调查|查一下|查查|看看(现在)?(是)?什么情况|怎么回事`)
 	rememberRe     = regexp.MustCompile(`^(记住|记一下|记下)[：:，,\s]*`)
 	constraintRe   = regexp.MustCompile(`^(不要|别|必须|一律|以后都|千万)`)
+	dailyReportRe  = regexp.MustCompile(`每天.*汇报`)
+	dailyTimeRe    = regexp.MustCompile(`每天\s*(\d{1,2})\s*[:：点时]\s*(\d{1,2}|半)?`)
+	stopReportRe   = regexp.MustCompile(`把\s*(.+?)\s*(?:停了|停掉|停用)[。！!\s]*$`)
 	taskIDRe       = regexp.MustCompile(`(?i)\b(T-\d+)\b`)
 	moveRe         = regexp.MustCompile(`提前|置顶|优先|先做|最前|排前|调到|移到|放最前|放前面|排第`)
 	positionRe     = regexp.MustCompile(`第\s*(\d+)\s*位?`)
@@ -125,6 +130,35 @@ func (Mock) answer(req Request) (Response, error) {
 		return call("remember", map[string]any{"text": strings.TrimSpace(rememberRe.ReplaceAllString(user, ""))}), nil
 	case user == "":
 		return say("我在。说说你想做什么，或者问问进度。"), nil
+	case dailyReportRe.MatchString(user) && !constraintRe.MatchString(user):
+		if has("create_automation") {
+			return say(mockAutomationReply(lastResult, true)), nil
+		}
+		hour, minute := 18, 0
+		if m := dailyTimeRe.FindStringSubmatch(user); m != nil {
+			hour, _ = strconv.Atoi(m[1])
+			if m[2] == "半" {
+				minute = 30
+			} else {
+				minute, _ = strconv.Atoi(m[2])
+			}
+		}
+		return call("create_automation", map[string]any{
+			"name": "每日汇报", "prompt": user,
+			"schedule": model.AutomationSchedule{Kind: "daily", At: fmt.Sprintf("%02d:%02d", hour, minute)},
+		}), nil
+	case stopReportRe.MatchString(user) && !taskIDRe.MatchString(user) && !constraintRe.MatchString(user):
+		if has("update_automation") {
+			return say(mockAutomationReply(lastResult, false)), nil
+		}
+		if !has("list_automations") {
+			return call("list_automations", map[string]any{}), nil
+		}
+		name := strings.Trim(stopReportRe.FindStringSubmatch(user)[1], " 「」《》")
+		if id := mockAutomationID(lastResult, name); id != "" {
+			return call("update_automation", map[string]any{"id": id, "enabled": false}), nil
+		}
+		return say("没找到唯一对应的自动化。你可以告诉我它在自动化页上的名称。"), nil
 	case constraintRe.MatchString(user):
 		if !has("record_constraint") {
 			return call("record_constraint", map[string]string{"text": user}), nil
@@ -209,6 +243,55 @@ func (Mock) answer(req Request) (Response, error) {
 		}
 		return say(createdFrom(lastResult)), nil
 	}
+}
+
+func mockAutomationID(result, name string) string {
+	var items []struct {
+		ID, Name, Kind string
+	}
+	if json.Unmarshal([]byte(result), &items) != nil {
+		return ""
+	}
+	var exact, alias string
+	for _, item := range items {
+		if item.Kind == "system" {
+			continue
+		}
+		if item.Name == name || item.ID == name {
+			if exact != "" {
+				return ""
+			}
+			exact = item.ID
+		}
+		if (name == "日报" || name == "每日汇报") && item.Name == "每日进度汇报" {
+			alias = item.ID
+		}
+	}
+	if exact != "" {
+		return exact
+	}
+	return alias
+}
+
+func mockAutomationReply(result string, created bool) string {
+	var out struct {
+		Name, ScheduleText, URL, Error string
+		NextRunAt                      *int64
+	}
+	if json.Unmarshal([]byte(result), &out) != nil || (out.Name == "" && out.Error == "") {
+		return "这次没拿到自动化的操作结果。"
+	}
+	if out.Error != "" {
+		return out.Error
+	}
+	if !created {
+		return "我停用了《" + out.Name + "》。"
+	}
+	next := "已停用"
+	if out.NextRunAt != nil {
+		next = "下次运行是北京时间 " + time.UnixMilli(*out.NextRunAt).In(model.Beijing).Format("01-02 15:04")
+	}
+	return fmt.Sprintf("我建了《%s》，%s，%s。你可以在[自动化页](%s)停用，也可以让我改。", out.Name, out.ScheduleText, next, out.URL)
 }
 
 func criteriaFor(text string) []string {

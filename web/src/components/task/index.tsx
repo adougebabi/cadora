@@ -5,6 +5,7 @@ import { BotSlots } from '@/components/space/bot-slots'
 import { projectRuns, useSlotSnapshot } from '@/lib/slots'
 import { BoardEngineLimitNotice } from '@/components/engine-limit'
 import { MemberAvatar } from '@/components/bot/avatar'
+import type { BoardFilters } from '@/router'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
@@ -101,8 +102,10 @@ import { TaskChip } from '@/components/chat/thinking'
 import { MentionChip } from '@/components/chat/references'
 import { TraceButton } from './trace'
 import { shortWaitReason } from '@/lib/wait-reason'
+import { stageBotId, stageLabel } from '@/lib/stage-bot'
 import { useSpaces, useMoveTask, useTaskAction } from '@/lib/queries'
 import type { Bot, Criterion, Task } from '@/lib/types'
+import './board.css'
 
 const LANE_META: Record<BoardLaneKey, { icon: LucideIcon; iconClass: string; skeletonCount: number }> = {
   todo: { icon: ListOrdered, iconClass: 'text-warning-ink', skeletonCount: 3 },
@@ -582,15 +585,14 @@ function SubtaskFold({
   )
 }
 
-const filters: readonly {
+const statusFilters: readonly {
   key: BoardStatusFilterKey
   label: string
-  matches: (task: Task) => boolean
   icon: LucideIcon | null
 }[] = [
-  { key: 'all', label: '全部', matches: () => true, icon: null },
-  { key: 'intervention', label: '需人工介入', matches: needsIntervention, icon: AlertTriangle },
-  { key: 'running', label: '运行中', matches: (task: Task) => task.kind === 'parent' ? laneOf(task) === 'doing' : isRunningTask(task), icon: Zap },
+  { key: 'all', label: '全部', icon: null },
+  { key: 'intervention', label: '需人工介入', icon: AlertTriangle },
+  { key: 'running', label: '运行中', icon: Zap },
 ]
 
 /** Toggle text per I-23: 「+ 设计中 (N)」 while folded, 「✓ 已完成 (N)」 for the done lane. */
@@ -641,7 +643,7 @@ function BoardHeader({
   headerAction,
   runningCount,
   counts = EMPTY_BOARD_COUNTS,
-  filter = 0,
+  filter = 'all',
   onFilter,
   query = '',
   onQuery,
@@ -655,8 +657,8 @@ function BoardHeader({
   /** Real runs occupying slots (same source as the space page); undefined when unknown. */
   runningCount?: number
   counts?: BoardCounts
-  filter?: number
-  onFilter?: (value: number) => void
+  filter?: BoardStatusFilterKey
+  onFilter?: (value: BoardStatusFilterKey) => void
   query?: string
   onQuery?: (value: string) => void
   laneProblems?: Record<ToggleableLaneKey, number>
@@ -671,8 +673,8 @@ function BoardHeader({
   return (
     <SubHeaderBar data-testid="board-toolbar" className="board-toolbar flex flex-wrap items-center gap-2 border-b bg-toolbar px-2 py-2.5 max-lg:@sm:px-5 lg:px-0">
       <div role="group" aria-label="筛选任务" data-testid="status-filters" className="filter-row @min-[66rem]:flex-none">
-        {filters.map(({ key, label, icon: Icon }, i) => (
-          <ChipButton fill key={label} data-status-filter={key} pressed={filter === i} disabled={!onFilter} onPressedChange={() => onFilter?.(i)}>
+        {statusFilters.map(({ key, label, icon: Icon }) => (
+          <ChipButton fill key={label} data-status-filter={key} pressed={filter === key} disabled={!onFilter} onPressedChange={() => onFilter?.(key)}>
             {Icon && <Icon aria-hidden />}{label}<span data-testid={`status-filter-count-${key}`}>({key === 'running' ? runningLabel(runningCount) : statusFilterCount(counts, key)})</span>
           </ChipButton>
         ))}
@@ -942,8 +944,8 @@ export function TaskBoard({
   toolbar,
   headerAction,
   emptyAction,
-  label,
-  onLabelChange,
+  filters,
+  onFiltersChange,
 }: {
   projectId: string
   tasks: Task[]
@@ -951,8 +953,8 @@ export function TaskBoard({
   toolbar?: 'search' | 'filter'
   headerAction?: ReactNode
   emptyAction?: ReactNode
-  label?: string
-  onLabelChange?: (label?: string) => void
+  filters?: BoardFilters
+  onFiltersChange: (patch: BoardFilters) => void
 }) {
   const { t } = useTranslation()
   const spaces = useSpaces()
@@ -979,8 +981,13 @@ export function TaskBoard({
   const [dragView, setDragView] = useState<DragViewState | null>(null)
   const [announcement, setAnnouncement] = useState('')
 
-  const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState(0)
+  const { q: query = '', status: filter = 'all', label } = filters ?? {}
+  const setQuery = (q: string) => onFiltersChange({ q: q || undefined })
+  const setLabel = (label?: string) => onFiltersChange({ label })
+  const setFilter = (status: BoardStatusFilterKey) => {
+    onFiltersChange({ status: status === 'all' ? undefined : status })
+    if (!desktop && status === 'running') setActiveTab('doing')
+  }
   const [lanesByProject, setLanesByProject] = useState<Record<string, BoardLaneVisibility>>(() => ({
     [projectId]: loadBoardLaneVisibility(projectId),
   }))
@@ -1034,16 +1041,16 @@ export function TaskBoard({
   )
   const baseLanes = useMemo(() => groupTasksByLane(searched), [searched])
   const lanesMap = useMemo(
-    () => (filter === 0 ? baseLanes : groupTasksByLane(searched.filter(filters[filter].key === 'running'
+    () => (filter === 'all' ? baseLanes : groupTasksByLane(searched.filter(filter === 'running'
       ? (task: Task) => !!runs?.some(run => run.taskId === task.id || subtasks.get(task.id)?.some(child => child.id === run.taskId))
-      : filters[filter].matches))),
+      : needsIntervention))),
     [baseLanes, filter, searched, runs, subtasks],
   )
   const boardCounts = useMemo(
     () => computeBoardCounts(lanesMap, baseLanes),
     [lanesMap, baseLanes],
   )
-  const [activeTab, setActiveTab] = useState<MobileTab>(() => lanesMap.doing.length > 0 ? 'doing' : 'todo')
+  const [activeTab, setActiveTab] = useState<MobileTab>(() => filter === 'running' || lanesMap.doing.length > 0 ? 'doing' : 'todo')
   const [manualTabDuringSearch, setManualTabDuringSearch] = useState<{ query: string; tab: MobileTab } | null>(null)
   const handleSelectMobileTab = useCallback((next: MobileTab) => {
     if (trimmedQuery) {
@@ -1575,9 +1582,7 @@ export function TaskBoard({
   }
 
   function resetFilters() {
-    setFilter(0)
-    setQuery('')
-    onLabelChange?.(undefined)
+    onFiltersChange({ status: undefined, q: undefined, label: undefined })
   }
 
   return (
@@ -1588,16 +1593,13 @@ export function TaskBoard({
         filter={filter}
         query={query}
         onQuery={setQuery}
-        onFilter={index => {
-          setFilter(index)
-          if (!desktop && index === 3) setActiveTab('done')
-        }}
+        onFilter={setFilter}
         headerAction={headerAction}
         laneVisibility={laneVisibility}
         onToggleLane={toggleLane}
         laneProblems={laneProblems}
-        labelFilter={onLabelChange && (labels.length > 0 || label) && (
-          <LabelFilterButton labels={labels} label={label} onChange={onLabelChange} />
+        labelFilter={(labels.length > 0 || label) && (
+          <LabelFilterButton labels={labels} label={label} onChange={setLabel} />
         )}
         limitNotice={limitNotice}
       /> : toolbar === 'search' ? (
@@ -1606,14 +1608,15 @@ export function TaskBoard({
         </div>
       ) : toolbar === 'filter' && (
         <div data-testid="mobile-filter-toolbar" className="flex flex-wrap items-center gap-2 px-3 pt-2">
-          {filters.map(({ key, label }, index) => (
-            <ChipButton fill key={label} data-status-filter={key} pressed={filter === index}
-              onPressedChange={() => { setFilter(index); if (index === 2) setActiveTab('doing') }}>
-              {label}
-              <span data-testid={`status-filter-count-${key}`}>({key === 'running' ? runningLabel(runs?.length) : statusFilterCount(boardCounts, key)})</span>
-            </ChipButton>
-          ))}
-          {onLabelChange && <LabelFilterButton labels={labels} label={label} onChange={onLabelChange}/>}
+          <div role="group" aria-label="筛选任务" className="flex min-w-0 max-w-full flex-nowrap gap-(--ui-space-8) overflow-x-auto no-scrollbar">
+            {statusFilters.map(({ key, label }) => (
+              <ChipButton fill key={label} data-status-filter={key} pressed={filter === key} onPressedChange={() => setFilter(key)}>
+                {label}
+                <span data-testid={`status-filter-count-${key}`}>({key === 'running' ? runningLabel(runs?.length) : statusFilterCount(boardCounts, key)})</span>
+              </ChipButton>
+            ))}
+          </div>
+          <LabelFilterButton labels={labels} label={label} onChange={setLabel} />
           <Action variant="ghost" size="compact" onClick={resetFilters}>清除筛选</Action>
         </div>
       )}
@@ -1641,7 +1644,7 @@ export function TaskBoard({
               compact={!desktop}
               key={task.id}
               task={task}
-              bot={botOf(task.botId)}
+              bot={botOf(stageBotId(task))}
               bots={bots}
               subtasks={allChildren.get(task.id)}
               searchQuery={trimmedQuery}
@@ -1649,7 +1652,7 @@ export function TaskBoard({
               matchedSubtaskIds={searchState.matchedSubtasksByParent.get(task.id)}
               laneKey={desktop ? lane.key : laneOf(task) ?? lane.key}
               pinned={task.queuePos === 1 && (pinnedId ? task.id === pinnedId : task.pinned)}
-              sortable={(desktop || toolbar === 'filter') && !task.queueWait && lane.sortable && (desktop || laneOf(task) === lane.key) && task.kind !== 'parent' && items.length > 1 && !filter && !query}
+              sortable={(desktop || toolbar === 'filter') && !task.queueWait && lane.sortable && (desktop || laneOf(task) === lane.key) && task.kind !== 'parent' && items.length > 1 && filter === 'all' && !query}
               isMoving={isMoving}
               holding={holdingId === task.id}
               onHandleKeyDown={(e) => handleKeyDown(e, lane.key, task)}
@@ -1661,7 +1664,7 @@ export function TaskBoard({
           const emptyTitle = desktop
             ? lane.key === 'merge' ? '暂无待合并任务' : lane.key === 'done' ? '暂无已完成任务' : t('board.emptyTitle', { lane: laneTitle })
             : `暂无${tabTitles[activeKey]}任务`
-          const hasFilter = filter !== 0 || !!query.trim() || !!label
+          const hasFilter = filter !== 'all' || !!query.trim() || !!label
           const setLaneEl = (el: HTMLElement | null) => {
             if (el) laneEls.current.set(lane.key, el)
             else laneEls.current.delete(lane.key)
@@ -1753,7 +1756,7 @@ export function TaskBoard({
                 {!desktop ? <ol className="board-card-list grid">{waiting.map(task => renderCard(task))}</ol> : waiting.map(task => <div key={task.id} data-task-id={task.id} className="min-w-0">
                   <TaskRow
                     task={task}
-                    bot={botOf(task.botId)}
+                    bot={botOf(stageBotId(task))}
                     bots={bots}
                     subtasks={allChildren.get(task.id)}
                     searchQuery={trimmedQuery}
@@ -1837,6 +1840,7 @@ function BoardCard({
   const priorityNumber = priority === 'high' ? 1 : priority === 'medium' ? 2 : 3
   const taskLink = useRef<HTMLAnchorElement>(null)
   const checked = task.criteria.filter(c => c.status)
+  const stage = stageLabel(task)
   const push = getTaskPushInfo(task)
   const pm = bots.find(b => b.role === 'pm' && !b.deleted)
   const dependencyError = task.queueWait === 'dependency_error'
@@ -2071,7 +2075,7 @@ function BoardCard({
         <div data-card-actions className="flex min-w-0 flex-wrap items-center justify-between gap-(--ui-space-8) border-t pt-(--ui-space-8) text-(length:--ui-text-3)">
           <div data-assignment className="flex min-w-0 flex-1 items-center gap-(--ui-space-4) text-(length:--ui-text-compact-meta) leading-snug">
             {!bot && <span>待分派 ·</span>}
-            {bot && <><CardBotChip bot={bot} completed={task.state === 'done'} /><span aria-hidden>·</span></>}
+            {bot && <>{stage && <span className="shrink-0 text-muted-foreground">{stage} ·</span>}<CardBotChip bot={bot} completed={task.state === 'done'} /><span aria-hidden>·</span></>}
             <span className="shrink-0" aria-label={t(`board.priority.${priority}`)}>P{priorityNumber} · {priority === 'high' ? '高' : priority === 'medium' ? '中' : '低'}</span>
           </div>
           <div className="ms-auto shrink-0">

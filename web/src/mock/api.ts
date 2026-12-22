@@ -9,6 +9,7 @@ import { detailTasks } from './task-detail'
 import { emptyInbox, inboxMode, investigationProposalInbox } from './inbox'
 import { withIncompleteInvestigation } from './investigation-fixture'
 import { withHistoricalPlan } from './plan-fixture'
+import { withDraftOutcomes } from './draft-outcome-fixture'
 import { withPmStreamFixture } from './pm-stream-fixture'
 import * as mockQuota from './quota'
 import { toPlainText } from '@/lib/markdown'
@@ -633,7 +634,7 @@ export const api = {
     startVerification(conversationId)
     startPreviewInvestigation(conversationId)
     const messages = db.messages.filter((m) => m.conversationId === conversationId).sort((a, b) => a.at - b.at)
-    const fixtures = withHistoricalPlan(withIncompleteInvestigation(messages))
+    const fixtures = withDraftOutcomes(conversationId, withHistoricalPlan(withIncompleteInvestigation(messages)))
     return respond(withPmStreamFixture(conversationId, fixtures), [])
   },
   async messagePage(conversationId: string, _before: string, signal: AbortSignal) {
