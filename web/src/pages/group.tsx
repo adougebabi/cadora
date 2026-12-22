@@ -53,7 +53,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
   const setTab = (value: unknown) => {
     setToolbar(undefined)
     setMobileFilterOpen(false)
-    if (value === 'knowledge') return navigate({ to: '/p/$pid/knowledge', params: { pid }, search: desktop ? {} : {tab:'library'} })
+    if (value === 'knowledge') return navigate({ to: '/p/$pid/knowledge', params: { pid }, search: {} })
     return navigate({
       to: '/p/$pid/group', params: { pid },
       search: { tab: value === 'board' ? 'board' : undefined, label }, replace: tab !== 'knowledge',

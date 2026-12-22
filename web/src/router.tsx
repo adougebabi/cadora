@@ -43,8 +43,9 @@ const projectSettingsRoute = createRoute({ getParentRoute: () => rootRoute, path
   botTab: typeof s.bot === 'string' && s.botTab === 'quota' ? 'quota' : undefined,
 }), component: lazyRouteComponent(() => import('@/pages/project-settings')) })
 const knowledgeRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/knowledge',
-  validateSearch: (s: Record<string, unknown>): { tab?: 'library' | 'history' } => ({
-    tab: s.tab === 'library' || s.tab === 'history' ? s.tab : undefined,
+  validateSearch: (s: Record<string, unknown>): { tab?: 'library'; doc?: string } => ({
+    tab: s.tab === 'library' ? 'library' : undefined,
+    doc: typeof s.doc === 'string' && s.doc ? s.doc : undefined,
   }),
   component: lazyRouteComponent(() => import('@/pages/group'), 'KnowledgePage') })
 const newProjectRoute = createRoute({ getParentRoute: () => rootRoute, path: '/projects/new', component: lazyRouteComponent(() => import('@/pages/new-project')) })
