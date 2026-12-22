@@ -26,6 +26,7 @@ type tools struct {
 	conv string
 	// confirmed: create_tasks runs a draft the person agreed to (confirm_draft), so no draft gate.
 	confirmed bool
+	draftID   string
 	// vision: the model can see pictures; pending are pictures a tool fetched for the next model call.
 	vision  bool
 	pending []lookImage
@@ -56,6 +57,7 @@ var strArr = map[string]any{"type": "array", "items": map[string]any{"type": "st
 func createTasksParams(extra map[string]any, required ...string) map[string]any {
 	taskFields := map[string]any{
 		"title":            map[string]any{"type": "string", "description": "短标题，20 字以内"},
+		"duplicate_ok":     map[string]any{"type": "boolean", "description": "仅当他明确要求独立另建一张相似任务时设为 true"},
 		"brief":            map[string]any{"type": "string", "description": "给开发 bot 的说明：背景、要做什么、注意什么"},
 		"criteria":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "验收标准，每条用「当……时，应……」"},
 		"keep":             map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "哪几条验收标准（从 1 开始）以后要一直成立：开发 bot 要为它在仓库里留一个回归测试，以后的改动都会跑到。功能行为、修过的 bug、他打回过的回归标；一次性的（删旧接口、迁数据、改文案）不标"},
@@ -465,26 +467,21 @@ func (t *tools) run(name, args string) (string, string) {
 				return fail(err)
 			}
 		}
-		type created struct {
-			Parent                   string `json:",omitempty"`
-			ID, Title, Bot, Priority string
-			Labels                   []string `json:",omitempty"`
-			Criteria                 int
-			Queue                    int    `json:",omitempty"`
-			Design                   string `json:",omitempty"` // the design task in front, if any
-		}
-		var out []created
+		var out []store.PMCreatedTask
 		var errs []string
-		type existing struct{ ID, Title, State string }
-		var dups []existing
+		var dups []store.PMExistingTask
 		recentImages := t.recentImages()
-		open, _ := t.st.Tasks(t.projectID)
+		open, err := t.st.Tasks(t.projectID)
+		if err != nil {
+			return draftRetry("读取任务查重失败", err)
+		}
 		skip := make([]*model.Task, len(in.Tasks))
 		for i, x := range in.Tasks {
 			if !x.DuplicateOK {
 				skip[i] = similarOpenTask(open, x.Title)
 			}
 		}
+		entries := make([]store.PMDraftEntry, len(in.Tasks))
 		// One design task per design group: a redesign split into several dev tasks is designed once,
 		// by one design bot, and every dev task waits for that prototype.
 		groups := map[string][]int{}
@@ -498,7 +495,9 @@ func (t *tools) run(name, args string) (string, string) {
 		var botNames []string
 		for i, x := range in.Tasks {
 			if d := skip[i]; d != nil {
-				dups = append(dups, existing{d.ID, d.Title, d.State})
+				match := store.PMExistingTask{ID: d.ID, Title: d.Title, State: d.State}
+				dups = append(dups, match)
+				entries[i].Existing = &match
 				continue
 			}
 			var scope *store.DesignScope
@@ -541,8 +540,21 @@ func (t *tools) run(name, args string) (string, string) {
 		// Checks that certainly cannot run keep the whole batch out of the queue (deps may name each other).
 		if len(batch) > 0 && strings.TrimSpace(in.PrecheckOK) == "" {
 			if fails := t.precheckTasks(batch); len(fails) > 0 {
-				return jsonText(map[string]any{"error": precheckError(fails), "precheckFailed": fails, "created": []created{}}), ""
+				return jsonText(map[string]any{"error": precheckError(fails), "precheckFailed": fails, "created": []store.PMCreatedTask{}}), ""
 			}
+		}
+		if t.draftID != "" {
+			if len(errs) > 0 {
+				return fail(fmt.Errorf("%s", strings.Join(errs, "；")))
+			}
+			entries, replay, err := t.st.CreatePMDraftTasks(t.projectID, in.Title, t.draftID, t.conv, t.sourceMsg, batch, entries)
+			if err != nil {
+				if _, ok := err.(*store.Error); ok {
+					return fail(err)
+				}
+				return draftRetry("保存草案建单结果失败", err)
+			}
+			return draftResult(entries, replay)
 		}
 		if len(batch) > 0 {
 			tasks, err := t.st.CreatePMTasks(t.projectID, in.Title, batch)
@@ -561,30 +573,14 @@ func (t *tools) run(name, args string) (string, string) {
 			}
 			for i, task := range tasks {
 				x := batch[i]
-				c := created{ID: task.ID, Title: task.Title, Bot: botNames[i], Priority: task.Priority, Labels: task.Labels, Criteria: len(task.Criteria), Queue: task.QueuePos, Parent: task.ParentID, Design: x.DesignTask}
+				c := store.PMCreatedTask{ID: task.ID, Title: task.Title, Bot: botNames[i], Priority: task.Priority, Labels: task.Labels, Criteria: len(task.Criteria), Queue: task.QueuePos, Parent: task.ParentID, Design: x.DesignTask}
 				if x.Design && task.SkipDesign != nil {
 					c.Design = task.SkipDesign.DesignTask
 				}
 				out = append(out, c)
 			}
 		}
-		res := map[string]any{"created": out}
-		if len(dups) > 0 {
-			res["notCreated"] = dups
-			res["notCreatedWhy"] = "已有相似的未完成任务，没有重复建。要重做或重派就对原任务用 task_action（retry，可带 note）；他明确要再建一个时才传 duplicate_ok"
-		}
-		if len(errs) > 0 {
-			res["error"] = strings.Join(errs, "；")
-		}
-		ids := []string{}
-		for _, c := range out {
-			ids = append(ids, c.ID)
-		}
-		line := ""
-		if len(ids) > 0 {
-			line = fmt.Sprintf("建了 %s 并派工", strings.Join(ids, "、"))
-		}
-		return jsonText(res), line
+		return taskCreationResult(out, dups, errs, false)
 	case "move_task":
 		var in struct {
 			ID       string
