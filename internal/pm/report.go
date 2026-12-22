@@ -135,6 +135,10 @@ func (a *Agent) reportTurn(ctx context.Context, projectID string, reps ...*store
 			}
 		}()
 	}
+	if strings.HasPrefix(r.Key, "stall:") {
+		allowed = append(slices.Clone(reportTools), triageTools...)
+		extra = "（可用的工具：" + strings.Join(allowed, "、") + "。）"
+	}
 	if strings.HasPrefix(r.Key, "merge_review:") {
 		allowed = append(slices.Clone(reportTools), "view_evidence", "sign_merge")
 		extra = "（可用的工具：" + strings.Join(allowed, "、") + "。）"
@@ -239,6 +243,8 @@ func (a *Agent) reportNote(r *store.Report) (string, error) {
 		return a.mergeReviewNote(r, t), nil
 	case strings.HasPrefix(r.Key, "children:"):
 		return a.stuckChildrenNote(r, t)
+	case strings.HasPrefix(r.Key, "stall:"):
+		return a.stallNote(r, t), nil
 	}
 	var b strings.Builder
 	b.WriteString(ReportMarker + strings.TrimSpace(head) + "\n\n")
@@ -451,5 +457,34 @@ func (a *Agent) engineeringTriageNote(r *store.Report, t *model.Task, kind strin
 5. 都不合适、或者要他取舍（要不要放弃这个改动）：什么都不做，回复一两句说清卡在哪、你的建议，系统会把决定交给他。
 同一个原因已经失败过两次的，不要 retry、也不要让他「重试一下」：先找到原因（2～4）。
 回复：做了 1～4 时一句话说做了什么；他不需要知道的只回复 SKIP。`)
+	return b.String()
+}
+
+// stallNote asks PM why a task is stuck and to fix it, before anyone has to notice (store/stall.go).
+func (a *Agent) stallNote(r *store.Report, t *model.Task) string {
+	st, _ := store.ParseStallKey(r.Key)
+	what := map[string]string{
+		"fails":   fmt.Sprintf("上次做成以后已经失败了 %d 次", st.Fails),
+		"parked":  fmt.Sprintf("停下 %d 小时了，没有卡片等他、也没有人在处理", st.Hours),
+		"waiting": fmt.Sprintf("等他处理已经 %d 小时了", st.Hours),
+		"orphan":  fmt.Sprintf("状态是「%s」，但 %d 小时没有排队也没有在跑", t.State, st.Hours),
+	}[st.Kind]
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s%s「%s」%s。\n\n", ReportMarker, t.ID, t.Title, firstOr(what, "好像卡住了"))
+	b.WriteString("这是系统巡检发现的，不是他新发的消息，他可能还没注意到。先查清楚卡在哪，能自己解决的就解决。\n")
+	fmt.Fprintf(&b, "\n任务：%s「%s」，状态 %s\n", t.ID, t.Title, t.State)
+	if t.ParkedReason != "" {
+		fmt.Fprintf(&b, "停下的原因：%s\n", truncate(t.ParkedReason, 400))
+	}
+	if t.LastReport != "" {
+		fmt.Fprintf(&b, "最近的失败报告：\n%s\n", truncate(t.LastReport, 1000))
+	}
+	b.WriteString(`
+怎么做（先用 get_task、task_runs、task_log 看最近几次运行，找共同的原因）：
+1. 在等他的：看他有没有办法处理——bot 提的问题他有没有地方回答、卡片上的选项能不能解决问题。没有办法就是 cadora 缺了一环：用 create_tasks 建修复任务写清缺什么，再对这个任务用 task_action wait 等它。他有办法、只是还没顾上，就只回复 SKIP，不要催。
+2. 反复失败的：同一个原因（工具被拦、环境坏了、cadora 的 bug）就建修复任务再 wait；做法不对就 task_action retry，note 写清要怎么改；这个 bot 做不了就 reassign_task；原因看不出来用 start_investigation。
+3. 停着或者没在跑的：能接着做的用 task_action retry 或 resume；看不出原因的用 start_investigation。
+不要取消，不要让他点「重试」。
+回复：做了什么一句话；需要他做的一两句说清是什么、为什么；没什么要他知道的只回复 SKIP。`)
 	return b.String()
 }

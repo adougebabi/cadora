@@ -215,7 +215,7 @@ func (a *Agent) worker(q chan job) {
 // isPrototypeReport: a report that gets a turn of its own (a prototype review, a triage of a stuck
 // verification, a merge to sign): PM acts on it, so it is never folded into a summary of other outcomes.
 func isPrototypeReport(r *store.Report) bool {
-	return strings.HasPrefix(r.Key, "prototype:") || strings.HasPrefix(r.Key, "triage:") || strings.HasPrefix(r.Key, "merge_review:")
+	return strings.HasPrefix(r.Key, "prototype:") || strings.HasPrefix(r.Key, "triage:") || strings.HasPrefix(r.Key, "merge_review:") || strings.HasPrefix(r.Key, "stall:")
 }
 
 // plainMessage is a message he typed (not a card click, a note to a bot, a report or a retrospective),

@@ -120,7 +120,11 @@ func (s *Store) PendingReports() ([]Report, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append(append(append(out, protos...), triage...), merges...), nil
+	stalls, err := s.pendingStallReports()
+	if err != nil {
+		return nil, err
+	}
+	return append(append(append(append(out, protos...), triage...), merges...), stalls...), nil
 }
 
 // pendingPrototypeReports: a design task's new prototype waiting for the person (key prototype:<id>), so
@@ -164,6 +168,9 @@ func (s *Store) pendingPrototypeReports() ([]Report, error) {
 // MarkReported stores that the outcome key was reported (or deliberately not), so it is not reported again.
 func (s *Store) MarkReported(taskID, key string) error {
 	return s.write(nil, func(tx *sql.Tx) error {
+		if strings.HasPrefix(key, "stall:") {
+			return markStall(tx, taskID, key)
+		}
 		_, err := tx.Exec("UPDATE tasks SET reported=? WHERE id=?", key, taskID)
 		return err
 	})
