@@ -1,4 +1,6 @@
-// cadora: T-634 C1 C2 C4
+// cadora: T-634 C1
+// cadora: T-634 C2
+// cadora: T-634 C4
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { chromium, expect } from '@playwright/test'

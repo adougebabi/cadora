@@ -1,4 +1,6 @@
-// cadora: T-634 C1 C2 C4
+// cadora: T-634 C1
+// cadora: T-634 C2
+// cadora: T-634 C4
 // Build with VITE_DATA=mock in web, then run: node --test web/e2e/task-detail-narrow-header.test.mjs
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
