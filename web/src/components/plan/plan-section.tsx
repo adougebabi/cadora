@@ -136,11 +136,18 @@ export function PlanSection({ task }: { task: Task }) {
                 <p className="font-medium">{i + 1}. {x.title}{x.size && <span className="ms-2 text-xs text-muted-foreground">{x.size}</span>}</p>
                 {!!x.deps?.length && <p className="text-xs text-muted-foreground">先做：{x.deps.join('、')}</p>}
                 <ul className="mt-1 list-disc ps-5 text-(length:--ui-text-tab)">
-                  {x.criteria.map((c, j) => (
-                    <li key={c}>{c}{x.checks?.some(k => k.criterion === j + 1)
-                      ? <span className="ms-1 text-success-ink">· 有检查</span>
-                      : <span className="ms-1 text-warning-ink">· 无检查</span>}</li>
-                  ))}
+                  {x.criteria.map((c, j) => {
+                    const checks = x.checks?.filter(check => check.criterion === j + 1) ?? []
+                    const manual = checks.flatMap(check => check.manual ? [check.manual] : [])
+                    const machine = checks.some(check => check.run || check.url)
+                    return (
+                      <li key={c} className="[overflow-wrap:anywhere]">{c}
+                        {machine && <span className="ms-1 text-success-ink">· 有检查</span>}
+                        {!machine && !manual.length && <span className="ms-1 text-warning-ink">· 无检查</span>}
+                        {manual.map((text, i) => <p key={i} className="text-muted-foreground">人工判断：{text}</p>)}
+                      </li>
+                    )
+                  })}
                 </ul>
               </div>
             </ListRow>

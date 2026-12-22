@@ -21,7 +21,7 @@ func samplePlan() *model.TechPlan {
 			{Title: "收藏表和迁移", Brief: "建表", Size: "small", Criteria: []string{"当迁移跑完时，应有 favorites 表"},
 				Checks: []model.PlanCheck{{Criterion: 1, Run: "go test ./internal/store -run TestFavorites"}}},
 			{Title: "收藏接口", Brief: "两个接口", Deps: []string{"收藏表和迁移"}, Criteria: []string{"当 POST 收藏时，应返回 201", "当重复收藏时，应幂等"},
-				Checks: []model.PlanCheck{{Criterion: 1, URL: "/api/v1/favorites", Contains: []string{"id"}}}},
+				Checks: []model.PlanCheck{{Criterion: 1, URL: "/api/v1/favorites", Contains: []string{"id"}}, {Criterion: 2, Manual: "人工判断重复请求的行为"}}},
 		},
 	}
 }
@@ -212,7 +212,17 @@ func TestPlanTaskLimitOnRewrite(t *testing.T) {
 	for i, id := range done.Plan.Tasks {
 		dev, err := s.Task(id)
 		step := next.Tasks[i]
-		if err != nil || dev.Kind != "dev" || dev.Title != step.Title || len(dev.Checks) != len(step.Checks) {
+		var machine []model.PlanCheck
+		for _, check := range step.Checks {
+			if check.Manual != "" {
+				if err == nil && !strings.Contains(dev.Brief, check.Manual) {
+					t.Errorf("task %s lost the manual check", id)
+				}
+				continue
+			}
+			machine = append(machine, check)
+		}
+		if err != nil || dev.Kind != "dev" || dev.Title != step.Title || len(dev.Checks) != len(machine) {
 			t.Fatalf("created task %d: %+v, %v", i+1, dev, err)
 		}
 		var criteria []string
@@ -223,7 +233,7 @@ func TestPlanTaskLimitOnRewrite(t *testing.T) {
 			t.Errorf("task %s criteria: got %v, want %v", id, criteria, step.Criteria)
 		}
 		for j, check := range dev.Checks {
-			want := step.Checks[j]
+			want := machine[j]
 			if check.Run != want.Run || !slices.Equal(check.Criteria, []string{fmt.Sprintf("C%d", want.Criterion)}) {
 				t.Errorf("task %s check %d: got %+v, want %+v", id, j+1, check, want)
 			}

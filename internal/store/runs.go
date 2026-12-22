@@ -249,6 +249,8 @@ type RunResult struct {
 	Investigation *model.Investigation `json:"investigation,omitempty"`
 	// Plan (plan runs) is the technical plan the plan bot wrote (plan.json).
 	Plan *model.TechPlan `json:"plan,omitempty"`
+	// PlanDraft carries the exact file bytes, including malformed JSON, for server validation.
+	PlanDraft *[]byte `json:"planDraft,omitempty"`
 
 	// design runs
 	Branch            string `json:"branch,omitempty"`
@@ -1030,12 +1032,19 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 					continue
 				}
 				var extra int
-				tx.QueryRow("SELECT extra_runs FROM tasks WHERE id=?", c.taskID).Scan(&extra)
-				if used := agentRunsUsed(tx, c.taskID); used >= taskMaxRunsFor(st, c.size)+extra {
-					if err := s.parkOverRuns(tx, c.runID, c.taskID, used); err != nil {
-						return err
+				var planRepair bool
+				if err := tx.QueryRow(`SELECT extra_runs, EXISTS (SELECT 1 FROM plan_repairs WHERE task_id=tasks.id)
+					FROM tasks WHERE id=?`, c.taskID).Scan(&extra, &planRepair); err != nil {
+					return err
+				}
+				// The plan validator enforces its own bounded repair budget.
+				if !planRepair {
+					if used := agentRunsUsed(tx, c.taskID); used >= taskMaxRunsFor(st, c.size)+extra {
+						if err := s.parkOverRuns(tx, c.runID, c.taskID, used); err != nil {
+							return err
+						}
+						continue
 					}
-					continue
 				}
 			}
 			fc := flow.Candidate{RunKind: c.kind, ProjectID: c.projectID, TaskID: c.taskID}
@@ -1310,7 +1319,9 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				var rewrite planRewrite
 				prev := latestPlan(tx, c.taskID)
 				if prev != nil {
-					if err := tx.QueryRow("SELECT COALESCE(MAX(id),0) FROM plan_answers WHERE task_id=?", c.taskID).Scan(&sp.PlanAnswerThrough); err != nil {
+					if err := tx.QueryRow(`SELECT COALESCE(
+						(SELECT answer_through FROM plan_repairs WHERE task_id=?),
+						(SELECT MAX(id) FROM plan_answers WHERE task_id=?), 0)`, c.taskID, c.taskID).Scan(&sp.PlanAnswerThrough); err != nil {
 						return err
 					}
 					if sp.PlanAnswerThrough > 0 {
@@ -1950,6 +1961,9 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		if kind == "verify" {
 			r.filterScreenshots(tx, runID)
 		}
+		if kind == "plan" && r.PlanDraft != nil {
+			r.Outcome = "succeeded" // the engine produced a draft; the plan validator decides the result
+		}
 		t, err := taskTx(tx, taskID)
 		if err != nil {
 			return err
@@ -2023,7 +2037,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		}
 
 		agent := agentRun(kind)
-		stepState := map[string]string{"dev": "ready", "design": "designing", "investigate": "ready"}[kind]
+		stepState := map[string]string{"dev": "ready", "design": "designing", "investigate": "ready", "plan": "ready"}[kind]
 		if transient {
 			return f.retryTransient(runID, kind, botID, summary, r.EngineFailure, transientCount)
 		}
@@ -2124,22 +2138,20 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		case "investigate":
 			return f.finishInvestigation(outcome, r, botID, summary, &after)
 		case "plan":
-			if outcome == "succeeded" && r.Plan != nil {
-				// Spaces normally log this when reading plan.json. Also accept older or direct reporters.
-				if issue := r.Plan.QuestionsError; issue != nil {
-					after = func() {
-						line := fmt.Sprintf("警告：忽略不合法的方案 questions（%v）", issue)
-						if err := s.appendLog(runID, []string{line}); err != nil {
-							log.Printf("run %s: %s（写入运行日志失败：%v）", runID, line, err)
-						}
-					}
-				}
+			if outcome == "succeeded" {
 				// The model and effort it ran with: the bot's large rung (RunTier), or the engine's default.
 				var raw string
 				tx.QueryRow("SELECT tiers FROM bots WHERE id=?", botID).Scan(&raw)
 				var tiers map[string]model.ModelTier
 				decodeJSON(raw, &tiers)
-				return f.recordPlan(runID, botID, r, firstNonEmpty(r.TokenUsage.Model, tiers["large"].Model), tiers["large"].Effort)
+				return f.recordPlan(runID, botID, r, firstNonEmpty(r.TokenUsage.Model, tiers["large"].Model), tiers["large"].Effort, &after)
+			}
+			var repairing bool
+			if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM plan_repairs WHERE task_id=?)", taskID).Scan(&repairing); err != nil {
+				return err
+			}
+			if repairing {
+				return f.recordPlan(runID, botID, r, "", "", &after)
 			}
 			if _, err := insertMessage(tx, now, group, "bot:"+botID, "result", map[string]any{"taskId": taskID, "phase": "result", "outcome": "fail", "headline": "方案没写出来", "detail": summary}); err != nil {
 				return err

@@ -2,13 +2,12 @@ package space
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"cadora/internal/model"
 	"cadora/internal/store"
 )
 
@@ -39,13 +38,22 @@ func (n *Node) plan(ctx context.Context, spec store.RunSpec, rep *reporter) stor
 	if err := os.MkdirAll(out, 0o700); err != nil {
 		return failed("%v", err)
 	}
-	// Only substitute the delivery instruction so the user answers stay verbatim.
-	brief := strings.Replace(spec.Brief, "\n写 "+store.PlanOutputPath, "\n写 "+filepath.Join(out, "plan.json"), 1)
-	if spec.PlanAnswerThrough == 0 {
-		brief = strings.ReplaceAll(brief, store.OutPlaceholder, out)
-	}
+	// Only substitute the delivery instruction; the user's feedback stays verbatim.
+	brief := strings.Replace(spec.Brief, "\n## 交付\n写 "+store.PlanOutputPath, "\n## 交付\n写 "+filepath.Join(out, "plan.json"), 1)
 	rep.activity("写技术方案")
 	res, quotaReset, err := n.runEngine(ctx, eng, spec, work, brief, map[string]string{investigationDirEnv: out}, rep)
+	result := store.RunResult{Summary: res.Summary, CostUSD: res.Usage.CostUSD, TokenUsage: res.Usage.TokenUsage, Windows: res.Usage.Windows}
+	// The host hands off any new draft before considering engine errors, quota, or timeout.
+	// The server decides whether it passes, even on the last repair.
+	raw, readErr := readPlanDraft(out)
+	if readErr == nil {
+		rep.activity("交给系统校验方案")
+		if ctx.Err() == nil && len(raw) <= store.MaxPlanDraftBytes {
+			n.upload(ctx, spec.RunID, "plan.json", raw, nil)
+		}
+		result.Outcome, result.PlanDraft = "succeeded", &raw
+		return result
+	}
 	if res.QuotaHit {
 		r := store.RunResult{Outcome: "quota", Quota: res.Quota, Summary: res.Summary, CostUSD: res.Usage.CostUSD}
 		if !res.ResetAt.IsZero() {
@@ -55,7 +63,6 @@ func (n *Node) plan(ctx context.Context, spec store.RunSpec, rep *reporter) stor
 		}
 		return r
 	}
-	result := store.RunResult{Summary: res.Summary, CostUSD: res.Usage.CostUSD, TokenUsage: res.Usage.TokenUsage, Windows: res.Usage.Windows}
 	if ctx.Err() != nil {
 		return store.RunResult{}
 	}
@@ -63,38 +70,32 @@ func (n *Node) plan(ctx context.Context, spec store.RunSpec, rep *reporter) stor
 		result.Outcome, result.Summary = "failed", err.Error()
 		return result
 	}
-	p, err := readPlan(out, rep.log)
-	if err != nil {
-		result.Outcome = "failed"
-		result.Summary = err.Error() + "：" + firstNonEmptyStr(res.Summary, "方案 bot 没有交回方案")
-		rep.log("错误：" + result.Summary)
+	if !os.IsNotExist(readErr) {
+		result.Outcome, result.Summary = "failed", readErr.Error()
 		return result
 	}
-	if raw, err := json.Marshal(p); err == nil {
-		n.upload(ctx, spec.RunID, "plan.json", raw, nil)
-	}
-	result.Outcome, result.Plan = "succeeded", p
-	result.Summary = firstLine(p.Summary, res.Summary)
+	// A completed engine turn with no file also goes through the system validator.
+	result.Outcome = "succeeded"
 	return result
 }
 
-func readPlan(out string, log func(string)) (*model.TechPlan, error) {
-	raw, err := os.ReadFile(filepath.Join(out, "plan.json"))
+func readPlanDraft(out string) ([]byte, error) {
+	root, err := os.OpenRoot(out)
 	if err != nil {
-		return nil, fmt.Errorf("没有写出 plan.json")
+		return nil, err
 	}
-	if len(raw) > 256<<10 {
-		return nil, fmt.Errorf("plan.json 太大")
+	defer root.Close()
+	info, err := root.Lstat("plan.json")
+	if err != nil {
+		return nil, err
 	}
-	var p model.TechPlan
-	if err := json.Unmarshal(raw, &p); err != nil {
-		return nil, fmt.Errorf("plan.json 不是合法的 JSON（%v）", err)
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("plan.json 必须是普通文件")
 	}
-	if strings.TrimSpace(p.Summary) == "" || len(p.Tasks) == 0 {
-		return nil, fmt.Errorf("plan.json 里没有 summary 或 tasks")
+	file, err := root.Open("plan.json")
+	if err != nil {
+		return nil, err
 	}
-	if p.QuestionsError != nil {
-		log(fmt.Sprintf("警告：忽略不合法的方案 questions（%v）", p.QuestionsError))
-	}
-	return &p, nil
+	defer file.Close()
+	return io.ReadAll(io.LimitReader(file, store.MaxPlanDraftBytes+1))
 }
