@@ -131,7 +131,11 @@ func (s *Store) PendingReports() ([]Report, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append(append(append(append(out, protos...), triage...), merges...), stalls...), nil
+	gaps, err := s.pendingGapReports()
+	if err != nil {
+		return nil, err
+	}
+	return append(append(append(append(append(out, protos...), triage...), merges...), stalls...), gaps...), nil
 }
 
 // pendingPrototypeReports: a design task's new prototype waiting for the person (key prototype:<id>), so

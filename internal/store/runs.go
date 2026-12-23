@@ -1372,7 +1372,7 @@ func (s *Store) NextRunContext(ctx context.Context, spaceID string) (*RunSpec, e
 						sp.Keep = append(sp.Keep, cr)
 					}
 				}
-				aiVerifySpec(&sp, c.title, c.brief, criteria, func(k string) (engine.CustomDef, bool) { return customEngineTx(tx, k) })
+				aiVerifySpec(&sp, c.title, c.brief, criteria, func(k string) (engine.CustomDef, bool) { return customEngineTx(tx, k) }, rechecking(tx, c.taskID))
 				// The rules for verify and the change areas: the AI check judges the criteria against them too.
 				// Verify runs never carried rules before, so every rule addressed to verify went unread.
 				if strings.Contains(sp.Brief, verifyRulesMarker) {
@@ -2428,6 +2428,13 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				return f.park(summary, "verify_failed")
 			}
 			prevAcc := loadAcceptance(tx, taskID)
+			if hasFlag(t, flagRecheck) {
+				// Criteria passed last round were not judged again (recheck.go): their verdicts carry over.
+				r.Checks = append(r.Checks, reusedResults(t.Criteria)...)
+				if err := removeFlag(tx, taskID, flagRecheck); err != nil {
+					return err
+				}
+			}
 			v := flow.Judge(t.Criteria, r.Checks, r.NoRecipe)
 			acc := buildAcceptance(t, runID, started, now, r.Checks, v)
 			var prevMsgID string
@@ -2459,6 +2466,9 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				if err := f.debt(d); err != nil {
 					return err
 				}
+			}
+			if err := f.reportGaps(runID, v.Gaps); err != nil {
+				return err
 			}
 			outcomeTone := "pass"
 			if !v.Passed {
@@ -2517,6 +2527,11 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				}
 				if f.repairing() {
 					return f.repairFailed(v.Report)
+				}
+				if len(v.Env) > 0 {
+					// The verification itself broke (browser, services, a check that could not run): the other
+					// results cannot be trusted and a dev round would not help. PM decides (verify_env).
+					return f.park("验收环境或检查脚本出了问题，这一轮的结果不可信：\n"+strings.Join(v.Env, "\n")+"\n\n完整报告：\n"+v.Report, "verify_env")
 				}
 				if why := disputedFails(t.Summary, v.Criteria); why != "" && !f.triaged() {
 					// The dev bot said this criterion cannot be met: PM decides before another round (3c).
@@ -2746,6 +2761,11 @@ func (f *flowTx) rework(report, from string, tally ...string) error {
 		if _, err := f.tx.Exec("UPDATE tasks SET state='ready', rework_count=?, last_report=?, updated=? WHERE id=?", count, report, f.now, f.t.ID); err != nil {
 			return err
 		}
+		if from == "verify" {
+			if err := addFlags(f.tx, f.t.ID, flagRecheck); err != nil {
+				return err
+			}
+		}
 		if err := queueRun(f.tx, f.now, f.t.ID, initialRunKind(f.t.Kind), f.t.BotID, 1); err != nil {
 			return err
 		}
@@ -2938,7 +2958,7 @@ func (f *flowTx) parkEngineFailure(runID, botID, failure, summary string) error 
 }
 
 func (f *flowTx) park(reason, kind string) error {
-	summary := map[string]string{"verify_failed": "验收没能跑起来", "merge_failed": "合并没有完成", "knowledge_failed": "知识没写进仓库"}[kind]
+	summary := map[string]string{"verify_failed": "验收没能跑起来", "verify_env": "验收环境有问题", "merge_failed": "合并没有完成", "knowledge_failed": "知识没写进仓库"}[kind]
 	parked := reason
 	if summary != "" {
 		parked = summary + "：" + truncate(reason, 80)
@@ -2959,8 +2979,9 @@ func (f *flowTx) park(reason, kind string) error {
 // mergeCheckCard asks him to deal with a merge check the space will not retry by itself.
 func (f *flowTx) mergeCheckCard(reason string) error {
 	taskID := f.t.ID
-	return f.escalate("merge_failed", "我暂停了 "+taskID+" 的合并，请按详情处理合并检查问题后再重试。", reason, taskID+" 的合并问题处理好了吗？", []model.Option{
-		{ID: "retry", Label: "重新检查", Detail: "重新检查任务分支并尝试合并"},
+	return f.escalate("merge_failed", "我暂停了 "+taskID+" 的合并，合并前的检查没过，建议交回开发 bot 按报错修好再合。", reason, taskID+" 的合并检查问题怎么处理？", []model.Option{
+		{ID: "to_dev", Label: "交回开发修", Detail: "带上报错交回开发 bot，改完重新验收再合并", Recommended: true},
+		{ID: "retry", Label: "重新检查", Detail: "代码不动，重新检查任务分支并尝试合并（报错是偶发的时候用）"},
 		{ID: "cancel", Label: "取消任务", Detail: "先不做了，分支保留"},
 	})
 }
@@ -2971,6 +2992,8 @@ func (f *flowTx) parkCard(kind, reason string) error {
 	switch kind {
 	case "verify_failed":
 		text = " 的验收没跑起来，我查了运行报告，发现验收还没执行就中断了，建议先检查验收环境再重试。"
+	case "verify_env":
+		text = " 的验收环境出了问题（浏览器、服务或检查脚本跑不起来），这一轮结果不可信，PM 也没能处理，建议先修好验收环境再重试。"
 	case "merge_failed":
 		text = fmt.Sprintf(" 还没合进去，我查了合并记录，连续 %d 次都没成功，建议先核对目标分支再重试。", MaxAttempts)
 	case "knowledge_failed":

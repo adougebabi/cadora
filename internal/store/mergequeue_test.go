@@ -446,3 +446,31 @@ func TestArtifactMergeParksWithoutRetry(t *testing.T) {
 		t.Fatalf("unexpected retry: %+v %v", r, err)
 	}
 }
+
+// A merge check the space will not retry stops on a card whose recommended way out is the dev bot: picking it
+// queues development with the error as the report, not another merge attempt.
+func TestMergeCheckCardHandsBackToDev(t *testing.T) {
+	s, sp := mqSetup(t, 1)
+	a := toMerge(t, s, sp, "A", "a.txt")
+	in := next(t, s, sp, "integrate", a.ID)
+	s.FinishRun(sp, in.RunID, store.RunResult{Outcome: "failed", NoRetry: true, Summary: "合并前检查 lint 没过：web/src/a.ts 未使用的变量"})
+	s.FinishTriage(a.ID) // PM did not handle it: the card goes to him
+	var card *model.Decision
+	ds, _ := s.Decisions("open")
+	for i := range ds {
+		if ds[i].TaskID == a.ID {
+			card = &ds[i]
+		}
+	}
+	if card == nil || len(card.Options) == 0 || card.Options[0].ID != "to_dev" || !card.Options[0].Recommended {
+		t.Fatalf("card: %+v", card)
+	}
+	if _, err := s.Decide(card.ID, "to_dev"); err != nil {
+		t.Fatal(err)
+	}
+	got := state(t, s, a.ID)
+	if got.State != "ready" || !strings.Contains(got.LastReport, "未使用的变量") {
+		t.Fatalf("after to_dev: %s %q", got.State, got.LastReport)
+	}
+	next(t, s, sp, "dev", a.ID)
+}

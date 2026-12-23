@@ -140,6 +140,15 @@ func (a *Agent) reportTurn(ctx context.Context, projectID string, reps ...*store
 		allowed = append(slices.Clone(reportTools), triageTools...)
 		extra = "（可用的工具：" + strings.Join(allowed, "、") + "。）"
 	}
+	if strings.HasPrefix(r.Key, "gaps:") {
+		allowed = append(slices.Clone(reportTools), "create_tasks", "update_task_criteria")
+		extra = "（可用的工具：" + strings.Join(allowed, "、") + "。）"
+		defer func() {
+			if err := a.Store.FinishGaps(r.TaskID); err != nil {
+				a.Log.Printf("pm: finish gaps %s: %v", r.TaskID, err)
+			}
+		}()
+	}
 	if strings.HasPrefix(r.Key, "merge_review:") {
 		allowed = append(slices.Clone(reportTools), "view_evidence", "sign_merge")
 		extra = "（可用的工具：" + strings.Join(allowed, "、") + "。）"
@@ -258,6 +267,8 @@ func (a *Agent) reportNote(r *store.Report) (string, error) {
 		return a.stuckChildrenNote(r, t)
 	case strings.HasPrefix(r.Key, "stall:"):
 		return a.stallNote(r, t), nil
+	case strings.HasPrefix(r.Key, "gaps:"):
+		return a.gapsNote(t), nil
 	}
 	var b strings.Builder
 	b.WriteString(ReportMarker + strings.TrimSpace(head) + "\n\n")
@@ -448,6 +459,7 @@ func (a *Agent) engineeringTriageNote(r *store.Report, t *model.Task, kind strin
 		"merge_check":        "合并前的检查没过，空间不会自己重试",
 		"merge_failed":       "合并连续几次都没成功",
 		"verify_failed":      "验收还没执行就中断了（多半是验收环境的问题，不是代码的问题）",
+		"verify_env":         "验收跑了，但验收环境或检查脚本出了问题（浏览器起不来、服务挂了、检查命令报错或超时），这一轮结果不可信，没有交回开发。看日志判断：是环境坏了就告诉他要修什么，或者用 start_investigation 派人查；查明其实是任务自己的问题（比如脚本一直在等页面上不存在的元素）就用 task_action back_to_dev 交回开发",
 		"knowledge_failed":   "知识更新没能写进仓库",
 		"plan_failed":        "技术方案没写出来",
 		"design_failed":      "设计停下来了，不能自动重试",
@@ -528,5 +540,25 @@ func (a *Agent) runsDigest(taskID string) string {
 			fmt.Fprintf(&b, "  %s\n", truncate(l, 160))
 		}
 	}
+	return b.String()
+}
+
+// gapsNote tells PM the cases the AI verify bot found uncovered on a task (store/gaps.go). They hold nothing
+// back; PM decides whether they are worth covering and who does it.
+func (a *Agent) gapsNote(t *model.Task) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s%s「%s」验收时，验收 bot 觉得验收标准和检查漏了下面这些用例或场景（不影响这次验收结论）：\n\n", ReportMarker, t.ID, t.Title)
+	b.WriteString("这是系统通知，不是他新发的消息。\n\n")
+	gaps, _ := a.Store.TaskGaps(t.ID)
+	for _, g := range gaps {
+		b.WriteString("- " + g + "\n")
+	}
+	fmt.Fprintf(&b, "\n任务状态：%s\n", t.State)
+	b.WriteString(`
+怎么做：
+1. 值得补、而且不用他拍板的（边界情况、空数据、超长文本、多行这类）：用 create_tasks 建一个补用例的任务（写清每个场景要在 mock 里造什么、检查断言什么），或者任务还没合并、补的内容属于这个任务的范围时，用 update_task_criteria 把它加进这个任务的验收标准。
+2. 涉及要不要做、做到什么程度，需要他取舍的：回复一两句告诉他漏了什么、你的建议。
+3. 不重要或者已经被别的检查覆盖：只回复 SKIP。
+回复：做了 1 时一句话说建了什么；2 时说清要他决定什么；3 只回复 SKIP。`)
 	return b.String()
 }

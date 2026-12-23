@@ -417,7 +417,9 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	spent, continues, stepsUsed := 0, 0, 0
 	turnStart := time.Now()
 	var modelTime, toolTime time.Duration
-	var toolNames []string // the tools this turn called, in order: which lookups the steps go to
+	var toolNames []string    // the tools this turn called, in order: which lookups the steps go to
+	done := map[string]bool{} // calls that succeeded (claims.go)
+	nudged := false
 	for i := 0; i < MaxSteps; i++ {
 		stepsUsed = i + 1
 		if i > 0 && j.more != nil {
@@ -502,6 +504,18 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 			reply = w.kept + m.Content
 			break
 		}
+		if len(m.ToolCalls) == 0 && !req.NoToolCalls && !nudged && i < MaxSteps-2 {
+			said := w.kept + m.Content
+			if claims := unbackedClaims(said, done); len(claims) > 0 {
+				// It says it did something it did not: one more round to do it or say so (claims.go).
+				nudged = true
+				a.Log.Printf("pm: %s unbacked claims: %v", j.conversation, claims)
+				w.discard()
+				msgs = append(msgs, provider.Message{Role: "assistant", Content: said, ReasoningContent: m.ReasoningContent},
+					provider.Message{Role: "system", Content: claimsNudge(claims)})
+				continue
+			}
+		}
 		if len(m.ToolCalls) == 0 || req.NoToolCalls {
 			reply = strings.TrimSpace(w.kept + m.Content)
 			if reply == "" && req.NoToolCalls {
@@ -538,6 +552,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 			out, summary := tools.run(tc.Function.Name, tc.Function.Arguments)
 			toolTime += time.Since(toolStart)
 			if summary != "" {
+				done[doneKey(tc.Function.Name, tc.Function.Arguments)] = true
 				did = append(did, summary)
 				actions[len(actions)-1] = summary // what it did, in place of what it set out to do
 				show()
