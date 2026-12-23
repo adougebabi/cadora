@@ -102,6 +102,7 @@ func (a *Agent) turnContext(projectID, conversation string, target *model.Messag
 		}
 		fmt.Fprintf(&b, "- %s（%s，%s，%s，id=%s）%s\n", bt.Name, roleName(bt.Role), bt.Engine, levels, bt.ID, map[bool]string{true: "", false: "，已停用"}[bt.Enabled])
 	}
+	b.WriteString("你只管这个项目：汇报、答复只说本项目的任务和运行；空间被其他项目占用的槽位只说「被其他项目占用 N」，不提其他项目的任务编号和名称。\n")
 	b.WriteString("建任务时不指定 bot，就进 bot 池：轮到它时由能接这个难度（size）、引擎可用的 bot 来做；只有他点名要某个 bot 时才填 bot。\n")
 
 	// The history window, and when its start last moved: facts, constraints and the summary are shown as they
@@ -195,6 +196,14 @@ func (a *Agent) turnContext(projectID, conversation string, target *model.Messag
 	}
 	if len(openTasks) == 0 {
 		v.WriteString("（没有）\n")
+	}
+	// Runs and slots are this project's only (T-756); what other projects hold on shared spaces is a
+	// separate number, never added to this project's.
+	v.WriteString("\n## 运行与槽位（只算本项目）\n")
+	if c, err := a.Store.ProjectRunCounts(projectID); err == nil {
+		v.WriteString(c.Line() + "\n")
+	} else {
+		v.WriteString("取不到（" + truncate(err.Error(), 80) + "），说起时写「未知」，不要当成 0。\n")
 	}
 
 	if ds, _ := a.Store.Decisions("open"); len(ds) > 0 {

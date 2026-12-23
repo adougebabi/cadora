@@ -609,14 +609,18 @@ func (n *Node) baseline() *baselineCache {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.base == nil {
-		p := filepath.Join(n.Dir, "space", "baseline.json")
-		b := &baselineCache{path: p, data: map[string]string{}}
-		if raw, err := os.ReadFile(p); err == nil {
-			json.Unmarshal(raw, &b.data)
-		}
-		n.base = b
+		n.base = loadBaselineCache(filepath.Join(n.Dir, "space", "baseline.json"))
 	}
 	return n.base
+}
+
+// loadBaselineCache reads a cache of check results kept in a JSON file.
+func loadBaselineCache(p string) *baselineCache {
+	b := &baselineCache{path: p, data: map[string]string{}}
+	if raw, err := os.ReadFile(p); err == nil {
+		json.Unmarshal(raw, &b.data)
+	}
+	return b
 }
 
 func (b *baselineCache) get(k string) (string, bool) {
@@ -634,6 +638,7 @@ func (b *baselineCache) put(k, v string) {
 		b.data = map[string]string{k: v}
 	}
 	raw, _ := json.Marshal(b.data)
+	os.MkdirAll(filepath.Dir(b.path), 0o700)
 	os.WriteFile(b.path, raw, 0o600)
 }
 
@@ -779,7 +784,15 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 		all := append(append([]model.Check{}, recipeChecks...), spec.Checks...)
 		for i, c := range all {
 			rep.add(store.RunEvent{Kind: "progress", Current: i + 1, Total: len(all), Text: checkProgressLabel(c)})
-			results = append(results, env.check(ctx, c, rep))
+			if res, ok := n.cachedPass(base, recipe, c); ok {
+				// Passed on this very commit before (checkcache.go).
+				rep.log("检查 " + c.ID + "：" + res.Summary)
+				results = append(results, res)
+				continue
+			}
+			res := env.check(ctx, c, rep)
+			n.rememberPass(base, recipe, c, res)
+			results = append(results, res)
 		}
 	}
 	ph.mark("checks")
