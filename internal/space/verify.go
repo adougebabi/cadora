@@ -326,7 +326,7 @@ func (e *verifyEnv) shell(ctx context.Context, command string, timeout time.Dura
 		return false, r.tail, err
 	}
 	if r.timedOut {
-		return false, r.tail + fmt.Sprintf("\n（超过 %v 没跑完，已停止）", timeout), nil
+		return false, r.tail + fmt.Sprintf("\n（超过 %v %s）", timeout, flow.TimedOutMark), nil
 	}
 	return r.exit == 0, r.tail, nil
 }

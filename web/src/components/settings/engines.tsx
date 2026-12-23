@@ -6,8 +6,8 @@ import { Pill, QueryView } from '@/components/common'
 import { EngineLimit } from '@/components/engine-limit'
 import { Action, ActionRow, Card, Control, Field, FormOverlay, SwitchField } from '@/components/patterns'
 import { Select, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
-import { useAllBots, useApiEngines, useDeleteApiEngine, useDeleteEngine, useEngines, useSaveApiEngine, useSaveEngine, useSetApiEngineEnabled, useSpaces, useTestApiEngine } from '@/lib/queries'
-import { apiInstanceLabel, instanceStatus, type ApiInstance, type CustomEngine, type EngineChoice, type Space } from '@/lib/types'
+import { useAllBots, useApiEngineEfforts, useApiEngines, useDeleteApiEngine, useDeleteEngine, useEngines, useSaveApiEngine, useSaveEngine, useSetApiEngineEnabled, useSpaces, useTestApiEngine } from '@/lib/queries'
+import { apiInstanceLabel, effortLabel, instanceStatus, type ApiInstance, type CustomEngine, type EngineChoice, type Space } from '@/lib/types'
 
 import './api-engine-dialog.css'
 
@@ -259,7 +259,7 @@ function InstanceRow({ item, edit, reports, status, spaceNames }: {
           <span><span className="text-muted-foreground">模型 </span><span className="text-foreground">{item.model || '未填写'}</span></span>
           <span className="tabular-nums"><span className="text-muted-foreground">并发上限 </span><span className="text-foreground">{item.concurrency}</span></span>
           <span><span className="text-muted-foreground">特性 </span><span className="text-foreground">
-            {[item.vision && '能看图片', item.thinking && '思考模式'].filter(Boolean).join('、') || '文本'}
+            {[item.vision && '能看图片', item.effort !== 'off' && `思考${effortLabel(item.effort)}`].filter(Boolean).join('、') || '文本'}
           </span></span>
           {(item.priceIn > 0 || item.priceOut > 0) && <span className="tabular-nums"><span className="text-muted-foreground">单价　</span>${item.priceIn} / ${item.priceOut}</span>}
           {!item.hasKey && <span className="text-(color:--pill-warning-fg)">密钥未填写</span>}
@@ -333,7 +333,10 @@ function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }
   const [model, setModel] = useState(item?.model ?? '')
   const [concurrency, setConcurrency] = useState(String(item?.concurrency ?? 1))
   const [vision, setVision] = useState(item?.vision ?? false)
-  const [thinking, setThinking] = useState(item?.thinking ?? false)
+  const [chosenEffort, setEffort] = useState(item?.effort ?? 'off')
+  const efforts = useApiEngineEfforts(model.trim()).data
+  // A level the newly typed model does not take goes back to off (the server does the same).
+  const effort = chosenEffort === 'off' || chosenEffort === 'auto' || !efforts || efforts.efforts.includes(chosenEffort) ? chosenEffort : 'off'
   const formId = useId()
   const hintId = useId()
   const addressError = addressTouched ? apiAddressError(baseUrl.trim()) : undefined
@@ -391,7 +394,7 @@ function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }
         if (!(priceIn >= 0) || !(priceOut >= 0)) return setError('单价不能小于 0。')
         setError('')
         save.mutate({ id: item?.id, input: { name: get('name'), baseUrl, model: get('model'), key: get('secret') || undefined,
-          protocol, concurrency, vision, thinking, priceIn, priceOut } }, {
+          protocol, concurrency, vision, effort, priceIn, priceOut } }, {
           onSuccess: v => { setOpen(false); toast.success(`${v.name} 已保存`) },
           onError: e => setError(message(e)),
         })
@@ -435,9 +438,20 @@ function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }
         <SwitchField id="api-vision" label="能看图片"
           hint="勾选后，聊天里发的图片会一起交给这个模型。模型不支持图片时不要勾。"
           checked={vision} onCheckedChange={setVision} />
-        <SwitchField id="api-thinking" label="思考模式"
-          hint="默认关闭，可大幅减少输出 token 消耗与等待时间；仅在需要深度推理时开启。"
-          checked={thinking} onCheckedChange={setThinking} />
+        <Field id="api-effort" label="思考强度" hint={efforts?.known === false
+          ? '内置价目表里没有这个模型，列出了全部档位；选模型不支持的档位时，请求会自动去掉这个参数。'
+          : '关闭或调低能明显缩短等待、减少 token；只有需要深度推理时才调高。'}>
+          <Select value={effort} onValueChange={next => { if (next) setEffort(next) }}>
+            <Control kind="select" id="api-effort">
+              <SelectValue>{effortLabel(effort, efforts?.off ?? true)}</SelectValue>
+            </Control>
+            <SelectContent align="start">
+              <SelectItem value="off">{efforts && !efforts.off ? '最低（这个模型不能关闭思考）' : '关闭'}</SelectItem>
+              {(efforts?.efforts ?? []).map(level => <SelectItem key={level} value={level}>{effortLabel(level)}</SelectItem>)}
+              <SelectItem value="auto">模型默认</SelectItem>
+            </SelectContent>
+          </Select>
+        </Field>
         <fieldset className="min-w-0 space-y-2">
           <legend>单价（美元 / 百万 token，只用于记账）</legend>
           <div className="grid grid-cols-2 items-start gap-2">

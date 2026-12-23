@@ -221,6 +221,8 @@ type apiConv interface {
 	step(ctx context.Context) (text string, calls []apiCall, usage TokenUsage, err error)
 	// results answers the calls of the last reply.
 	results(calls []apiCall, outputs []string, failed []bool)
+	// appendUser adds a mid-run user steer to the conversation.
+	appendUser(text string)
 }
 
 type apiHTTP struct {
@@ -357,6 +359,16 @@ func (c *anthropicConv) results(calls []apiCall, outputs []string, failed []bool
 	c.messages = append(c.messages, map[string]any{"role": "user", "content": blocks})
 }
 
+func (c *anthropicConv) appendUser(text string) {
+	if n := len(c.messages); n > 0 && c.messages[n-1]["role"] == "user" {
+		if blocks, ok := c.messages[n-1]["content"].([]map[string]any); ok {
+			c.messages[n-1]["content"] = append(blocks, map[string]any{"type": "text", "text": text})
+			return
+		}
+	}
+	c.messages = append(c.messages, map[string]any{"role": "user", "content": text})
+}
+
 // ---------- OpenAI chat completions (OpenAI, Gemini's OpenAI-compatible endpoint, gateways) ----------
 
 type openaiConv struct {
@@ -422,6 +434,10 @@ func (c *openaiConv) results(calls []apiCall, outputs []string, _ []bool) {
 	for i, call := range calls {
 		c.messages = append(c.messages, map[string]any{"role": "tool", "tool_call_id": call.ID, "content": outputs[i]})
 	}
+}
+
+func (c *openaiConv) appendUser(text string) {
+	c.messages = append(c.messages, map[string]any{"role": "user", "content": text})
 }
 
 // ---------- the agent loop ----------
@@ -531,6 +547,7 @@ func runAPI(ctx context.Context, t apiTarget, inv Invocation, events chan<- Even
 	tools2 := apiToolbox{dir: inv.Dir, readOnly: inv.ReadOnly, outDir: inv.OutDir, env: inv.Env}
 	var lastText string
 	for turn := 0; turn < maxTurns; turn++ {
+		drainAPISteers(inv.Steer, events, conv)
 		text, calls, usage, err := conv.step(ctx)
 		res.Usage.InputTokens += usage.InputTokens
 		res.Usage.OutputTokens += usage.OutputTokens
@@ -573,6 +590,9 @@ func runAPI(ctx context.Context, t apiTarget, inv Invocation, events chan<- Even
 			send(events, Event{Kind: "log", Text: shorten(text, 2000)})
 		}
 		if len(calls) == 0 {
+			if drainAPISteers(inv.Steer, events, conv) {
+				continue
+			}
 			res.OK, res.Summary = true, shorten(lastText, 2000)
 			return res, nil
 		}
@@ -590,6 +610,27 @@ func runAPI(ctx context.Context, t apiTarget, inv Invocation, events chan<- Even
 	}
 	res.Summary = fmt.Sprintf("用完了 %d 轮工具调用还没做完。最后的说明：%s", maxTurns, shorten(lastText, 300))
 	return res, nil
+}
+
+// drainAPISteers appends any queued mid-run steers to conv and reports whether any were read.
+func drainAPISteers(ch <-chan string, events chan<- Event, conv apiConv) bool {
+	if ch == nil {
+		return false
+	}
+	got := false
+	for {
+		select {
+		case text, ok := <-ch:
+			if !ok {
+				return got
+			}
+			conv.appendUser(steerPrefix + text)
+			send(events, Event{Kind: "log", Text: "→ 收到插话：" + shorten(text, 80)})
+			got = true
+		default:
+			return got
+		}
+	}
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) error {

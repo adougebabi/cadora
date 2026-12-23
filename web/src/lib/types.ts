@@ -420,6 +420,11 @@ export interface Space {
   projects: string[]
   /** One entry per active run, including merges that use separate slots. */
   running?: SlotRun[]
+  /** Occupied worker slots (slotsUsed) split by project; runs whose project cannot be told are in runningUnknown. */
+  runningByProject?: Record<string, number>
+  runningUnknown?: number
+  /** The same split seen from one project, only when the request names it (?project=). */
+  projectSlots?: SpaceProjectSlots
   /** Per-bot slot data for the teams of the projects on this space; a bot left out shows as unknown. */
   bots?: SpaceBot[]
   queuedByBot?: Record<string, number>
@@ -449,11 +454,23 @@ export interface SpaceBot {
 }
 
 /** A run occupying one of a space's slots. */
+/** A space's occupied worker slots seen from one project: its own, other projects', and unknown ones. */
+export interface SpaceProjectSlots {
+  projectId: string
+  running: number
+  otherProjects: number
+  unknown: number
+}
+
 export interface SlotRun {
   botId?: string
   runId: string
   taskId: string
+  /** Empty when the run's project cannot be told (projectKnown false). */
   projectId: string
+  /** The project's name; "未知" when its project cannot be told. */
+  projectName?: string
+  projectKnown?: boolean
   title: string
   kind: string
   bot?: string
@@ -526,12 +543,31 @@ export interface ApiInstance extends EngineApi {
   ready: boolean
   /** The model reads images (chat images go to it only then). */
   vision: boolean
-  /** Allow extended thinking/reasoning for PM (off by default). */
-  thinking: boolean
+  /** Thinking effort: 'off', 'auto' (the model's default) or one of the model's levels (EffortChoices). */
+  effort: string
   /** USD per million tokens; 0 uses the built-in price table by model name. */
   priceIn: number
   priceOut: number
   updated?: number
+}
+
+/** The thinking efforts a model takes, from the server's built-in price table. */
+export interface EffortChoices {
+  /** Levels, lowest first. */
+  efforts: string[]
+  /** 'off' really turns thinking off; otherwise it runs the lowest level. */
+  off: boolean
+  /** The table describes the model (otherwise every level is offered). */
+  known: boolean
+}
+
+const effortNames: Record<string, string> = { minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高' }
+
+/** How an instance's thinking effort reads in the app. */
+export function effortLabel(effort: string, off = true): string {
+  if (effort === 'auto') return '模型默认'
+  if (!effort || effort === 'off') return off ? '关闭' : '最低'
+  return effortNames[effort] ?? effort
 }
 
 /** Add or edit an instance; an empty key keeps the saved one. */
@@ -545,7 +581,7 @@ export interface ApiInstanceInput {
   enabled?: boolean
   /** Omitted keeps the saved value. */
   vision?: boolean
-  thinking?: boolean
+  effort?: string
   priceIn?: number
   priceOut?: number
 }
