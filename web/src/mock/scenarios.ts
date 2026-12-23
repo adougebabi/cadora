@@ -43,6 +43,18 @@ function addInboxRows(inbox: InboxItem[], now: number) {
   })))
 }
 
+// Unread items waiting on the person, so the inbox opens with 「全部」 selected and its 「含已处理」 note shown.
+function addUnreadInbox(inbox: InboxItem[], now: number) {
+  inbox.push(...Array.from({ length: 3 }, (_, index): InboxItem => ({
+    id: `decision:D-748-${index + 1}`,
+    kind: 'decision', projectId, read: false,
+    title: `未读待办 ${index + 1}：确认筛选胶囊对比度`,
+    detail: '请查看选中胶囊里的说明文字是否清楚可读。',
+    at: now - index,
+    actions: [{ id: 'approve', label: '确认可读', primary: true }],
+  })))
+}
+
 function addWorkflowSpaces(data: ScenarioData, now: number) {
   const project = data.projects.find(project => project.id === projectId)
   if (!project) return
@@ -82,6 +94,9 @@ export function injectScenario(data: ScenarioData, now: number) {
       break
     case 'inbox-list':
       addInboxRows(data.inbox, now)
+      break
+    case 'inbox-unread':
+      addUnreadInbox(data.inbox, now)
       break
     case 'workflow-scroll':
       addWorkflowSpaces(data, now)
