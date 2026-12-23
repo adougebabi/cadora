@@ -1903,7 +1903,11 @@ function BoardCard({
   const queuePosition = backlog && task.queueRank && !task.queueWait
     ? `队列第 ${task.queueRank} 位 · ${priorityNumber} 级`
     : queued
-  const showQueueDetails = (!cardState && compact) || dependencyError || (backlog && !!queued && queuePosition !== queued)
+  const showQueueDetails = dependencyError || (blocked && ((!cardState && compact) || (backlog && !!queued && queuePosition !== queued)))
+  const queueDetailsText = !dependencyError && !blocked && (backlog || (!cardState && compact))
+    ? cardQueueText({ ...task, queueRank: undefined, queueReason: task.queueReason?.trim(), waiting: task.waiting?.trim() })
+    : ''
+  const queueDetails = queueDetailsText === '等待中' ? task.queueReason?.trim() : queueDetailsText
 
   return (
     <Card
@@ -2088,7 +2092,7 @@ function BoardCard({
       <div data-card-actions className="flex flex-wrap items-center gap-2 empty:hidden">
         {showQueueDetails && reason && (
           <Action variant="secondary" size="compact" aria-expanded={reasonOpen} onClick={() => setReasonOpen(open => !open)}>
-            {dependencyError ? '依赖异常' : blocked ? '阻塞原因' : '排队原因'}
+            {dependencyError ? '依赖异常' : '阻塞原因'}
             <ChevronDown className={cn('size-3.5', reasonOpen && 'rotate-180')}/>
           </Action>
         )}
@@ -2125,6 +2129,14 @@ function BoardCard({
       ) : (!compact || reasonOpen || !reason) && !summary && retry && <div className="self-end">{retry}</div>}
       {action.isError && <p role="alert" className="text-xs text-destructive">重新排队失败，请检查连接后重试</p>}
       {!compact && !summary && task.state === 'done' && <Badge tone="success" className="w-fit">已合并</Badge>}
+      {queueDetails && queueDetails !== '等待中' && queueDetails !== '未知' && (
+        <details data-card-actions>
+          <summary className="flex w-fit min-h-(--ui-control-h-touch) min-w-(--ui-control-h-touch) list-none items-center text-(length:--ui-text-3) font-medium text-primary-ink underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-(--ui-focus) lg:pointer-fine:min-h-(--ui-control-h-compact) lg:pointer-fine:min-w-(--ui-control-h-compact) [&::-webkit-details-marker]:hidden">
+            {t('task.waitingReason')}
+          </summary>
+          <p className="pb-(--ui-space-4) text-(length:--ui-text-3) leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">{queueDetails}</p>
+        </details>
+      )}
       </>}
     </Card>
   )
