@@ -41,6 +41,13 @@ try {
         assert.ok(navBounds && footerBounds.y + footerBounds.height < navBounds.y,
           `${width}px: 方案卡操作区不得与底部悬浮导航重叠`)
       }
+      const jump = page.getByRole('button', { name: '回到底部', exact: true })
+      if (await jump.isVisible()) {
+        const jumpBounds = await jump.boundingBox()
+        assert.ok(jumpBounds && (footerBounds.y + footerBounds.height <= jumpBounds.y ||
+          jumpBounds.y + jumpBounds.height <= footerBounds.y),
+        `${width}px: 方案卡操作区不得被回到底部按钮覆盖`)
+      }
     } finally {
       await page.close()
     }

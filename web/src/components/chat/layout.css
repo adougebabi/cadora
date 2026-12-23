@@ -30,6 +30,10 @@ main:has(> [data-group-chat-page]) {
       max-inline-size: var(--ui-card-w-wide);
       margin-inline: auto;
     }
+
+    .group-chat-scroll {
+      scroll-padding-block-end: calc(var(--ui-control-h-touch) * 3 + var(--ui-space-8));
+    }
   }
 
   .group-chat-scroll,
