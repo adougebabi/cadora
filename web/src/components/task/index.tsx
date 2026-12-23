@@ -477,8 +477,8 @@ export function SubtaskProgressLine({ subtasks, className }: { subtasks: readonl
   )
 }
 
-function TaskFoldChevron({ open }: { open: boolean }) {
-  return <ChevronDown className={cn('size-4 shrink-0 transition-transform motion-reduce:transition-none', open && 'rotate-180')} aria-hidden />
+function TaskFoldChevron({ open, className }: { open: boolean; className?: string }) {
+  return <ChevronDown className={cn('size-4 shrink-0 transition-transform motion-reduce:transition-none', open && 'rotate-180', className)} aria-hidden />
 }
 
 /**
@@ -2101,7 +2101,7 @@ function BoardCard({
           <details className="shrink-0" open={queueDetailsOpen} onToggle={event => setQueueDetailsOpen(event.currentTarget.open)}>
             <summary aria-controls={queueDetailsId} className="flex w-fit min-h-(--ui-control-h-touch) min-w-(--ui-control-h-touch) cursor-pointer list-none items-center gap-(--ui-space-4) whitespace-nowrap text-(length:--ui-text-3) text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-(--ui-focus) lg:pointer-fine:min-h-(--ui-control-h-compact) lg:pointer-fine:min-w-(--ui-control-h-compact) [&::-webkit-details-marker]:hidden">
               <span>{t('task.waitingReason')}</span>
-              <TaskFoldChevron open={queueDetailsOpen} />
+              <TaskFoldChevron open={queueDetailsOpen} className="sr-only" />
             </summary>
           </details>
         )}
