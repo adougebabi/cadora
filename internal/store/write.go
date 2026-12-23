@@ -616,6 +616,15 @@ func (s *Store) taskAction(id, action, by, reason, actor string, opts ...actionO
 					return err
 				}
 			}
+			// PM handing it back after a failed verification: only what failed is judged again. Any other
+			// send-back disputes a pass, so everything is (recheck.go).
+			if acc := loadAcceptance(tx, id); opt.handBack != "" && acc != nil && acc.State == "failed" {
+				if err := addFlags(tx, id, flagRecheck); err != nil {
+					return err
+				}
+			} else if err := removeFlag(tx, id, flagRecheck); err != nil {
+				return err
+			}
 			count := t.ReworkCount + 1
 			report := firstNonEmpty(opt.report, "你看过之后打回了，请按验收标准重新检查并修改。")
 			tx.Exec("UPDATE tasks SET state='ready', rework_count=?, last_report=?, parked_reason='', updated=? WHERE id=?", count, report, now, id)
@@ -709,6 +718,9 @@ func (s *Store) taskAction(id, action, by, reason, actor string, opts ...actionO
 			closeDecisions(tx, id)
 			endRepair(tx, id)
 			if err := revokeTrust(tx, now, t, "重新打开"); err != nil {
+				return err
+			}
+			if err := removeFlag(tx, id, flagRecheck); err != nil {
 				return err
 			}
 			report := "你重新打开了这个任务，请按验收标准重新检查并修改。"

@@ -1372,7 +1372,7 @@ func (s *Store) NextRunContext(ctx context.Context, spaceID string) (*RunSpec, e
 						sp.Keep = append(sp.Keep, cr)
 					}
 				}
-				aiVerifySpec(&sp, c.title, c.brief, criteria, func(k string) (engine.CustomDef, bool) { return customEngineTx(tx, k) })
+				aiVerifySpec(&sp, c.title, c.brief, criteria, func(k string) (engine.CustomDef, bool) { return customEngineTx(tx, k) }, rechecking(tx, c.taskID))
 				// The rules for verify and the change areas: the AI check judges the criteria against them too.
 				// Verify runs never carried rules before, so every rule addressed to verify went unread.
 				if strings.Contains(sp.Brief, verifyRulesMarker) {
@@ -2428,6 +2428,13 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				return f.park(summary, "verify_failed")
 			}
 			prevAcc := loadAcceptance(tx, taskID)
+			if hasFlag(t, flagRecheck) {
+				// Criteria passed last round were not judged again (recheck.go): their verdicts carry over.
+				r.Checks = append(r.Checks, reusedResults(t.Criteria)...)
+				if err := removeFlag(tx, taskID, flagRecheck); err != nil {
+					return err
+				}
+			}
 			v := flow.Judge(t.Criteria, r.Checks, r.NoRecipe)
 			acc := buildAcceptance(t, runID, started, now, r.Checks, v)
 			var prevMsgID string
@@ -2753,6 +2760,11 @@ func (f *flowTx) rework(report, from string, tally ...string) error {
 	if back {
 		if _, err := f.tx.Exec("UPDATE tasks SET state='ready', rework_count=?, last_report=?, updated=? WHERE id=?", count, report, f.now, f.t.ID); err != nil {
 			return err
+		}
+		if from == "verify" {
+			if err := addFlags(f.tx, f.t.ID, flagRecheck); err != nil {
+				return err
+			}
 		}
 		if err := queueRun(f.tx, f.now, f.t.ID, initialRunKind(f.t.Kind), f.t.BotID, 1); err != nil {
 			return err
