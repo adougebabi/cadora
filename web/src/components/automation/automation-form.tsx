@@ -1,12 +1,15 @@
 import { useId, useRef, useState, type FormEvent, type ReactElement } from 'react'
 import { Check, CircleAlert } from 'lucide-react'
 import { Action, Control, Field, ModalDialog } from '@/components/patterns'
+import { Select, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
 import { ApiError } from '@/lib/http'
 import { useCreateAutomation, useUpdateAutomation } from '@/lib/queries'
 import type { AutomationInput, AutomationItem, AutomationSchedule } from '@/lib/types'
 
 const days = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'] as const
 const requiredTime = /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/
+const periods: Record<AutomationSchedule['kind'], string> = { daily: '每天', weekly: '每周', interval: '每隔' }
+const targets: Record<AutomationInput['target'], string> = { pm: 'PM 私聊', group: '项目群聊' }
 
 function initialDraft(item?: AutomationItem) {
   const schedule = item?.schedule
@@ -109,13 +112,16 @@ export function AutomationForm({ projectId, item, trigger }: { projectId: string
         <Field id={`${formId}-name`} label="名称" hint="最多 20 个字" error={errors.name && <ErrorMessage>{errors.name}</ErrorMessage>}>
           <Control kind="input" ref={nameInput} required value={draft.name} onChange={e => change('name', e.target.value)} />
         </Field>
-        <Field id={`${formId}-kind`} label="周期">
-          <Control kind="select" native value={draft.kind} onChange={e => change('kind', e.target.value as Draft['kind'])}>
-            <option value="daily">每天</option>
-            <option value="weekly">每周</option>
-            <option value="interval">每隔</option>
-          </Control>
-        </Field>
+        <Select<Draft['kind']> value={draft.kind} disabled={save.isPending}
+          onValueChange={value => { if (value !== null) change('kind', value) }}>
+          <Field id={`${formId}-kind`} label="周期">
+            <Control kind="select"><SelectValue>{periods[draft.kind]}</SelectValue></Control>
+          </Field>
+          <SelectContent alignItemWithTrigger={false}>
+            {Object.entries(periods).map(([value, label]) => <SelectItem key={value} value={value}
+              className="min-h-(--ui-control-h-touch)">{label}</SelectItem>)}
+          </SelectContent>
+        </Select>
         {draft.kind === 'weekly' && <fieldset className="min-w-0">
           <legend className="mb-(--ui-space-4) text-(length:--ui-text-2) font-medium">星期</legend>
           <div className="flex flex-wrap gap-(--ui-space-4)">
@@ -148,12 +154,16 @@ export function AutomationForm({ projectId, item, trigger }: { projectId: string
           <Control kind="textarea" rows={3} required value={draft.prompt} onChange={e => change('prompt', e.target.value)}
             className="min-h-[calc(var(--ui-control-h)*2)]" />
         </Field>
-        <Field id={`${formId}-target`} label="发到">
-          <Control kind="select" native value={draft.target} onChange={e => change('target', e.target.value as Draft['target'])}>
-            <option value="pm">PM 私聊</option>
-            <option value="group">项目群聊</option>
-          </Control>
-        </Field>
+        <Select<Draft['target']> value={draft.target} disabled={save.isPending}
+          onValueChange={value => { if (value !== null) change('target', value) }}>
+          <Field id={`${formId}-target`} label="发到">
+            <Control kind="select"><SelectValue>{targets[draft.target]}</SelectValue></Control>
+          </Field>
+          <SelectContent alignItemWithTrigger={false}>
+            {Object.entries(targets).map(([value, label]) => <SelectItem key={value} value={value}
+              className="min-h-(--ui-control-h-touch)">{label}</SelectItem>)}
+          </SelectContent>
+        </Select>
         <label className="relative flex w-fit min-h-(--ui-control-h-touch) min-w-(--ui-control-h-touch) cursor-pointer items-center gap-(--ui-space-8) text-(length:--ui-text-2)">
           <input type="checkbox" checked={draft.enabled} onChange={e => change('enabled', e.target.checked)}
             className="peer absolute inset-0 size-full cursor-pointer opacity-0" />
