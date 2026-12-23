@@ -4,7 +4,6 @@ import { AlertCircle, Box, ChevronDown, GitBranch, Info } from 'lucide-react'
 import { toast } from 'sonner'
 import { Note } from '@/components/bot/delete-bot'
 import { Action, ActionRow, Card, Field } from '@/components/patterns'
-import { Button } from '@/components/ui/button'
 import { ComboboxSearch } from '@/components/ui/combobox'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useBranches, useRecheck, useSetTargetBranch, useTasks } from '@/lib/queries'
@@ -47,7 +46,7 @@ export function RepositorySettings({ project }: { project: Project }) {
             </div>
           </div>
           <PopoverTrigger
-            render={<Button variant="link" size="md" />}
+            render={<Action variant="link" />}
             className="min-h-(--ui-control-h-touch) min-w-(--ui-control-h-touch) gap-(--ui-space-4) rounded-(--ui-radius-control) px-(--ui-space-4) text-(length:--ui-text-2) focus-visible:outline-solid focus-visible:outline-(length:--ui-focus-width) focus-visible:outline-ring"
           >
             {open ? t('repo.collapse') : t('repo.choose')}
