@@ -5,31 +5,68 @@
 // Bot 槽位标题只数非合并运行；合并运行只算在合并槽位那一项。场景由 mock 的 hash 参数 t697-slots 注入
 // （web/src/mock/t697-slots-fixture.ts），不拦截接口。C4：其余页面与改动前基线（dev 合并基点）逐项相等。
 import { execFile, spawn } from 'node:child_process'
-import { mkdtemp, rm, symlink } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { copyFile, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { chromium, expect } from '@playwright/test'
+import { expect } from '@playwright/test'
 
 const base = new URL(process.argv[2]).href.replace(/\/$/, '')
 const repo = fileURLToPath(new URL('../../../', import.meta.url))
-const evidence = process.env.CADORA_EVIDENCE_DIR || tmpdir()
 const run = promisify(execFile)
-// dev 上 T-697 改动之前的合并基点（已含 T-695 的合并槽位），作为 C4 的基线。
-const baseline = '1c63d0290e90c450bf320910cf7f4678f3f91775'
 const require = createRequire(import.meta.url)
 
+// C4 基线：本分支与 dev 的合并基点（不含本任务改动），可用 T697_BASELINE 指定。
+async function baselineCommit() {
+  if (process.env.T697_BASELINE) return process.env.T697_BASELINE
+  for (const ref of ['origin/dev', 'dev']) {
+    try {
+      return (await run('git', ['merge-base', 'HEAD', ref], { cwd: repo })).stdout.trim()
+    } catch {
+      // try the next ref
+    }
+  }
+  throw new Error('找不到 dev 分支，无法确定 C4 基线（可用 T697_BASELINE 指定提交）')
+}
+
+// 浏览器只用仓库的 internal/space/browser.cjs 启动器。空间会把同一个启动器连同 browser.json 写进验收输出目录
+// （INVESTIGATION_DIR）或开发证据目录（CADORA_EVIDENCE_DIR），有就用那份；都没有时，把仓库的启动器复制到临时目录，
+// 配一份指向 web 所用 Playwright 的 browser.json 再启动。不直接调用 chromium.launch。
+const launcherDir = await mkdtemp(join(tmpdir(), 't697-launcher-'))
+async function launcher() {
+  for (const dir of [process.env.INVESTIGATION_DIR, process.env.CADORA_EVIDENCE_DIR]) {
+    if (dir && existsSync(join(dir, 'browser.cjs')) && existsSync(join(dir, 'browser.json'))) return join(dir, 'browser.cjs')
+  }
+  const own = join(repo, 'internal/space/browser.cjs')
+  if (existsSync(join(repo, 'internal/space/browser.json'))) return own
+  const playwright = dirname(require.resolve('playwright/package.json', { paths: [dirname(require.resolve('@playwright/test/package.json'))] }))
+  await copyFile(own, join(launcherDir, 'browser.cjs'))
+  await writeFile(join(launcherDir, 'browser.json'), JSON.stringify({ playwright }))
+  return join(launcherDir, 'browser.cjs')
+}
+
 async function launchBrowser() {
-  const launch = require(join(repo, 'internal/space/browser.cjs'))
-  try {
-    return await launch()
-  } catch (error) {
-    // 空间之外（没有 browser.json）启动器找不到 Playwright 时，退回 web 自带的同版本 Chromium。
-    console.log(`browser.cjs 未能启动（${error.message}），改用 @playwright/test 的 chromium`)
-    return chromium.launch()
+  const path = await launcher()
+  console.log(`启动器 ${path}`)
+  return require(path)()
+}
+
+// 截图是交付证据，不是断言：证据目录只读（EROFS 等）时改写到临时目录，仍写不了就只记一行，不影响退出码。
+async function saveScreenshot(page, name, clip) {
+  for (const dir of [process.env.CADORA_EVIDENCE_DIR, tmpdir()].filter(Boolean)) {
+    try {
+      await mkdir(dir, { recursive: true })
+      const path = join(dir, name)
+      await page.screenshot({ path, clip })
+      console.log(`截图 ${path}`)
+      return
+    } catch (error) {
+      console.log(`截图写不进 ${dir}：${error.code ?? error.message}`)
+    }
   }
 }
 
@@ -83,7 +120,7 @@ try {
           const y = Math.min(...boxes.map(b => b.y))
           const right = Math.max(...boxes.map(b => b.x + b.width))
           const bottom = Math.max(...boxes.map(b => b.y + b.height))
-          await page.screenshot({ path: join(evidence, `t697-slots-mixed-${width}.png`), clip: { x: Math.max(0, x - 8), y: Math.max(0, y - 8), width: right - x + 16, height: bottom - y + 16 } })
+          await saveScreenshot(page, `t697-slots-mixed-${width}.png`, { x: Math.max(0, x - 8), y: Math.max(0, y - 8), width: right - x + 16, height: bottom - y + 16 })
         }
         console.log(`ok ${width}px ${name}`)
       } catch (error) {
@@ -117,7 +154,7 @@ function freePort() {
   })
 }
 
-async function startBaseline(directory) {
+async function startBaseline(directory, baseline) {
   const archive = join(directory, 'baseline.tar')
   await run('git', ['archive', '--output', archive, baseline, 'web'], { cwd: repo })
   await run('tar', ['-xf', archive, '-C', directory])
@@ -220,9 +257,12 @@ async function comparePage(before, after) {
 
 const directory = await mkdtemp(join(tmpdir(), 't697-baseline-'))
 let baselineServer
+let baseline = '未定'
 let guardBrowser
 try {
-  const { origin, server } = await startBaseline(directory)
+  baseline = await baselineCommit()
+  console.log(`C4 基线 ${baseline}`)
+  const { origin, server } = await startBaseline(directory, baseline)
   baselineServer = server
   guardBrowser = await launchBrowser()
   for (const width of widths) {
@@ -255,6 +295,7 @@ try {
   await guardBrowser?.close()
   baselineServer?.kill()
   await rm(directory, { recursive: true, force: true })
+  await rm(launcherDir, { recursive: true, force: true })
 }
 
 if (failures.length) {
