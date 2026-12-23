@@ -166,6 +166,7 @@ type Node struct {
 	wg        sync.WaitGroup
 	goneOnce  sync.Once
 	base      *baselineCache
+	passed    *baselineCache    // checks that passed on a task commit (checkcache.go), guarded by mu
 	inUse     map[string]string // worktree directory → who has it now (a run reusing it, or the cleaner)
 	recMu     sync.Mutex        // guards reuse.json
 	upd       updateState       // self-update (update.go), guarded by mu
