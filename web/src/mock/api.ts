@@ -21,6 +21,7 @@ import { applyMoveToTasks, isOpenTask, laneOf, normalizePriority, normalizeSize,
 import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, EffortChoices, PrototypeInfo } from '@/lib/types'
 import { unavailable } from '@/lib/types'
 import type { Bot, BotPatch, ChatImage, CheckKey, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Memory, MentionCandidate, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TaskUsage, TextMessage } from '@/lib/types'
+import { injectSkeletonFailure, skeletonScenario } from './skeleton'
 
 // Project memory in the demo (design §7.7).
 const mockMemories: Partial<Record<string, Memory[]>> = {
@@ -1421,7 +1422,7 @@ export const api = {
     return p
   },
   projectChecks: (projectId: string) =>
-    respond<ProjectCheck[]>(
+    respond<ProjectCheck[]>(injectSkeletonFailure(
       db.spaces
         .filter((sp) => sp.projects.includes(projectId))
         .map((sp) => {
@@ -1437,7 +1438,7 @@ export const api = {
               return { key, ok: !detail, detail }
             }),
           }
-        }),
+        }), skeletonScenario()),
     ),
   docsCheck: (projectId: string) => {
     const k = db.knowledge[projectId]

@@ -163,7 +163,7 @@ function SpaceChecks({ check, repo }: { check: ProjectCheck; repo: string }) {
               </div>
               {failed && (
                 <div className="ml-6 space-y-2">
-                  {item.detail && <pre className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 font-mono text-xs whitespace-pre-wrap text-destructive [overflow-wrap:anywhere]">{item.detail}</pre>}
+                  {item.detail && <pre className={cn('rounded-md border px-3 py-2 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]', item.advisory ? 'border-warning/40 bg-warning/5 text-foreground' : 'border-destructive/30 bg-destructive/5 text-destructive')}>{item.detail}</pre>}
                   <p className="text-xs text-muted-foreground">{t(`onboard.fix.${key}`)}</p>
                   {cmd && <CopyCommand command={cmd} label={t('onboard.copy')} />}
                 </div>

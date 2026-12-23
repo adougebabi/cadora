@@ -188,3 +188,31 @@ func TestSkeletonPushRefusedIsAdvisory(t *testing.T) {
 		t.Fatal("skeleton pushed despite the hook")
 	}
 }
+
+// C3: the target moved between the fetch and the push (git conflict): the push is refused without force, the
+// item names the conflict, nothing on the remote is overwritten, and the other checks still pass.
+func TestSkeletonRemoteConflictIsAdvisory(t *testing.T) {
+	n, origin := skeletonOrigin(t, map[string]string{"README.md": "hi\n"})
+	ctx := context.Background()
+	cache, err := n.cache(ctx, origin, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Someone else pushes to main after this space fetched.
+	moved, err := gitWith(ctx, origin, []string{"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t"}, "",
+		"commit-tree", "main^{tree}", "-p", "main", "-m", "pushed meanwhile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved = strings.TrimSpace(moved)
+	if _, err := git(ctx, origin, "update-ref", "refs/heads/main", moved); err != nil {
+		t.Fatal(err)
+	}
+	it := initSkeleton(ctx, cache, "main")
+	if it.OK || !it.Advisory || !strings.Contains(it.Detail, "git 冲突") {
+		t.Fatalf("skeleton item: %+v", it)
+	}
+	if head := strings.TrimSpace(gitOr(ctx, origin, "rev-parse", "main")); head != moved {
+		t.Fatalf("main was overwritten: %s, want %s", head, moved)
+	}
+}
