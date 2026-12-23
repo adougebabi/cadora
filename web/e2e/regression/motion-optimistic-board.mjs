@@ -1,4 +1,4 @@
-// cadora: T-717 C1 C2 C3
+// cadora: T-717 C1 C2 C3, T-753 C2
 // Board pin is optimistic: the card moves to the top before the server answers, a failed save puts the
 // previous order back with a readable toast, and a conflict shows the server's order (same as a reload).
 import assert from 'node:assert/strict'
@@ -49,6 +49,7 @@ async function previewBase() {
 
 const preview = await previewBase()
 const base = preview.url
+const boardUrl = `${base}/?mock-scenario=board#/p/cadora/group?tab=board`
 const browser = await chromium.launch()
 const toasts = {
   success: id => `${id} 已置顶`,
@@ -58,11 +59,12 @@ const toasts = {
 
 async function showTodoLane(page, width) {
   if (width < 768) {
-    const header = page.getByTestId('group-bar')
-    await header.getByRole('button', { name: '更多', exact: true }).click()
-    await page.getByRole('menuitem', { name: '筛选任务' }).click()
-    await page.locator('[data-lane-tab="todo"][role="tab"]').click()
+    const todoTab = page.locator('[data-lane-tab="todo"][role="tab"]')
+    await expect(todoTab, '缺少 mock 场景 board：手机看板未显示待开发泳道').toBeVisible()
+    await todoTab.click()
   }
+  await expect(page.locator('li.task-card[data-lane="todo"][data-task-id="T-75301"]'),
+    '缺少 mock 场景 board：待开发列未渲染验收卡 T-75301').toBeVisible()
   await expect(page.locator('li.task-card[data-lane="todo"]').first()).toBeVisible()
 }
 
@@ -76,7 +78,7 @@ try {
       await page.addInitScript(value => sessionStorage.setItem('motion-order', value), scenario)
       const context = `${width}px · ${scenario}`
       try {
-        await page.goto(`${base}/#/p/cadora/group?tab=board`)
+        await page.goto(boardUrl)
         await showTodoLane(page, width)
         await expect(page.locator('li.task-card[data-lane="todo"] [data-pin-button]').first()).toBeVisible()
         const before = await laneOrder(page)
@@ -122,7 +124,7 @@ try {
     await page.addInitScript(value => sessionStorage.setItem('motion-order', value), scenario)
     const context = `1280px · 键盘排序 · ${scenario}`
     try {
-      await page.goto(`${base}/#/p/cadora/group?tab=board`)
+      await page.goto(boardUrl)
       await showTodoLane(page, 1280)
       const handle = page.locator('li.task-card[data-lane="todo"][data-sortable="true"] [data-drag-handle]').last()
       await expect(handle).toBeVisible()
