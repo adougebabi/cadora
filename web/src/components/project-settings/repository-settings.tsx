@@ -1,11 +1,11 @@
-import { useId, useRef, useState, type ComponentProps, type FormEvent, type RefObject } from 'react'
-import { Autocomplete } from '@base-ui/react/autocomplete'
+import { useId, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AlertCircle, Box, Check, ChevronDown, GitBranch, Info, Search } from 'lucide-react'
+import { AlertCircle, Box, ChevronDown, GitBranch, Info } from 'lucide-react'
 import { toast } from 'sonner'
 import { Note } from '@/components/bot/delete-bot'
-import { Action, ActionRow, Card, Control, Field } from '@/components/patterns'
+import { Action, ActionRow, Card, Field } from '@/components/patterns'
 import { Button } from '@/components/ui/button'
+import { ComboboxSearch } from '@/components/ui/combobox'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useBranches, useRecheck, useSetTargetBranch, useTasks } from '@/lib/queries'
 import type { Project } from '@/lib/types'
@@ -93,16 +93,12 @@ function BranchForm({ project, save, savedBranch, input, closeEditor }: {
   const branches = useBranches(project.id, true)
   const recheck = useRecheck(project.id)
   const branch = value.trim()
-  const names = branches.data?.branches?.filter(Boolean) ?? []
-  const query = keyword.trim().toLowerCase()
-  const matches = query ? names.filter(name => name.toLowerCase().includes(query)) : names
-  let status = ''
+  const names = branches.data?.known ? branches.data.branches?.filter(Boolean) ?? [] : []
+  let status = t('repo.noMatches')
   if (branches.isPending) status = t('repo.branchesLoading')
   else if (branches.isError) status = t('repo.branchesFailed')
-  else if (!branches.data?.known || !branches.data.branches) status = t('repo.branchesUnknown')
+  else if (!branches.data?.known) status = t('repo.branchesUnknown')
   else if (!names.length) status = t('repo.branchesEmpty')
-  else if (!matches.length) status = t('repo.noMatches')
-  const listOpen = showResults && !status
 
   const running = tasks.data?.filter(task =>
     task.state !== 'done' && task.state !== 'canceled' && (task.targetBranch || savedBranch) === savedBranch,
@@ -154,24 +150,30 @@ function BranchForm({ project, save, savedBranch, input, closeEditor }: {
 
   return (
     <form className="relative grid min-w-0 gap-(--ui-space-12)" noValidate onSubmit={submit}>
-      <Autocomplete.Root
-        inline={listOpen}
-        open={listOpen}
-        onOpenChange={(next, details) => {
-          if (details.reason !== 'input-clear') setShowResults(next)
-        }}
-        items={names}
-        filteredItems={matches}
-        value={value}
+      <ComboboxSearch
+        editable
+        options={names.map(name => ({ label: name, value: name }))}
+        selectedValue={savedBranch}
+        selectedText={t('repo.current')}
+        query={value}
+        filterText={keyword}
+        open={showResults}
         readOnly={save.isPending}
-        onValueChange={(next, details) => {
-          if (details.reason === 'item-press') return
+        status={status}
+        placeholder={t('repo.placeholder')}
+        listLabel={t('repo.repoBranches')}
+        inputRef={input}
+        onQueryChange={next => {
           change(next)
           setKeyword(next)
           setShowResults(true)
         }}
-      >
-        <div className="grid min-w-0 gap-(--ui-space-8)">
+        onSelect={name => {
+          change(name)
+          setKeyword('')
+          setShowResults(false)
+        }}
+        renderField={control => (
           <Field
             id={inputId}
             label={t('repo.target')}
@@ -184,47 +186,16 @@ function BranchForm({ project, save, savedBranch, input, closeEditor }: {
               </span>
             ) : undefined}
           >
-            <BranchInput input={input} placeholder={t('repo.placeholder')} />
+            {control}
           </Field>
+        )}
+      />
 
-          {showResults && status && (
-            <p role="status" className="text-(length:--ui-text-3) text-muted-foreground">{status}</p>
-          )}
-          {showResults && branches.isError && (
-            <Action variant="ghost" className="justify-self-start" onClick={() => void branches.refetch()}>
-              {t('state.retry')}
-            </Action>
-          )}
-          {listOpen && (
-            <Autocomplete.List
-              aria-label={t('repo.repoBranches')}
-              className="min-w-0 rounded-(--ui-radius-control) border bg-muted p-(--ui-space-4)"
-            >
-              {name => (
-                <Autocomplete.Item
-                  key={name}
-                  value={name}
-                  disabled={save.isPending}
-                  onClick={() => {
-                    if (save.isPending) return
-                    change(name)
-                    setKeyword('')
-                    setShowResults(false)
-                  }}
-                  className="flex min-h-(--ui-control-h-touch) min-w-0 cursor-pointer items-center justify-between gap-(--ui-space-8) rounded-(--ui-radius-control) px-(--ui-space-8) text-(length:--ui-text-2) data-highlighted:bg-(--ui-surface-4)"
-                >
-                  <span className="min-w-0 truncate font-mono" title={name}>{name}</span>
-                  {name === savedBranch && (
-                    <span className="flex shrink-0 items-center gap-(--ui-space-4) text-(length:--ui-text-3) text-muted-foreground">
-                      <Check className={iconClass} aria-hidden />{t('repo.current')}
-                    </span>
-                  )}
-                </Autocomplete.Item>
-              )}
-            </Autocomplete.List>
-          )}
-        </div>
-      </Autocomplete.Root>
+      {showResults && branches.isError && (
+        <Action variant="ghost" className="justify-self-start" onClick={() => void branches.refetch()}>
+          {t('state.retry')}
+        </Action>
+      )}
 
       {(missingBranch || (showResults && !branches.isPending && !branches.isError && !names.length)) && (
         <Action
@@ -267,24 +238,5 @@ function BranchForm({ project, save, savedBranch, input, closeEditor }: {
         }}
       />
     </form>
-  )
-}
-
-function BranchInput({ input, ...props }: Pick<ComponentProps<'input'>, 'id' | 'aria-invalid' | 'aria-describedby' | 'placeholder'> & {
-  input: RefObject<HTMLInputElement | null>
-}) {
-  return (
-    <div className="relative min-w-0">
-      <Search className={iconClass + ' pointer-events-none absolute start-(--ui-space-12) top-1/2 -translate-y-1/2 text-muted-foreground'} aria-hidden />
-      <Autocomplete.Input
-        {...props}
-        ref={input}
-        autoComplete="off"
-        autoCapitalize="off"
-        spellCheck={false}
-        className="ps-(--ui-control-h-compact)"
-        render={<Control kind="input" />}
-      />
-    </div>
   )
 }

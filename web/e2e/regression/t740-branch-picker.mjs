@@ -98,6 +98,7 @@ try {
       await expect(page.getByText('release/2.1-rc', { exact: true })).toBeVisible()
 
       await opener.click()
+      await expect(field).toHaveValue('release/2.1-rc')
       await field.fill('')
       await save.click()
       await expect(page.getByText('未设置', { exact: true })).toBeVisible()
@@ -115,6 +116,8 @@ try {
       await expect(field).toHaveValue('')
       await checkLayout(field, width)
       await checkLayout(save, width)
+      await checkLayout(closer, width)
+      await expect(closer.locator('svg')).toHaveCSS('rotate', '180deg')
       await screenshot(page, width, 'empty-expanded', save)
       await save.click()
       await expect(field).toBeHidden()
