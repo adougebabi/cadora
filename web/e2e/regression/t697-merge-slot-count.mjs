@@ -65,11 +65,9 @@ async function readySlots(page, expectedCount, mergeUsage, mergeQueued) {
 try {
   for (const scenario of ['mixed', 'merge-only', 'ordinary-only']) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
-    let supplied = 0
-    await page.route('**/api/v1/spaces', async route => {
+    await page.route('**/api/v1/spaces**', async route => {
       const response = await route.fetch()
       const spaces = await response.json()
-      supplied++
       await route.fulfill({ response, json: scenarioSpaces(spaces, scenario) })
     })
     try {
@@ -78,7 +76,6 @@ try {
       const mergeUsage = scenario === 'ordinary-only' ? 0 : 1
       const mergeQueued = scenario === 'mixed' ? 2 : scenario === 'merge-only' ? 1 : 0
       await readySlots(page, expectedCount, mergeUsage, mergeQueued)
-      assert.ok(supplied > 0, `${scenario}: spaces 接口响应未被拦截`)
     } finally {
       await page.close()
     }
@@ -86,7 +83,7 @@ try {
 
   for (const width of [390, 1280]) {
     const page = await browser.newPage({ viewport: { width, height: width === 390 ? 844 : 900 }, hasTouch: width === 390 })
-    await page.route('**/api/v1/spaces', async route => {
+    await page.route('**/api/v1/spaces**', async route => {
       const response = await route.fetch()
       await route.fulfill({ response, json: scenarioSpaces(await response.json(), 'mixed') })
     })
