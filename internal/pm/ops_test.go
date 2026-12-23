@@ -275,3 +275,26 @@ func TestCreateTasksFiltersBatchParent(t *testing.T) {
 		t.Fatalf("%v %v", task, err)
 	}
 }
+
+// get_task looks at several tasks in one step, each with its latest runs (2026-12-22: get_task and
+// task_runs were 92 of PM's tool calls in a day, one task at a time).
+func TestGetTaskSeveralAtOnce(t *testing.T) {
+	st, _ := opsSetup(t)
+	tl := toolset(st, "demo", "")
+	res := call(t, tl, "create_tasks", map[string]any{"tasks": []map[string]any{
+		{"title": "登录页报错", "criteria": []string{"当登录时，应成功"}},
+		{"title": "注册页报错", "criteria": []string{"当注册时，应成功"}},
+	}})
+	created := res["created"].([]any)
+	a, b := created[0].(map[string]any)["ID"].(string), created[1].(map[string]any)["ID"].(string)
+	out, errText := tl.run("get_task", `{"ids":["`+a+`","`+b+`"]}`)
+	if errText != "" || !strings.Contains(out, a) || !strings.Contains(out, b) || !strings.HasPrefix(strings.TrimSpace(out), "[") {
+		t.Fatalf("get_task ids: %s %s", out, errText)
+	}
+	if !strings.Contains(out, "recentRuns") {
+		t.Fatalf("get_task must carry the latest runs: %s", out)
+	}
+	if bad := call(t, tl, "get_task", map[string]any{}); bad["error"] == nil {
+		t.Fatal("get_task without an id must fail")
+	}
+}

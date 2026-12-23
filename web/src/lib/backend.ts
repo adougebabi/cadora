@@ -13,5 +13,6 @@ type Backend = Omit<typeof httpApi, 'me' | 'prototypeInfo' | 'knowledge' | 'save
   knowledge: (id: string) => Promise<KnowledgeView | null>
 }
 export const api: Backend = isMock ? mockApi : httpApi
+export const { createAutomation, updateAutomation, deleteAutomation } = api
 export const demoInboxSnapshot = isMock ? mockInboxSnapshot : undefined
 export const demoInboxHistory = isMock ? createInboxHistory : undefined

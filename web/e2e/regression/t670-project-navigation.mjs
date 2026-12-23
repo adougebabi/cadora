@@ -9,6 +9,7 @@ const views = [
   ['group', '项目群聊', '项目组', '[data-message-id]'],
   ['group?tab=board', '任务看板', '任务看板', '.board-card-list'],
   ['knowledge', '项目知识', '项目知识', 'main article'],
+  ['automations', '自动化', '自动化', '[aria-label="项目自动化"]'],
 ]
 const url = path => new URL('/#/p/cadora/' + path, base).href
 const widths = [769, 810, 900, 960, 1023]
@@ -54,7 +55,7 @@ try {
         const heading = header.getByRole('heading', { name: new RegExp(title + '$'), level: 1 })
         await expect(heading).toBeVisible()
         await page.locator(ready).first().waitFor({ state: 'attached' })
-        await expect(tabs).toHaveCount(3)
+        await expect(tabs).toHaveCount(views.length)
         await expect(tabs.nth(index)).toHaveAttribute('aria-selected', 'true')
         await expect(tabs.nth(1)).toHaveAccessibleName(/^任务看板\s*\(\d+\)$/)
         await expect(tabs.nth(2)).toHaveAccessibleName(/^项目知识\s*\(\d+\)/)
@@ -78,7 +79,11 @@ try {
           }
         })
         assert.ok(layout.overflow <= 0, `${width}px ${path}: no horizontal overflow`)
-        assert.deepEqual(layout.scrollers, [index === 0 ? 'group-chat-scroll' : 'main'], `${width}px ${path}`)
+        if (path === 'automations') {
+          assert.ok(layout.scrollers.every(id => id === 'main'), `${width}px ${path}`)
+        } else {
+          assert.deepEqual(layout.scrollers, [index === 0 ? 'group-chat-scroll' : 'main'], `${width}px ${path}`)
+        }
       }
       await tabs.nth(2).evaluate(tab => {
         tab.focus()
@@ -87,8 +92,8 @@ try {
       await expect(page).toHaveURL(url('group'))
       await expect(tabs.nth(0)).toBeFocused()
       await tabs.nth(0).dispatchEvent('keydown', { key: 'End', bubbles: true })
-      await expect(page).toHaveURL(url('knowledge'))
-      await expect(tabs.nth(2)).toBeFocused()
+      await expect(page).toHaveURL(url('automations'))
+      await expect(tabs.nth(3)).toBeFocused()
       await expect(tabs.nth(2)).toHaveAccessibleName(/^项目知识\s*\(\d+\)\s*待审$/)
     }
   })

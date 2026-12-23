@@ -17,6 +17,7 @@ const ROUTES = [
   { path: '/#/settings', ready: '[role="tabpanel"]' },
   { path: '/#/spaces', ready: '[aria-label="空间概况"]' },
   { path: '/#/p/cadora/group', ready: '[data-message-id]' },
+  { path: '/#/p/cadora/automations', ready: '[aria-label="项目自动化"]' },
   { path: '/#/p/cadora/pm', ready: '[data-message-id]' },
   { path: '/#/p/mist-tide/group?tab=board', ready: '.board-card-list' },
   { path: '/#/p/mist-tide/task/T-91021', ready: 'main header h1' },
@@ -27,6 +28,7 @@ const PRIMARY_ROUTES = ['/', '/#/inbox', '/#/settings']
 const SECONDARY_ROUTES = [
   '/#/p/cadora/pm',
   '/#/p/cadora/group',
+  '/#/p/cadora/automations',
   '/#/spaces',
   '/#/p/cadora/settings',
   '/#/p/mist-tide/task/T-91021',
@@ -251,6 +253,8 @@ test('web-component-one-primary-button keeps investigation proposal actions on o
   for (const width of VIEWPORTS) {
     const page = await newPage(width)
     try {
+      // Measure the resting layout. The list's animated translation can round a 44px rect below 44.
+      await page.emulateMedia({ reducedMotion: 'reduce' })
       await gotoReady(page, { path: '/?inbox=investigation-proposal#/inbox', ready: '.inbox-card' })
       const card = page.locator('.inbox-card').filter({ hasText: 'T-91015 建议调整展签批量套用流程' })
       const actions = card.getByRole('button')
@@ -271,7 +275,8 @@ test('web-component-one-primary-button keeps investigation proposal actions on o
         `${width}px: actions wrapped: ${JSON.stringify(buttons)}`)
       const minTarget = width <= 768 ? 44 : 32
       for (const [index, button] of buttons.entries()) {
-        assert.ok(button.width >= minTarget && button.height >= minTarget, `${width}px: undersized action ${button.label}`)
+        assert.ok(button.width >= minTarget && button.height >= minTarget,
+          `${width}px: undersized action ${button.label} (${button.width}×${button.height}, minimum ${minTarget}×${minTarget})`)
         assert.ok(button.left >= (buttons[index - 1]?.right ?? 0) && button.right <= width,
           `${width}px: ${button.label} overlaps another action or the viewport edge`)
       }
