@@ -428,3 +428,151 @@ func Resumable(key string) bool {
 	}
 	return false
 }
+
+// runSteerByResume drives a CLI engine that has no live stdin steer channel by interrupting the active
+// turn when a steer arrives and immediately resuming its session with the steer text.
+func runSteerByResume(
+	ctx context.Context,
+	inv Invocation,
+	events chan<- Event,
+	runTurn func(ctx context.Context, inv Invocation, onSession func(string)) (Result, error),
+) (Result, error) {
+	var acc Result
+	if inv.SessionID != "" {
+		acc.SessionID = inv.SessionID
+	}
+	cur := inv
+	cur.Steer = nil
+	cur.SteerMissed = nil
+	for {
+		turnCtx, cancelTurn := context.WithCancel(ctx)
+		sessionReady := make(chan struct{})
+		var sessionOnce sync.Once
+		var sessionMu sync.Mutex
+		sessionID := cur.SessionID
+		onSession := func(id string) {
+			if id == "" {
+				return
+			}
+			sessionMu.Lock()
+			sessionID = id
+			sessionMu.Unlock()
+			sessionOnce.Do(func() { close(sessionReady) })
+		}
+		if sessionID != "" {
+			sessionOnce.Do(func() { close(sessionReady) })
+		}
+
+		turnDone := make(chan struct{})
+		var steerMu sync.Mutex
+		var pendingSteer string
+		var watchWG sync.WaitGroup
+		watchWG.Add(1)
+		go func() {
+			defer watchWG.Done()
+			select {
+			case <-turnDone:
+				return
+			case <-ctx.Done():
+				return
+			case text, ok := <-inv.Steer:
+				if !ok {
+					return
+				}
+				steerMu.Lock()
+				pendingSteer = text
+				steerMu.Unlock()
+				// Wait for the session ID before interrupting so we can resume it.
+				select {
+				case <-sessionReady:
+				case <-turnDone:
+				case <-ctx.Done():
+				}
+				cancelTurn()
+			}
+		}()
+
+		res, err := runTurn(turnCtx, cur, onSession)
+		close(turnDone)
+		watchWG.Wait()
+		cancelTurn()
+
+		if res.SessionID != "" {
+			sessionID = res.SessionID
+		}
+		if sessionID != "" {
+			acc.SessionID = sessionID
+		}
+		mergeUsage(&acc.Usage, res.Usage)
+		acc.OK = res.OK
+		acc.Summary = res.Summary
+		acc.QuotaHit = res.QuotaHit
+		acc.Quota = res.Quota
+		acc.ResetAt = res.ResetAt
+		acc.Failure = res.Failure
+		acc.ResumeFailed = res.ResumeFailed
+		acc.Denied = res.Denied
+
+		if ctx.Err() != nil {
+			return acc, ctx.Err()
+		}
+
+		steerMu.Lock()
+		next := pendingSteer
+		steerMu.Unlock()
+		if next == "" && err == nil && res.OK {
+			select {
+			case text, ok := <-inv.Steer:
+				if ok {
+					next = text
+				}
+			default:
+			}
+		}
+		if next == "" {
+			return acc, err
+		}
+		if sessionID == "" {
+			if inv.SteerMissed != nil {
+				inv.SteerMissed(next)
+			}
+			return acc, err
+		}
+		steers := []string{next}
+		for {
+			select {
+			case text, ok := <-inv.Steer:
+				if !ok {
+					goto startNext
+				}
+				steers = append(steers, text)
+			default:
+				goto startNext
+			}
+		}
+	startNext:
+		joined := strings.Join(steers, "\n")
+		send(events, Event{Kind: "log", Text: "→ 收到插话：" + shorten(joined, 80)})
+		cur.SessionID = sessionID
+		cur.Prompt = steerPrefix + joined
+		cur.Images = nil
+	}
+}
+
+func mergeUsage(dst *Usage, src Usage) {
+	dst.InputTokens += src.InputTokens
+	dst.OutputTokens += src.OutputTokens
+	dst.CachedTokens += src.CachedTokens
+	dst.CacheWriteTokens += src.CacheWriteTokens
+	dst.CostUSD += src.CostUSD
+	dst.Known = dst.Known || src.Known
+	if src.Model != "" {
+		dst.Model = src.Model
+	}
+	if src.Utilization != 0 {
+		dst.Utilization = src.Utilization
+	}
+	if len(src.Windows) > 0 {
+		dst.Windows = src.Windows
+	}
+}

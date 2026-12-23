@@ -28,11 +28,16 @@ func TestSteerTask(t *testing.T) {
 	if r, _ := s.SteerTask(task.ID, "x", "user"); r.Reason != SteerNotRunning {
 		t.Fatalf("verification takes no steer: %+v", r)
 	}
-	run("R-c", "dev", "codex")
+	run("R-o", "dev", "opencode")
 	if r, _ := s.SteerTask(task.ID, "x", "user"); r.Reason != SteerEngine {
-		t.Fatalf("codex: %+v", r)
+		t.Fatalf("opencode: %+v", r)
 	}
-	s.db.Exec("UPDATE runs SET state='succeeded' WHERE id IN ('R-c','R-v')")
+	for _, key := range []string{"codex", "antigravity", "api"} {
+		if !steerEngine(key) {
+			t.Fatalf("%s should support steering", key)
+		}
+	}
+	s.db.Exec("UPDATE runs SET state='succeeded' WHERE id IN ('R-o','R-v')")
 	run("R-d", "dev", "claude")
 	r, err := s.SteerTask(task.ID, "按钮也改成灰色", "user")
 	if err != nil || r.RunID != "R-d" {
