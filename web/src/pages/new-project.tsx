@@ -10,7 +10,6 @@ import { useCreateProject, useSpaces } from '@/lib/queries'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { PageContainer } from '@/components/layout/page-container'
 import { ScrollHeader } from '@/components/layout/scroll-header'
-import './new-project.css'
 
 /** The repository's name from its URL: git@host:owner/name.git, https://host/owner/name(.git). */
 function repoName(url: string) {
