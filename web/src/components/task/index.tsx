@@ -3,8 +3,8 @@ import { MotionFold } from '@/components/common/motion-fold'
 import { Chip, ChipButton } from '@/components/ui/chip'
 import { Tabs } from '@/components/ui/tabs'
 import { collectLimitedEngineImpacts } from '@/lib/engine-impact'
-import { BoardMergeSlots, BotSlots } from '@/components/space/bot-slots'
-import { projectRuns, useSlotSnapshot } from '@/lib/slots'
+import { BotSlots } from '@/components/space/bot-slots'
+import { countProjectRuns, projectRuns, useSlotSnapshot } from '@/lib/slots'
 import { BoardEngineLimitNotice } from '@/components/engine-limit'
 import { MemberAvatar } from '@/components/bot/avatar'
 import type { BoardFilters } from '@/router'
@@ -1660,8 +1660,8 @@ export function TaskBoard({
           handleSelectMobileTab(open ? 'canceled' : 'todo')
         }} tabs={lanesMap} counts={boardCounts} active={activeKey} onSelect={handleSelectMobileTab} subtasks={subtasks} limitNotice={limitNotice} />}
         <div className="mx-(--ui-space-12) pb-(--ui-space-8) lg:mx-0">
-          <BotSlots updatedAt={slots.dataUpdatedAt} spaces={slots.data} bots={botRecords} pid={projectId} />
-          <BoardMergeSlots pid={projectId} spaces={slots.data} cachedSpaces={spaces.data} mergeSpaceIds={mergeSpaceIds} />
+          <BotSlots updatedAt={slots.dataUpdatedAt} spaces={slots.data} bots={botRecords} pid={projectId}
+            runningCount={countProjectRuns(slots.data, projectId)} board={{ cachedSpaces: spaces.data, mergeSpaceIds }} />
         </div>
       </ScrollHeader>
       <p className="sr-only" id="board-keyboard-help">

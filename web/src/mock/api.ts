@@ -13,6 +13,7 @@ import { withDraftOutcomes } from './draft-outcome-fixture'
 import { withPmStreamFixture } from './pm-stream-fixture'
 import { withT697Slots } from './t697-slots-fixture'
 import { injectScenario } from './scenarios'
+import { withSpaceProjectRuns } from './space-project-runs-fixture'
 import * as mockQuota from './quota'
 import { mockAutomations } from './automations'
 import { toPlainText } from '@/lib/markdown'
@@ -23,6 +24,7 @@ import { applyMoveToTasks, isOpenTask, laneOf, normalizePriority, normalizeSize,
 import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, EffortChoices, PrototypeInfo } from '@/lib/types'
 import { unavailable } from '@/lib/types'
 import type { Bot, BotPatch, ChatImage, CheckKey, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Memory, MentionCandidate, Message, NewProject, ProgressMessage, Project, ProjectCheck, ProjectSettings, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TaskUsage, TextMessage } from '@/lib/types'
+import { injectSkeletonFailure, skeletonScenario } from './skeleton'
 
 // Project memory in the demo (design §7.7).
 const mockMemories: Partial<Record<string, Memory[]>> = {
@@ -550,25 +552,43 @@ function setBot(id: string, patch: Partial<Bot>) {
 }
 
 function slotSnapshot() {
-  const snapshot = spacesWithImpact().map(space => {
-    if (space.state !== 'online') return space
-    const running = db.runs.flatMap(run => {
+  const spaces = spacesWithImpact()
+  const queuedRuns = new Set(db.runs.filter(r => r.state === 'queued').map(r => r.taskId))
+  const queuesBySpace = new Map<string, Record<string, number>>()
+  for (const bot of db.bots) {
+    // The control plane knows the queue even when a bot's space is offline or it has no pinned space.
+    const spaceId = bot.spaceId ?? spaces.find(space => space.projects.includes(bot.projectId))?.id
+    if (!spaceId) continue
+    const queues = queuesBySpace.get(spaceId) ?? {}
+    queues[bot.id] = db.tasks.filter(t => t.botId === bot.id && t.kind !== 'parent' && t.state === 'ready'
+      && (t.queueRank || queuedRuns.has(t.id)) && !t.queueWait).length
+    queuesBySpace.set(spaceId, queues)
+  }
+  const snapshot = spaces.map(space => {
+    const queuedByBot = queuesBySpace.get(space.id)
+    if (space.state !== 'online') return { ...space, queuedByBot }
+    const taskRuns = db.runs.flatMap(run => {
       if (run.spaceId !== space.id || run.state !== 'running' || run.endedAt) return []
       const task = db.tasks.find(t => t.id === run.taskId)
       if (!task || task.kind === 'parent') return []
-      return [{ runId: run.id, taskId: task.id, projectId: task.projectId, projectKnown: true,
-        projectName: db.projects.find(p => p.id === task.projectId)?.name ?? task.projectId, title: task.title,
+      const project = db.projects.find(project => project.id === task.projectId)
+      return [{ runId: run.id, taskId: task.id, projectId: project?.id ?? '', projectName: project?.name ?? '未知',
+        projectKnown: !!project, title: task.title,
         kind: run.kind, botId: run.botId, bot: db.bots.find(b => b.id === run.botId)?.name,
         startedAt: run.startedAt, lastActivity: task.updatedAt, stalled: false }]
     })
-    const queuedRuns = new Set(db.runs.filter(r => r.state === 'queued').map(r => r.taskId))
-    const queuedByBot = Object.fromEntries(db.bots.filter(b => b.spaceId === space.id).map(bot => [
-      bot.id, db.tasks.filter(t => t.botId === bot.id && t.kind !== 'parent' && t.state === 'ready' && (t.queueRank || queuedRuns.has(t.id)) && !t.queueWait).length,
-    ]))
-    // Worker slots by project, as the server splits them (merges have their own slot).
+    const running = [...taskRuns, ...(space.running ?? [])]
+    const workers = running.filter(run => run.kind !== 'integrate')
     const runningByProject: Record<string, number> = {}
-    for (const r of running) if (r.kind !== 'integrate') runningByProject[r.projectId] = (runningByProject[r.projectId] ?? 0) + 1
-    return { ...space, running, slotsUsed: running.length, queuedByBot, runningByProject, runningUnknown: 0 }
+    let runningUnknown = 0
+    for (const run of workers) {
+      if (run.projectId && run.projectKnown !== false) {
+        runningByProject[run.projectId] = (runningByProject[run.projectId] ?? 0) + 1
+      } else {
+        runningUnknown++
+      }
+    }
+    return { ...space, running, runningByProject, runningUnknown, slotsUsed: workers.length, queuedByBot }
   })
   return withT697Slots(snapshot, db.bots)
 }
@@ -701,7 +721,10 @@ export const api = {
     }
     return respond(total, total)
   },
-  spaces: () => respond(slotSnapshot(), []),
+  spaces: () => {
+    const spaces = slotSnapshot()
+    return respond(motionFixture('space-project-runs') === 't746' ? withSpaceProjectRuns(spaces) : spaces, [])
+  },
   async inbox() {
     if (scenario === 'inbox-list' || motionFixture('motion-list') === 'slow') await wait(750)
     return respond(db.inbox, [])
@@ -1454,7 +1477,7 @@ export const api = {
     return p
   },
   projectChecks: (projectId: string) =>
-    respond<ProjectCheck[]>(
+    respond<ProjectCheck[]>(injectSkeletonFailure(
       db.spaces
         .filter((sp) => sp.projects.includes(projectId))
         .map((sp) => {
@@ -1470,7 +1493,7 @@ export const api = {
               return { key, ok: !detail, detail }
             }),
           }
-        }),
+        }), skeletonScenario()),
     ),
   docsCheck: (projectId: string) => {
     const k = db.knowledge[projectId]
