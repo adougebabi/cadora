@@ -32,8 +32,10 @@ main:has(> [data-group-chat-page]) {
     }
 
     .group-chat-scroll {
-      scroll-padding-block-end: calc(var(--ui-control-h-touch) * 3 + var(--ui-space-8));
+      container-type: inline-size;
+      container-name: group-chat-scroll;
     }
+
   }
 
   .group-chat-scroll,
@@ -56,6 +58,13 @@ main:has(> [data-group-chat-page]) {
 
   .group-chat-composer {
     overflow: hidden;
+  }
+
+  @container group-chat-scroll (max-width: 32rem) {
+    .group-chat-scroll:has([data-plan-answer-active]) [data-chat-jump] {
+      visibility: hidden;
+      pointer-events: none;
+    }
   }
 
   @media (min-width: 64rem) {

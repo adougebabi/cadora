@@ -199,7 +199,15 @@ function useFollowBottom(
   useEffect(() => {
     if (!enabled || !list.current || typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(() => {
+      const groupScroller = list.current?.closest<HTMLElement>('#group-chat-scroll')
+      const scroller = groupScroller ?? scrollParent(anchor.current)
+      const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 24
       if (following.current) toBottom('instant')
+      else if (atBottom) {
+        following.current = true
+        setAway(false)
+        setUnseen(0)
+      }
     })
     ro.observe(list.current)
     const groupScroller = list.current.closest('#group-chat-scroll')
@@ -497,7 +505,7 @@ export function MessageList({
       <div ref={end} className="h-px [overflow-anchor:auto]" />
     </ol>
     {follow.away && (
-      <div className={cn('pointer-events-none sticky z-10 flex justify-center', jumpOffset)}>
+      <div data-chat-jump="" className={cn('pointer-events-none sticky z-10 flex justify-center', jumpOffset)}>
         <div className="pointer-events-auto rounded-(--ui-radius-control) border bg-popover shadow-sm">
           <Button variant="ghost" size="sm" onClick={follow.jump}>
             <ArrowDown />

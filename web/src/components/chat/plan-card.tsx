@@ -204,6 +204,7 @@ export function PlanCard({ m, task, version, onTaskClick }: {
                 <Control
                   kind="textarea"
                   className="chat-plan-answer-input box-border w-full min-h-(--ui-control-h-touch)"
+                  data-plan-answer-active={draft.trim() ? '' : undefined}
                   rows={2}
                   value={draft}
                   readOnly={rewrite.isPending}

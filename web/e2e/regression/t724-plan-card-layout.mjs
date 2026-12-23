@@ -26,6 +26,7 @@ try {
       await card.evaluate(element => element.scrollIntoView({ block: 'nearest', behavior: 'instant' }))
       const input = section.getByRole('textbox', { name: '回答待拍板问题' })
       await input.fill('1. 每页 30 条。\n  2. 保留摘录并标注来源已删除。')
+      await input.evaluate(element => element.blur())
       const rewrite = card.locator('[data-plan-actions]').getByRole('button', { name: '按这个重写' })
       await expect(rewrite).toBeEnabled()
       const actionBounds = await rewrite.boundingBox()
@@ -42,6 +43,9 @@ try {
           `${width}px: 方案卡操作区不得与底部悬浮导航重叠`)
       }
       const jump = page.getByRole('button', { name: '回到底部', exact: true })
+      if (width <= 500) {
+        assert.equal(await jump.isVisible(), false, `${width}px: 填写方案答复时应隐藏回到底部按钮`)
+      }
       if (await jump.isVisible()) {
         const jumpBounds = await jump.boundingBox()
         assert.ok(jumpBounds && (footerBounds.y + footerBounds.height <= jumpBounds.y ||
