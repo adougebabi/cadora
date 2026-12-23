@@ -122,7 +122,7 @@ func TestAcceptanceFailedIsStructured(t *testing.T) {
 	checks := []flow.CheckResult{
 		{ID: "greet", Status: "pass", Criteria: []string{"C1"}},
 		{ID: "api", Status: "fail", Summary: "缺少 ok 字段", Output: "body: {}", Criteria: []string{"C2"}},
-		{ID: "unit", Status: "error", Output: "line 1\npanic: boom"},
+		{ID: "unit", Status: "fail", Output: "line 1\npanic: boom"},
 	}
 	if err := s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "succeeded", Checks: checks}); err != nil {
 		t.Fatal(err)
@@ -134,7 +134,7 @@ func TestAcceptanceFailedIsStructured(t *testing.T) {
 	want := []model.AcceptanceItem{
 		{No: 1, ID: "greet", Description: "C1：当打开首页时，应显示问候", Passed: true, Status: "pass", Reason: ""},
 		{No: 2, ID: "api", Description: "C2：当接口返回时，应带 ok", Passed: false, Status: "fail", Reason: "缺少 ok 字段"},
-		{No: 3, ID: "unit", Description: "检查 unit", Passed: false, Status: "error", Reason: "panic: boom"},
+		{No: 3, ID: "unit", Description: "检查 unit", Passed: false, Status: "fail", Reason: "panic: boom"},
 	}
 	for i, w := range want {
 		g := a.Items[i]
