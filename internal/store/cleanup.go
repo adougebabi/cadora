@@ -29,7 +29,7 @@ type CleanupItem struct {
 
 const terminalTask = `(t.state IN ('done','failed','canceled') OR
    (t.state='parked' AND EXISTS (SELECT 1 FROM decisions d WHERE d.task_id=t.id AND d.state='open'
-     AND d.kind IN ('design_failed','verify_failed','merge_failed','knowledge_failed','rework_cap','merge_conflict_cap'))))
+     AND d.kind IN ('design_failed','verify_failed','verify_env','merge_failed','knowledge_failed','rework_cap','merge_conflict_cap'))))
  AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.task_id=t.id AND r.state IN ('running','queued','suspended'))`
 
 // PendingCleanup lists due work on this space. A reused directory always stays

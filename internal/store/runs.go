@@ -1806,6 +1806,10 @@ func firstNonEmpty(vals ...string) string {
 // the space hands every engine run a directory outside it in CADORA_EVIDENCE_DIR.
 const OutputsRule = "- 截图、日志、patch、临时检查脚本这类过程产物不要放进仓库，也不要提交：放到环境变量 CADORA_EVIDENCE_DIR 指向的目录（在仓库外；没有这个变量就用系统临时目录）。说明里提到它们时写文件名就行。\n"
 
+// BrowserRule tells the dev bot how to start a browser for its own checks: with browser.cjs, the launcher the
+// verifier uses, which the space puts into CADORA_EVIDENCE_DIR for dev runs (space/browser.go).
+const BrowserRule = "- 要用浏览器（Playwright）自查或跑回归时，只用空间自带的 Chromium，和验收同一种启动方式：`const launch = require(process.env.CADORA_EVIDENCE_DIR + '/browser.cjs'); const browser = await launch()`；不要自己找浏览器、不要指定 executablePath/channel。\n"
+
 // devChecksSection lists the task's own checks in the dev brief: verification runs them, and the space
 // runs them (with the regression tests) before the dev run hands over.
 func devChecksSection(checks []model.Check) string {
@@ -1850,7 +1854,7 @@ func renderBrief(taskID, title, brief string, criteria []model.Criterion, branch
 	fmt.Fprintf(&b, `## 工作方式
 - 你在仓库的独立工作区里，当前分支是 %s。只在这个分支上工作，不要切换或修改其他分支，不要 push。
 - 改完后用清楚的提交信息 git commit（可以多次提交）。
-`+OutputsRule+`- 不要写确认类的话，做完后用两三句话说明改了什么、怎么验证的。
+`+OutputsRule+BrowserRule+`- 不要写确认类的话，做完后用两三句话说明改了什么、怎么验证的。
 `, branch)
 	return b.String()
 }
@@ -2456,6 +2460,9 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 					return err
 				}
 			}
+			if err := f.reportGaps(runID, v.Gaps); err != nil {
+				return err
+			}
 			outcomeTone := "pass"
 			if !v.Passed {
 				outcomeTone = "fail"
@@ -2513,6 +2520,11 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				}
 				if f.repairing() {
 					return f.repairFailed(v.Report)
+				}
+				if len(v.Env) > 0 {
+					// The verification itself broke (browser, services, a check that could not run): the other
+					// results cannot be trusted and a dev round would not help. PM decides (verify_env).
+					return f.park("验收环境或检查脚本出了问题，这一轮的结果不可信：\n"+strings.Join(v.Env, "\n")+"\n\n完整报告：\n"+v.Report, "verify_env")
 				}
 				if why := disputedFails(t.Summary, v.Criteria); why != "" && !f.triaged() {
 					// The dev bot said this criterion cannot be met: PM decides before another round (3c).
@@ -2934,7 +2946,7 @@ func (f *flowTx) parkEngineFailure(runID, botID, failure, summary string) error 
 }
 
 func (f *flowTx) park(reason, kind string) error {
-	summary := map[string]string{"verify_failed": "验收没能跑起来", "merge_failed": "合并没有完成", "knowledge_failed": "知识没写进仓库"}[kind]
+	summary := map[string]string{"verify_failed": "验收没能跑起来", "verify_env": "验收环境有问题", "merge_failed": "合并没有完成", "knowledge_failed": "知识没写进仓库"}[kind]
 	parked := reason
 	if summary != "" {
 		parked = summary + "：" + truncate(reason, 80)
@@ -2968,6 +2980,8 @@ func (f *flowTx) parkCard(kind, reason string) error {
 	switch kind {
 	case "verify_failed":
 		text = " 的验收没跑起来，我查了运行报告，发现验收还没执行就中断了，建议先检查验收环境再重试。"
+	case "verify_env":
+		text = " 的验收环境出了问题（浏览器、服务或检查脚本跑不起来），这一轮结果不可信，PM 也没能处理，建议先修好验收环境再重试。"
 	case "merge_failed":
 		text = fmt.Sprintf(" 还没合进去，我查了合并记录，连续 %d 次都没成功，建议先核对目标分支再重试。", MaxAttempts)
 	case "knowledge_failed":

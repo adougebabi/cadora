@@ -544,10 +544,33 @@ func (s DBReader) Spaces() ([]model.Space, error) {
 		if sp.Running, err = s.slotRuns(sp.ID); err != nil {
 			return nil, err
 		}
+		sp.RunningByProject = map[string]int{}
+		for _, r := range sp.Running {
+			switch {
+			case !r.OccupiesWorkerSlot():
+			case r.ProjectKnown:
+				sp.RunningByProject[r.ProjectID]++
+			default:
+				sp.RunningUnknown++
+			}
+		}
 	}
 	s.spaceBots(out)
 	s.spaceMergeSlots(out)
 	return out, nil
+}
+
+// ProjectSpaces is Spaces with each space's worker slots split for one project (T-744).
+func (s *Store) ProjectSpaces(projectID string) ([]model.Space, error) {
+	spaces, err := s.Spaces()
+	if err != nil {
+		return nil, err
+	}
+	for i := range spaces {
+		split := spaces[i].SlotsFor(projectID)
+		spaces[i].ProjectSlots = &split
+	}
+	return spaces, nil
 }
 
 type engineKey struct{ space, engine string }
