@@ -23,6 +23,7 @@ import (
 	"cadora/internal/brand"
 	"cadora/internal/engine"
 	"cadora/internal/model"
+	"cadora/internal/pricing"
 	"cadora/internal/store"
 )
 
@@ -422,6 +423,10 @@ func (s *Server) webSpaceRoutes(a func(string, handler)) {
 	}
 	a("GET /api/v1/api-engines", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return s.Store.APIInstances(r.URL.Query().Get("enabled") == "1")
+	})
+	// The thinking efforts a model takes (built-in price table), for the instance form.
+	a("GET /api/v1/api-engines/efforts", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return pricing.ChoicesFor(r.URL.Query().Get("model")), nil
 	})
 	// The selectable instances: switched-off ones are left out.
 	a("GET /api/v1/api-engines/choices", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) {

@@ -453,6 +453,10 @@ export function useDeleteEngine() {
 }
 // API engine instances (T-268): the list in Settings → engines and its add / edit / on-off / delete / test.
 export const useApiEngines = () => useQuery({ queryKey: ['api-engines'], queryFn: api.apiEngines, retry: false })
+/** The thinking efforts model takes (built-in price table); keeps the last answer while the name is typed. */
+export const useApiEngineEfforts = (model: string) => useQuery({
+  queryKey: ['api-engine-efforts', model], queryFn: () => api.apiEngineEfforts(model), placeholderData: keepPreviousData, staleTime: Infinity,
+})
 function usePutApiEngine() {
   const qc = useQueryClient()
   const done = useInvalidateAll()
