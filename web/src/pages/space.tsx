@@ -2,7 +2,7 @@ import { PageTopBar } from '@/components/layout/page-top-bar'
 import { PageContainer } from '@/components/layout/page-container'
 import { CurrentProject, readRecentProject } from '@/lib/overview'
 import { useIsDesktop } from '@/lib/use-desktop'
-import { BotSlots, MergeSlotRow } from '@/components/space/bot-slots'
+import { BotSlots } from '@/components/space/bot-slots'
 import { useSlotSnapshot } from '@/lib/slots'
 import { SpaceResources } from '@/components/space/resources'
 import { SpaceEngineBindings } from '@/components/space/engine-bindings'
@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { toast } from 'sonner'
 import { Link } from '@tanstack/react-router'
-import { Bot as BotIcon, Settings, Check, ChevronDown, Copy, Cpu, Lightbulb, MemoryStick, Plus, Trash2 } from 'lucide-react'
+import { Settings, Check, ChevronDown, Copy, Cpu, Lightbulb, MemoryStick, Plus, Trash2 } from 'lucide-react'
 import { CopyCommand, QueryView, useTimeAgo } from '@/components/common'
 import { MotionFold } from '@/components/common/motion-fold'
 import { Action, ActionRow, Badge, Card, ConfirmDialog, Control, EmptyState, Field, ListRow, ModalDialog, Text } from '@/components/patterns'
@@ -243,17 +243,35 @@ function SpaceCard({ space, projects, currentProject, bots, botsError, buttonPre
 }
 
 function SpaceSlots({ space }: { space: Space }) {
-  const usage = space.state !== 'online' || space.slotsUsed == null || space.slots == null
-    ? '未知' : `${space.slotsUsed}/${space.slots}`
+  const [expanded, setExpanded] = useState(false)
+  const detailsId = useId()
+  const online = space.state === 'online'
+  const usage = online && space.slotsUsed != null && space.slots != null
+    ? `${space.slotsUsed}/${space.slots}` : null
+  const merge = online ? space.mergeSlots : undefined
+  const mergeUsage = merge?.used != null && merge.limit != null ? `${merge.used}/${merge.limit}` : null
+
   return (
-    <div className="border-y py-(--ui-space-4)">
-      <div className="flex flex-wrap items-center gap-x-(--ui-space-12) gap-y-(--ui-space-4) py-(--ui-space-8) text-(length:--ui-text-tab) tabular-nums">
-        <span className="inline-flex items-center gap-(--ui-space-4) font-medium">
-          <BotIcon aria-hidden className="size-(--ui-space-16) text-muted-foreground" />Bot 槽位
+    <div className="border-y py-(--ui-space-4) text-(length:--ui-text-tab) tabular-nums">
+      <Action variant="ghost" size="responsive" aria-expanded={expanded} aria-controls={detailsId}
+        onClick={() => setExpanded(value => !value)}
+        className="flex w-full justify-between gap-(--ui-space-8) whitespace-normal border-0 px-(--ui-space-8) text-start text-(length:--ui-text-tab)">
+        <span className="flex min-w-0 items-center gap-(--ui-space-4)">
+          <ChevronDown aria-hidden className={`size-(--ui-space-16) shrink-0 text-muted-foreground${expanded ? ' rotate-180' : ''}`} />
+          <span>Bot 槽位与合并槽位</span>
         </span>
-        <span className="text-muted-foreground">总占用 <strong className="font-medium text-foreground">{usage}</strong></span>
-      </div>
-      <MergeSlotRow merge={space.mergeSlots} alignQueue />
+        <span className="shrink-0 whitespace-nowrap text-muted-foreground">
+          总占用 <strong className="font-medium text-foreground" title={usage == null ? '空间未上报 Bot 槽位占用或上限' : undefined}>{usage ?? '未知'}</strong>
+        </span>
+      </Action>
+      <MotionFold id={detailsId} open={expanded}>
+        <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-(--ui-space-8) gap-y-(--ui-space-4) pr-(--ui-space-8) pb-(--ui-space-8) pl-[calc(var(--ui-space-24)+var(--ui-space-4))]">
+          <dt className="text-muted-foreground">合并槽位占用</dt>
+          <dd className="text-right font-medium" title={mergeUsage == null ? '空间未上报合并槽位占用或上限' : undefined}>{mergeUsage ?? '未知'}</dd>
+          <dt className="text-muted-foreground">排队合并</dt>
+          <dd className="text-right font-medium" title={merge?.queued == null ? '空间未上报排队合并数' : undefined}>{merge?.queued ?? '未知'}</dd>
+        </dl>
+      </MotionFold>
     </div>
   )
 }

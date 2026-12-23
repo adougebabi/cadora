@@ -17,6 +17,8 @@ export function BotSlots(props: BotSlotsProps) {
 function SlotPanel({ spaces, bots, pid, title, updatedAt, runningCount }: BotSlotsProps) {
   const { rows, running, queued } = projectSlots(spaces, bots, pid)
   const count = runningCount === undefined ? running : runningCount
+  const unknownReason = runningCount === undefined ? undefined
+    : queued == null ? '尚未收到排队数' : count == null ? '尚未收到项目运行数' : undefined
   const [expanded, setExpanded] = useState(false)
   const details = useRef<HTMLDivElement>(null)
   const limited = rows?.some(row => row.limited)
@@ -35,8 +37,8 @@ function SlotPanel({ spaces, bots, pid, title, updatedAt, runningCount }: BotSlo
             <span className="min-w-0 flex-1 truncate font-medium text-foreground">{title ?? 'Bot 槽位'}</span>
             <span className="hidden shrink-0 text-muted-foreground @sm:inline">每 3 秒更新</span>
             {limited && <span className="shrink-0 text-warning-ink">额度受限</span>}
-            <span className="min-w-0 truncate text-muted-foreground">
-              运行中 {count ?? '未知'} · 排队 {queued ?? '未知'}
+            <span className="min-w-0 truncate text-muted-foreground" title={unknownReason}>
+              {unknownReason ? '未知' : `运行中 ${count ?? '未知'} · 排队 ${queued ?? '未知'}`}
             </span>
             <ChevronDown aria-hidden className={cn('size-(--ui-space-16) shrink-0 text-muted-foreground', expanded && 'rotate-180')} />
           </PopoverTrigger>
@@ -76,11 +78,10 @@ export function BoardMergeSlots({ pid, spaces, cachedSpaces, mergeSpaceIds }: {
   )
 }
 
-export function MergeSlotRow({ merge, showLabel = true, spaceName, alignQueue }: {
+function MergeSlotRow({ merge, showLabel = true, spaceName }: {
   merge?: Space['mergeSlots']
   showLabel?: boolean
   spaceName?: string
-  alignQueue?: boolean
 }) {
   const usage = merge?.used == null || merge.limit == null ? undefined : `${merge.used}/${merge.limit}`
   return (
@@ -92,7 +93,7 @@ export function MergeSlotRow({ merge, showLabel = true, spaceName, alignQueue }:
       <span className="text-muted-foreground">
         占用 <strong className="font-medium text-foreground" title={usage == null ? '空间数据未返回合并槽位占用或上限' : undefined}>{usage ?? '未知'}</strong>
       </span>
-      <span className={cn('text-muted-foreground', alignQueue && 'ml-auto')} title={merge?.queued == null ? '空间数据未返回排队合并数' : undefined}>
+      <span className="text-muted-foreground" title={merge?.queued == null ? '空间数据未返回排队合并数' : undefined}>
         排队合并 {merge?.queued ?? '未知'}
       </span>
     </div>
