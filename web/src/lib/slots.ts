@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { onlineManager, useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/backend'
-import type { Bot, Space } from '@/lib/types'
+import type { Bot, SlotRun, Space } from '@/lib/types'
 
 const subscribe = (notify: () => void) => onlineManager.subscribe(notify)
 
@@ -12,9 +12,45 @@ export function useSlotSnapshot() {
 }
 
 export function projectRuns(spaces: Space[] | undefined, pid: string) {
-  const sources = spaces?.filter(s => s.projects.includes(pid) || s.running?.some(r => r.projectId === pid))
+  const sources = spaces?.filter(s => s.projects.includes(pid) || s.running?.some(r => slotRunProjectId(r) === pid))
   if (!sources?.length || sources.some(s => !s.running)) return undefined
-  return sources.flatMap(s => s.running!.filter(r => r.projectId === pid))
+  return sources.flatMap(s => s.running!.filter(r => slotRunProjectId(r) === pid))
+}
+
+export function slotRunProjectId(run: SlotRun) {
+  return run.projectKnown === false ? undefined : run.projectId || undefined
+}
+
+export function hasUnknownRunOwners(space: Space) {
+  const runs = space.running ?? []
+  return (space.runningUnknown != null && space.runningUnknown > 0)
+    || runs.some(run => !slotRunProjectId(run))
+    || (space.slotsUsed != null && space.slotsUsed > runs.filter(run => run.kind !== 'integrate').length)
+    || (space.mergeSlots?.used != null && space.mergeSlots.used > runs.filter(run => run.kind === 'integrate').length)
+}
+
+export function countProjectRuns(spaces: Space[] | undefined, projectId: string) {
+  const sources = spaces?.filter(space => space.projects.includes(projectId)
+    || space.runningByProject?.[projectId] != null || space.running?.some(run => slotRunProjectId(run) === projectId))
+  if (!sources?.length) return null
+  let count = 0
+  for (const space of sources) {
+    const reported = spaceProjectRunCount(space, projectId)
+    if (reported == null) return null
+    count += reported
+  }
+  return count
+}
+
+export function spaceProjectRunCount(space: Space, projectId: string) {
+  const counts = space.runningByProject
+  if (!counts) return null
+  // The API lists only projects with attributed worker runs and counts unattributed workers separately.
+  const workers = Object.hasOwn(counts, projectId) ? counts[projectId] : space.runningUnknown != null ? 0 : null
+  if (workers == null || (!space.running && space.mergeSlots?.used !== 0)) return null
+  const merges = space.running?.filter(run => run.kind === 'integrate' && slotRunProjectId(run) === projectId).length ?? 0
+  const count = workers + merges
+  return count === 0 && hasUnknownRunOwners(space) ? null : count
 }
 
 /**
@@ -38,6 +74,7 @@ export function projectSlots(spaces: Space[] | undefined, bots: Bot[] | undefine
       : !entries.length ? own?.engines.find(e => e.name === bot.engine && (!e.limitBot || e.limitBot === bot.id)) : undefined
     const used = runs && !unattributed.has(bot.name) ? runs.filter(r => r.botId === bot.id).length : undefined
     const queued = mine?.entry.queued ?? own?.queuedByBot?.[bot.id]
+      ?? spaces?.find(s => s.queuedByBot?.[bot.id] != null)?.queuedByBot?.[bot.id]
     return { bot, used, slotLimit: bot.slotLimit ?? mine?.entry.slotLimit, space, engine, queued, limited: limit != null || engine?.state === 'limited', until: engine?.until ?? limit?.entry.until }
   })
   const queue = rows?.length && rows.every(r => r.queued != null) ? rows.reduce((n,r) => n + r.queued!, 0) : undefined

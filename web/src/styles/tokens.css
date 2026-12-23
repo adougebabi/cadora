@@ -171,8 +171,9 @@
   --bg-avatar-cloud: #eff4f7;
 }
 
-/* Settings hints use auxiliary ink on light cards and inset surfaces. */
-:root:not(.dark) .settings-page {
+/* Settings hints and space run details use auxiliary ink on light cards and inset surfaces. */
+:root:not(.dark) .settings-page,
+:root:not(.dark) [data-space-running] {
   --ui-ink-3: #626d7e;
 }
 

@@ -11,6 +11,7 @@ import { withIncompleteInvestigation } from './investigation-fixture'
 import { withHistoricalPlan } from './plan-fixture'
 import { withDraftOutcomes } from './draft-outcome-fixture'
 import { withPmStreamFixture } from './pm-stream-fixture'
+import { withSpaceProjectRuns } from './space-project-runs-fixture'
 import * as mockQuota from './quota'
 import { mockAutomations } from './automations'
 import { toPlainText } from '@/lib/markdown'
@@ -531,21 +532,43 @@ function setBot(id: string, patch: Partial<Bot>) {
 }
 
 function slotSnapshot() {
-  return spacesWithImpact().map(space => {
-    if (space.state !== 'online') return space
-    const running = db.runs.flatMap(run => {
+  const spaces = spacesWithImpact()
+  const queuedRuns = new Set(db.runs.filter(r => r.state === 'queued').map(r => r.taskId))
+  const queuesBySpace = new Map<string, Record<string, number>>()
+  for (const bot of db.bots) {
+    // The control plane knows the queue even when a bot's space is offline or it has no pinned space.
+    const spaceId = bot.spaceId ?? spaces.find(space => space.projects.includes(bot.projectId))?.id
+    if (!spaceId) continue
+    const queues = queuesBySpace.get(spaceId) ?? {}
+    queues[bot.id] = db.tasks.filter(t => t.botId === bot.id && t.kind !== 'parent' && t.state === 'ready'
+      && (t.queueRank || queuedRuns.has(t.id)) && !t.queueWait).length
+    queuesBySpace.set(spaceId, queues)
+  }
+  return spaces.map(space => {
+    const queuedByBot = queuesBySpace.get(space.id)
+    if (space.state !== 'online') return { ...space, queuedByBot }
+    const taskRuns = db.runs.flatMap(run => {
       if (run.spaceId !== space.id || run.state !== 'running' || run.endedAt) return []
       const task = db.tasks.find(t => t.id === run.taskId)
       if (!task || task.kind === 'parent') return []
-      return [{ runId: run.id, taskId: task.id, projectId: task.projectId, title: task.title,
+      const project = db.projects.find(project => project.id === task.projectId)
+      return [{ runId: run.id, taskId: task.id, projectId: project?.id ?? '', projectName: project?.name ?? '未知',
+        projectKnown: !!project, title: task.title,
         kind: run.kind, botId: run.botId, bot: db.bots.find(b => b.id === run.botId)?.name,
         startedAt: run.startedAt, lastActivity: task.updatedAt, stalled: false }]
     })
-    const queuedRuns = new Set(db.runs.filter(r => r.state === 'queued').map(r => r.taskId))
-    const queuedByBot = Object.fromEntries(db.bots.filter(b => b.spaceId === space.id).map(bot => [
-      bot.id, db.tasks.filter(t => t.botId === bot.id && t.kind !== 'parent' && t.state === 'ready' && (t.queueRank || queuedRuns.has(t.id)) && !t.queueWait).length,
-    ]))
-    return { ...space, running, slotsUsed: running.length, queuedByBot }
+    const running = [...taskRuns, ...(space.running ?? [])]
+    const workers = running.filter(run => run.kind !== 'integrate')
+    const runningByProject: Record<string, number> = {}
+    let runningUnknown = 0
+    for (const run of workers) {
+      if (run.projectId && run.projectKnown !== false) {
+        runningByProject[run.projectId] = (runningByProject[run.projectId] ?? 0) + 1
+      } else {
+        runningUnknown++
+      }
+    }
+    return { ...space, running, runningByProject, runningUnknown, slotsUsed: workers.length, queuedByBot }
   })
 }
 
@@ -677,7 +700,10 @@ export const api = {
     }
     return respond(total, total)
   },
-  spaces: () => respond(slotSnapshot(), []),
+  spaces: () => {
+    const spaces = slotSnapshot()
+    return respond(motionFixture('space-project-runs') === 't746' ? withSpaceProjectRuns(spaces) : spaces, [])
+  },
   async inbox() {
     if (motionFixture('motion-list') === 'slow') await wait(750)
     return respond(db.inbox, [])

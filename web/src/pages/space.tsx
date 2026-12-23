@@ -1,25 +1,26 @@
 import { PageTopBar } from '@/components/layout/page-top-bar'
 import { PageContainer } from '@/components/layout/page-container'
-import { CurrentProject } from '@/lib/overview'
+import { CurrentProject, readRecentProject } from '@/lib/overview'
 import { useIsDesktop } from '@/lib/use-desktop'
-import { BotSlots, MergeSlotRow } from '@/components/space/bot-slots'
-import { useSlotSnapshot } from '@/lib/slots'
+import { BotSlots } from '@/components/space/bot-slots'
+import { countProjectRuns, hasUnknownRunOwners, slotRunProjectId, spaceProjectRunCount, useSlotSnapshot } from '@/lib/slots'
 import { SpaceResources } from '@/components/space/resources'
 import { SpaceEngineBindings } from '@/components/space/engine-bindings'
 import { EngineImpact, EngineLimit, EngineLog } from '@/components/engine-limit'
-import { useContext, useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { toast } from 'sonner'
 import { Link } from '@tanstack/react-router'
-import { Bot as BotIcon, Settings, Check, Copy, Cpu, Lightbulb, MemoryStick, Plus, Trash2 } from 'lucide-react'
+import { Settings, Check, ChevronDown, Copy, Cpu, Lightbulb, MemoryStick, Plus, Trash2 } from 'lucide-react'
 import { CopyCommand, QueryView, useTimeAgo } from '@/components/common'
+import { MotionFold } from '@/components/common/motion-fold'
 import { Action, ActionRow, Badge, Card, ConfirmDialog, Control, EmptyState, Field, ListRow, ModalDialog, Text } from '@/components/patterns'
 import { ButtonPreview } from '@/components/patterns/button-preview'
 import { useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useAllBots } from '@/lib/queries'
 import { formatBytes, hasByteCount } from '@/lib/utils'
 import { spaceStateTone } from '@/lib/status'
-import type { Bot, Space } from '@/lib/types'
+import type { Bot, Project, Space } from '@/lib/types'
 
 function SpaceUsagePlaceholder() {
   return <p role="status" className="text-sm text-muted-foreground">正在读取空间占用…</p>
@@ -34,7 +35,10 @@ export default function SpacesPage() {
   const projects = useProjects()
   // Binding availability can change when a space reports its engines.
   const bots = useAllBots(true, 3000)
-  const current = useContext(CurrentProject)
+  const contextProject = useContext(CurrentProject)
+  const recent = readRecentProject() ?? contextProject
+  const currentProject = projects.data?.find(project => project.id === recent) ?? projects.data?.[0]
+  const current = currentProject?.id
   const visible = projects.data && [...projects.data].sort((a, b) => Number(b.id === current) - Number(a.id === current))
   const focusedSpace = useRef<{ id: string; index: number } | null>(null)
   useLayoutEffect(() => {
@@ -66,7 +70,8 @@ export default function SpacesPage() {
         {spaces.data && <SpaceSummary spaces={spaces.data} />}
         <div className="space-y-2">
           {visible?.map(project => (
-            <BotSlots updatedAt={spaces.dataUpdatedAt} key={project.id} spaces={spaces.data} bots={bots.data} pid={project.id} title={project.name} />
+            <BotSlots updatedAt={spaces.dataUpdatedAt} key={project.id} spaces={spaces.data} bots={bots.data} pid={project.id} title={project.name}
+              runningCount={countProjectRuns(spaces.data, project.id)} />
           ))}
         </div>
         <QueryView
@@ -79,7 +84,7 @@ export default function SpacesPage() {
               <ul className="space-y-5">
                 {list.map((s, index) => (
                   <li key={s.id} onFocusCapture={() => { focusedSpace.current = { id: s.id, index } }}>
-                    <SpaceCard space={s} bots={bots.data} botsError={bots.isError} buttonPreview={index === 0} />
+                    <SpaceCard space={s} projects={projects.data} currentProject={currentProject} bots={bots.data} botsError={bots.isError} buttonPreview={index === 0} />
                   </li>
                 ))}
               </ul>
@@ -126,10 +131,10 @@ function SpaceSummary({ spaces }: { spaces: Space[] }) {
   return (
     <dl aria-label="空间概况" className="flex flex-wrap items-baseline gap-x-5 gap-y-1 text-sm text-muted-foreground tabular-nums">
       <div className="flex items-baseline gap-1">
-        <dt>运行中空间</dt><dd className="font-medium text-foreground">{activityReported ? `${running} 个` : '等待槽位上报'}</dd>
+        <dt>有运行的空间（全部项目）</dt><dd className="font-medium text-foreground">{activityReported ? `${running} 个` : '未知（等待槽位上报）'}</dd>
       </div>
       <div className="flex items-baseline gap-1">
-        <dt>空闲空间</dt><dd className="font-medium text-foreground">{activityReported ? `${idle} 个` : '等待槽位上报'}</dd>
+        <dt>空闲空间</dt><dd className="font-medium text-foreground">{activityReported ? `${idle} 个` : '未知（等待槽位上报）'}</dd>
       </div>
       <div className="flex flex-wrap items-baseline gap-1">
         <dt>磁盘剩余</dt>
@@ -157,9 +162,10 @@ function UpdateNote({ space }: { space: Space }) {
   )
 }
 
-function SpaceCard({ space, bots, botsError, buttonPreview }: { space: Space; bots?: Bot[]; botsError: boolean; buttonPreview: boolean }) {
+function SpaceCard({ space, projects, currentProject, bots, botsError, buttonPreview }: {
+  space: Space; projects?: Project[]; currentProject?: Project; bots?: Bot[]; botsError: boolean; buttonPreview: boolean
+}) {
   const { t } = useTranslation()
-  const projects = useProjects()
   const ago = useTimeAgo()
   const tone = spaceStateTone[space.state]
   return (
@@ -178,7 +184,7 @@ function SpaceCard({ space, bots, botsError, buttonPreview }: { space: Space; bo
       }
     >
       <SpaceSlots space={space} />
-      {space.state === 'online' && <SlotList space={space} />}
+      {space.state === 'online' && <SlotList space={space} projects={projects} currentProject={currentProject} />}
       <div className="grid min-w-0 grid-cols-1 gap-5 border-t pt-4 min-[900px]:grid-cols-2">
         <SpaceEngineBindings space={space} bots={bots} botsError={botsError} />
         <div className="min-w-0 space-y-3 border-t pt-4 min-[900px]:border-t-0 min-[900px]:pt-0">
@@ -205,7 +211,7 @@ function SpaceCard({ space, bots, botsError, buttonPreview }: { space: Space; bo
         </div>
         <div className="flex gap-3">
           <dt className="w-14 shrink-0 text-muted-foreground">{t('spaces.projects')}</dt>
-          <dd className="min-w-0 [overflow-wrap:anywhere]">{space.projects.length ? space.projects.map((id) => projects.data?.find((p) => p.id === id)?.name ?? id).join('、') : '—'}</dd>
+          <dd className="min-w-0 [overflow-wrap:anywhere]">{space.projects.length ? space.projects.map((id) => projects?.find((p) => p.id === id)?.name ?? id).join('、') : '—'}</dd>
         </div>
       </dl>
       <SlotsEditor space={space} />
@@ -217,51 +223,113 @@ function SpaceCard({ space, bots, botsError, buttonPreview }: { space: Space; bo
 }
 
 function SpaceSlots({ space }: { space: Space }) {
-  const usage = space.state !== 'online' || space.slotsUsed == null || space.slots == null
-    ? '未知' : `${space.slotsUsed}/${space.slots}`
+  const [expanded, setExpanded] = useState(false)
+  const detailsId = useId()
+  const online = space.state === 'online'
+  const usage = online && space.slotsUsed != null && space.slots != null
+    ? `${space.slotsUsed}/${space.slots}` : null
+  const merge = online ? space.mergeSlots : undefined
+  const mergeUsage = merge?.used != null && merge.limit != null ? `${merge.used}/${merge.limit}` : null
+
   return (
-    <div className="border-y py-(--ui-space-4)">
-      <div className="flex flex-wrap items-center gap-x-(--ui-space-12) gap-y-(--ui-space-4) py-(--ui-space-8) text-(length:--ui-text-tab) tabular-nums">
-        <span className="inline-flex items-center gap-(--ui-space-4) font-medium">
-          <BotIcon aria-hidden className="size-(--ui-space-16) text-muted-foreground" />Bot 槽位
+    <div className="border-y px-(--ui-space-8) py-(--ui-space-4) text-(length:--ui-text-tab) tabular-nums">
+      <Action variant="ghost" size="responsive" aria-expanded={expanded} aria-controls={detailsId}
+        onClick={() => setExpanded(value => !value)}
+        className="grid w-full grid-cols-[minmax(0,1fr)_auto] gap-(--ui-space-8) whitespace-normal border-0 px-0 text-start text-(length:--ui-text-tab)">
+        <span className="flex min-w-0 items-center gap-(--ui-space-4)">
+          <ChevronDown aria-hidden className={`size-(--ui-space-16) shrink-0 text-muted-foreground${expanded ? ' rotate-180' : ''}`} />
+          <span>Bot 槽位与合并槽位</span>
         </span>
-        <span className="text-muted-foreground">占用 <strong className="font-medium text-foreground">{usage}</strong></span>
-      </div>
-      <MergeSlotRow merge={space.mergeSlots} alignQueue />
+        <span className="whitespace-nowrap text-right text-muted-foreground">
+          总占用 <strong className="font-medium text-foreground" title={usage == null ? '空间未上报 Bot 槽位占用或上限' : undefined}>{usage ?? '未知'}</strong>
+        </span>
+      </Action>
+      <MotionFold id={detailsId} open={expanded}>
+        <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-(--ui-space-8) gap-y-(--ui-space-4) pb-(--ui-space-8) pl-(--ui-space-20)">
+          <dt className="text-muted-foreground">合并槽位占用</dt>
+          <dd className="text-right font-medium" title={mergeUsage == null ? '空间未上报合并槽位占用或上限' : undefined}>{mergeUsage ?? '未知'}</dd>
+          <dt className="text-muted-foreground">排队合并</dt>
+          <dd className="text-right font-medium" title={merge?.queued == null ? '空间未上报排队合并数' : undefined}>{merge?.queued ?? '未知'}</dd>
+        </dl>
+      </MotionFold>
     </div>
   )
 }
 
-/** Show running tasks individually and summarize remaining capacity. */
-function SlotList({ space }: { space: Space }) {
+function SlotList({ space, projects, currentProject }: { space: Space; projects?: Project[]; currentProject?: Project }) {
   const { t } = useTranslation()
   const ago = useTimeAgo()
+  const [expanded, setExpanded] = useState(false)
+  const detailsId = useId()
   // Running includes merges, which have their own capacity.
-  const known = space.running
-  const running = known ?? []
-  const free = known && space.slotsUsed != null ? Math.max(space.slots - space.slotsUsed, 0) : 0
+  const running = space.running ?? []
+  const count = currentProject ? spaceProjectRunCount(space, currentProject.id) : null
+  const active = count != null && count > 0
+  const unknownOwner = hasUnknownRunOwners(space)
+  const occupiedByOthers = count === 0 && (
+    Object.entries(space.runningByProject ?? {}).some(([pid, used]) => pid !== currentProject?.id && used != null && used > 0)
+    || running.some(run => {
+      const pid = slotRunProjectId(run)
+      return pid && pid !== currentProject?.id
+    })
+  )
+  const status = active ? `本项目运行 ${count} 项` : count == null ? '本项目运行：未知'
+    : occupiedByOthers ? '被其他项目占用' : '暂无本项目任务'
+  const note = !currentProject ? '尚未确定当前项目'
+    : unknownOwner ? '有运行归属未知'
+    : count == null ? '尚未收到项目运行数' : undefined
+  const slotUsageKnown = space.slots != null && space.slotsUsed != null
+  const free = slotUsageKnown ? Math.max(space.slots - space.slotsUsed, 0) : undefined
   return (
-    <ul className="space-y-1" aria-label={space.slotsUsed != null ? t('spaces.slots', { used: space.slotsUsed, total: space.slots }) : '任务槽位'}>
-      {running.map((r) => (
-        <li key={r.runId}>
-          <ListRow
-            interactive
-            render={<Link to="/p/$pid/task/$tid" params={{ pid: r.projectId, tid: r.taskId }} />}
-            leading={<Text kind="meta" numeric>{r.taskId}</Text>}
-            label={r.title}
-            actions={<Badge tone={r.stalled ? 'warning' : 'running'}>
-              {r.stalled ? t('spaces.slotStalled', { time: ago(r.lastActivity) }) : t('spaces.slotActive', { time: ago(r.lastActivity) })}
-            </Badge>}
-          />
-        </li>
-      ))}
-      {free > 0 && (
-        <ListRow as="li" meta={<Badge tone="neutral">{free === 1 ? t('spaces.slotFree') : t('spaces.slotsFree', { count: free })}</Badge>} />
+    <div data-space-running className="space-y-(--ui-space-4)">
+      <div className="flex min-w-0 items-center justify-between gap-(--ui-space-8)">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-(--ui-space-8) gap-y-(--ui-space-4) text-(length:--ui-text-tab)">
+          <Badge tone={active ? 'running' : 'neutral'}>{status}</Badge>
+          {currentProject && <span className="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">{currentProject.name}</span>}
+          {note && <span className="text-muted-foreground">{note}</span>}
+        </div>
+        {running.length > 0 && (
+          <Action variant="ghost" size="responsive" className="shrink-0" aria-expanded={expanded} aria-controls={detailsId} onClick={() => setExpanded(value => !value)}>
+            {expanded ? '收起明细' : '运行明细'}
+            <ChevronDown aria-hidden className={expanded ? 'rotate-180' : undefined} />
+          </Action>
+        )}
+      </div>
+      {running.length > 0 && (
+        <MotionFold id={detailsId} open={expanded}>
+          <ul className="space-y-(--ui-space-4)" aria-label="运行明细">
+            {running.map(r => {
+              const pid = slotRunProjectId(r)
+              const projectName = pid ? r.projectName || projects?.find(project => project.id === pid)?.name || pid : '未知'
+              return (
+                <li key={r.runId}>
+                  <ListRow
+                    interactive={!!pid}
+                    render={pid ? <Link to="/p/$pid/task/$tid" params={{ pid, tid: r.taskId }} /> : undefined}
+                    label={r.title || r.taskId}
+                    meta={<>
+                      {r.title && <span className="mr-(--ui-space-8) tabular-nums">{r.taskId}</span>}
+                      <span>所属项目：{projectName}</span>
+                    </>}
+                    actions={<Badge tone={r.stalled ? 'warning' : 'running'}>
+                      {r.stalled ? t('spaces.slotStalled', { time: ago(r.lastActivity) }) : t('spaces.slotActive', { time: ago(r.lastActivity) })}
+                    </Badge>}
+                  />
+                </li>
+              )
+            })}
+          </ul>
+        </MotionFold>
       )}
-      {space.engines.filter(e => e.state === 'limited' && e.affectedCount).map(e => (
-        <ListRow as="li" key={e.name}><EngineImpact engine={e} count={e.affectedCount} /></ListRow>
-      ))}
-    </ul>
+      <ul className="space-y-1" aria-label={slotUsageKnown ? t('spaces.slots', { used: space.slotsUsed, total: space.slots }) : '任务槽位'}>
+        {free != null && free > 0 && (
+          <ListRow as="li" meta={<Badge tone="neutral">{free === 1 ? t('spaces.slotFree') : t('spaces.slotsFree', { count: free })}</Badge>} />
+        )}
+        {space.engines.filter(e => e.state === 'limited' && e.affectedCount).map(e => (
+          <ListRow as="li" key={e.name}><EngineImpact engine={e} count={e.affectedCount} /></ListRow>
+        ))}
+      </ul>
+    </div>
   )
 }
 
