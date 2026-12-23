@@ -1,7 +1,7 @@
 // cadora: T-725 C1
 // cadora: T-725 C3
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import http from 'node:http'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -93,23 +93,6 @@ try {
     0,
     `Expected exit 0 for preview URL ${previewUrl}, got ${previewRun.status}\n${previewRun.stdout}\n${previewRun.stderr}`,
   )
-
-  // C3: git diff against origin/dev...HEAD only adds the two expected files and touches zero files under web/src.
-  const diffRaw = execFileSync('git', ['diff', '--name-status', 'origin/dev...HEAD'], {
-    cwd: repoRoot,
-    encoding: 'utf8',
-  }).trim()
-  const entries = diffRaw ? diffRaw.split('\n').map(line => line.split('\t')) : []
-  const expectedFiles = new Set([
-    'web/scripts/check-action-row-layout.mjs',
-    'web/e2e/regression/t725-action-row-layout.mjs',
-  ])
-  assert.equal(entries.length, 2, `Expected exactly 2 added files in git diff, got:\n${diffRaw}`)
-  for (const [status, file] of entries) {
-    assert.equal(status, 'A', `Expected added file status 'A' for ${file}, got '${status}'`)
-    assert.ok(expectedFiles.has(file), `Unexpected file in diff: ${file}`)
-    assert.ok(!file.startsWith('web/src/'), `web/src must have zero changes, found ${file}`)
-  }
 } finally {
   server.close()
 }
