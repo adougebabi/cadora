@@ -4,7 +4,9 @@ import "cadora/internal/model"
 
 // Derive membership on each read. Keep the account key used by dismiss and
 // reset: accounts on different spaces can have different retry times.
-func (s DBReader) blockedInbox(decisions []model.Decision, dismissed map[string]bool) ([]model.InboxItem, error) {
+// scope "" reads every project; otherwise the queries carry the project id (T-755): its tasks, and the
+// accounts of the spaces assigned to it. Only the scope is narrowed; which items show is unchanged.
+func (s DBReader) blockedInbox(decisions []model.Decision, dismissed map[string]bool, scope string) ([]model.InboxItem, error) {
 	var items []model.InboxItem
 	accounts := map[model.QuotaTarget]int{}
 	quota := func(target model.QuotaTarget, title, detail string, at int64, limited bool) *model.InboxItem {
@@ -29,7 +31,9 @@ func (s DBReader) blockedInbox(decisions []model.Decision, dismissed map[string]
 
 	rows, err := s.query(`SELECT e.space_id, s.name, e.engine, e.limited_until,e.limit_reason,e.limit_reset,e.limit_source,e.probe_at,e.probe_note
 		FROM engine_accounts e JOIN spaces s ON s.id=e.space_id
-		WHERE e.state='limited' AND e.limit_source!='quick_failure' ORDER BY s.id,e.engine`)
+		WHERE e.state='limited' AND e.limit_source!='quick_failure'
+			AND (?='' OR e.space_id IN (SELECT space_id FROM space_assignments WHERE project_id=?))
+		ORDER BY s.id,e.engine`, scope, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +64,8 @@ func (s DBReader) blockedInbox(decisions []model.Decision, dismissed map[string]
 		WHERE t.kind<>'parent' AND (t.state IN ('parked','failed')
 			OR (t.state='developing' AND t.parked_reason<>'' AND coalesce(r.state,'') NOT IN ('queued','running'))
 			OR (? AND r.state='queued' AND r.cancel=0 AND (`+runnableTaskState+`)))
-		ORDER BY t.project_id,t.rowid`, len(accounts) > 0)
+			AND (?='' OR t.project_id=?)
+		ORDER BY t.project_id,t.rowid`, len(accounts) > 0, scope, scope)
 	if err != nil {
 		return nil, err
 	}

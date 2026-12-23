@@ -197,12 +197,9 @@ func (a *Agent) turnContext(projectID, conversation string, target *model.Messag
 		v.WriteString("（没有）\n")
 	}
 
-	if ds, _ := a.Store.Decisions("open"); len(ds) > 0 {
+	if ds, _ := a.Store.DecisionsFor(projectID, "open"); len(ds) > 0 {
 		first := true
 		for _, d := range ds {
-			if d.ProjectID != projectID {
-				continue
-			}
 			if first {
 				v.WriteString("\n## 等他拍板的事\n")
 				first = false

@@ -130,7 +130,7 @@ func (a *Agent) draftCall(tools *tools, tc provider.ToolCall, made **store.Propo
 	var res struct{ ID string }
 	json.Unmarshal([]byte(out), &res)
 	if res.ID != "" {
-		if props, err := a.Store.Proposals("open"); err == nil {
+		if props, err := a.Store.ProposalsFor(tools.projectID, "open"); err == nil {
 			for i := range props {
 				if props[i].ID == res.ID {
 					*made = &props[i]
