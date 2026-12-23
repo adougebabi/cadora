@@ -1,0 +1,7 @@
+@layer components {
+  [data-ui-chip],
+  [data-ui-chip] [data-ui-chip-capsule],
+  [data-ui-chip] [data-ui-chip-capsule] > span {
+    text-decoration: none;
+  }
+}
