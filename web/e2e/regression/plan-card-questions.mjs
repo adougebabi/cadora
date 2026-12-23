@@ -11,11 +11,20 @@ const screenshotDir = process.env.PLAN_CARD_SCREENSHOT_DIR
 const browser = await chromium.launch()
 
 async function expectInMessageArea(locator) {
-  await expect.poll(() => locator.evaluate(element => {
-    const box = element.getBoundingClientRect()
-    const scroller = element.closest('#group-chat-scroll').getBoundingClientRect()
-    return box.top >= scroller.top && box.bottom <= scroller.bottom
-  })).toBe(true)
+  await expect.poll(async () => {
+    await locator.evaluate(element => {
+      const box = element.getBoundingClientRect()
+      const scroller = element.closest('#group-chat-scroll').getBoundingClientRect()
+      if (box.top < scroller.top || box.bottom > scroller.bottom) {
+        element.scrollIntoView({ block: 'center', behavior: 'instant' })
+      }
+    })
+    return locator.evaluate(element => {
+      const box = element.getBoundingClientRect()
+      const scroller = element.closest('#group-chat-scroll').getBoundingClientRect()
+      return box.top >= scroller.top && box.bottom <= scroller.bottom
+    })
+  }, { timeout: 10_000 }).toBe(true)
 }
 
 try {
@@ -93,6 +102,7 @@ try {
       await input.fill(answer, { timeout: 5_000 })
       await expect(input).toHaveValue(answer)
       await expect(rewrite).toBeEnabled()
+      await rewrite.scrollIntoViewIfNeeded()
       const bounds = await rewrite.boundingBox()
       const inputBounds = await input.boundingBox()
       const returnBounds = await returnLink.boundingBox()

@@ -991,10 +991,11 @@ func (s *Store) NextRunContext(ctx context.Context, spaceID string) (*RunSpec, e
 			runID, taskID, kind, botID, owner, projectID, title, brief, branch, criteria, deps, areas, lastReport, checks, prototypeID string
 			botName, engine, engineKey, fallback, model, repo, target, settings                                                        string
 			size, changedFiles                                                                                                         string
+			queuedAt                                                                                                                   int64
 			attempt                                                                                                                    int
 			repair, transient                                                                                                          bool
 		}
-		rows, err := tx.Query(`SELECT r.id, r.task_id, r.kind, r.bot_id, t.bot_id, r.attempt, r.repair, json_extract(nullif(r.result,''),'$.transientCount') IS NOT NULL, t.project_id, t.title, t.brief, t.branch, t.criteria, t.deps, t.areas, t.last_report, t.checks, t.prototype_id, t.size, t.changed_files,
+		rows, err := tx.Query(`SELECT r.id, r.task_id, r.kind, r.bot_id, t.bot_id, r.attempt, r.repair, json_extract(nullif(r.result,''),'$.transientCount') IS NOT NULL, t.project_id, t.title, t.brief, t.branch, t.criteria, t.deps, t.areas, t.last_report, t.checks, t.prototype_id, t.size, t.changed_files, r.created,
 				COALESCE(b.name,''), COALESCE(b.engine,''), COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), COALESCE(b.model,''), p.repo, COALESCE(NULLIF(t.target_branch,''), p.target_branch), p.settings
 			FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id AND b.enabled AND NOT b.deleted JOIN projects p ON p.id=t.project_id
 			WHERE r.state='queued' AND r.cancel=0 AND coalesce(json_extract(nullif(r.result,''),'$.retryAt'),0)<=? AND (`+runnableTaskState+`)
@@ -1007,7 +1008,7 @@ func (s *Store) NextRunContext(ctx context.Context, spaceID string) (*RunSpec, e
 		var cands []cand
 		for rows.Next() {
 			var c cand
-			if err := rows.Scan(&c.runID, &c.taskID, &c.kind, &c.botID, &c.owner, &c.attempt, &c.repair, &c.transient, &c.projectID, &c.title, &c.brief, &c.branch, &c.criteria, &c.deps, &c.areas, &c.lastReport, &c.checks, &c.prototypeID, &c.size, &c.changedFiles,
+			if err := rows.Scan(&c.runID, &c.taskID, &c.kind, &c.botID, &c.owner, &c.attempt, &c.repair, &c.transient, &c.projectID, &c.title, &c.brief, &c.branch, &c.criteria, &c.deps, &c.areas, &c.lastReport, &c.checks, &c.prototypeID, &c.size, &c.changedFiles, &c.queuedAt,
 				&c.botName, &c.engine, &c.engineKey, &c.fallback, &c.model, &c.repo, &c.target, &c.settings); err != nil {
 				rows.Close()
 				return dispatchReadFail("读取候选运行", err)
@@ -1097,6 +1098,7 @@ func (s *Store) NextRunContext(ctx context.Context, spaceID string) (*RunSpec, e
 			decodeJSON(c.deps, &fc.Deps)
 			decodeJSON(c.areas, &fc.Areas)
 			decodeJSON(c.changedFiles, &fc.Files)
+			fc.QueuedAt = c.queuedAt
 			if ok, why := flow.Eligible(fc, *sit); !ok {
 				s.noteSkip(c.runID, spaceID, spaceName, why)
 				continue
@@ -1624,7 +1626,7 @@ func taskCompletion(tx *sql.Tx, projectID string) (map[string]bool, error) {
 
 // situation gathers what the scheduler needs to know about a project.
 func situation(tx *sql.Tx, projectID string, st model.ProjectSettings, now int64) (*flow.Situation, error) {
-	sit := &flow.Situation{RunningAreas: map[string][]string{}, HumanWipCap: st.HumanWipCap}
+	sit := &flow.Situation{RunningAreas: map[string][]string{}, HumanWipCap: st.HumanWipCap, Now: now}
 	if err := tx.QueryRow("SELECT hotfix_until>? FROM projects WHERE id=?", now, projectID).Scan(&sit.Integrating); err != nil {
 		return nil, err
 	}
@@ -1669,7 +1671,13 @@ func situation(tx *sql.Tx, projectID string, st model.ProjectSettings, now int64
 	for rows.Next() {
 		var id, areas, changed string
 		rows.Scan(&id, &areas, &changed)
-		if f := touched(areas, changed); len(f) > 0 {
+		// Done developing: what its branch really changed, not the directories it was expected to touch
+		// (web/src/pages, web/e2e/regression/ held every other front-end task for hours).
+		f := touched("", changed)
+		if len(f) == 0 {
+			f = touched(areas, "")
+		}
+		if len(f) > 0 {
 			sit.Landing[id] = f
 		}
 	}
