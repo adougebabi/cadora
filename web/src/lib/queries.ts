@@ -873,7 +873,9 @@ export function useMoveTask(projectId: string) {
           toast.error('任务顺序已变化，暂时无法获取最新结果，请稍后再试', { id: 'board-order' })
         }
       } else {
-        toast.error('排序未能保存，请检查网络后重试', { id: 'board-order' })
+        toast.error('排序未能保存，已恢复原来的顺序，请稍后重试', { id: 'board-order' })
+        // The request may still have landed; re-read so the board never keeps a guessed order.
+        void qc.invalidateQueries({ queryKey: key })
       }
     },
   })

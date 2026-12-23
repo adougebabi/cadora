@@ -308,7 +308,7 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
             const Chevron = expanded ? ChevronDown : ChevronRight
             const group = location.pathname === '/p/' + pid + '/group'
             const task = location.pathname.startsWith('/p/' + pid + '/task/')
-            const inTeam = group || task || location.pathname === '/p/' + pid + '/knowledge'
+            const inTeam = group || task || location.pathname === `/p/${pid}/knowledge` || location.pathname === `/p/${pid}/automations`
             const navHint = (label: string, key: string) => project === selected ? hint(label, key) : {}
             return (
               <div className="rail-project" key={pid}>

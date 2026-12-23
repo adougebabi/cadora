@@ -17,6 +17,7 @@ const projectViews = [
   { path: '/#/p/cadora/group', title: /项目组$/, tab: /^项目群聊$/, ready: '[data-message-id]' },
   { path: '/#/p/cadora/group?tab=board', title: /(?:任务看板|看板(?: \(\d+\))?)$/, tab: /^任务看板/, ready: '.board-card-list' },
   { path: '/#/p/cadora/knowledge', title: /项目知识$/, tab: /^项目知识/, ready: 'main h2' },
+  { path: '/#/p/cadora/automations', title: /自动化$/, tab: /^自动化$/, ready: '[aria-label="项目自动化"]' },
 ]
 
 let browser
@@ -198,6 +199,7 @@ for (const width of [375, 390, 768, 1280]) {
     const projectPages = [
       { path: '/#/p/cadora/pm', title: /PM 直连$/ },
       projectViews[0],
+      projectViews[3],
       { path: '/#/p/mist-tide/task/T-91021', title: /任务详情$/ },
       { path: '/#/spaces', title: /空间/ },
       { path: '/#/p/cadora/settings', title: /项目设置$/ },
@@ -260,7 +262,12 @@ for (const width of [390, 500, 768, 769, 900, 1023, 1024, 1280, 1440]) {
                 /^(auto|scroll)$/.test(getComputedStyle(element).overflowY)).map(element => element === main ? 'main' : element.id),
             }))
             assert.ok(layout.overflow <= 0, `${view.path} fits the viewport`)
-            assert.deepEqual(layout.scrollers, [view === projectViews[0] ? 'group-chat-scroll' : 'main'], view.path)
+            const expected = view === projectViews[0] ? ['group-chat-scroll'] : ['main']
+            if (view === projectViews[3]) {
+              assert.ok(layout.scrollers.every(id => id === 'main'), view.path)
+            } else {
+              assert.deepEqual(layout.scrollers, expected, view.path)
+            }
           }
         }
       }
@@ -274,7 +281,7 @@ for (const width of [390, 500, 768, 769, 900, 1023, 1024, 1280, 1440]) {
         })
         await expect(page.getByRole('heading', { level: 1, name: projectViews[1].title })).toBeVisible()
         await navigation.getByRole('tab', { name: projectViews[1].tab }).dispatchEvent('keydown', { key: 'End' })
-        await expect(page.getByRole('heading', { level: 1, name: projectViews[2].title })).toBeVisible()
+        await expect(page.getByRole('heading', { level: 1, name: projectViews[3].title })).toBeVisible()
       }
     } finally {
       await page.close()
@@ -329,7 +336,7 @@ test('390px: group chat uses the title menu as its only project view switcher', 
     await expect(header.getByRole('button', { name: '更多' })).toBeVisible()
     await switcher.evaluate(button => button.click())
     const menu = page.getByRole('menu')
-    await expect(menu.getByRole('menuitemradio')).toHaveCount(3)
+    await expect(menu.getByRole('menuitemradio')).toHaveCount(projectViews.length)
     await expect(menu.getByRole('menuitemradio', { name: /^任务看板 \d+$/ })).toBeVisible()
     await menu.getByRole('menuitemradio', { name: /^项目知识 待审$/ }).evaluate(item => item.click())
     await expect(page.getByTestId('group-bar').getByRole('heading', { name: projectViews[2].title })).toBeVisible()
@@ -337,6 +344,46 @@ test('390px: group chat uses the title menu as its only project view switcher', 
     await page.close()
   }
 })
+
+for (const width of [390, 768, 1280]) {
+  test(`${width}px: project navigation leads to automations and the schedule follows the switch`, async () => {
+    const page = await newPage(width, 844)
+    const automations = projectViews[3]
+    try {
+      for (const view of projectViews.slice(0, 3)) {
+        const header = await openPage(page, view)
+        if (width <= 768) {
+          await header.getByTestId('group-view-switcher').click()
+          await page.getByRole('menuitemradio', { name: '自动化', exact: true }).click()
+        } else {
+          await page.getByRole('tablist', { name: '项目导航' }).getByRole('tab', { name: '自动化', exact: true }).click()
+        }
+        await expect(page).toHaveURL(new URL(automations.path, base).href)
+      }
+      const list = page.getByLabel('项目自动化', { exact: true })
+      const rows = width <= 768 ? list.getByRole('listitem') : list.locator('tbody tr')
+      await expect(rows).toHaveCount(3)
+      await expect(rows.nth(1)).toContainText('每周复盘')
+      await expect(rows.nth(1)).toContainText('未知')
+      await expect(rows.nth(2)).toContainText('系统巡检')
+      await expect(rows.nth(2)).toContainText('不可停用')
+      const daily = rows.filter({ hasText: '每日进度汇报' })
+      const control = daily.getByRole('switch', { name: '每日进度汇报启停' })
+      const nextRun = daily.locator('time').last()
+      const scheduled = await nextRun.textContent()
+      await control.click()
+      await expect(control).toHaveAttribute('aria-checked', 'false')
+      await expect(daily.getByText('停用', { exact: true })).toHaveCount(2)
+      await control.click()
+      await expect(control).toHaveAttribute('aria-checked', 'true')
+      await expect(daily.getByText('启用', { exact: true })).toBeVisible()
+      await expect(nextRun).toHaveText(scheduled)
+      await expectPageScroll(page)
+    } finally {
+      await page.close()
+    }
+  })
+}
 
 test('390px: knowledge refresh stays transparent and announces when refreshing', async () => {
   const page = await newPage(390, 844)
