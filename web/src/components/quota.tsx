@@ -1,3 +1,4 @@
+import { MotionFold } from '@/components/common/motion-fold'
 import { Chip } from '@/components/ui/chip'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -313,13 +314,15 @@ export function ProjectQuotaSection({ projectId }: { projectId: string }) {
                     {expanded ? '收起' : '展开'}<ChevronDown className={expanded ? 'size-4 rotate-180' : 'size-4'} aria-hidden />
                   </span>
                 </button>
-                <ul id={foldedId} hidden={!expanded} className="divide-y border-t text-sm">
-                  {folded.map(account => (
-                    <li key={accountKey(account)} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                      <span className="min-w-0 wrap-anywhere">{accountName(account)}</span><Pill tone={stateLabels[account.state].tone}>{stateLabels[account.state].label}</Pill>
-                    </li>
-                  ))}
-                </ul>
+                <MotionFold open={expanded} id={foldedId}>
+                  <ul className="divide-y border-t text-sm">
+                    {folded.map(account => (
+                      <li key={accountKey(account)} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                        <span className="min-w-0 wrap-anywhere">{accountName(account)}</span><Pill tone={stateLabels[account.state].tone}>{stateLabels[account.state].label}</Pill>
+                      </li>
+                    ))}
+                  </ul>
+                </MotionFold>
               </div>
             )}
             </>

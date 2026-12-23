@@ -48,6 +48,7 @@
   --ui-text-page-header-mobile: 16px;
   --ui-text-2: 14px; /* Body: 1.5 line height. */
   --ui-text-tab: 13px;
+  --ui-text-detail: 13px; /* Secondary detail text in card bodies: expanded lists and criteria. */
   --ui-text-3: 12px; /* Metadata. */
   --ui-text-compact-meta: 11px;
 

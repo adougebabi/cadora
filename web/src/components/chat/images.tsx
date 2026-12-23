@@ -1,6 +1,7 @@
 // Chat images (design t-13, ui-spec C-17): the composer tray, the inline notice, images in bubbles, the viewer
 // and the drop zone. Paste, drop and the picker all feed lib/attach.ts, so they share one check and one upload.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { presenceMotion, triggerDirection } from '@/lib/motion'
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { AlertCircle, ChevronLeft, ChevronRight, Download, ImageOff, ImagePlus, Loader2, Maximize2, RotateCw, Scan, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -52,7 +53,14 @@ export function ImageLightbox({
 }) {
   const open = index !== null && index < images.length
   const total = images.length
-  const cur = open ? images[index] : undefined
+  // The last image and the thumbnail it opened from stay put while the viewer plays its exit.
+  const [shown, setShown] = useState<{ index: number; open: boolean; direction?: CSSProperties } | null>(null)
+  if (open && (!shown?.open || index !== shown.index)) {
+    setShown({ index, open: true, direction: shown?.open ? shown.direction : triggerDirection(returnFocus?.current ?? undefined) })
+  }
+  if (!open && shown?.open) setShown({ ...shown, open: false })
+  const shownIndex = open ? index : shown && shown.index < total ? shown.index : null
+  const cur = shownIndex !== null ? images[shownIndex] : undefined
   // View state belongs to one image: switching images starts again from "loading, fit to screen".
   const [view, setView] = useState<{ src: string; state: 'loading' | 'ready' | 'error'; actual: boolean; retry: number }>({
     src: '',
@@ -92,14 +100,16 @@ export function ImageLightbox({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={(next) => !next && onIndex(null)}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-(--ui-scrim)/85 duration-150 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 motion-reduce:duration-75" />
+        <DialogPrimitive.Backdrop {...presenceMotion('fade')} className="fixed inset-0 z-50 bg-(--ui-scrim)/85" />
         <DialogPrimitive.Popup
+          {...presenceMotion('dialog')}
+          style={shown?.direction}
           finalFocus={returnFocus}
           onKeyDown={onKey}
           data-testid="image-viewer"
           className="dark fixed inset-0 z-50 flex flex-col text-(--ui-white) outline-none [contain:layout_style_paint] [color-scheme:dark]"
         >
-          {cur && index !== null && (
+          {cur && shownIndex !== null && (
             <>
               <div className="flex min-h-14 flex-wrap items-center gap-1 bg-(--ui-scrim)/60 pt-[max(8px,env(safe-area-inset-top))] pb-2 pe-1.5 ps-3">
                 <div className="min-w-[min(140px,100%)] flex-1">
@@ -107,7 +117,7 @@ export function ImageLightbox({
                     <MiddleName name={cur.name} className="min-w-0 select-text" />
                     {total > 1 && (
                       <span className="shrink-0 text-xs font-normal text-(--ui-white)/75 tabular-nums">
-                        {index + 1} / {total}
+                        {shownIndex + 1} / {total}
                       </span>
                     )}
                   </DialogPrimitive.Title>
@@ -174,7 +184,7 @@ export function ImageLightbox({
                       size="md"
                       iconOnly
                       aria-label="上一张"
-                      onClick={() => onIndex((index - 1 + total) % total)}
+                      onClick={() => onIndex((shownIndex - 1 + total) % total)}
                       className="absolute start-2 top-1/2 -translate-y-1/2"
                     >
                       <ChevronLeft aria-hidden />
@@ -185,7 +195,7 @@ export function ImageLightbox({
                       size="md"
                       iconOnly
                       aria-label="下一张"
-                      onClick={() => onIndex((index + 1) % total)}
+                      onClick={() => onIndex((shownIndex + 1) % total)}
                       className="absolute end-2 top-1/2 -translate-y-1/2"
                     >
                       <ChevronRight aria-hidden />
@@ -201,9 +211,9 @@ export function ImageLightbox({
                       <button
                         type="button"
                         aria-label={`第 ${i + 1} 张：${im.name}`}
-                        aria-current={i === index || undefined}
+                        aria-current={i === shownIndex || undefined}
                         onClick={() => onIndex(i)}
-                        className={cn('block size-11 overflow-hidden rounded-md bg-(--ui-white)/10 outline-none focus-visible:ring-3 focus-visible:ring-(--ui-white)/60', i === index ? 'ring-2 ring-(--ui-white)' : 'opacity-65 hover:opacity-100')}
+                        className={cn('block size-11 overflow-hidden rounded-md bg-(--ui-white)/10 outline-none focus-visible:ring-3 focus-visible:ring-(--ui-white)/60', i === shownIndex ? 'ring-2 ring-(--ui-white)' : 'opacity-65 hover:opacity-100')}
                       >
                         <img src={im.src} alt="" className="size-full object-cover" draggable={false} />
                       </button>
