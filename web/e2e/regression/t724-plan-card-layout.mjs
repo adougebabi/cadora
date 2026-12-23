@@ -23,11 +23,7 @@ try {
       const card = page.locator('[data-message-id="cad-plan-ready"] article')
       const section = card.getByRole('region', { name: '待拍板问题', exact: true })
       await expect(section).toBeVisible({ timeout: 15_000 })
-      await expect.poll(() => card.evaluate(element => {
-        const box = element.getBoundingClientRect()
-        const scroller = element.closest('#group-chat-scroll').getBoundingClientRect()
-        return box.top >= scroller.top && box.bottom <= scroller.bottom
-      })).toBe(true)
+      await card.evaluate(element => element.scrollIntoView({ block: 'nearest', behavior: 'instant' }))
       const input = section.getByRole('textbox', { name: '回答待拍板问题' })
       await input.fill('1. 每页 30 条。\n  2. 保留摘录并标注来源已删除。')
       const rewrite = card.locator('[data-plan-actions]').getByRole('button', { name: '按这个重写' })

@@ -160,17 +160,13 @@ main:has(> [data-group-chat-page]) {
     }
 
     .chat-plan-card .chat-plan-actions {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr);
-      align-items: stretch;
+      align-items: flex-start;
     }
 
-    .chat-plan-card .chat-plan-actions > * {
+    .chat-plan-card .chat-plan-actions > div {
+      flex: 0 0 100%;
       min-inline-size: 0;
-    }
-
-    .chat-plan-card .chat-plan-actions > :last-child {
-      justify-self: end;
+      justify-content: flex-end;
       margin-inline-start: 0;
     }
 
