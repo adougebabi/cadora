@@ -300,6 +300,55 @@ export function MessageList({
   }
   const follow = useFollowBottom(end, listRef, lastKey, messages.length, autoScroll, latestSendingId)
   const { release: releaseFollow } = follow
+  const jumpRef = useRef<HTMLDivElement>(null)
+  const [jumpOverlapsMessage, setJumpOverlapsMessage] = useState(false)
+  useLayoutEffect(() => {
+    if (!groupLayout || !follow.away) {
+      setJumpOverlapsMessage(false)
+      return
+    }
+    const scroller = listRef.current?.closest<HTMLElement>('#group-chat-scroll')
+    const jump = jumpRef.current
+    if (!scroller || !jump) return
+    const measure = () => {
+      const clip = scroller.getBoundingClientRect()
+      const clipLeft = Math.max(0, clip.left)
+      const clipTop = Math.max(0, clip.top)
+      const clipRight = Math.min(window.innerWidth, clip.right)
+      const clipBottom = Math.min(window.innerHeight, clip.bottom)
+      const visibleRect = (element: Element) => {
+        const rect = element.getBoundingClientRect()
+        return {
+          left: Math.max(clipLeft, rect.left),
+          top: Math.max(clipTop, rect.top),
+          right: Math.min(clipRight, rect.right),
+          bottom: Math.min(clipBottom, rect.bottom),
+        }
+      }
+      const button = visibleRect(jump)
+      const overlaps = [...scroller.querySelectorAll('[data-message-id]')].some(element => {
+        const message = visibleRect(element)
+        return Math.min(button.right, message.right) > Math.max(button.left, message.left) &&
+          Math.min(button.bottom, message.bottom) > Math.max(button.top, message.top)
+      })
+      setJumpOverlapsMessage(current => current === overlaps ? current : overlaps)
+    }
+    const resize = new ResizeObserver(measure)
+    resize.observe(scroller)
+    resize.observe(jump)
+    for (const element of scroller.querySelectorAll('[data-plan-actions]')) resize.observe(element)
+    const mutations = new MutationObserver(measure)
+    mutations.observe(scroller, { subtree: true, childList: true, characterData: true })
+    scroller.addEventListener('scroll', measure, { passive: true })
+    window.addEventListener('resize', measure)
+    measure()
+    return () => {
+      resize.disconnect()
+      mutations.disconnect()
+      scroller.removeEventListener('scroll', measure)
+      window.removeEventListener('resize', measure)
+    }
+  }, [follow.away, groupLayout, messages.length])
   const { highlightedQuote, locateQuote, locateMessage } = useQuoteNavigation(listRef, releaseFollow, scrollParent)
   const selectQuote = useQuoteDrafts((s) => s.select)
   const sentExcerpts = useQuoteDrafts((s) => s.sentExcerpts)
@@ -505,7 +554,8 @@ export function MessageList({
       <div ref={end} className="h-px [overflow-anchor:auto]" />
     </ol>
     {follow.away && (
-      <div data-chat-jump="" className={cn('pointer-events-none sticky z-10 flex justify-center', jumpOffset)}>
+      <div ref={jumpRef} data-chat-jump="" aria-hidden={jumpOverlapsMessage || undefined}
+        className={cn('pointer-events-none sticky z-10 flex justify-center', jumpOffset, jumpOverlapsMessage && 'invisible')}>
         <div className="pointer-events-auto rounded-(--ui-radius-control) border bg-popover shadow-sm">
           <Button variant="ghost" size="sm" onClick={follow.jump}>
             <ArrowDown />
