@@ -105,6 +105,15 @@ try {
       await expect(fold).toHaveAttribute('data-open', 'false')
       await expect(body).toBeHidden()
       await capture('collapsed')
+      if (width === 1280) {
+        const idleInk = await label.evaluate(el => getComputedStyle(el).color)
+        await label.hover()
+        await expect(label).not.toHaveCSS('color', idleInk)
+        await expect(summary).toHaveCSS('text-decoration-line', 'none')
+        await expect(label).toHaveCSS('text-decoration-line', 'none')
+        await expect(summary).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+        await capture('hover')
+      }
       if (width < 769) await label.tap()
       else await label.click()
       await expect(disclosure).toHaveJSProperty('open', true)
@@ -119,6 +128,7 @@ try {
       expect(detail.y).toBeGreaterThanOrEqual(trigger.y + trigger.height)
       expect(detail.y + detail.height).toBeLessThanOrEqual(expanded.y + expanded.height)
       expect(expanded.y + expanded.height).toBeLessThanOrEqual(following.y)
+      if (width === 1280) await page.mouse.move(0, 0)
       await capture('expanded')
 
       if (width < 769) await label.tap()
