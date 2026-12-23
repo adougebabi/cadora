@@ -1,6 +1,7 @@
 import { Link, trimPathRight, useRouterState } from '@tanstack/react-router'
 import { Inbox, LayoutGrid, Settings } from 'lucide-react'
 import { useConversations, useInbox } from '@/lib/queries'
+import './tab-bar.css'
 
 /** The three global tabs (ui-spec.md §2). Project pages keep their own chrome. */
 const tabs = [

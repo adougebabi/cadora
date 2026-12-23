@@ -1,0 +1,72 @@
+/* Mobile tab shell and the floating tab bar (ui-spec.md §2), moved out of index.css with T-749. */
+@layer components {
+  .tab-shell {
+    --tab-bar-gap: 14px;
+    /* 3rem items, two 0.25rem paddings and two 1px borders. */
+    --tab-bar-height: calc(3.5rem + 2px);
+    /* The bottom band the floating bar covers, then the gap kept between the last content and the bar. */
+    --tab-bar-clearance: calc(var(--tab-bar-height) + var(--tab-bar-gap) + env(safe-area-inset-bottom, 0px) + var(--ui-space-16));
+  }
+  /* main runs under the floating bar to the screen edge, so its clip edge never shows as a seam that cuts
+     cards above the bar (T-749); its own bottom padding keeps the end of the list clear of the bar. */
+  .tab-shell > main { padding-bottom: var(--tab-bar-clearance); scroll-padding-bottom: var(--tab-bar-clearance); }
+  .tab-bar {
+    position: fixed;
+    z-index: 30;
+    inset-inline: 0;
+    bottom: calc(var(--tab-bar-gap) + env(safe-area-inset-bottom));
+    margin-inline: auto;
+    display: flex;
+    width: max-content;
+    max-width: calc(100vw - 2rem);
+    gap: 0.25rem;
+    padding: 0.25rem;
+    border-radius: 999px;
+    border: 1px solid var(--ui-border-card);
+    background: color-mix(in oklab, var(--ui-surface-2) 90%, transparent);
+    box-shadow: 0 1px 2px 0 rgb(from var(--ui-scrim) r g b / 0.05), 0 4px 16px -4px rgb(from var(--ui-scrim) r g b / 0.08);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+  }
+  .tab-bar-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.125rem;
+    min-width: 4.75rem;
+    min-height: 3rem;
+    padding: 0.25rem 0.875rem;
+    border-radius: 999px;
+    color: var(--ui-ink-3);
+    font-size: 0.6875rem;
+    font-weight: 500;
+    line-height: 1;
+  }
+  .tab-bar-item svg { width: 1.25rem; height: 1.25rem; stroke-width: 1.75; }
+  .tab-bar-item[aria-current=page] { color: var(--ui-primary-ink); background: color-mix(in oklab, var(--ui-primary-ink) 8%, transparent); }
+  .dark .tab-bar-item[aria-current=page] { background: color-mix(in oklab, var(--ui-primary-ink) 16%, transparent); }
+  .tab-bar-item:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+  .tab-bar-badge {
+    position: absolute;
+    inset: -0.375rem auto auto calc(100% - 0.5rem);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.125rem;
+    height: 1.125rem;
+    padding-inline: 0.3125rem;
+    border-radius: 999px;
+    border: 1.5px solid var(--ui-surface-2);
+    background: var(--ui-warning);
+    color: var(--ui-on-warning);
+    font-size: 0.625rem;
+    font-weight: 600;
+    line-height: 1;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .tab-bar-item:not([aria-current=page]):hover { background: color-mix(in oklab, var(--ui-ink-1) 4%, transparent); }
+  }
+  .tab-shell > main > .min-h-svh { min-height: 100%; }
+  .tab-shell:has(> main > .workbench) { background: var(--ui-surface-1); }
+}
