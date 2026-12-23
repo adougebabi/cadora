@@ -1350,9 +1350,20 @@ func (s *Store) NextRunContext(ctx context.Context, spaceID string) (*RunSpec, e
 					}
 				}
 			}
-			if c.kind == "verify" || c.kind == "integrate" {
+			if c.kind == "verify" || c.kind == "integrate" || c.kind == "dev" {
 				// Integrate reruns the task's own checks after syncing the latest target in (spec cadora/merge-strategy).
+				// A dev run runs them, with the kept criteria's regression tests, before it hands over (space selfcheck.go).
 				decodeJSON(c.checks, &sp.Checks)
+			}
+			if c.kind == "dev" {
+				for _, cr := range criteria {
+					if cr.Keep {
+						sp.Keep = append(sp.Keep, cr)
+					}
+				}
+				if sec := devChecksSection(sp.Checks); sec != "" {
+					sp.Brief = strings.Replace(sp.Brief, "## 工作方式", sec+"## 工作方式", 1)
+				}
 			}
 			if c.kind == "verify" {
 				sp.Packs = projectPacks(tx, c.projectID)
@@ -1794,6 +1805,28 @@ func firstNonEmpty(vals ...string) string {
 // OutputsRule is the brief line that keeps task outputs out of the project's repository (space/outputs.go):
 // the space hands every engine run a directory outside it in CADORA_EVIDENCE_DIR.
 const OutputsRule = "- 截图、日志、patch、临时检查脚本这类过程产物不要放进仓库，也不要提交：放到环境变量 CADORA_EVIDENCE_DIR 指向的目录（在仓库外；没有这个变量就用系统临时目录）。说明里提到它们时写文件名就行。\n"
+
+// devChecksSection lists the task's own checks in the dev brief: verification runs them, and the space
+// runs them (with the regression tests) before the dev run hands over.
+func devChecksSection(checks []model.Check) string {
+	if len(checks) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("## 验收会跑的检查\n")
+	for _, c := range checks {
+		what := c.Run
+		if c.HTTP != nil {
+			what = "请求 " + c.HTTP.URL
+			if len(c.HTTP.Has) > 0 {
+				what += "，返回里要有：" + strings.Join(c.HTTP.Has, "、")
+			}
+		}
+		fmt.Fprintf(&b, "- %s（标准 %s）：%s\n", c.ID, strings.Join(c.Criteria, ","), truncate(what, 300))
+	}
+	b.WriteString("你交付前，系统会在你的工作区先跑一遍这些检查和回归测试，没过的会交回给你修。\n\n")
+	return b.String()
+}
 
 // renderBrief is the dev bot's instructions (the Template slot's default; design §7.3, reduced for M2).
 // A rework run carries the structured failure report, never the verifier's conversation.
