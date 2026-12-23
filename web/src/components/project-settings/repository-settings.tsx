@@ -86,7 +86,7 @@ function BranchForm({ project, save, savedBranch, input, closeEditor }: {
   const [keyword, setKeyword] = useState('')
   const [showResults, setShowResults] = useState(true)
   const [error, setError] = useState('')
-  const [missingBranch, setMissingBranch] = useState(false)
+  const [missingBranchAt, setMissingBranchAt] = useState<number | null>(null)
   const [saveError, setSaveError] = useState('')
   const inputId = useId()
   const tasks = useTasks(project.id)
@@ -94,6 +94,9 @@ function BranchForm({ project, save, savedBranch, input, closeEditor }: {
   const recheck = useRecheck(project.id)
   const branch = value.trim()
   const names = branches.data?.known ? branches.data.branches?.filter(Boolean) ?? [] : []
+  // Only a fresh branch list can supersede a failed save.
+  const branchFound = missingBranchAt !== null && branches.dataUpdatedAt > missingBranchAt && names.includes(branch)
+  const fieldError = branchFound ? '' : error
   let status = t('repo.noMatches')
   if (branches.isPending) status = t('repo.branchesLoading')
   else if (branches.isError) status = t('repo.branchesFailed')
@@ -107,7 +110,7 @@ function BranchForm({ project, save, savedBranch, input, closeEditor }: {
   function change(next: string) {
     setValue(next)
     setError('')
-    setMissingBranch(false)
+    setMissingBranchAt(null)
     setSaveError('')
   }
 
@@ -125,19 +128,17 @@ function BranchForm({ project, save, savedBranch, input, closeEditor }: {
       return
     }
     setError('')
-    setMissingBranch(false)
+    setMissingBranchAt(null)
     setSaveError('')
-    if (branch === savedBranch) {
-      complete(savedBranch)
-      return
-    }
     save.mutate(branch, {
       onSuccess: saved => complete(saved.targetBranch ?? ''),
       onError: failure => {
         const code = (failure as { code?: string }).code
-        if (code === 'BRANCH_NOT_FOUND' || code === 'INVALID') {
+        if (code === 'UNCHANGED') {
+          complete(branch)
+        } else if (code === 'BRANCH_NOT_FOUND' || code === 'INVALID') {
           setError(code === 'BRANCH_NOT_FOUND' ? t('repo.errNotFound', { branch }) : failure.message)
-          setMissingBranch(code === 'BRANCH_NOT_FOUND')
+          if (code === 'BRANCH_NOT_FOUND') setMissingBranchAt(Date.now())
           setKeyword(branch)
           setShowResults(true)
           input.current?.focus()
@@ -179,10 +180,10 @@ function BranchForm({ project, save, savedBranch, input, closeEditor }: {
             label={t('repo.target')}
             className="[&_[data-pattern-field-hint]]:text-muted-foreground"
             hint={t('repo.inputHint')}
-            error={error ? (
+            error={fieldError ? (
               <span className="flex items-start gap-(--ui-space-4)">
                 <AlertCircle className={iconClass} aria-hidden />
-                <span className="min-w-0">{error}</span>
+                <span className="min-w-0 wrap-anywhere">{fieldError}</span>
               </span>
             ) : undefined}
           >
@@ -197,7 +198,7 @@ function BranchForm({ project, save, savedBranch, input, closeEditor }: {
         </Action>
       )}
 
-      {(missingBranch || (showResults && !branches.isPending && !branches.isError && !names.length)) && (
+      {((missingBranchAt !== null && !branchFound) || (showResults && !branches.isPending && !branches.isError && !names.length)) && (
         <Action
           variant="ghost"
           className="justify-self-start"
@@ -215,7 +216,7 @@ function BranchForm({ project, save, savedBranch, input, closeEditor }: {
       <div className="flex min-w-0 items-start gap-(--ui-space-8) rounded-(--ui-radius-control) bg-muted p-(--ui-space-12) text-(length:--ui-text-3)">
         <Info className={iconClass + ' text-muted-foreground'} aria-hidden />
         <span className="min-w-0 wrap-anywhere">
-          {branch && branch !== savedBranch && !error && !invalidBranchName(branch) ? (
+          {branch && branch !== savedBranch && !fieldError && !invalidBranchName(branch) ? (
             <>
               保存后，新建的任务从 <b className="font-mono font-medium">{branch}</b> 开出并合并到 <b className="font-mono font-medium">{branch}</b>。
               {running.length > 0 && savedBranch && (

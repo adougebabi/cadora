@@ -46,6 +46,7 @@ const demoBranches = ['main', 'master', 'develop', 'release/2.0', 'release/2.1-r
 const repositoryBranches = new Map(seed.projects.map(project => [
   project.id, [...new Set([project.targetBranch, ...demoBranches].filter(Boolean))],
 ]))
+repositoryBranches.set(emptyRepository.id, [])
 
 const db = {
   projects: structuredClone([...seed.projects, emptyRepository]),
@@ -1482,6 +1483,10 @@ export const api = {
   },
   async recheck(projectId: string) {
     await wait(250)
+    // This preview scenario simulates a first push discovered by the next workspace check.
+    if (projectId === emptyRepository.id && new URLSearchParams(globalThis.location?.search).get('branch-picker') === 'first-push') {
+      repositoryBranches.set(projectId, ['workbench/stable', 'workbench/preview', 'docs/initial'])
+    }
     checkedAt.set(projectId, Date.now())
   },
   async assignSpace(projectId: string, spaceId: string) {
@@ -1531,17 +1536,18 @@ export const api = {
   async branches(projectId: string) {
     await wait(500)
     const p = db.projects.find((x) => x.id === projectId)
-    return { target: p?.targetBranch ?? '', branches: repositoryBranches.get(projectId) ?? [], known: !!p }
+    const listed = repositoryBranches.get(projectId)
+    return { target: p?.targetBranch ?? '', branches: listed ?? [], known: listed !== undefined }
   },
   async setTargetBranch(projectId: string, branch: string) {
     await wait(700)
     const p = db.projects.find((x) => x.id === projectId)
     if (!p) throw new ApiError(404, 'NOT_FOUND', '找不到这个项目')
     branch = branch.trim()
-    if (branch === p.targetBranch) return structuredClone(p)
     if (branch && !repositoryBranches.get(projectId)?.includes(branch)) {
       throw new ApiError(400, 'BRANCH_NOT_FOUND', `仓库里没有找到「${branch}」。请检查分支名，或创建分支后重新检查仓库`)
     }
+    if (branch === p.targetBranch) return structuredClone(p)
     for (const t of db.tasks) if (t.projectId === projectId && !t.targetBranch) t.targetBranch = p.targetBranch
     Object.assign(p, { targetPrev: p.targetBranch, targetChanged: Date.now(), targetBranch: branch })
     notify()

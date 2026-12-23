@@ -1,0 +1,118 @@
+// cadora: T-741 C1
+// cadora: T-741 C2
+import assert from 'node:assert/strict'
+import { mkdir } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect } from '@playwright/test'
+import launch from '../../../internal/space/browser.cjs'
+
+const base = process.argv[2]
+assert.ok(base, '用法：node web/e2e/regression/t741-branch-picker.mjs "$BASE_URL" [--screenshots]')
+const screenshotDir = process.argv.includes('--screenshots') && (process.env.CADORA_EVIDENCE_DIR || tmpdir())
+if (screenshotDir) await mkdir(screenshotDir, { recursive: true })
+
+const browser = await launch()
+try {
+  for (const width of [1280, 390]) {
+    const touch = width === 390
+    const page = await browser.newPage({
+      viewport: { width, height: 900 },
+      hasTouch: touch,
+      reducedMotion: 'reduce',
+      serviceWorkers: 'block',
+    })
+    try {
+      const url = new URL('/?branch-picker=first-push#/p/empty-repository/settings?tab=repository', base)
+      await page.goto(url.href)
+      const summary = page.getByText('未设置', { exact: true })
+      const trigger = page.getByRole('button', { name: '选择分支', exact: true })
+      const editor = page.getByRole('dialog', { name: '目标分支', exact: true })
+      const field = editor.getByRole('combobox', { name: '目标分支' })
+      const list = page.getByRole('listbox', { name: '仓库里的分支' })
+      const options = list.getByRole('option')
+      const empty = editor.getByText('先在仓库里创建分支', { exact: true })
+      const save = editor.getByRole('button', { name: '保存分支', exact: true })
+      const recheck = editor.getByRole('button', { name: '重新检查仓库', exact: true })
+      const open = () => touch ? trigger.tap() : trigger.click()
+
+      await expect(summary).toBeVisible()
+      await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+      await expect(trigger.locator('svg')).toBeVisible()
+      await expect(editor).toBeHidden()
+      await expect(list).toBeHidden()
+      await checkControls(width, trigger)
+      await screenshot(page, width, 'collapsed')
+
+      await open()
+      await expect(empty).toBeVisible()
+      await expect(field).toHaveValue('')
+      await expect(list).toBeHidden()
+      await checkControls(width, field, recheck, save)
+      await screenshot(page, width, 'empty')
+      await save.click()
+      await expect(editor).toBeHidden()
+      await expect(summary).toBeVisible()
+
+      await open()
+      await expect(empty).toBeVisible()
+      await field.fill('workbench/preview')
+      await save.click()
+      const error = editor.getByRole('alert').filter({ hasText: '仓库里没有找到「workbench/preview」' })
+      await expect(error).toBeVisible()
+      await expect(field).toHaveAttribute('aria-invalid', 'true')
+      await expect(field).toBeEditable()
+      await screenshot(page, width, 'invalid')
+
+      // The mock workspace sees newly pushed branches on its next repository check.
+      await recheck.click()
+      await expect(error).toBeHidden()
+      await expect(options).toHaveText(['workbench/preview'])
+      await field.fill('')
+      await expect(options).toHaveText(['workbench/stable', 'workbench/preview', 'docs/initial'])
+      await field.fill('BENCH/')
+      await expect(options).toHaveText(['workbench/stable', 'workbench/preview'])
+      await checkControls(width, field, options.first(), options.last(), save)
+      await screenshot(page, width, 'search')
+      if (touch) await options.last().tap()
+      else await options.last().click()
+      await expect(field).toHaveValue('workbench/preview')
+      await expect(field).toHaveAttribute('aria-expanded', 'false')
+      await expect(list).toBeHidden()
+
+      await save.click()
+      await expect(editor).toBeHidden()
+      await page.getByRole('tab', { name: '流程与策略' }).click()
+      await page.getByRole('tab', { name: /仓库与接入检查/ }).click()
+      await expect(page.getByText('workbench/preview', { exact: true })).toBeVisible()
+      await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+      await expect(list).toBeHidden()
+      await screenshot(page, width, 'saved')
+    } finally {
+      await page.close()
+    }
+  }
+} finally {
+  await browser.close()
+}
+
+async function checkControls(width, ...controls) {
+  const minSize = width === 390 ? 44 : 32
+  for (const control of controls) {
+    const box = await control.boundingBox()
+    assert.ok(box && box.width >= minSize && box.height >= minSize, `控件命中区域小于 ${minSize}px`)
+    assert.ok(box.x >= 0 && box.x + box.width <= width, `控件超出 ${width}px 视口`)
+  }
+  const fits = await controls[0].page().evaluate(() => {
+    const main = document.querySelector('main')
+    const root = document.scrollingElement
+    return main.scrollWidth <= main.clientWidth && root.scrollWidth <= root.clientWidth
+  })
+  assert.ok(fits, `页面在 ${width}px 视口下出现横向溢出`)
+}
+
+async function screenshot(page, width, state) {
+  if (!screenshotDir) return
+  await page.evaluate(() => document.fonts.ready)
+  await page.screenshot({ path: join(screenshotDir, `t741-${width}-${state}.png`), animations: 'disabled' })
+}

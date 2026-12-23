@@ -99,8 +99,16 @@ export const useTeam = (projectId: string) => useQuery({ queryKey: ['bots', proj
 /** On-duty bots available to @mention in a project's group chat. */
 export const useMentionCandidates = (projectId: string) =>
   useQuery({ queryKey: ['mentionCandidates', projectId], queryFn: () => api.mentionCandidates(projectId), enabled: !!projectId })
-export const useBranches = (projectId: string, enabled: boolean) =>
-  useQuery({ queryKey: ['branches', projectId], queryFn: () => api.branches(projectId), enabled, staleTime: 0 })
+export function useBranches(projectId: string, enabled: boolean) {
+  const live = useLive(s => s.live)
+  return useQuery({
+    queryKey: ['branches', projectId],
+    queryFn: () => api.branches(projectId),
+    enabled,
+    staleTime: 0,
+    refetchInterval: !live && enabled ? 3000 : false,
+  })
+}
 export function useDeleteBot() {
   const done = useInvalidateAll()
   return useMutation({ mutationFn: (id: string) => api.deleteBot(id), onSettled: done })
