@@ -2967,8 +2967,9 @@ func (f *flowTx) park(reason, kind string) error {
 // mergeCheckCard asks him to deal with a merge check the space will not retry by itself.
 func (f *flowTx) mergeCheckCard(reason string) error {
 	taskID := f.t.ID
-	return f.escalate("merge_failed", "我暂停了 "+taskID+" 的合并，请按详情处理合并检查问题后再重试。", reason, taskID+" 的合并问题处理好了吗？", []model.Option{
-		{ID: "retry", Label: "重新检查", Detail: "重新检查任务分支并尝试合并"},
+	return f.escalate("merge_failed", "我暂停了 "+taskID+" 的合并，合并前的检查没过，建议交回开发 bot 按报错修好再合。", reason, taskID+" 的合并检查问题怎么处理？", []model.Option{
+		{ID: "to_dev", Label: "交回开发修", Detail: "带上报错交回开发 bot，改完重新验收再合并", Recommended: true},
+		{ID: "retry", Label: "重新检查", Detail: "代码不动，重新检查任务分支并尝试合并（报错是偶发的时候用）"},
 		{ID: "cancel", Label: "取消任务", Detail: "先不做了，分支保留"},
 	})
 }
