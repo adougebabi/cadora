@@ -1,5 +1,4 @@
 // cadora: T-724 C3
-import assert from 'node:assert/strict'
 import { access, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
