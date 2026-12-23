@@ -519,7 +519,7 @@ function setBot(id: string, patch: Partial<Bot>) {
 }
 
 function slotSnapshot() {
-  return spacesWithImpact().map(space => {
+  const snapshot = spacesWithImpact().map(space => {
     if (space.state !== 'online') return space
     const running = db.runs.flatMap(run => {
       if (run.spaceId !== space.id || run.state !== 'running' || run.endedAt) return []
@@ -534,6 +534,37 @@ function slotSnapshot() {
       bot.id, db.tasks.filter(t => t.botId === bot.id && t.kind !== 'parent' && t.state === 'ready' && (t.queueRank || queuedRuns.has(t.id)) && !t.queueWait).length,
     ]))
     return { ...space, running, slotsUsed: running.length, queuedByBot }
+  })
+  // T-697 browser regression fixture, selected through the hash query on mock previews only.
+  const fixture = new URLSearchParams(globalThis.location?.hash.split('?')[1] ?? '').get('t697-slots')
+  if (!['mixed', 'merge-only', 'ordinary-only'].includes(fixture ?? '')) return snapshot
+  const projectBots = [...new Map(snapshot.flatMap(space => (space.bots ?? [])
+    .filter(bot => bot.projectId === 'mist-tide')
+    .map(bot => [bot.id, { ...bot, spaceId: space.id }])).entries()).values()]
+  if (projectBots.length < 2) return snapshot
+  const ordinary = [0, 1].map(index => ({
+    runId: `R-T697-ordinary-${index + 1}`, taskId: `T-T697-ordinary-${index + 1}`,
+    projectId: 'mist-tide', title: `普通运行 ${index + 1}`, kind: index === 0 ? 'dev' : 'verify',
+    botId: projectBots[index].id, bot: db.bots.find(bot => bot.id === projectBots[index].id)?.name,
+    startedAt: Date.now(), lastActivity: Date.now(), stalled: false,
+    spaceId: projectBots[index].spaceId,
+  }))
+  const merge = {
+    runId: 'R-T697-merge', taskId: 'T-T697-merge', projectId: 'mist-tide', title: '集成运行', kind: 'integrate',
+    botId: projectBots[0].id, bot: db.bots.find(bot => bot.id === projectBots[0].id)?.name,
+    startedAt: Date.now(), lastActivity: Date.now(), stalled: false, spaceId: projectBots[0].spaceId,
+  }
+  const selected = fixture === 'mixed' ? [...ordinary, merge] : fixture === 'merge-only' ? [merge] : ordinary
+  return snapshot.map(space => {
+    const running = selected.filter(run => run.spaceId === space.id)
+    const ordinaryCount = running.filter(run => run.kind !== 'integrate').length
+    const mergeCount = running.filter(run => run.kind === 'integrate').length
+    return {
+      ...space,
+      running,
+      slotsUsed: ordinaryCount,
+      mergeSlots: { limit: 1, used: mergeCount, queued: fixture === 'mixed' ? 2 : fixture === 'merge-only' ? 1 : 0 },
+    }
   })
 }
 

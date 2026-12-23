@@ -2,53 +2,16 @@
 // cadora: T-697 C2
 // cadora: T-697 C3
 // cadora: T-697 C4
-import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { chromium, expect } from '@playwright/test'
+import { expect } from '@playwright/test'
+import launch from '../../../internal/space/browser.cjs'
 
 const base = process.argv[2].replace(/\/$/, '')
 const evidence = process.env.CADORA_EVIDENCE_DIR || tmpdir()
-const browser = await chromium.launch()
-
-function scenarioSpaces(spaces, scenario) {
-  const projectBots = [...new Map(spaces.flatMap(space => (space.bots ?? [])
-    .filter(bot => space.projects?.includes('mist-tide'))
-    .map(bot => [bot.id, { ...bot, spaceId: space.id }])).entries()).values()]
-  assert.ok(projectBots.length >= 2, '接口需返回至少两个雾汐项目 Bot，才能构造两个普通运行')
-  const ordinary = [0, 1].map((index) => ({
-    runId: `R-T697-ordinary-${index + 1}`,
-    taskId: `T-T697-ordinary-${index + 1}`,
-    projectId: 'mist-tide',
-    title: `普通运行 ${index + 1}`,
-    kind: index === 1 ? 'verify' : 'dev',
-    botId: projectBots[index].id,
-    spaceId: projectBots[index].spaceId,
-    bot: projectBots[index].name,
-    startedAt: Date.now(),
-    lastActivity: Date.now(),
-    stalled: false,
-  }))
-  const merge = {
-    runId: 'R-T697-merge', taskId: 'T-T697-merge', projectId: 'mist-tide', title: '集成运行',
-    kind: 'integrate', botId: projectBots[0].id, spaceId: projectBots[0].spaceId, bot: projectBots[0].name,
-    startedAt: Date.now(), lastActivity: Date.now(), stalled: false,
-  }
-  const selected = scenario === 'mixed' ? [...ordinary, merge] : scenario === 'merge-only' ? [merge] : ordinary
-  return spaces.map(space => {
-    const running = selected.filter(run => run.spaceId === space.id)
-    const ordinaryCount = running.filter(run => run.kind !== 'integrate').length
-    const integrationCount = running.filter(run => run.kind === 'integrate').length
-    return {
-      ...space,
-      running,
-      slotsUsed: ordinaryCount,
-      mergeSlots: { limit: 1, used: integrationCount, queued: scenario === 'mixed' ? 2 : scenario === 'merge-only' ? 1 : 0 },
-    }
-  })
-}
+const browser = await launch()
 
 async function readySlots(page, expectedCount, mergeUsage, mergeQueued) {
   const panel = page.getByRole('region', { name: 'Bot 槽位', exact: true })
@@ -65,13 +28,8 @@ async function readySlots(page, expectedCount, mergeUsage, mergeQueued) {
 try {
   for (const scenario of ['mixed', 'merge-only', 'ordinary-only']) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
-    await page.route('**/api/v1/spaces**', async route => {
-      const response = await route.fetch()
-      const spaces = await response.json()
-      await route.fulfill({ response, json: scenarioSpaces(spaces, scenario) })
-    })
     try {
-      await page.goto(`${base}/#/p/mist-tide/group?tab=board`)
+      await page.goto(`${base}/#/p/mist-tide/group?tab=board&t697-slots=${scenario}`)
       const expectedCount = scenario === 'merge-only' ? 0 : 2
       const mergeUsage = scenario === 'ordinary-only' ? 0 : 1
       const mergeQueued = scenario === 'mixed' ? 2 : scenario === 'merge-only' ? 1 : 0
@@ -83,12 +41,8 @@ try {
 
   for (const width of [390, 1280]) {
     const page = await browser.newPage({ viewport: { width, height: width === 390 ? 844 : 900 }, hasTouch: width === 390 })
-    await page.route('**/api/v1/spaces**', async route => {
-      const response = await route.fetch()
-      await route.fulfill({ response, json: scenarioSpaces(await response.json(), 'mixed') })
-    })
     try {
-      await page.goto(`${base}/#/p/mist-tide/group?tab=board`)
+      await page.goto(`${base}/#/p/mist-tide/group?tab=board&t697-slots=mixed`)
       const { panel, merge } = await readySlots(page, 2, 1, 2)
       const clip = await page.evaluate(([panelElement, mergeElement]) => {
         const first = panelElement.getBoundingClientRect()
