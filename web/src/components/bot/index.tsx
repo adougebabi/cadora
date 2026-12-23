@@ -50,7 +50,8 @@ export function BotSheet() {
         onOpenChange={(open) => !open && close()}
         size="lg"
         title={bot ? bot.name : t('bot.title')}
-        className="p-0 [&_[data-slot=dialog-header]]:px-5 [&_[data-slot=dialog-header]]:pt-5 [&_[data-slot=dialog-header]]:pb-0"
+        className="flex flex-col gap-0 overflow-hidden p-0 [&_[data-slot=dialog-header]]:shrink-0 [&_[data-slot=dialog-header]]:px-5 [&_[data-slot=dialog-header]]:pt-5 [&_[data-slot=dialog-header]]:pb-0"
+        bodyClassName="flex min-h-0 flex-1 flex-col space-y-0"
       >
         {bot ? <BotDetail key={bot.id} bot={bot} onClose={close}
           settingsTab={settingsBot ? settingsTab ?? 'basic' : undefined}
@@ -188,7 +189,7 @@ function BotDetail({ bot, onClose, onNavigate, onEditAvatar, settingsTab, onSett
       if (onSettingsTab) onSettingsTab(next)
       else setLocalTab(next)
       if (scroll.current) scroll.current.scrollTop = 0
-    }} className="min-h-0 gap-0 [&_[data-pattern-action]]:[--action-height:var(--ui-control-h-touch)]! [&_:is([data-pattern-control],[data-pattern-switch-field],[data-pattern-segmented])]:[--field-control-height:var(--ui-control-h-touch)]!">
+    }} className="min-h-0 flex-1 gap-0 [&_[data-pattern-action]]:[--action-height:var(--ui-control-h-touch)]! [&_:is([data-pattern-control],[data-pattern-switch-field],[data-pattern-segmented])]:[--field-control-height:var(--ui-control-h-touch)]!">
       <header className="shrink-0 px-3 pt-3 sm:px-6 sm:pt-4">
         <div className="flex flex-col items-center text-center">
           <div className={bot.deleted ? undefined : 'hidden sm:block'}><MemberAvatar bot={bot} size={56} label={bot.name} /></div>
