@@ -206,7 +206,8 @@ func (a *Agent) lookTurn(ctx context.Context, projectID, conv, note string, allo
 		m := res.Message
 		m.Role = "assistant"
 		if len(m.ToolCalls) == 0 || req.NoToolCalls {
-			return strings.TrimSpace(m.Content), m.ReasoningContent, nil
+			// Reports, retros and automations name only this project's tasks (T-756).
+			return strings.TrimSpace(a.scrubber(projectID)(m.Content)), m.ReasoningContent, nil
 		}
 		msgs = append(msgs, m)
 		for _, tc := range m.ToolCalls {

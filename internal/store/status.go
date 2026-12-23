@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"cadora/internal/model"
@@ -33,10 +34,14 @@ type StatusSpace struct {
 	// Running lists this project's runs on the space only (T-744). Worker slots the space shares with
 	// other projects are counted apart: ProjectSlots says how many are this project's, how many other
 	// projects occupy, and how many runs cannot be told apart (their runs are in OtherRuns).
+	// OtherRuns carry no task number, title or project ID (T-756): PM sees that a slot is taken and
+	// for how long, never which other project's task it is.
 	Running      []StatusRunning         `json:"running"`
 	ProjectSlots model.SpaceProjectSlots `json:"projectSlots"`
-	OtherRuns    []StatusRunning         `json:"otherRuns,omitempty"`
-	Engines      []string                `json:"engines"` // "Claude Code: ok", "Codex: 限流到 05:25"
+	// OtherNote spells the other projects' share out: 被其他项目占用 N (empty when none).
+	OtherNote string          `json:"otherNote,omitempty"`
+	OtherRuns []StatusRunning `json:"otherRuns,omitempty"`
+	Engines   []string        `json:"engines"` // "Claude Code: ok", "Codex: 限流到 05:25"
 	// Dispatch is how taking work (/space/v1/next) goes for this space, apart from engine limits.
 	Dispatch StatusDispatch `json:"dispatch"`
 }
@@ -109,11 +114,7 @@ func (s DBReader) Status(projectID string) (*ProjectStatus, error) {
 	for _, sp := range spaces {
 		// A space serves the project when it is assigned to it, named in its dev/verify spaces, or is
 		// running its work right now (T-232: PM saw no spaces while runs had just started).
-		mine := contains(sp.Projects, projectID) || contains(p.Settings.DevSpaces, sp.ID) || contains(p.Settings.VerifySpaces, sp.ID)
-		for _, r := range sp.Running {
-			mine = mine || r.ProjectID == projectID
-		}
-		if !mine {
+		if !servesProject(sp, p, projectID) {
 			continue
 		}
 		ss := StatusSpace{Name: sp.Name, State: sp.State, Slots: sp.Slots, Running: []StatusRunning{}, Engines: []string{},
@@ -128,9 +129,10 @@ func (s DBReader) Status(projectID string) (*ProjectStatus, error) {
 				out.RunningRuns++
 				ss.Running = append(ss.Running, run)
 			} else {
-				ss.OtherRuns = append(ss.OtherRuns, run)
+				ss.OtherRuns = append(ss.OtherRuns, anonymousRun(run))
 			}
 		}
+		ss.OtherNote = OtherProjectsNote(ss.ProjectSlots)
 		for _, e := range sp.Engines {
 			line := e.Name + ": " + e.State
 			if e.State == "limited" {
@@ -255,4 +257,41 @@ func agoText(ms int64) string {
 	default:
 		return strconv.Itoa(int(m/60)) + " 小时前"
 	}
+}
+
+// OtherProjectRun is what PM is told about the project of a run that is not its own (T-756).
+const OtherProjectRun = "其他项目"
+
+// anonymousRun keeps how long a run of another project has held a slot, without its task number, title
+// or project: PM's context stays within its own project. A run whose project cannot be told keeps its
+// task number (there is no other project to leak, and it may be a stuck slot to look into).
+func anonymousRun(r StatusRunning) StatusRunning {
+	if r.Project == model.UnknownProject {
+		return r
+	}
+	r.Project, r.Task, r.Title = OtherProjectRun, "", ""
+	return r
+}
+
+// OtherProjectsNote is the sentence for the slots other projects hold on a space (T-756), kept apart
+// from the project's own count; runs whose project cannot be told are named apart too.
+func OtherProjectsNote(ps model.SpaceProjectSlots) string {
+	var parts []string
+	if ps.OtherProjects > 0 {
+		parts = append(parts, fmt.Sprintf("被其他项目占用 %d", ps.OtherProjects))
+	}
+	if ps.Unknown > 0 {
+		parts = append(parts, fmt.Sprintf("归属未知 %d", ps.Unknown))
+	}
+	return strings.Join(parts, "，")
+}
+
+// servesProject: the space is assigned to the project, named in its dev/verify spaces, or is running its
+// work right now (T-232: PM saw no spaces while runs had just started).
+func servesProject(sp model.Space, p *model.Project, projectID string) bool {
+	mine := contains(sp.Projects, projectID) || contains(p.Settings.DevSpaces, sp.ID) || contains(p.Settings.VerifySpaces, sp.ID)
+	for _, r := range sp.Running {
+		mine = mine || r.ProjectKnown && r.ProjectID == projectID
+	}
+	return mine
 }
