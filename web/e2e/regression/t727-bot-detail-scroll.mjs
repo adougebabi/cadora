@@ -9,7 +9,7 @@ let browser
 before(async () => { browser = await chromium.launch() })
 after(async () => { await browser?.close() })
 
-for (const [width, height] of [[375, 667], [390, 844]]) {
+for (const [width, height] of [[375, 812], [390, 844], [500, 900], [768, 1024]]) {
   test(`C1/C2 手机端 Bot 详情弹窗内容区唯一纵向滚动且可滚到底 · ${width}`, async () => {
     const page = await browser.newPage({
       viewport: { width, height },
