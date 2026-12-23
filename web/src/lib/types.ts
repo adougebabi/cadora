@@ -421,10 +421,11 @@ export interface Space {
   engines: { instanceId?: string; name: string; state: 'ok' | 'limited' | 'missing'; until?: number; limitReason?: string; limitSource?: string; localPause?: boolean; affectedCount?: number; resets?: { id: number; localPause?: boolean; user: string; at: number; canceledBy?: string; canceledAt?: number }[]; limitReset?: boolean; utilization?: number; /** Bot the pause applies to; empty: the whole account. */ limitBot?: string; limitBotName?: string; /** Next automatic probe (ms) and what the last one found. */ probeAt?: number; probeNote?: string }[]
   projects: string[]
   /** One entry per active run, including merges that use separate slots. */
-  running?: SlotRun[]
-  /** Occupied worker slots (slotsUsed) split by project; runs whose project cannot be told are in runningUnknown. */
-  runningByProject?: Record<string, number>
-  runningUnknown?: number
+  running?: SlotRun[] | null
+  /** Sparse counts of occupied worker slots by project. Merges are reported separately. */
+  runningByProject?: Record<string, number | null> | null
+  /** Occupied worker slots whose project could not be resolved. */
+  runningUnknown?: number | null
   /** The same split seen from one project, only when the request names it (?project=). */
   projectSlots?: SpaceProjectSlots
   /** Per-bot slot data for the teams of the projects on this space; a bot left out shows as unknown. */
@@ -455,7 +456,6 @@ export interface SpaceBot {
   until?: number
 }
 
-/** A run occupying one of a space's slots. */
 /** A space's occupied worker slots seen from one project: its own, other projects', and unknown ones. */
 export interface SpaceProjectSlots {
   projectId: string
@@ -464,15 +464,16 @@ export interface SpaceProjectSlots {
   unknown: number
 }
 
+/** A run occupying one of a space's slots. */
 export interface SlotRun {
   botId?: string
   runId: string
   taskId: string
   /** Empty when the run's project cannot be told (projectKnown false). */
-  projectId: string
+  projectId?: string | null
   /** The project's name; "未知" when its project cannot be told. */
-  projectName?: string
-  projectKnown?: boolean
+  projectName?: string | null
+  projectKnown?: boolean | null
   title: string
   kind: string
   bot?: string
