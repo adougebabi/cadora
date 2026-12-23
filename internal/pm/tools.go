@@ -169,8 +169,8 @@ func (t *tools) defs() []provider.Tool {
 	return []provider.Tool{
 		fn("list_automations", "只读查看当前项目的自动化（含系统巡检）、启停状态、周期和上下次运行时间。运行时间是 Unix 毫秒，回复时换算为北京时间", nil),
 		fn("list_tasks", "列出这个项目的任务（编号、标题、状态、优先级、标签、队列位置）", nil),
-		fn("get_task", "看一个任务的详情：验收标准、状态、最近的失败原因，以及它的运行用了多少 token（usage：input 含缓存读写，cost 是按 API 价格折算的美元，只用来比较任务之间的消耗）", obj(map[string]any{"id": map[string]any{"type": "string"}}, "id")),
-		fn("update_task_criteria", "修正尚未合并的开发任务的验收标准或写错的机器检查。先用 get_task 查看现有标准和检查编号，保留原来的验收要求。修改与失败检查会一并记入任务详情", updateCriteriaParams()),
+		fn("get_task", "看任务详情：验收标准、状态、最近的失败原因、最近几次运行，以及运行用了多少 token（usage：input 含缓存读写，cost 是按 API 价格折算的美元，只用来比较任务之间的消耗）。要看几个任务时把编号都放进 ids，一次查完", obj(map[string]any{"id": map[string]any{"type": "string"}, "ids": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "一次看多个任务（最多 8 个）"}})),
+		fn("update_task_criteria", "修正尚未合并的开发任务的验收标准或写错的机器检查。要知道现有标准和检查编号（通知里已附上的不用再查），保留原来的验收要求。修改与失败检查会一并记入任务详情", updateCriteriaParams()),
 		fn("create_tasks", "直接建任务并派给开发 bot。超过 2 个任务或要先出设计的，先用 propose_tasks 出草案，他同意后用 confirm_draft 建，不要直接调这个", createTasksParams(map[string]any{
 			"draft":         map[string]any{"type": "string", "description": "他说直接派工且明确指向某份草案时，填那份草案的消息编号。沿用对应条目的任务说明、设计要求和验收标准"},
 			"direct_reason": map[string]any{"type": "string", "description": "超过 2 个任务或要先出设计、但他明确说了不用确认直接建时，填他的原话"},
@@ -396,35 +396,34 @@ func (t *tools) run(name, args string) (string, string) {
 		}
 		return jsonText(out), ""
 	case "get_task":
-		var in struct{ ID string }
+		var in struct {
+			ID  string
+			IDs []string
+		}
 		json.Unmarshal([]byte(args), &in)
-		task, err := t.st.Task(in.ID)
-		if err != nil || task.ProjectID != t.projectID {
-			return fail(fmt.Errorf("没有任务 %s", in.ID))
+		ids := in.IDs
+		if strings.TrimSpace(in.ID) != "" {
+			ids = append([]string{in.ID}, ids...)
 		}
-		res := map[string]any{"id": task.ID, "title": task.Title, "state": task.State, "priority": task.Priority, "size": task.Size, "labels": task.Labels, "criteria": task.Criteria, "checks": task.Checks, "reworkCount": task.ReworkCount, "lastReport": truncate(task.LastReport, 600), "summary": task.Summary}
-		if v, err := t.st.LatestVerification(task.ID); err == nil && v != nil {
-			var failed []flow.CheckResult
-			for _, check := range v.Checks {
-				switch check.Status {
-				case "fail", "error", "baseline_fail":
-					failed = append(failed, check)
-				}
+		ids = slices.Compact(ids)
+		if len(ids) == 0 {
+			return fail(fmt.Errorf("参数不对：需要 id 或 ids"))
+		}
+		if len(ids) > 8 {
+			return fail(fmt.Errorf("一次最多看 8 个任务"))
+		}
+		var out []map[string]any
+		for _, id := range ids {
+			res, err := t.taskDetail(id)
+			if err != nil {
+				return fail(err)
 			}
-			if len(failed) > 0 {
-				res["failedChecks"], res["verificationRunId"] = failed, v.RunID
-			}
+			out = append(out, res)
 		}
-		if task.QueuePos > 0 {
-			res["queue"] = task.QueuePos
+		if len(out) == 1 {
+			return jsonText(out[0]), ""
 		}
-		if task.Waiting != "" {
-			res["waiting"] = task.Waiting
-		}
-		if u, err := t.st.TaskUsage(task.ID); err == nil && u.Runs > 0 {
-			res["usage"] = u
-		}
-		return jsonText(res), ""
+		return jsonText(out), ""
 	case "update_task_criteria":
 		return t.updateTaskCriteria(args)
 	case "create_tasks":
@@ -1404,6 +1403,50 @@ func DispatchQuestion(q string) bool {
 		}
 	}
 	return false
+}
+
+// taskDetail is one task as get_task shows it, with its latest runs so a second lookup is rarely needed.
+func (t *tools) taskDetail(id string) (map[string]any, error) {
+	task, err := t.st.Task(id)
+	if err != nil || task.ProjectID != t.projectID {
+		return nil, fmt.Errorf("没有任务 %s", id)
+	}
+	res := map[string]any{"id": task.ID, "title": task.Title, "state": task.State, "priority": task.Priority, "size": task.Size, "labels": task.Labels, "criteria": task.Criteria, "checks": task.Checks, "reworkCount": task.ReworkCount, "lastReport": truncate(task.LastReport, 600), "summary": task.Summary}
+	if v, err := t.st.LatestVerification(task.ID); err == nil && v != nil {
+		var failed []flow.CheckResult
+		for _, check := range v.Checks {
+			switch check.Status {
+			case "fail", "error", "baseline_fail":
+				failed = append(failed, check)
+			}
+		}
+		if len(failed) > 0 {
+			res["failedChecks"], res["verificationRunId"] = failed, v.RunID
+		}
+	}
+	if task.QueuePos > 0 {
+		res["queue"] = task.QueuePos
+	}
+	if task.Waiting != "" {
+		res["waiting"] = task.Waiting
+	}
+	if task.ParkedReason != "" {
+		res["parkedReason"] = task.ParkedReason
+	}
+	if u, err := t.st.TaskUsage(task.ID); err == nil && u.Runs > 0 {
+		res["usage"] = u
+	}
+	if runs, err := t.st.Runs(task.ID); err == nil && len(runs) > 0 {
+		var recent []string
+		for i, r := range runs {
+			if i == 4 {
+				break
+			}
+			recent = append(recent, fmt.Sprintf("%s %s %s：%s", r.ID, r.Kind, r.State, truncate(r.Summary, 120)))
+		}
+		res["recentRuns"] = recent
+	}
+	return res, nil
 }
 
 // waitFor makes a task wait for another (a fix for the bug that blocks it) and carry on with its current

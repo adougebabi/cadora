@@ -142,6 +142,7 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 		snapshot.order[q.task] = reason
 		decodeJSON(q.areas, &fc.Areas)
 		decodeJSON(q.files, &fc.Files)
+		fc.QueuedAt = q.queuedAt
 		if ok, why := flow.Eligible(fc, *sit); !ok {
 			if strings.HasPrefix(why, "等你处理的事") {
 				why += fmt.Sprintf("（上限 %d，可以先处理收件箱，或在项目设置里调高）", st.HumanWipCap)
@@ -504,12 +505,13 @@ type queuedRun struct {
 	step                                                        int
 	apiInstance                                                 int64 // T-266: the instance the task is pinned to
 	prototype, branch                                           string
+	queuedAt                                                    int64 // ms; bounds overlap waits (flow.OverlapPatience)
 }
 
 func queuedRuns(tx *sql.Tx, projectID string) ([]queuedRun, error) {
 	rows, err := tx.Query(`SELECT coalesce(json_extract(nullif(r.result,''),'$.retryAt'),0),r.summary,r.task_id, r.kind, t.deps, t.areas, t.changed_files, t.size, COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), r.bot_id, (t.bot_pinned OR r.repair OR json_extract(nullif(r.result,''),'$.transientCount') IS NOT NULL),
 			t.priority, t.parent_id, t.bot_id, t.queue_manual, CASE WHEN t.parent_id<>'' THEN
-			(SELECT COUNT(*) FROM tasks sibling WHERE sibling.parent_id=t.parent_id AND sibling.rowid<=t.rowid) ELSE 0 END, t.api_instance_id, t.prototype_id, t.branch
+			(SELECT COUNT(*) FROM tasks sibling WHERE sibling.parent_id=t.parent_id AND sibling.rowid<=t.rowid) ELSE 0 END, t.api_instance_id, t.prototype_id, t.branch, r.created
 		FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id AND b.enabled AND NOT b.deleted
 		WHERE r.state='queued' AND r.cancel=0 AND (`+runnableTaskState+`) AND t.project_id=?
 			AND NOT EXISTS (SELECT 1 FROM runs r2 WHERE r2.task_id=r.task_id AND r2.state='running')
@@ -520,7 +522,7 @@ func queuedRuns(tx *sql.Tx, projectID string) ([]queuedRun, error) {
 	var queued []queuedRun
 	for rows.Next() {
 		var q queuedRun
-		if err := rows.Scan(&q.retryAt, &q.retryLabel, &q.task, &q.kind, &q.deps, &q.areas, &q.files, &q.size, &q.engine, &q.fallback, &q.bot, &q.pinned, &q.priority, &q.parent, &q.owner, &q.manual, &q.step, &q.apiInstance, &q.prototype, &q.branch); err != nil {
+		if err := rows.Scan(&q.retryAt, &q.retryLabel, &q.task, &q.kind, &q.deps, &q.areas, &q.files, &q.size, &q.engine, &q.fallback, &q.bot, &q.pinned, &q.priority, &q.parent, &q.owner, &q.manual, &q.step, &q.apiInstance, &q.prototype, &q.branch, &q.queuedAt); err != nil {
 			rows.Close()
 			return nil, err
 		}

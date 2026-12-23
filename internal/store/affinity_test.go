@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+
+	"cadora/internal/flow"
 )
 
 func TestModuleDispatch(t *testing.T) {
@@ -109,5 +111,46 @@ func TestModuleMigrationReplay(t *testing.T) {
 		if d, err := s.Task("T-1"); err != nil || d.Module != "" {
 			t.Fatal(d, err)
 		}
+	}
+}
+
+// Two tasks that both build on a merged task are not one assignment, and a task in verification holds
+// nobody: only an unfinished, related task that is developing makes another wait.
+func TestGroupWaitSkipsFinishedLinksAndVerification(t *testing.T) {
+	s, _ := schedSetup(t)
+	tasks, err := s.CreateTasks("demo", "batch", []NewTask{
+		{Title: "base", Module: "store", Bot: "demo-dev-1"},
+		{Title: "left", Module: "inbox", Deps: []string{"base"}, Bot: "demo-dev-1"},
+		{Title: "right", Module: "board", Deps: []string{"base"}, Bot: "demo-dev-1"},
+		{Title: "next", Module: "inbox", Bot: "demo-dev-1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, left, right, next := tasks[0].ID, tasks[1].ID, tasks[2].ID, tasks[3].ID
+	s.testExec(t, "UPDATE tasks SET state='done' WHERE id=?", base)
+	s.testExec(t, "INSERT INTO runs(id,task_id,kind,bot_id,space_id,engine,state,started,created,attempt,summary) VALUES('r-busy',?,'dev','demo-dev-1','','claude','running',1,1,1,'')", left)
+	waits := func() map[string]string {
+		tx, err := s.db.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		sit := &flow.Situation{}
+		if err := developmentGroups(tx, "demo", sit); err != nil {
+			t.Fatal(err)
+		}
+		return sit.GroupWait
+	}
+	w := waits()
+	if w[right] != "" {
+		t.Fatalf("%s must not wait for %s through finished %s: %v", right, left, base, w)
+	}
+	if w[next] != left {
+		t.Fatalf("same module in the same batch still waits: %v", w)
+	}
+	s.testExec(t, "UPDATE runs SET kind='verify' WHERE id='r-busy'")
+	if w := waits(); len(w) != 0 {
+		t.Fatalf("a task in verification holds nobody: %v", w)
 	}
 }
