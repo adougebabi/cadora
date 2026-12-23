@@ -1,5 +1,3 @@
-import { chromium } from '@playwright/test'
-
 const VIEWPORTS = [375, 768, 1024, 1280, 1440]
 const MAX_TEXT_LINE_RATIO = 1.6
 const SAME_ROW_TOLERANCE_PX = 6
@@ -21,11 +19,23 @@ const CADORA_ROUTES = [
 ]
 
 function resolveTarget() {
-  const raw = process.argv[2]?.trim() || process.env.BASE_URL?.trim()
+  const arg = process.argv[2]?.trim()
+  const fromEnvironment = process.env.BASE_URL?.trim() || process.env.BASE_URL_PREVIEW?.trim()
+  const raw = arg && /^https?:\/\//i.test(arg) ? arg : fromEnvironment
   if (!raw) {
-    console.error('Usage: node web/scripts/check-action-row-layout.mjs <base-url> (or set BASE_URL)')
-    process.exit(2)
+    throw new Error('需要分支名或预览地址：分支引用（如 origin/dev、dev）需配合 BASE_URL；也可直接传入 http:// 或 https:// 预览地址。')
   }
+
+  let parsed
+  try {
+    parsed = new URL(raw)
+  } catch {
+    throw new Error(`预览地址无效：${raw}。请提供完整的 http:// 或 https:// 地址。`)
+  }
+  if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.host) {
+    throw new Error(`预览地址无效：${raw}。请提供完整的 http:// 或 https:// 地址。`)
+  }
+  console.log(`Action row layout target: ${raw} (source: ${arg && /^https?:\/\//i.test(arg) ? 'argument URL' : process.env.BASE_URL?.trim() ? 'BASE_URL' : 'BASE_URL_PREVIEW'})`)
   return raw.replace(/\/$/, '')
 }
 
@@ -242,6 +252,7 @@ async function resolveRoutes(page, target) {
 
 async function main() {
   const target = resolveTarget()
+  const { chromium } = await import('@playwright/test')
   const browser = await chromium.launch()
   const allViolations = []
 
