@@ -31,6 +31,11 @@ main:has(> [data-group-chat-page]) {
       margin-inline: auto;
     }
 
+    .group-chat-scroll {
+      padding-block-end: var(--ui-space-24);
+      scroll-padding-block-end: var(--ui-space-24);
+    }
+
   }
 
   .group-chat-scroll,
