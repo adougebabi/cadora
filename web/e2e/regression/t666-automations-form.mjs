@@ -114,9 +114,12 @@ for (const width of [390, 1280]) {
 test('C3: blocks invalid inputs and shows the HTTP 400 message verbatim', async () => {
   // The preview uses mock data. Load the HTTP build at an intercepted origin for the error path.
   const dist = await mkdtemp(join(tmpdir(), 't666-automations-'))
-  const page = await browser.newPage({ serviceWorkers: 'block' })
+  const page = await browser.newPage({ reducedMotion: 'reduce', serviceWorkers: 'block' })
   const origin = 'http://t666.cadora.test'
+  const projectPath = '/api/v1/projects/cadora'
+  const collection = projectPath + '/automations'
   const project = { id: 'cadora', name: 'Cadora', settings: {} }
+  const knowledge = { sha: '', at: 0, docs: [], issues: [], proposals: [] }
   const serverError = '这条自动化的名称已被占用，请换一个名称。'
   const writes = []
   try {
@@ -131,8 +134,9 @@ test('C3: blocks invalid inputs and shows the HTTP 400 message verbatim', async 
       const { pathname } = new URL(request.url())
       if (pathname === '/api/v1/me') return route.fulfill({ json: { user: 't690', csrf: 't690-session' } })
       if (pathname === '/api/v1/projects') return route.fulfill({ json: [project] })
-      if (pathname === '/api/v1/projects/cadora') return route.fulfill({ json: project })
-      if (pathname === '/api/v1/projects/cadora/automations') {
+      if (pathname === projectPath) return route.fulfill({ json: project })
+      if (pathname === projectPath + '/knowledge') return route.fulfill({ json: knowledge })
+      if (pathname === collection) {
         if (request.method() === 'GET') return route.fulfill({ json: { items: [] } })
         writes.push({ method: request.method(), body: request.postDataJSON() })
         return route.fulfill({ status: 400, json: { error: { code: 'INVALID', message: serverError } } })
@@ -142,6 +146,7 @@ test('C3: blocks invalid inputs and shows the HTTP 400 message verbatim', async 
       return route.fulfill({ path: join(dist, pathname === '/' ? 'index.html' : pathname.slice(1)) })
     })
     await page.goto(origin + path)
+    await expect(page.getByText('项目还没有登记自动化')).toBeVisible()
     await page.getByRole('button', { name: '新建自动化' }).click()
     const dialog = page.getByRole('dialog', { name: '新建自动化' })
     const save = dialog.getByRole('button', { name: '保存自动化' })
