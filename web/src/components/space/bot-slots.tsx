@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { ChevronDown, GitMerge, Hourglass } from 'lucide-react'
+import { ChevronDown, Hourglass } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { projectOccupancy, projectSlots } from '@/lib/slots'
 import { formatBeijingTime } from '@/lib/wait-reason'
@@ -10,30 +10,39 @@ import { Action, ModalDialog } from '@/components/patterns'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 
-/**
- * The worker slots other projects hold on this project's spaces, kept apart from its own 运行中 (T-744).
- * Empty when nothing else runs there; 未知 when the spaces do not report the split.
- */
+function slotSummary(running: number | null | undefined, queued: number | undefined) {
+  return running == null || queued == null ? '未知' : `运行中 ${running} · 排队 ${queued}`
+}
+
+/** Worker slots held by other projects, reported separately from this project's runs. */
 function sharedSlotsText(spaces: Space[] | undefined, pid: string) {
   if (!spaces) return ''
-  const occ = projectOccupancy(spaces, pid)
-  if (!occ) return '其他项目占用 未知'
-  return [occ.others > 0 && `其他项目占用 ${occ.others}`, occ.unknown > 0 && `归属未知 ${occ.unknown}`].filter(Boolean).join(' · ')
+  const occupancy = projectOccupancy(spaces, pid)
+  if (!occupancy) return '其他项目占用 未知'
+  return [
+    occupancy.others > 0 && `其他项目占用 ${occupancy.others}`,
+    occupancy.unknown > 0 && `归属未知 ${occupancy.unknown}`,
+  ].filter(Boolean).join(' · ')
 }
 
 export function BotSlots(props: BotSlotsProps) {
   return <SlotPanel key={props.pid} {...props} />
 }
 
-function SlotPanel({ spaces, bots, pid, title, updatedAt }: BotSlotsProps) {
-  const { rows, running, queued } = projectSlots(spaces, bots, pid)
+function SlotPanel({ spaces, bots, pid, title, updatedAt, runningCount, board }: BotSlotsProps) {
+  const { rows, queued } = projectSlots(spaces, bots, pid)
   const shared = sharedSlotsText(spaces, pid)
+  const unknownReason = runningCount == null && queued == null ? '尚未收到项目运行数和排队数'
+    : queued == null ? '尚未收到排队数' : runningCount == null ? '尚未收到项目运行数' : undefined
   const [expanded, setExpanded] = useState(false)
   const details = useRef<HTMLDivElement>(null)
   const limited = rows?.some(row => row.limited)
 
   return (
-    <section aria-label="Bot 槽位" className="@container h-(--ui-control-h-touch) shrink-0 rounded-(--ui-radius-card) bg-card text-(length:--ui-text-tab) tabular-nums">
+    <section aria-label="Bot 槽位" className={cn(
+      '@container h-(--ui-control-h-touch) shrink-0 rounded-(--ui-radius-card) bg-card text-(length:--ui-text-tab) tabular-nums',
+      board && expanded && 'rounded-b-none',
+    )}>
       <Popover open={expanded} onOpenChange={setExpanded}>
         <h3>
           <PopoverTrigger
@@ -42,71 +51,70 @@ function SlotPanel({ spaces, bots, pid, title, updatedAt }: BotSlotsProps) {
               event.preventDefault()
               event.currentTarget.focus({ preventScroll: true })
             }}
-            render={<Action variant="ghost" className="flex h-(--ui-control-h-touch) w-full gap-(--ui-space-8) rounded-(--ui-radius-card) px-(--ui-space-12) text-start" />}>
+            render={<Action variant="ghost" className={cn(
+              'flex h-(--ui-control-h-touch) w-full gap-(--ui-space-8) rounded-(--ui-radius-card) px-(--ui-space-12) text-start text-(length:--ui-text-tab)',
+              board && expanded && 'rounded-b-none',
+            )} />}>
             <span className="min-w-0 flex-1 truncate font-medium text-foreground">{title ?? 'Bot 槽位'}</span>
-            <span className="hidden shrink-0 text-muted-foreground @sm:inline">每 3 秒更新</span>
-            {limited && <span className="shrink-0 text-warning-ink">额度受限</span>}
-            <span className="min-w-0 truncate text-muted-foreground">
-              运行中 {running ?? '未知'} · 排队 {queued ?? '未知'}{shared && ` · ${shared}`}
+            {limited && <span className={cn('shrink-0 text-warning-ink', board && 'hidden @sm:inline')}>额度受限</span>}
+            <span className="flex min-w-0 items-center gap-(--ui-space-8) text-muted-foreground">
+              <span className={cn('shrink-0', !board && 'hidden @sm:inline')}>每 3 秒更新</span>
+              <span className="shrink-0" title={unknownReason}>{slotSummary(runningCount, queued)}</span>
+              {shared && <span className="min-w-0 truncate" title={shared}>{shared}</span>}
             </span>
             <ChevronDown aria-hidden className={cn('size-(--ui-space-16) shrink-0 text-muted-foreground', expanded && 'rotate-180')} />
           </PopoverTrigger>
         </h3>
-        <PopoverContent ref={details} initialFocus={details} positionMethod="fixed"
+        <PopoverContent ref={details} initialFocus={details} positionMethod="fixed" sideOffset={board ? 0 : undefined}
           aria-label={title ? `${title} · Bot 槽位` : 'Bot 槽位详情'}
-          className="@container w-(--anchor-width) max-w-(--available-width) px-0">
+          className={cn('@container w-(--anchor-width) max-w-(--available-width) px-0', board && 'data-[side=bottom]:rounded-t-none')}>
           <SlotRows rows={rows} updatedAt={updatedAt} standardAction />
+          {board && <BoardMergeSlots pid={pid} spaces={spaces} {...board} />}
         </PopoverContent>
       </Popover>
     </section>
   )
 }
 
-export function BoardMergeSlots({ pid, spaces, cachedSpaces, mergeSpaceIds }: {
+type BoardSlotProps = { cachedSpaces?: Space[]; mergeSpaceIds?: string[] }
+
+function BoardMergeSlots({ pid, spaces, cachedSpaces, mergeSpaceIds }: BoardSlotProps & {
   pid: string
   spaces?: Space[]
-  cachedSpaces?: Space[]
-  mergeSpaceIds?: string[]
 }) {
-  // Keep the same space rows during a read error, with unavailable counts marked unknown.
-  const sources = (spaces ?? cachedSpaces)?.filter(space => {
+  // Keep space names visible during a read error while leaving counts unknown.
+  const mergeSpaces = (spaces ?? cachedSpaces)?.filter(space => {
     const assigned = mergeSpaceIds?.length ? mergeSpaceIds.includes(space.id) : space.projects.includes(pid)
     return assigned || space.running?.some(run => run.kind === 'integrate' && run.projectId === pid)
   })
   return (
-    <div role="group" aria-label="合并槽位" className="@container rounded-(--ui-radius-card) border-t bg-card px-(--ui-space-12)">
-      {sources?.length ? sources.map((space, index) => (
-        <MergeSlotRow
-          key={space.id}
-          merge={spaces ? space.mergeSlots : undefined}
-          showLabel={index === 0}
-          spaceName={sources.length > 1 ? space.name : undefined}
-        />
-      )) : <MergeSlotRow />}
-    </div>
-  )
-}
-
-export function MergeSlotRow({ merge, showLabel = true, spaceName, alignQueue }: {
-  merge?: Space['mergeSlots']
-  showLabel?: boolean
-  spaceName?: string
-  alignQueue?: boolean
-}) {
-  const usage = merge?.used == null || merge.limit == null ? undefined : `${merge.used}/${merge.limit}`
-  return (
-    <div className="flex flex-wrap items-center gap-x-(--ui-space-12) gap-y-(--ui-space-4) py-(--ui-space-8) text-(length:--ui-text-tab) tabular-nums @sm:gap-x-(--ui-space-20)">
-      {showLabel && <span className="inline-flex items-center gap-(--ui-space-4) font-medium">
-        <GitMerge aria-hidden className="size-(--ui-space-16) text-muted-foreground" />合并槽位
-      </span>}
-      {spaceName && <span className="min-w-0 break-words text-muted-foreground">{spaceName}</span>}
-      <span className="text-muted-foreground">
-        占用 <strong className="font-medium text-foreground" title={usage == null ? '空间数据未返回合并槽位占用或上限' : undefined}>{usage ?? '未知'}</strong>
-      </span>
-      <span className={cn('text-muted-foreground', alignQueue && 'ml-auto')} title={merge?.queued == null ? '空间数据未返回排队合并数' : undefined}>
-        排队合并 {merge?.queued ?? '未知'}
-      </span>
-    </div>
+    <section aria-label="合并槽位" className="space-y-(--ui-space-8) px-(--ui-space-16) pt-(--ui-space-16)">
+      <h4 className="font-medium">合并槽位</h4>
+      {mergeSpaces?.length ? (
+        <table className="w-full text-start">
+          <thead className="text-muted-foreground">
+            <tr>
+              <th scope="col" className="text-start font-normal">空间</th>
+              <th scope="col" className="whitespace-nowrap pl-(--ui-space-8) text-right font-normal">占用</th>
+              <th scope="col" className="whitespace-nowrap pl-(--ui-space-8) text-right font-normal">排队合并</th>
+            </tr>
+          </thead>
+          <tbody>
+            {mergeSpaces.map(space => {
+              const merge = spaces && space.state === 'online' ? space.mergeSlots : undefined
+              const usage = merge?.used == null || merge.limit == null ? undefined : `${merge.used}/${merge.limit}`
+              return (
+                <tr key={space.id}>
+                  <th scope="row" className="pt-(--ui-space-8) text-start font-medium [overflow-wrap:anywhere]">{space.name}</th>
+                  <td className="pl-(--ui-space-8) pt-(--ui-space-8) text-right" title={usage == null ? '空间未上报合并槽位占用或上限' : undefined}>{usage ?? '未知'}</td>
+                  <td className="pl-(--ui-space-8) pt-(--ui-space-8) text-right" title={merge?.queued == null ? '空间未上报排队合并数' : undefined}>{merge?.queued ?? '未知'}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      ) : <p className="text-muted-foreground">未知（尚未收到合并空间数据）</p>}
+    </section>
   )
 }
 
@@ -131,7 +139,7 @@ function useExpansion(storageKey: string) {
   return [expanded, change] as const
 }
 
-export function MobileBotSlots({ pid, title, spaces, bots, standardAction }: Omit<BotSlotsProps, 'updatedAt'> & {
+export function MobileBotSlots({ pid, title, spaces, bots, standardAction }: Omit<BotSlotsProps, 'updatedAt' | 'runningCount' | 'board'> & {
   allowPageScroll?: boolean
   standardAction?: boolean
 }) {
@@ -139,7 +147,7 @@ export function MobileBotSlots({ pid, title, spaces, bots, standardAction }: Omi
   const [open, setOpen] = useExpansion(`cadora:bot-slots:sheet:${pid}`)
   const limited = rows?.some(row => row.limited)
   const shared = sharedSlotsText(spaces, pid)
-  const count = `运行中 ${running ?? '未知'} · 排队 ${queued ?? '未知'}${shared && ` · ${shared}`}`
+  const count = [slotSummary(running, queued), shared].filter(Boolean).join(' · ')
 
   return (
     <ModalDialog
@@ -151,11 +159,11 @@ export function MobileBotSlots({ pid, title, spaces, bots, standardAction }: Omi
         <button
           type="button"
           aria-label={`${title} Bot 槽位，${count}${limited ? '，额度受限' : ''}`}
-          className="flex min-h-11 shrink-0 items-center rounded-lg active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex min-h-11 max-w-full shrink-0 items-center rounded-lg active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <span className="rail-count inline-flex items-center gap-1.5 tabular-nums">
-            Bot 槽位 · {count}
-            {limited && <span aria-hidden className="size-1.5 rounded-full bg-warning" />}
+          <span className="rail-count inline-flex min-w-0 items-center gap-1.5 tabular-nums">
+            <span className="truncate">Bot 槽位 · {count}</span>
+            {limited && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />}
           </span>
         </button>
       }
@@ -204,7 +212,7 @@ function SlotRows({ rows, updatedAt = 0, mobile, standardAction }: {
             <span>槽位上限 {slotLimit ?? '未知'}</span>
             <span aria-hidden className="text-muted-foreground/50">·</span>
             <span className={cn('inline-flex items-center gap-1', queued && queued > 0 ? 'font-medium text-warning-ink' : 'text-muted-foreground')}>
-              {queued && queued > 0 && <Hourglass aria-hidden className="size-3 shrink-0" />}
+              {queued != null && queued > 0 && <Hourglass aria-hidden className="size-(--ui-space-12) shrink-0" />}
               <span>排队 {queued ?? '未知'}</span>
             </span>
           </div>
@@ -239,6 +247,8 @@ function SlotRows({ rows, updatedAt = 0, mobile, standardAction }: {
 }
 
 type BotSlotsProps = {
+  runningCount: number | null
+  board?: BoardSlotProps
   spaces?: Space[]
   bots?: Bot[]
   pid: string

@@ -15,7 +15,7 @@ import { ContentErrorBoundary } from './content-error'
 import { MobileTabBar, isTabPath } from './tab-bar'
 import { useMe, useAllBots, useConversations, useProjects } from '@/lib/queries'
 import { formatActivityCount } from '@/lib/queue'
-import { CurrentProject, OverviewContext, useOverview, useOverviewSegment } from '@/lib/overview'
+import { CurrentProject, OverviewContext, readRecentProject, recentProjectStorageKey, useOverview, useOverviewSegment } from '@/lib/overview'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -49,7 +49,6 @@ export function AppShell({ children }: { children: ReactNode }) {
 }
 
 const preference = demoStorageKey('cadora.sidebar.collapsed')
-const lastProject = demoStorageKey('cadora.sidebar.project')
 
 function ShellLayout({ children }: { children: ReactNode }) {
   const { t } = useTranslation()
@@ -82,13 +81,11 @@ function ShellLayout({ children }: { children: ReactNode }) {
   }
   const pid = useParams({ strict: false, select: params => params.pid })
   // Keep project shortcuts stable across reloads of global pages in this tab.
-  const [recent, setRecent] = useState(() => {
-    try { return pid ?? sessionStorage.getItem(lastProject) ?? undefined } catch { return pid }
-  })
+  const [recent, setRecent] = useState(() => pid ?? readRecentProject())
   if (pid && pid !== recent) setRecent(pid)
   useEffect(() => {
     if (!pid) return
-    try { sessionStorage.setItem(lastProject, pid) } catch { /* Private browsing */ }
+    try { sessionStorage.setItem(recentProjectStorageKey, pid) } catch { /* Private browsing */ }
   }, [pid])
   if (desktop && drawer) setDrawer(false)
 
