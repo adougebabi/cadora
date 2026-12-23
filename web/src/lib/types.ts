@@ -39,15 +39,42 @@ export interface Project {
   settings: ProjectSettings
 }
 
+export type AutomationSchedule =
+  | { kind: 'daily'; at: string }
+  | { kind: 'weekly'; at: string; weekdays: number[] }
+  | { kind: 'interval'; minutes: number }
+
+export interface AutomationInput {
+  name: string
+  schedule: AutomationSchedule
+  prompt: string
+  target: 'pm' | 'group'
+  enabled: boolean
+}
+
+export type CreateAutomationInput = Omit<AutomationInput, 'target' | 'enabled'> &
+  Partial<Pick<AutomationInput, 'target' | 'enabled'>>
+
 export interface AutomationItem {
   id: string
   name?: string | null
+  kind?: 'pm_prompt' | 'retro_weekly' | 'system'
+  source?: 'builtin' | 'pm' | 'user' | 'system'
+  schedule?: AutomationSchedule | null
   scheduleText?: string | null
+  prompt?: string | null
+  target?: AutomationInput['target'] | null
   lastRunAt?: number | null
+  lastStatus?: 'done' | 'ok' | 'failed' | 'skipped' | null
+  lastError?: string
   nextRunAt?: number | null
   nextRunText?: string | null
   enabled?: boolean | null
   toggleable?: boolean | null
+  editable?: boolean
+  deletable?: boolean
+  createdBy?: string
+  createdAt?: number | null
 }
 
 export interface AutomationListResponse {
