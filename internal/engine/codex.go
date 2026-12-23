@@ -24,21 +24,28 @@ func (Codex) Info() Info {
 func (Codex) Available() bool { return installed("codex") }
 
 func (Codex) Args(inv Invocation) []string {
-	args := []string{"exec", "--json", "--skip-git-repo-check",
-		"-c", `approval_policy="never"`, "-c", `sandbox_mode="workspace-write"`}
-	if dir := inv.Env["PROTOTYPE_DIR"]; dir != "" {
-		args = append(args, "--add-dir", dir)
-	}
-	if inv.DependencyDir != "" {
-		args = append(args, "--add-dir", inv.DependencyDir)
-	}
+	args := []string{"exec", "--json", "--skip-git-repo-check", "-c", `approval_policy="never"`}
 	if inv.ReadOnly {
 		// An investigation writes its report outside the repository and needs the network (curl, the
 		// deployed site). Codex cannot keep the repository read-only here; the space discards changes to it.
-		args = append(args, "-c", "sandbox_workspace_write.network_access=true")
-		if inv.OutDir != "" {
-			args = append(args, "--add-dir", inv.OutDir)
+		args = append(args, "-c", `sandbox_mode="workspace-write"`, "-c", "sandbox_workspace_write.network_access=true")
+		for _, dir := range []string{inv.OutDir, inv.Env["PROTOTYPE_DIR"]} {
+			if dir != "" {
+				args = append(args, "--add-dir", dir)
+			}
 		}
+		if inv.DependencyDir != "" {
+			args = append(args, "--add-dir", inv.DependencyDir)
+		}
+	} else {
+		// A run that changes the repository gets the space, as Claude Code (bypassPermissions) and
+		// Antigravity do; the space is the boundary. workspace-write broke such runs in two ways: the
+		// worktree's git directory (<repo>.git/worktrees/<run>) is outside the writable roots, so
+		// `git commit` failed on a read-only index.lock; and with the network off Codex's seccomp filter
+		// refuses socket calls (shutdown, connect…), so Chromium died at start (sandbox_host_linux
+		// "shutdown: Operation not permitted", with or without --no-sandbox) and could not reach a
+		// local preview either.
+		args = append(args, "-c", `sandbox_mode="danger-full-access"`)
 	}
 	if inv.Model != "" {
 		args = append(args, "--model", inv.Model)

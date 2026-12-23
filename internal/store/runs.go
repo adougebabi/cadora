@@ -1806,6 +1806,10 @@ func firstNonEmpty(vals ...string) string {
 // the space hands every engine run a directory outside it in CADORA_EVIDENCE_DIR.
 const OutputsRule = "- 截图、日志、patch、临时检查脚本这类过程产物不要放进仓库，也不要提交：放到环境变量 CADORA_EVIDENCE_DIR 指向的目录（在仓库外；没有这个变量就用系统临时目录）。说明里提到它们时写文件名就行。\n"
 
+// BrowserRule tells the dev bot how to start a browser for its own checks: with browser.cjs, the launcher the
+// verifier uses, which the space puts into CADORA_EVIDENCE_DIR for dev runs (space/browser.go).
+const BrowserRule = "- 要用浏览器（Playwright）自查或跑回归时，只用空间自带的 Chromium，和验收同一种启动方式：`const launch = require(process.env.CADORA_EVIDENCE_DIR + '/browser.cjs'); const browser = await launch()`；不要自己找浏览器、不要指定 executablePath/channel。\n"
+
 // devChecksSection lists the task's own checks in the dev brief: verification runs them, and the space
 // runs them (with the regression tests) before the dev run hands over.
 func devChecksSection(checks []model.Check) string {
@@ -1850,7 +1854,7 @@ func renderBrief(taskID, title, brief string, criteria []model.Criterion, branch
 	fmt.Fprintf(&b, `## 工作方式
 - 你在仓库的独立工作区里，当前分支是 %s。只在这个分支上工作，不要切换或修改其他分支，不要 push。
 - 改完后用清楚的提交信息 git commit（可以多次提交）。
-`+OutputsRule+`- 不要写确认类的话，做完后用两三句话说明改了什么、怎么验证的。
+`+OutputsRule+BrowserRule+`- 不要写确认类的话，做完后用两三句话说明改了什么、怎么验证的。
 `, branch)
 	return b.String()
 }
