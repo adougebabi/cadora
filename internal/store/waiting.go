@@ -469,10 +469,12 @@ func (s *Store) slotRuns(spaceID string) ([]model.SlotRun, error) {
 }
 
 func (s DBReader) slotRuns(spaceID string) ([]model.SlotRun, error) {
-	rows, err := s.query(`SELECT r.id, r.task_id, t.project_id, t.title, r.kind, r.started, r.heartbeat,
+	rows, err := s.query(`SELECT r.id, r.task_id, COALESCE(p.id,''), COALESCE(p.name,''), COALESCE(t.title,''), r.kind, r.started, r.heartbeat,
 		CASE WHEN r.kind='integrate' THEN '' ELSE COALESCE(b.name,'') END,
 		CASE WHEN r.kind='integrate' THEN '' ELSE COALESCE(NULLIF(r.bot_id,''),t.bot_id,'') END FROM runs r
-		JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id AND b.enabled AND NOT b.deleted WHERE r.space_id=? AND `+liveRun+` ORDER BY r.started`, spaceID)
+		LEFT JOIN tasks t ON t.id=r.task_id LEFT JOIN projects p ON p.id=t.project_id AND t.project_id<>''
+		LEFT JOIN bots b ON b.id=r.bot_id AND b.enabled AND NOT b.deleted
+		WHERE r.space_id=? AND (`+liveRun+` OR r.state='running' AND t.id IS NULL) ORDER BY r.started`, spaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -482,8 +484,16 @@ func (s DBReader) slotRuns(spaceID string) ([]model.SlotRun, error) {
 	for rows.Next() {
 		var r model.SlotRun
 		var heartbeat int64
-		if err := rows.Scan(&r.RunID, &r.TaskID, &r.ProjectID, &r.Title, &r.Kind, &r.StartedAt, &heartbeat, &r.Bot, &r.BotID); err != nil {
+		if err := rows.Scan(&r.RunID, &r.TaskID, &r.ProjectID, &r.ProjectName, &r.Title, &r.Kind, &r.StartedAt, &heartbeat, &r.Bot, &r.BotID); err != nil {
 			return nil, err
+		}
+		// T-744: the project comes from the run's task. A run whose task is missing, or whose task's project
+		// is empty or gone, still holds its slot here and is listed with an unknown project, not "" or dropped.
+		r.ProjectKnown = r.ProjectID != ""
+		if !r.ProjectKnown {
+			r.ProjectName = model.UnknownProject
+		} else if r.ProjectName == "" {
+			r.ProjectName = r.ProjectID
 		}
 		// Last activity: the last log line (the log file's time), else the start.
 		r.LastActivity = r.StartedAt
