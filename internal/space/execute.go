@@ -1125,6 +1125,10 @@ func (n *Node) runEngine(ctx context.Context, eng engine.Engine, spec store.RunS
 	}
 	if dir := n.evidenceDir(spec.RunID); dir != "" {
 		extra[EvidenceDirEnv] = dir // screenshots, logs, patches: outside the repository (outputs.go)
+		if spec.Kind == "dev" {
+			// The dev bot starts its browser the way verification does (store.BrowserRule).
+			writeBrowser(ctx, dir)
+		}
 	}
 	maps.Copy(extra, env)
 	var images []string
