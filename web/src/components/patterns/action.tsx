@@ -3,7 +3,7 @@ import type { ComponentProps } from 'react'
 import { Button } from '@/components/ui/button'
 import './action.css'
 
-type ActionVariant = 'primary' | 'secondary' | 'ghost' | 'destructive'
+type ActionVariant = 'primary' | 'secondary' | 'ghost' | 'destructive' | 'link'
 type ActionSize = 'regular' | 'compact' | 'responsive'
 
 type ActionName =
