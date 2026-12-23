@@ -14,26 +14,26 @@ const docs = read('components/setup/docs-card.tsx')
 function component(source, name) {
   const start = source.indexOf(`function ${name}(`)
   assert.ok(start >= 0, `Missing ${name}`)
-  const end = source.indexOf('\n}', start)
+  const end = source.indexOf('\n}\n', start)
   assert.ok(end >= 0, `Missing closing brace for ${name}`)
   return source.slice(start, end)
 }
 
 test('SpaceCard shares the same card and status markup on desktop and mobile', () => {
   const card = component(space, 'SpaceCard')
-  assert.match(space, /<MobilePageHeader[\s\S]*?<QueryView\s+query=\{spaces\}\s+loading=\{<SpaceUsagePlaceholder \/>\}/)
-  assert.match(space, /list\.map\(\(s, index\) => \([\s\S]*?<SpaceCard space=\{s\} bots=\{bots\.data\} botsError=\{bots\.isError\} buttonPreview=\{index === 0\} \/>/)
+  assert.match(space, /<PageTopBar\s+desktop=\{desktop\}[\s\S]*?<QueryView\s+query=\{spaces\}\s+loading=\{<SpaceUsagePlaceholder \/>\}/)
+  assert.match(space, /list\.map\(\(s, index\) => \([\s\S]*?<SpaceCard space=\{s\} projects=\{projects\.data\} currentProject=\{currentProject\} bots=\{bots\.data\} botsError=\{bots\.isError\} buttonPreview=\{index === 0\} \/>/)
   assert.match(card, /<Card\s+width="wide"\s+heading=\{<span[^>]*>\{space\.name\}<\/span>\}/)
   assert.match(card, /<Badge tone=\{tone\} dot>\{t\(`spaceState\.\$\{space\.state\}`\)\}/)
   assert.match(card, /grid-cols-1[^"]*grid-cols-2[\s\S]*?<SpaceEngineBindings[\s\S]*?<SpaceResources/)
-  assert.match(card, /space\.state === 'online' && <SlotList space=\{space\} \/>/)
+  assert.match(card, /space\.state === 'online' && <SlotList space=\{space\} projects=\{projects\} currentProject=\{currentProject\} \/>/)
   assert.match(card, /<SpaceResources space=\{space\} \/>[\s\S]*?<SlotsEditor space=\{space\} \/>[\s\S]*?<RemoveSpace space=\{space\} \/>/)
   assert.doesNotMatch(card, /<details|<article\b|bg-card|<Pill\b/)
 })
 
 test('SlotList keeps task links and distinguishes active, stalled and free slots with shared rows', () => {
   const slots = component(space, 'SlotList')
-  assert.match(slots, /<ListRow\s+interactive\s+render=\{<Link to="\/p\/\$pid\/task\/\$tid" params=\{\{ pid: r\.projectId, tid: r\.taskId \}\} \/>\}/)
+  assert.match(slots, /<ListRow\s+interactive=\{!!r\.projectId\}\s+render=\{r\.projectId \? <Link to="\/p\/\$pid\/task\/\$tid" params=\{\{ pid: r\.projectId, tid: r\.taskId \}\} \/> : undefined\}/)
   assert.match(slots, /actions=\{<Badge tone=\{r\.stalled \? 'warning' : 'running'\}>/)
   assert.match(slots, /free > 0 && \(\s*<ListRow as="li" meta=\{<Badge tone="neutral">\{free === 1 \? t\('spaces\.slotFree'\) : t\('spaces\.slotsFree', \{ count: free \}\)\}/)
   assert.doesNotMatch(slots, /task-card|min-h-11|rounded-xl/)

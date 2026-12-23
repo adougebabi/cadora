@@ -419,7 +419,9 @@ export interface Space {
   engines: { instanceId?: string; name: string; state: 'ok' | 'limited' | 'missing'; until?: number; limitReason?: string; limitSource?: string; localPause?: boolean; affectedCount?: number; resets?: { id: number; localPause?: boolean; user: string; at: number; canceledBy?: string; canceledAt?: number }[]; limitReset?: boolean; utilization?: number; /** Bot the pause applies to; empty: the whole account. */ limitBot?: string; limitBotName?: string; /** Next automatic probe (ms) and what the last one found. */ probeAt?: number; probeNote?: string }[]
   projects: string[]
   /** One entry per active run, including merges that use separate slots. */
-  running?: SlotRun[]
+  running?: SlotRun[] | null
+  /** Active run counts by project on this space. Missing or null entries are unknown. */
+  runningByProject?: Record<string, number | null> | null
   /** Per-bot slot data for the teams of the projects on this space; a bot left out shows as unknown. */
   bots?: SpaceBot[]
   queuedByBot?: Record<string, number>
@@ -453,7 +455,7 @@ export interface SlotRun {
   botId?: string
   runId: string
   taskId: string
-  projectId: string
+  projectId?: string | null
   title: string
   kind: string
   bot?: string

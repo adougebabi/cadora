@@ -521,7 +521,7 @@ function setBot(id: string, patch: Partial<Bot>) {
 function slotSnapshot() {
   return spacesWithImpact().map(space => {
     if (space.state !== 'online') return space
-    const running = db.runs.flatMap(run => {
+    const taskRuns = db.runs.flatMap(run => {
       if (run.spaceId !== space.id || run.state !== 'running' || run.endedAt) return []
       const task = db.tasks.find(t => t.id === run.taskId)
       if (!task || task.kind === 'parent') return []
@@ -529,11 +529,17 @@ function slotSnapshot() {
         kind: run.kind, botId: run.botId, bot: db.bots.find(b => b.id === run.botId)?.name,
         startedAt: run.startedAt, lastActivity: task.updatedAt, stalled: false }]
     })
+    const running = [...taskRuns, ...(space.running ?? [])]
+    const unknownOwner = running.some(run => !run.projectId)
+    const runningByProject = Object.fromEntries(db.projects.map(project => {
+      const count = running.filter(run => run.projectId === project.id).length
+      return [project.id, count === 0 && unknownOwner ? null : count]
+    }))
     const queuedRuns = new Set(db.runs.filter(r => r.state === 'queued').map(r => r.taskId))
     const queuedByBot = Object.fromEntries(db.bots.filter(b => b.spaceId === space.id).map(bot => [
       bot.id, db.tasks.filter(t => t.botId === bot.id && t.kind !== 'parent' && t.state === 'ready' && (t.queueRank || queuedRuns.has(t.id)) && !t.queueWait).length,
     ]))
-    return { ...space, running, slotsUsed: running.length, queuedByBot }
+    return { ...space, running, runningByProject, slotsUsed: running.filter(run => run.kind !== 'integrate').length, queuedByBot }
   })
 }
 

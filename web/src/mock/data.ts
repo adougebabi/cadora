@@ -569,6 +569,10 @@ export const spaces: Space[] = [
     ],
     projects: ['mist-tide', 'sand-bell', 'cadora'],
     mergeSlots: { limit: 1, used: 1, queued: 2 },
+    running: [{
+      runId: 'R-demo-legacy-merge', taskId: 'T-91087', projectId: null, title: '合并夜间目录索引更新',
+      kind: 'integrate', startedAt: min(4), lastActivity: min(1), stalled: false,
+    }],
   },
   {
     id: 'demo-node-ivory', name: '白砂演示节点', state: 'online', lastSeen: min(0), labels: ['macos', 'local-model', 'browser'], slots: 2, slotsUsed: 2,

@@ -14,8 +14,9 @@ export function BotSlots(props: BotSlotsProps) {
   return <SlotPanel key={props.pid} {...props} />
 }
 
-function SlotPanel({ spaces, bots, pid, title, updatedAt }: BotSlotsProps) {
+function SlotPanel({ spaces, bots, pid, title, updatedAt, runningCount }: BotSlotsProps) {
   const { rows, running, queued } = projectSlots(spaces, bots, pid)
+  const count = runningCount === undefined ? running : runningCount
   const [expanded, setExpanded] = useState(false)
   const details = useRef<HTMLDivElement>(null)
   const limited = rows?.some(row => row.limited)
@@ -35,7 +36,7 @@ function SlotPanel({ spaces, bots, pid, title, updatedAt }: BotSlotsProps) {
             <span className="hidden shrink-0 text-muted-foreground @sm:inline">每 3 秒更新</span>
             {limited && <span className="shrink-0 text-warning-ink">额度受限</span>}
             <span className="min-w-0 truncate text-muted-foreground">
-              运行中 {running ?? '未知'} · 排队 {queued ?? '未知'}
+              运行中 {count ?? '未知'} · 排队 {queued ?? '未知'}
             </span>
             <ChevronDown aria-hidden className={cn('size-(--ui-space-16) shrink-0 text-muted-foreground', expanded && 'rotate-180')} />
           </PopoverTrigger>
@@ -226,6 +227,7 @@ function SlotRows({ rows, updatedAt = 0, mobile, standardAction }: {
 }
 
 type BotSlotsProps = {
+  runningCount?: number | null
   spaces?: Space[]
   bots?: Bot[]
   pid: string
