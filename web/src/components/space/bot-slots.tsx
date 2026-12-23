@@ -2,7 +2,6 @@ import { useRef, useState } from 'react'
 import { ChevronDown, Hourglass } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { projectSlots } from '@/lib/slots'
-import { useProjects } from '@/lib/queries'
 import { formatBeijingTime } from '@/lib/wait-reason'
 import type { Bot, Space } from '@/lib/types'
 import { MemberAvatar } from '@/components/bot/avatar'
@@ -28,7 +27,10 @@ function SlotPanel({ spaces, bots, pid, title, updatedAt, runningCount, board }:
   const limited = rows?.some(row => row.limited)
 
   return (
-    <section aria-label="Bot 槽位" className="@container h-(--ui-control-h-touch) shrink-0 rounded-(--ui-radius-card) bg-card text-(length:--ui-text-tab) tabular-nums">
+    <section aria-label="Bot 槽位" className={cn(
+      '@container h-(--ui-control-h-touch) shrink-0 rounded-(--ui-radius-card) bg-card text-(length:--ui-text-tab) tabular-nums',
+      board && expanded && 'rounded-b-none',
+    )}>
       <Popover open={expanded} onOpenChange={setExpanded}>
         <h3>
           <PopoverTrigger
@@ -37,7 +39,10 @@ function SlotPanel({ spaces, bots, pid, title, updatedAt, runningCount, board }:
               event.preventDefault()
               event.currentTarget.focus({ preventScroll: true })
             }}
-            render={<Action variant="ghost" className="flex h-(--ui-control-h-touch) w-full gap-(--ui-space-8) rounded-(--ui-radius-card) px-(--ui-space-12) text-start text-(length:--ui-text-tab)" />}>
+            render={<Action variant="ghost" className={cn(
+              'flex h-(--ui-control-h-touch) w-full gap-(--ui-space-8) rounded-(--ui-radius-card) px-(--ui-space-12) text-start text-(length:--ui-text-tab)',
+              board && expanded && 'rounded-b-none',
+            )} />}>
             <span className="min-w-0 flex-1 truncate font-medium text-foreground">{title ?? 'Bot 槽位'}</span>
             {limited && <span className={cn('shrink-0 text-warning-ink', board && 'hidden @sm:inline')}>额度受限</span>}
             <span className="flex shrink-0 items-center gap-(--ui-space-8) text-muted-foreground">
@@ -47,11 +52,11 @@ function SlotPanel({ spaces, bots, pid, title, updatedAt, runningCount, board }:
             <ChevronDown aria-hidden className={cn('size-(--ui-space-16) shrink-0 text-muted-foreground', expanded && 'rotate-180')} />
           </PopoverTrigger>
         </h3>
-        <PopoverContent ref={details} initialFocus={details} positionMethod="fixed"
+        <PopoverContent ref={details} initialFocus={details} positionMethod="fixed" sideOffset={board ? 0 : undefined}
           aria-label={title ? `${title} · Bot 槽位` : 'Bot 槽位详情'}
-          className="@container w-(--anchor-width) max-w-(--available-width) px-0">
+          className={cn('@container w-(--anchor-width) max-w-(--available-width) px-0', board && 'data-[side=bottom]:rounded-t-none')}>
           <SlotRows rows={rows} updatedAt={updatedAt} standardAction />
-          {board && <BoardSlotDetails pid={pid} spaces={spaces} runningCount={runningCount} {...board} />}
+          {board && <BoardMergeSlots pid={pid} spaces={spaces} {...board} />}
         </PopoverContent>
       </Popover>
     </section>
@@ -60,66 +65,43 @@ function SlotPanel({ spaces, bots, pid, title, updatedAt, runningCount, board }:
 
 type BoardSlotProps = { cachedSpaces?: Space[]; mergeSpaceIds?: string[] }
 
-function BoardSlotDetails({ pid, spaces, cachedSpaces, mergeSpaceIds, runningCount }: BoardSlotProps & {
+function BoardMergeSlots({ pid, spaces, cachedSpaces, mergeSpaceIds }: BoardSlotProps & {
   pid: string
   spaces?: Space[]
-  runningCount: number | null
 }) {
-  const projects = useProjects()
   // Keep space names visible during a read error while leaving counts unknown.
   const mergeSpaces = (spaces ?? cachedSpaces)?.filter(space => {
     const assigned = mergeSpaceIds?.length ? mergeSpaceIds.includes(space.id) : space.projects.includes(pid)
     return assigned || space.running?.some(run => run.kind === 'integrate' && run.projectId === pid)
   })
-  const relevant = spaces?.filter(space => space.projects.includes(pid) || mergeSpaces?.includes(space)
-    || space.running?.some(run => run.projectId === pid))
-  const runs = relevant?.flatMap(space => space.running ?? [])
-  const status = runningCount == null ? '本项目运行：未知' : runningCount > 0 ? `本项目运行 ${runningCount} 项`
-    : runs?.some(run => run.projectId && run.projectId !== pid) ? '被其他项目占用' : '暂无本项目任务'
-
   return (
-    <div className="space-y-(--ui-space-16) px-(--ui-space-16) pt-(--ui-space-16)">
-      <section aria-label="合并槽位" className="space-y-(--ui-space-8)">
-        <h4 className="font-medium">合并槽位</h4>
-        {mergeSpaces?.length ? (
-          <table className="w-full text-start">
-            <thead className="text-muted-foreground">
-              <tr>
-                <th scope="col" className="text-start font-normal">空间</th>
-                <th scope="col" className="whitespace-nowrap pl-(--ui-space-8) text-right font-normal">占用</th>
-                <th scope="col" className="whitespace-nowrap pl-(--ui-space-8) text-right font-normal">排队合并</th>
-              </tr>
-            </thead>
-            <tbody>
-              {mergeSpaces.map(space => {
-                const merge = spaces && space.state === 'online' ? space.mergeSlots : undefined
-                const usage = merge?.used == null || merge.limit == null ? undefined : `${merge.used}/${merge.limit}`
-                return (
-                  <tr key={space.id}>
-                    <th scope="row" className="pt-(--ui-space-8) text-start font-medium [overflow-wrap:anywhere]">{space.name}</th>
-                    <td className="pl-(--ui-space-8) pt-(--ui-space-8) text-right" title={usage == null ? '空间未上报合并槽位占用或上限' : undefined}>{usage ?? '未知'}</td>
-                    <td className="pl-(--ui-space-8) pt-(--ui-space-8) text-right" title={merge?.queued == null ? '空间未上报排队合并数' : undefined}>{merge?.queued ?? '未知'}</td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        ) : <p className="text-muted-foreground">未知（尚未收到合并空间数据）</p>}
-      </section>
-      <section aria-label="运行明细" className="space-y-(--ui-space-8)">
-        <h4 className="font-medium">{status}</h4>
-        {!!runs?.length && (
-          <dl className="grid grid-cols-[minmax(0,1fr)_fit-content(50%)] gap-x-(--ui-space-8) gap-y-(--ui-space-8) [overflow-wrap:anywhere]">
-            {runs.map(run => (
-              <div key={run.runId} className="col-span-full grid grid-cols-subgrid">
-                <dt>{run.title}</dt>
-                <dd className="text-right text-muted-foreground">所属项目：{projects.data?.find(project => project.id === run.projectId)?.name ?? (run.projectId || '未知')}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-      </section>
-    </div>
+    <section aria-label="合并槽位" className="space-y-(--ui-space-8) px-(--ui-space-16) pt-(--ui-space-16)">
+      <h4 className="font-medium">合并槽位</h4>
+      {mergeSpaces?.length ? (
+        <table className="w-full text-start">
+          <thead className="text-muted-foreground">
+            <tr>
+              <th scope="col" className="text-start font-normal">空间</th>
+              <th scope="col" className="whitespace-nowrap pl-(--ui-space-8) text-right font-normal">占用</th>
+              <th scope="col" className="whitespace-nowrap pl-(--ui-space-8) text-right font-normal">排队合并</th>
+            </tr>
+          </thead>
+          <tbody>
+            {mergeSpaces.map(space => {
+              const merge = spaces && space.state === 'online' ? space.mergeSlots : undefined
+              const usage = merge?.used == null || merge.limit == null ? undefined : `${merge.used}/${merge.limit}`
+              return (
+                <tr key={space.id}>
+                  <th scope="row" className="pt-(--ui-space-8) text-start font-medium [overflow-wrap:anywhere]">{space.name}</th>
+                  <td className="pl-(--ui-space-8) pt-(--ui-space-8) text-right" title={usage == null ? '空间未上报合并槽位占用或上限' : undefined}>{usage ?? '未知'}</td>
+                  <td className="pl-(--ui-space-8) pt-(--ui-space-8) text-right" title={merge?.queued == null ? '空间未上报排队合并数' : undefined}>{merge?.queued ?? '未知'}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      ) : <p className="text-muted-foreground">未知（尚未收到合并空间数据）</p>}
+    </section>
   )
 }
 
