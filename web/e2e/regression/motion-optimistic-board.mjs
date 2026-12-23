@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process'
 import { createServer } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import { chromium, expect } from '@playwright/test'
+import { mockScenarioUrl } from '../mock-scenarios.mjs'
 
 const webDir = fileURLToPath(new URL('../..', import.meta.url))
 
@@ -49,7 +50,7 @@ async function previewBase() {
 
 const preview = await previewBase()
 const base = preview.url
-const boardUrl = `${base}/?mock-scenario=board#/p/cadora/group?tab=board`
+const boardUrl = mockScenarioUrl(base, 'board')
 const browser = await chromium.launch()
 const toasts = {
   success: id => `${id} 已置顶`,
@@ -58,7 +59,11 @@ const toasts = {
 }
 
 async function showTodoLane(page, width) {
+  await expect(page.getByTestId('kanban-board'), `缺少 mock 场景 board：${page.url()} 未打开看板`).toBeVisible()
   if (width < 768) {
+    const header = page.getByTestId('group-bar')
+    await header.getByRole('button', { name: '更多', exact: true }).click()
+    await page.getByRole('menuitem', { name: '筛选任务' }).click()
     const todoTab = page.locator('[data-lane-tab="todo"][role="tab"]')
     await expect(todoTab, '缺少 mock 场景 board：手机看板未显示待开发泳道').toBeVisible()
     await todoTab.click()

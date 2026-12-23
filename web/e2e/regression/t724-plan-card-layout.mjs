@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { chromium, expect } from '@playwright/test'
-import { planCardReply } from '../../src/mock/scenarios.ts'
+import { openPlanCardReply } from '../mock-scenarios.mjs'
 
 const preview = process.argv[2] || process.env.BASE_URL_PREVIEW
 const base = (preview || 'http://cadora.test').replace(/\/$/, '')
@@ -40,15 +40,8 @@ try {
           return route.fulfill({ path: fileURLToPath(new URL(`../../dist/${file}`, import.meta.url)) })
         })
       }
-      await page.goto(`${base}/?mock-scenario=plan-card-reply#/p/cadora/group`)
-      const card = page.locator('[data-message-id="t753-plan-card"] article')
-      const section = card.getByRole('region', { name: '待拍板问题', exact: true })
-      await expect(section, 'plan-card-reply 场景缺少带待拍板问题的方案卡').toBeVisible({ timeout: 15_000 })
-      await card.evaluate(element => element.scrollIntoView({ block: 'nearest', behavior: 'instant' }))
-      const input = section.getByRole('textbox', { name: '回答待拍板问题' })
-      await input.fill(planCardReply)
-      await expect(input).toHaveValue(planCardReply)
-      await input.evaluate(element => element.blur())
+      const { card, input, answer } = await openPlanCardReply(page, base)
+      await expect(input).toHaveValue(answer)
       const rewrite = card.locator('[data-plan-actions]').getByRole('button', { name: '按这个重写' })
       await expect(rewrite).toBeEnabled()
       const actionBounds = await rewrite.boundingBox()

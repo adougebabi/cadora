@@ -61,8 +61,12 @@ function addPlanCard(messages: Message[], now: number) {
 }
 
 export function injectScenario(data: ScenarioData, now: number) {
-  // The query belongs to the entry document, before the hash route.
-  const scenario = new URLSearchParams(globalThis.location?.search).get('mock-scenario')
+  // Keep the scene and tab in one query so hash history parses both values.
+  const location = globalThis.location
+  const route = location?.hash?.slice(1).split('#', 1)[0] ?? ''
+  const routeQuery = route.split('?', 2)[1]
+  const scenario = new URLSearchParams(routeQuery).get('mock-scenario')
+    ?? new URLSearchParams(location?.search).get('mock-scenario')
   switch (scenario) {
     case 'board':
       addBoardTasks(data.tasks, now)

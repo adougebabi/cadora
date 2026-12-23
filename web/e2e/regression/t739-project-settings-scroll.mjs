@@ -1,6 +1,7 @@
 // cadora: T-739 C1, T-753 C2
 import assert from 'node:assert/strict'
 import { chromium, expect } from '@playwright/test'
+import { mockScenarioUrl } from '../mock-scenarios.mjs'
 
 const base = process.argv[2]?.replace(/\/$/, '')
 assert.ok(base, 'usage: node t739-project-settings-scroll.mjs <preview-url>')
@@ -17,11 +18,11 @@ try {
     const lastSection = panel.locator(lastSectionSelector)
 
     try {
-      await page.goto(`${base}/?mock-scenario=workflow-scroll#/p/cadora/settings?tab=workflow`, { waitUntil: 'domcontentloaded' })
+      await page.goto(mockScenarioUrl(base, 'workflow-scroll'), { waitUntil: 'domcontentloaded' })
+      await expect(tabList).toBeVisible({ timeout: 15000 })
+      await expect(workflowTab, `缺少 mock 场景 workflow-scroll：${page.url()} 未选中流程与策略`).toHaveAttribute('aria-selected', 'true', { timeout: 15000 })
       await expect(panel.getByRole('button', { name: '流程与策略验收 · 交付批次专用工作空间 01', exact: true }),
         '缺少 mock 场景 workflow-scroll：流程与策略未渲染验收工作空间').toBeVisible()
-      await expect(tabList).toBeVisible({ timeout: 15000 })
-      await expect(workflowTab).toHaveAttribute('aria-selected', 'true', { timeout: 15000 })
       await expect(panel.getByRole('heading', { name: '工作流与自动化' })).toBeVisible({ timeout: 15000 })
       await expect(panel.getByText('其他策略')).toBeVisible({ timeout: 15000 })
       await expect(lastSection).toBeVisible({ timeout: 15000 })

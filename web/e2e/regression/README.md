@@ -10,3 +10,14 @@
 - 文件开头写一行注释，标明对应哪条验收标准：`// cadora: T-512 C2`。
 - 断言这次新增或修好的具体行为：验收会把它复制到改动前的代码上再跑一遍，那时必须失败；守护型标准（「另一端不变」）除外。
 - 不要改动或删除别的任务留下的测试，除非任务的验收标准里写明允许。
+
+## T-753 验收场景
+
+在 `VITE_DATA=mock` 预览地址后接下表路径。`mock-scenario` 放在 `#` 路由的查询串内，和 `tab` 共用一个 `?`。脚本只需传入预览基础地址，会自行选用对应场景。去掉参数并重新加载即可使用默认 mock 数据。
+
+| 对应脚本 | 注入路径或 fixture | 就绪状态 |
+| --- | --- | --- |
+| `motion-optimistic-board.mjs` | `/#/p/cadora/group?tab=board&mock-scenario=board` | 待开发泳道有 12 张新增任务卡，保留其他泳道。脚本通过 `motion-order` 切换排序响应。 |
+| `motion-list.mjs` | `/#/inbox?mock-scenario=inbox-list` | 先显示多行等高加载骨架，再显示可滚动的收件箱列表。 |
+| `t739-project-settings-scroll.mjs` | `/#/p/cadora/settings?tab=workflow&mock-scenario=workflow-scroll` | 打开「流程与策略」，额外的工作空间让 `main` 超过一屏。 |
+| `t724-plan-card-layout.mjs` | `openPlanCardReply(page, base)`，定义在 `web/e2e/mock-scenarios.mjs` | fixture 打开 `/#/p/cadora/group?mock-scenario=plan-card-reply`，在「待拍板问题」中预填多行答复再交给断言。直接打开 URL 可查看带问题的方案卡。 |

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { chromium, expect } from '@playwright/test'
 import { previewBase } from '../preview-base.mjs'
+import { mockScenarioUrl } from '../mock-scenarios.mjs'
 
 const preview = await previewBase()
 const { base } = preview
@@ -11,7 +12,7 @@ try {
   for (const width of [1280, 375]) {
     for (const reducedMotion of ['no-preference', 'reduce']) {
       const page = await browser.newPage({ viewport: { width, height: 850 }, reducedMotion, serviceWorkers: 'block' })
-      await page.goto(`${base}/?mock-scenario=inbox-list#/inbox`)
+      await page.goto(mockScenarioUrl(base, 'inbox-list'))
       const content = page.locator('.inbox-content')
       const blocks = content.locator('[data-slot=skeleton]')
       await expect(blocks.first(), '收件箱 mock 场景 inbox-list 未显示加载骨架').toBeVisible()
