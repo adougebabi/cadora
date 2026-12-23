@@ -62,7 +62,7 @@ token（值见 tokens.css，只按名字引用）：
 - 一级页（工作台 / 收件箱 / 设置）：顶栏 + 内容 + 底部居中悬浮胶囊导航，固定 3 项：工作台、收件箱、设置。不放看板、知识库入口。
 - 二级页（PM 直连 / 项目群聊 / 看板 / 空间 / 项目设置 / 任务详情）：共用 `MobilePageHeader`（返回 + 标题 + 至多 1~2 个图标操作），可选单行筛选条；隐藏底部导航。见 web-layout-mobile-tabbar-no-cover。
 - 项目视图（群聊 / 看板 / 知识 / 自动化）共用顶栏标题下拉切换：当前项用勾号标记，选项聚焦用描边，待审状态用文字；筛选栏默认收起，点搜索 / 筛选时呼出。
-- 按钮、链接等交互控件在指针按下时轻微缩放，松手复原。悬停透明度用 `--ui-press-opacity`，禁用和键盘焦点保持原尺寸。
+- 按压反馈只做轻微透明度（`--ui-press-opacity`），不出现系统点击高亮。
 
 滚动与溢出：web-layout-single-vertical-scroller、web-layout-no-horizontal-overflow、web-layout-scroll-rows-single-line。修复方式：web-layout-fix-on-component-constraints、web-layout-other-device-unchanged。
 

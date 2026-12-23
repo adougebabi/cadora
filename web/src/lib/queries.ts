@@ -1,7 +1,7 @@
-import type { BotPatch, InboxItem, PlanRewriteFeedback } from './types'
+import type { AutomationInput, AutomationItem, AutomationListResponse, BotPatch, CreateAutomationInput, InboxItem, PlanRewriteFeedback } from './types'
 import { useCallback, useContext, useEffect, useMemo } from 'react'
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { api, demoInboxSnapshot, isMock } from './backend'
+import { api, createAutomation, deleteAutomation, demoInboxSnapshot, isMock, updateAutomation } from './backend'
 import { toast } from 'sonner'
 import { ApiError } from './http'
 import { OverviewContext, OVERVIEW_KEY, overviewKey, useOverviewSegment, type OverviewSnapshot } from './overview'
@@ -33,6 +33,58 @@ function getSidebarScope(qc: QueryClient): SidebarCacheScope | null {
 
 export const useProjects = (enabled = true) => useQuery({ queryKey: ['projects'], queryFn: api.projects, enabled })
 export const useProject = (id: string) => useQuery({ queryKey: ['project', id], queryFn: () => api.project(id) })
+
+const automationsKey = (projectId: string) => ['automations', projectId]
+
+export const useAutomations = (projectId: string) => useQuery({
+  queryKey: automationsKey(projectId),
+  queryFn: ({ signal }) => api.automations(projectId, signal),
+  select: data => data.items,
+})
+
+function useAutomationListChange(projectId: string) {
+  const qc = useQueryClient()
+  return async (change: (items: AutomationItem[]) => AutomationItem[]) => {
+    const queryKey = automationsKey(projectId)
+    // A list request started before the write may still contain the old rows.
+    await qc.cancelQueries({ queryKey, exact: true })
+    if (qc.getQueryData(queryKey)) {
+      qc.setQueryData<AutomationListResponse>(queryKey, previous =>
+        previous && { items: change(previous.items) })
+    } else {
+      void qc.invalidateQueries({ queryKey, exact: true })
+    }
+  }
+}
+
+export function useCreateAutomation(projectId: string) {
+  const changeList = useAutomationListChange(projectId)
+  return useMutation({
+    mutationFn: (input: CreateAutomationInput) => createAutomation(projectId, input),
+    onSuccess: saved => changeList(items => {
+      if (items.some(item => item.id === saved.id)) return items.map(item => item.id === saved.id ? saved : item)
+      const firstSystem = items.findIndex(item => item.kind === 'system' || item.id.startsWith('sys:'))
+      return firstSystem < 0 ? [...items, saved] : [...items.slice(0, firstSystem), saved, ...items.slice(firstSystem)]
+    }),
+  })
+}
+
+export function useUpdateAutomation(projectId: string, id: string) {
+  const changeList = useAutomationListChange(projectId)
+  return useMutation({
+    mutationFn: (input: Partial<AutomationInput>) => updateAutomation(projectId, id, input),
+    onSuccess: saved => changeList(items => items.map(row => row.id === saved.id ? saved : row)),
+  })
+}
+
+export function useDeleteAutomation(projectId: string, id: string) {
+  const changeList = useAutomationListChange(projectId)
+  return useMutation({
+    mutationFn: () => deleteAutomation(projectId, id),
+    onSuccess: () => changeList(items => items.filter(item => item.id !== id)),
+  })
+}
+
 /**
  * A project's bots, deleted ones included (marked), for showing who did past work. `pollMs` only applies while change
  * notifications are not arriving: when they are, a bot's status change comes as a `bots` notification.
