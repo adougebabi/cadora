@@ -558,6 +558,14 @@ type Space struct {
 	Engines          []EngineState `json:"engines"`
 	Projects         []string      `json:"projects"`
 	Running          []SlotRun     `json:"running"` // one per occupied slot
+	// RunningByProject splits SlotsUsed (worker slots, merges excluded) by the project each run belongs
+	// to (T-744): a project's own count next to what other projects occupy on this shared space.
+	// RunningUnknown counts the runs whose project cannot be told; they are in no project's count.
+	RunningByProject map[string]int `json:"runningByProject"`
+	RunningUnknown   int            `json:"runningUnknown"`
+	// ProjectSlots is the same split seen from one project; only filled when the request names one
+	// (GET /api/v1/spaces?project=<id>).
+	ProjectSlots *SpaceProjectSlots `json:"projectSlots,omitempty"`
 	// Bots: per-bot slot data for the teams of the projects on this space (T-333). QueuedByBot repeats
 	// each bot's queue as a map. A project whose plan cannot be read leaves its bots out (shown as unknown).
 	Bots        []SpaceBot     `json:"bots"`
@@ -578,16 +586,49 @@ type Space struct {
 // SlotRun is a run occupying one of a space's slots.
 type SlotRun struct {
 	// BotID is empty for independent merge slots.
-	BotID        string `json:"botId,omitempty"`
-	RunID        string `json:"runId"`
-	TaskID       string `json:"taskId"`
+	BotID  string `json:"botId,omitempty"`
+	RunID  string `json:"runId"`
+	TaskID string `json:"taskId"`
+	// ProjectID and ProjectName come from the run's task (T-744). When the task's project cannot be
+	// found, ProjectKnown is false, ProjectID is empty and ProjectName is UnknownProject.
 	ProjectID    string `json:"projectId"`
+	ProjectName  string `json:"projectName"`
+	ProjectKnown bool   `json:"projectKnown"`
 	Title        string `json:"title"`
 	Kind         string `json:"kind"`
 	Bot          string `json:"bot,omitempty"`
 	StartedAt    int64  `json:"startedAt"`
 	LastActivity int64  `json:"lastActivity"` // the last log line
 	Stalled      bool   `json:"stalled"`      // no log for a while, or the space stopped reporting on it
+}
+
+// UnknownProject names the project of a run whose project cannot be told (T-744): never 0 or empty.
+const UnknownProject = "未知"
+
+// SpaceProjectSlots is a space's occupied worker slots seen from one project (T-744): its own runs,
+// the runs of other projects sharing the space, and runs whose project cannot be told. The three add
+// up to the space's SlotsUsed; they are never merged into one number.
+type SpaceProjectSlots struct {
+	ProjectID     string `json:"projectId"`
+	Running       int    `json:"running"`
+	OtherProjects int    `json:"otherProjects"`
+	Unknown       int    `json:"unknown"`
+}
+
+// OccupiesWorkerSlot reports whether the run takes one of the space's worker slots (merges have their own).
+func (r SlotRun) OccupiesWorkerSlot() bool { return r.Kind != "integrate" }
+
+// SlotsFor splits the space's occupied worker slots for one project.
+func (sp Space) SlotsFor(projectID string) SpaceProjectSlots {
+	out := SpaceProjectSlots{ProjectID: projectID, Unknown: sp.RunningUnknown}
+	for pid, n := range sp.RunningByProject {
+		if pid == projectID {
+			out.Running += n
+		} else {
+			out.OtherProjects += n
+		}
+	}
+	return out
 }
 
 // SpaceBot is one bot's slot data on a space: its slot limit (developers: the scheduler's share; other
