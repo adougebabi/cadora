@@ -70,7 +70,7 @@ try {
       await expect(field).toHaveAttribute('aria-expanded', 'false')
       await expect(results).toBeHidden()
       await expect(closer).toHaveAttribute('aria-expanded', 'true')
-      await expect(page.getByText('dev', { exact: true })).toBeVisible()
+      await expect(page.getByTitle('dev', { exact: true })).toBeVisible()
       await expect(save).toBeVisible()
       // A matching partial name still fails exact validation. Keep the match available to correct it.
       await field.fill('release/2.1')

@@ -23,7 +23,7 @@ try {
       serviceWorkers: 'block',
     })
     try {
-      const url = new URL('/?branch-picker=first-push#/p/empty-repository/settings?tab=repository', base)
+      const url = new URL('/#/p/empty-repository/settings?tab=repository', base)
       await page.goto(url.href)
       const summary = page.getByText('未设置', { exact: true })
       const trigger = page.getByRole('button', { name: '选择分支', exact: true })
@@ -64,10 +64,22 @@ try {
       await expect(field).toBeEditable()
       await screenshot(page, width, 'invalid')
 
-      // The mock workspace sees newly pushed branches on its next repository check.
-      await recheck.click()
-      await expect(error).toBeHidden()
-      await expect(options).toHaveText(['workbench/preview'])
+      // Set the mock flag during the recheck. Hash history merges the outer query into the
+      // route query on navigation, so use native replaceState and restore the URL before navigating.
+      const settingsUrl = page.url()
+      const fixtureUrl = new URL(settingsUrl)
+      fixtureUrl.searchParams.set('branch-picker', 'first-push')
+      const replaceUrl = href => page.evaluate(url => {
+        History.prototype.replaceState.call(history, history.state, '', url)
+      }, href)
+      await replaceUrl(fixtureUrl.href)
+      try {
+        await recheck.click()
+        await expect(error).toBeHidden()
+        await expect(options).toHaveText(['workbench/preview'])
+      } finally {
+        await replaceUrl(settingsUrl)
+      }
       await field.fill('')
       await expect(options).toHaveText(['workbench/stable', 'workbench/preview', 'docs/initial'])
       await field.fill('BENCH/')
