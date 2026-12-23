@@ -15,7 +15,10 @@ await new Promise((resolve, reject) => {
 try {
   const target = `http://127.0.0.1:${server.address().port}/`
   const result = await new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ['web/scripts/check-action-row-layout.mjs', target], { stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn(process.execPath, ['web/scripts/check-action-row-layout.mjs', 'origin/dev'], {
+      env: { ...process.env, BASE_URL: target },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
     let output = ''
     child.stdout.on('data', chunk => { output += chunk })
     child.stderr.on('data', chunk => { output += chunk })
@@ -23,6 +26,7 @@ try {
     child.once('close', code => resolve({ code, output }))
   })
   assert.equal(result.code, 0, `expected no violations across five viewports:\n${result.output}`)
+  assert.match(result.output, /source: BASE_URL/)
   assert.match(result.output, /passed across viewports \[375, 768, 1024, 1280, 1440\]/)
 } finally {
   await new Promise(resolve => server.close(resolve))

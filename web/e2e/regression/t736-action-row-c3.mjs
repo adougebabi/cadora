@@ -15,7 +15,10 @@ await new Promise((resolve, reject) => {
 try {
   const target = `http://127.0.0.1:${server.address().port}/broken`
   const result = await new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ['web/scripts/check-action-row-layout.mjs', target], { stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn(process.execPath, ['web/scripts/check-action-row-layout.mjs', 'origin/dev'], {
+      env: { ...process.env, BASE_URL: target },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
     let output = ''
     child.stdout.on('data', chunk => { output += chunk })
     child.stderr.on('data', chunk => { output += chunk })
