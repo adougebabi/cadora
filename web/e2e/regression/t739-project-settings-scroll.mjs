@@ -14,7 +14,6 @@ async function readMetrics(main, lastSection) {
     const lastRect = target.getBoundingClientRect()
     const mainRect = mainElement.getBoundingClientRect()
     const scrollable = [...document.body.querySelectorAll('*')]
-      .concat(mainElement)
       .filter(element => {
         const style = getComputedStyle(element)
         return ['auto', 'scroll'].includes(style.overflowY) && element.scrollHeight > element.clientHeight
@@ -36,16 +35,24 @@ async function readMetrics(main, lastSection) {
   })
 }
 
-async function openWorkflow(page, base) {
+async function openWorkflow(page, base, width) {
   await page.goto(mockScenarioUrl(base, 'workflow-scroll'), { waitUntil: 'domcontentloaded' })
   const main = page.locator('main')
   const pageHeader = main.locator('[data-testid="project-settings-bar"]')
-  const tabList = pageHeader.getByRole('tablist', { name: '项目设置' })
-  const workflowTab = tabList.getByRole('tab', { name: '流程与策略' })
+  const tabStrip = main.locator('[data-ui-tabs]')
+  const workflowTab = tabStrip.getByRole('tab', { name: '流程与策略', exact: true })
   const panel = main.locator('[data-slot="tabs-content"]:visible')
   const lastSection = panel.locator('details:has(summary:text-is("其他策略"))')
   await expect(pageHeader).toBeVisible({ timeout: 15000 })
+  await expect(tabStrip).toBeVisible({ timeout: 15000 })
   await expect(workflowTab).toHaveAttribute('aria-selected', 'true', { timeout: 15000 })
+  if (width === 1280) {
+    const tabDom = await tabStrip.evaluate(element => ({
+      wrapper: element.outerHTML.slice(0, 5000),
+      tabs: [...element.querySelectorAll('[role="tab"]')].map(tab => ({ text: tab.textContent?.trim(), ariaLabel: tab.getAttribute('aria-label'), selected: tab.getAttribute('aria-selected') })),
+    }))
+    console.log(`1280px project settings tabs DOM selector="main [data-ui-tabs]"; ${JSON.stringify(tabDom)}`)
+  }
   await expect(panel.getByRole('button', { name: '流程与策略验收 · 交付批次专用工作空间 60', exact: true })).toBeVisible({ timeout: 15000 })
   await expect(panel.getByRole('heading', { name: '工作流与自动化' })).toBeVisible({ timeout: 15000 })
   await expect(lastSection).toBeVisible({ timeout: 15000 })
@@ -56,7 +63,7 @@ try {
   for (const width of [1024, 1280, 1440]) {
     const page = await browser.newPage({ viewport: { width, height: 800 }, reducedMotion: 'reduce' })
     try {
-      const { main, lastSection } = await openWorkflow(page, base)
+      const { main, lastSection } = await openWorkflow(page, base, width)
       await main.evaluate(element => { element.scrollTop = element.scrollHeight })
       const metrics = await readMetrics(main, lastSection)
       const diagnostic = `${width}px selectors: main="main", pageHeader="main [data-testid=project-settings-bar]", panel="main [data-slot=tabs-content]:visible", last="details:has(summary:text-is(其他策略))"; metrics=${JSON.stringify(metrics)}`
@@ -101,7 +108,7 @@ try {
       assert.ok(headerLayout.tabsRoot.className.split(/\s+/).includes('min-h-full') && headerLayout.tabsRoot.position === 'static',
         `${width}px mobile tabs root must retain its baseline height and positioning constraints: ${JSON.stringify(headerLayout.tabsRoot)}`)
 
-      const { main: workflowMain, lastSection } = await openWorkflow(page, base)
+      const { main: workflowMain, lastSection } = await openWorkflow(page, base, width)
       await workflowMain.evaluate(element => { element.scrollTop = element.scrollHeight })
       const metrics = await readMetrics(workflowMain, lastSection)
       const diagnostic = `${width}px mobile selectors: main="main", header="main [data-testid=project-settings-bar]", last="details:has(summary:text-is(其他策略))"; header=${JSON.stringify(headerLayout)}; metrics=${JSON.stringify(metrics)}`
