@@ -231,9 +231,11 @@ type CheckWant struct {
 
 // CheckItem is one thing a space checked.
 type CheckItem struct {
-	Key    string `json:"key"` // read, target, push, gh
+	Key    string `json:"key"` // read, target, push, gh, skeleton, ...
 	OK     bool   `json:"ok"`
 	Detail string `json:"detail,omitempty"`
+	// Advisory items say what went wrong without failing the check (the .cadora skeleton could not be made).
+	Advisory bool `json:"advisory,omitempty"`
 }
 
 // ProjectCheck is what one space found for a project.
@@ -324,7 +326,7 @@ func checkWants(tx *sql.Tx, spaceID string, now int64) []CheckWant {
 // the repository. branches nil (the space did not list them, e.g. an older version) keeps the last list;
 // facts may be nil too: older spaces do not send them.
 func (s *Store) SaveCheck(spaceID, projectID string, items []CheckItem, branches []string, facts *RepoFacts) error {
-	if len(items) > 10 {
+	if len(items) > 12 {
 		return fail(400, "INVALID", "too many check items")
 	}
 	if len(branches) > 1000 {

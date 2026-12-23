@@ -111,9 +111,11 @@ func checkRepo(ctx context.Context, n *Node, w store.CheckWant) ([]store.CheckIt
 	out, err = gitBatch(pctx, cache, "push", "--dry-run", "origin", "refs/remotes/origin/"+w.Target+":refs/heads/cadora-access-check")
 	cancel()
 	if err != nil {
-		return append(items, store.CheckItem{Key: "push", Detail: onboard.LastLines(out, err)}), branches, facts
+		skeleton := store.CheckItem{Key: SkeletonCheckKey, Advisory: true, Detail: "这台机器没有仓库的推送权限，没创建 " + knowledge.Dir + " 骨架（骨架本身不影响接入）；修好上面的推送权限后重新检查会自动补上"}
+		return append(items, store.CheckItem{Key: "push", Detail: onboard.LastLines(out, err)}, skeleton), branches, facts
 	}
-	return append(items, store.CheckItem{Key: "push", OK: true}), branches, facts
+	// A repository without the knowledge skeleton gets one on the target branch (once; see initSkeleton).
+	return append(items, store.CheckItem{Key: "push", OK: true}, initSkeleton(ctx, cache, w.Target)), branches, facts
 }
 
 // remoteHeads reads branch names from `git ls-remote --heads` output ("<sha>\trefs/heads/<name>" lines).
@@ -183,7 +185,11 @@ func lookAtRepo(ctx context.Context, cache, ref string) *store.RepoFacts {
 		return f
 	}
 	f.ClaudeMD = has["CLAUDE.md"] || has[".claude/CLAUDE.md"]
-	f.Direction = has[knowledge.DirectionFile]
+	// The untouched skeleton direction does not describe the project yet: PM may still offer to draft one.
+	if has[knowledge.DirectionFile] {
+		body, err := git(lctx, cache, "show", head+":"+knowledge.DirectionFile)
+		f.Direction = err != nil || !directionUnfilled(body)
+	}
 	if has[flow.RecipePath] {
 		f.VerifyRecipe = true
 		if body, err := git(lctx, cache, "show", head+":"+flow.RecipePath); err == nil {
@@ -245,4 +251,9 @@ func recipeHasPreviewService(raw []byte) bool {
 		}
 	}
 	return false
+}
+
+// directionUnfilled reports whether the direction file is still the skeleton exactly as initSkeleton wrote it.
+func directionUnfilled(body string) bool {
+	return strings.TrimSpace(strings.ReplaceAll(body, "\r\n", "\n")) == strings.TrimSpace(SkeletonDirection)
 }
