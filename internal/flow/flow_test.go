@@ -214,3 +214,35 @@ func TestJudgeProof(t *testing.T) {
 		t.Fatalf("no AI note when everything is checked: %q", v2.Summary)
 	}
 }
+
+func TestOverlapIgnoresNestedDirectories(t *testing.T) {
+	s := Situation{DoneTasks: map[string]bool{}, RunningAreas: map[string][]string{"T-1": {"web/src/components"}}}
+	if ok, why := Eligible(Candidate{RunKind: "dev", TaskID: "T-2", Areas: []string{"web/src/components/bot/"}}, s); !ok {
+		t.Fatalf("nested directories must not hold a task: %s", why)
+	}
+	if ok, _ := Eligible(Candidate{RunKind: "dev", TaskID: "T-2", Areas: []string{"web/src/components/chat/index.tsx"}}, s); ok {
+		t.Fatal("a file inside a directory another task is changing must wait")
+	}
+	s.RunningAreas = map[string][]string{"T-1": {"web/src/pages/group.tsx"}}
+	if ok, _ := Eligible(Candidate{RunKind: "dev", TaskID: "T-2", Areas: []string{"web/src/pages/group.tsx"}}, s); ok {
+		t.Fatal("the same file must wait")
+	}
+}
+
+func TestOverlapWaitIsBounded(t *testing.T) {
+	now := int64(10 * 3600 * 1000)
+	s := Situation{DoneTasks: map[string]bool{}, Now: now, Landing: map[string][]string{"T-1": {"web/src/components/chat/index.tsx"}}}
+	c := Candidate{RunKind: "dev", TaskID: "T-2", Areas: []string{"web/src/components/chat/index.tsx"}, QueuedAt: now - 5*60*1000}
+	if ok, _ := Eligible(c, s); ok {
+		t.Fatal("a fresh run waits for the landing task")
+	}
+	c.QueuedAt = now - OverlapPatience.Milliseconds()
+	if ok, why := Eligible(c, s); !ok {
+		t.Fatalf("after OverlapPatience the run starts: %s", why)
+	}
+	// Other holds are not bounded by it.
+	s.Landing, s.HumanWipCap, s.WaitingOnPerson = nil, 1, 1
+	if ok, _ := Eligible(c, s); ok {
+		t.Fatal("the WIP cap still holds")
+	}
+}
