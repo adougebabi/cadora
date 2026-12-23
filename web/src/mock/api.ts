@@ -12,6 +12,7 @@ import { withHistoricalPlan } from './plan-fixture'
 import { withDraftOutcomes } from './draft-outcome-fixture'
 import { withPmStreamFixture } from './pm-stream-fixture'
 import { withT697Slots } from './t697-slots-fixture'
+import { injectScenario } from './scenarios'
 import * as mockQuota from './quota'
 import { mockAutomations } from './automations'
 import { toPlainText } from '@/lib/markdown'
@@ -66,6 +67,8 @@ if (inboxMode() === 'investigation-proposal') {
   db.messages.push(investigationProposalMessage())
 }
 
+const scenario = isDemoEntry || import.meta.env?.VITE_DATA === 'mock' ? injectScenario(db, seed.demoNow) : null
+
 // Motion fixtures come from ?key=value, or from sessionStorage for hash routes that carry their own query.
 function motionFixture(key: string) {
   const fromUrl = new URLSearchParams(globalThis.location?.search).get(key)
@@ -78,7 +81,7 @@ function motionFixture(key: string) {
 }
 
 export function mockInboxSnapshot() {
-  if (motionFixture('motion-list') === 'slow') return undefined
+  if (scenario === 'inbox-list' || motionFixture('motion-list') === 'slow') return undefined
   return structuredClone(db.inbox)
 }
 
@@ -172,7 +175,7 @@ function taskById(id: string) {
 }
 
 // The real store keeps queue order in the database; the mock keeps it in localStorage so a reload shows the saved order.
-const QUEUE_KEY = 'cadora-mock-queue'
+const QUEUE_KEY = scenario === 'board' ? 'cadora-mock-queue:board-scenario' : 'cadora-mock-queue'
 function loadQueue() {
   try {
     const saved = JSON.parse(localStorage.getItem(QUEUE_KEY) ?? '{}') as Record<string, number>
@@ -700,7 +703,7 @@ export const api = {
   },
   spaces: () => respond(slotSnapshot(), []),
   async inbox() {
-    if (motionFixture('motion-list') === 'slow') await wait(750)
+    if (scenario === 'inbox-list' || motionFixture('motion-list') === 'slow') await wait(750)
     return respond(db.inbox, [])
   },
   messages: (conversationId: string) => {
