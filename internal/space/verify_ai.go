@@ -17,12 +17,64 @@ import (
 
 // aiVerdict is what the AI verify bot writes (store.VerdictFile).
 type aiVerdict struct {
-	Criteria []struct {
-		ID       string   `json:"id"`
-		Status   string   `json:"status"`
-		Reason   string   `json:"reason"`
-		Evidence []string `json:"evidence"`
-	} `json:"criteria"`
+	Criteria []aiCriterion `json:"criteria"`
+	// Gaps are cases or scenarios the bot thinks the task's checks miss (PM decides; they fail nothing).
+	Gaps []string `json:"gaps"`
+}
+
+// aiCriterion is the verify bot's verdict on one criterion.
+type aiCriterion struct {
+	ID       string   `json:"id"`
+	Status   string   `json:"status"`
+	Reason   string   `json:"reason"`
+	Evidence []string `json:"evidence"`
+	// Cause of a fail or unverified: "mock" (the scenario or data is missing: the dev bot builds it) or
+	// "env" (browser, services or the bot's own script broke: PM). Empty: the task's work is wrong.
+	Cause string `json:"cause"`
+}
+
+// aiCheck turns the bot's verdict on criterion id (nil: it gave none) into a check result.
+func aiCheck(id string, v *aiCriterion) flow.CheckResult {
+	r := flow.CheckResult{ID: "ai-" + id, Status: "unverified", Criteria: []string{id}, AI: true, Summary: "验收 bot 没有给出这条的结论"}
+	if v == nil {
+		return r
+	}
+	r.Summary = truncateStr(strings.TrimSpace(v.Reason), 600)
+	switch strings.ToLower(strings.TrimSpace(v.Status)) {
+	case "pass":
+		r.Status = "pass"
+	case "fail":
+		r.Status = "fail"
+		r.Output = r.Summary
+	}
+	if r.Summary == "" {
+		r.Summary = "（没有写理由）"
+		if r.Status == "pass" {
+			// A pass needs a reason: without one it proves nothing.
+			r.Status, r.Summary = "unverified", "判断为通过但没有写依据"
+		}
+	}
+	if r.Status != "pass" {
+		switch strings.ToLower(strings.TrimSpace(v.Cause)) {
+		case flow.CauseMock:
+			// Missing scenario or data is the task's to build, not something to wait on the person for.
+			r.Status, r.Cause, r.Output = "fail", flow.CauseMock, r.Summary
+		case flow.CauseEnv:
+			r.Status, r.Cause, r.Output = "error", flow.CauseEnv, r.Summary
+		}
+	}
+	return r
+}
+
+// gapChecks are the cases the bot found uncovered (flow.StatusGap), at most ten.
+func gapChecks(gaps []string) []flow.CheckResult {
+	var out []flow.CheckResult
+	for _, g := range gaps {
+		if g = strings.TrimSpace(g); g != "" && len(out) < 10 {
+			out = append(out, flow.CheckResult{ID: fmt.Sprintf("ai-gap-%d", len(out)+1), Status: flow.StatusGap, Summary: truncateStr(g, 300), AI: true})
+		}
+	}
+	return out
 }
 
 // aiJudgement is the AI part of a verify run: one check result per criterion, its evidence, its cost.
@@ -114,30 +166,20 @@ func (n *Node) judgeCriteria(ctx context.Context, spec store.RunSpec, work strin
 		byID[strings.TrimSpace(v.ID)] = i
 	}
 	for _, c := range spec.Criteria {
-		r := flow.CheckResult{ID: "ai-" + c.ID, Status: "unverified", Criteria: []string{c.ID}, AI: true, Summary: "验收 bot 没有给出这条的结论"}
+		var v *aiCriterion
 		if i, ok := byID[c.ID]; ok {
-			v := verdict.Criteria[i]
-			r.Summary = truncateStr(strings.TrimSpace(v.Reason), 600)
-			switch strings.ToLower(strings.TrimSpace(v.Status)) {
-			case "pass":
-				r.Status = "pass"
-			case "fail":
-				r.Status = "fail"
-				r.Output = r.Summary
-			}
-			if r.Summary == "" {
-				r.Summary = "（没有写理由）"
-				if r.Status == "pass" {
-					// A pass needs a reason: without one it proves nothing.
-					r.Status, r.Summary = "unverified", "判断为通过但没有写依据"
-				}
-			}
+			v = &verdict.Criteria[i]
 			if !visual {
 				out.shots = append(out.shots, n.uploadVerdictEvidence(ctx, spec.RunID, dir, c.ID, v.Evidence, rep)...)
 			}
 		}
+		r := aiCheck(c.ID, v)
 		rep.log(fmt.Sprintf("验收标准 %s：%s — %s", c.ID, r.Status, r.Summary))
 		out.checks = append(out.checks, r)
+	}
+	for _, g := range gapChecks(verdict.Gaps) {
+		rep.log("验收 bot 认为缺的用例：" + g.Summary)
+		out.checks = append(out.checks, g)
 	}
 	return out
 }

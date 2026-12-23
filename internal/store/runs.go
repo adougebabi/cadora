@@ -2456,6 +2456,9 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 					return err
 				}
 			}
+			if err := f.reportGaps(runID, v.Gaps); err != nil {
+				return err
+			}
 			outcomeTone := "pass"
 			if !v.Passed {
 				outcomeTone = "fail"
@@ -2513,6 +2516,11 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				}
 				if f.repairing() {
 					return f.repairFailed(v.Report)
+				}
+				if len(v.Env) > 0 {
+					// The verification itself broke (browser, services, a check that could not run): the other
+					// results cannot be trusted and a dev round would not help. PM decides (verify_env).
+					return f.park("验收环境或检查脚本出了问题，这一轮的结果不可信：\n"+strings.Join(v.Env, "\n")+"\n\n完整报告：\n"+v.Report, "verify_env")
 				}
 				if why := disputedFails(t.Summary, v.Criteria); why != "" && !f.triaged() {
 					// The dev bot said this criterion cannot be met: PM decides before another round (3c).
@@ -2934,7 +2942,7 @@ func (f *flowTx) parkEngineFailure(runID, botID, failure, summary string) error 
 }
 
 func (f *flowTx) park(reason, kind string) error {
-	summary := map[string]string{"verify_failed": "验收没能跑起来", "merge_failed": "合并没有完成", "knowledge_failed": "知识没写进仓库"}[kind]
+	summary := map[string]string{"verify_failed": "验收没能跑起来", "verify_env": "验收环境有问题", "merge_failed": "合并没有完成", "knowledge_failed": "知识没写进仓库"}[kind]
 	parked := reason
 	if summary != "" {
 		parked = summary + "：" + truncate(reason, 80)
@@ -2967,6 +2975,8 @@ func (f *flowTx) parkCard(kind, reason string) error {
 	switch kind {
 	case "verify_failed":
 		text = " 的验收没跑起来，我查了运行报告，发现验收还没执行就中断了，建议先检查验收环境再重试。"
+	case "verify_env":
+		text = " 的验收环境出了问题（浏览器、服务或检查脚本跑不起来），这一轮结果不可信，PM 也没能处理，建议先修好验收环境再重试。"
 	case "merge_failed":
 		text = fmt.Sprintf(" 还没合进去，我查了合并记录，连续 %d 次都没成功，建议先核对目标分支再重试。", MaxAttempts)
 	case "knowledge_failed":
