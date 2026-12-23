@@ -7,6 +7,7 @@ import { createServer } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import { chromium, expect } from '@playwright/test'
 import { mockScenarioUrl } from '../mock-scenarios.mjs'
+import { boardKeyboardTaskId, boardPinTaskId } from '../../src/mock/scenarios.ts'
 
 const webDir = fileURLToPath(new URL('../..', import.meta.url))
 
@@ -74,6 +75,7 @@ async function showTodoLane(page, width) {
 }
 
 const laneOrder = page => page.locator('li.task-card[data-lane="todo"]:visible').evaluateAll(cards => cards.map(card => card.dataset.taskId))
+const todoCard = (page, id) => page.locator(`li.task-card[data-lane="todo"][data-task-id="${id}"]`)
 
 try {
   for (const width of [1280, 375]) {
@@ -85,13 +87,13 @@ try {
       try {
         await page.goto(boardUrl)
         await showTodoLane(page, width)
-        await expect(page.locator('li.task-card[data-lane="todo"] [data-pin-button]').first()).toBeVisible()
+        const target = boardPinTaskId
+        const pin = todoCard(page, target).locator('[data-pin-button]')
+        await expect(pin, `缺少 mock 场景 board：${target} 未显示置顶按钮`).toBeVisible()
         const before = await laneOrder(page)
         assert.ok(before.length > 2, `${context}: 待开发列至少要有 3 张可排序卡片，实际 ${before.length}`)
-        const pinnable = await page.locator('li.task-card[data-lane="todo"]:visible:has([data-pin-button])').evaluateAll(cards => cards.map(card => card.dataset.taskId))
-        const target = pinnable.at(-1)
-        assert.ok(target && target !== before[0], `${context}: 没有可置顶的非首位卡片`)
-        await page.locator(`li.task-card[data-task-id="${target}"] [data-pin-button]`).click()
+        assert.ok(before.indexOf(target) > 0, `${context}: ${target} 应从非首位移动`)
+        await pin.click()
 
         // C1: the card is already first while the request is still pending.
         await page.waitForFunction(id => {
@@ -123,7 +125,7 @@ try {
       }
     }
   }
-  // Keyboard reorder (the drag path) shares the same optimistic save: move the last sortable card up one slot.
+  // Keyboard reorder (the drag path) shares the same optimistic save: move the fixture card up one slot.
   for (const scenario of ['success', 'error']) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' })
     await page.addInitScript(value => sessionStorage.setItem('motion-order', value), scenario)
@@ -131,11 +133,14 @@ try {
     try {
       await page.goto(boardUrl)
       await showTodoLane(page, 1280)
-      const handle = page.locator('li.task-card[data-lane="todo"][data-sortable="true"] [data-drag-handle]').last()
-      await expect(handle).toBeVisible()
+      const card = todoCard(page, boardKeyboardTaskId)
+      const handle = card.locator('[data-drag-handle]')
+      await expect(card).toHaveAttribute('data-sortable', 'true')
+      await expect(handle, `缺少 mock 场景 board：${boardKeyboardTaskId} 未显示排序手柄`).toBeVisible()
       const before = await laneOrder(page)
       const moved = await handle.evaluate(el => el.closest('li').dataset.taskId)
       const index = before.indexOf(moved)
+      assert.ok(index > 0, `${context}: ${moved} 前面应有一张卡片`)
       const expected = [...before.slice(0, index - 1), moved, before[index - 1], ...before.slice(index + 1)]
       await handle.focus()
       await page.keyboard.press('Space')

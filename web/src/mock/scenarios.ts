@@ -10,15 +10,24 @@ interface ScenarioData {
 
 const projectId = 'cadora'
 
+export const boardPinTaskId = 'T-75302'
+export const boardKeyboardTaskId = 'T-75303'
 export const planCardReply = '1. 每页 30 条。\n  2. 保留摘录并标注来源已删除。'
 
 function addBoardTasks(tasks: Task[], now: number) {
-  const queueEnd = Math.max(0, ...tasks.filter(task => task.projectId === projectId).map(task => task.queuePos ?? 0))
+  // Keep the first three cards together so pin and keyboard reorder start near the top of the lane.
+  const leadingCards = 3
+  let queueEnd = leadingCards
+  for (const task of tasks) {
+    if (task.projectId !== projectId || !task.queuePos) continue
+    task.queuePos += leadingCards
+    queueEnd = Math.max(queueEnd, task.queuePos)
+  }
   tasks.push(...Array.from({ length: 12 }, (_, index): Task => ({
     id: `T-${75301 + index}`,
     title: `验收任务 ${index + 1}：复核交付批次`,
     projectId, kind: 'dev', state: 'ready', botId: 'cad-dev',
-    priority: 'medium', queuePos: queueEnd + index + 1,
+    priority: 'medium', queuePos: index < leadingCards ? index + 1 : queueEnd + index - leadingCards + 1,
     criteria: [], deps: [], reworkCount: 0, updatedAt: now - index, flags: [],
   })))
 }

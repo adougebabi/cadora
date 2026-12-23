@@ -17,7 +17,7 @@
 
 | 对应脚本 | 注入路径或 fixture | 就绪状态 |
 | --- | --- | --- |
-| `motion-optimistic-board.mjs` | `/#/p/cadora/group?tab=board&mock-scenario=board` | 待开发泳道有 12 张新增任务卡，保留其他泳道。脚本通过 `motion-order` 切换排序响应。 |
+| `motion-optimistic-board.mjs` | `/#/p/cadora/group?tab=board&mock-scenario=board` | 待开发泳道有 12 张新增任务卡，保留其他泳道。脚本对 `T-75302` 置顶、对 `T-75303` 做键盘排序，通过 `motion-order` 切换排序响应。 |
 | `motion-list.mjs` | `/#/inbox?mock-scenario=inbox-list` | 先显示多行等高加载骨架，再显示可滚动的收件箱列表。 |
 | `t739-project-settings-scroll.mjs` | `/#/p/cadora/settings?tab=workflow&mock-scenario=workflow-scroll` | 打开「流程与策略」，额外的工作空间让 `main` 超过一屏。 |
 | `t724-plan-card-layout.mjs` | `openPlanCardReply(page, base)`，定义在 `web/e2e/mock-scenarios.mjs` | fixture 打开 `/#/p/cadora/group?mock-scenario=plan-card-reply`，在「待拍板问题」中预填多行答复再交给断言。直接打开 URL 可查看带问题的方案卡。 |
