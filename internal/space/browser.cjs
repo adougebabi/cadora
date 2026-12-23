@@ -10,7 +10,7 @@ function playwright() {
   try {
     dir = JSON.parse(fs.readFileSync(path.join(__dirname, 'browser.json'), 'utf8')).playwright || ''
   } catch {}
-  for (const name of [dir, 'playwright', '@playwright/test'].filter(Boolean)) {
+  for (const name of [dir, 'playwright', '@playwright/test', '../../web/node_modules/@playwright/test'].filter(Boolean)) {
     try {
       return require(name)
     } catch {}
