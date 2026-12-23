@@ -510,6 +510,7 @@ type actionOpt struct {
 	extra         func(tx *sql.Tx, now int64, t *model.Task) error
 	acceptanceRun string
 	planVersion   *int
+	handBack      string // PM's one-line reason for handing it back to the dev bot (HandBackToDev)
 }
 
 func (s *Store) taskAction(id, action, by, reason, actor string, opts ...actionOpt) (*model.Task, error) {
@@ -631,6 +632,8 @@ func (s *Store) taskAction(id, action, by, reason, actor string, opts ...actionO
 			}
 			note := fmt.Sprintf("被你打回（第 %d 次），请重新检查", count)
 			switch {
+			case opt.handBack != "":
+				note = fmt.Sprintf("PM 交回开发（第 %d 次）：%s", count, opt.handBack)
 			case by == RejectByPM:
 				note = fmt.Sprintf("PM 打回（第 %d 次），意见逐条见任务", count)
 			case opt.report != "":

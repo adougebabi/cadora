@@ -298,3 +298,29 @@ func TestGetTaskSeveralAtOnce(t *testing.T) {
 		t.Fatal("get_task without an id must fail")
 	}
 }
+
+// back_to_dev hands a task waiting on verification to its dev bot: the next run is development and its brief
+// carries PM's note (T-724: PM's retry kept requeuing verification while it said it had sent the task back).
+func TestTaskActionBackToDev(t *testing.T) {
+	st, sp := opsSetup(t)
+	tl := toolset(st, "demo", "")
+	task, _ := st.CreateTask("demo", store.NewTask{Title: "A", Bot: "demo-dev-1"})
+	run, _ := st.NextRun(sp)
+	if err := st.FinishRun(sp, run.RunID, store.RunResult{Outcome: "succeeded", Summary: "改好了", Commits: 1, FilesChanged: 1, HeadSHA: "abc"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := st.Task(task.ID); got.State != "verifying" {
+		t.Fatalf("after dev: %s", got.State)
+	}
+	if bad := call(t, tl, "task_action", map[string]any{"id": task.ID, "action": "back_to_dev"}); bad["error"] == nil {
+		t.Fatal("back_to_dev without a note accepted")
+	}
+	back := call(t, tl, "task_action", map[string]any{"id": task.ID, "action": "back_to_dev", "note": "在 mock 里补齐 todo 泳道的任务卡"})
+	if back["state"] != "ready" {
+		t.Fatalf("back_to_dev: %v", back)
+	}
+	next, _ := st.NextRun(sp)
+	if next == nil || next.TaskID != task.ID || next.Kind != "dev" || !strings.Contains(next.Brief, "在 mock 里补齐 todo 泳道的任务卡") {
+		t.Fatalf("next run is not development with PM's note: %+v", next)
+	}
+}
