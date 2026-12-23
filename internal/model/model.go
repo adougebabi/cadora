@@ -545,6 +545,9 @@ type Space struct {
 	Labels    []string        `json:"labels"`
 	Slots     int             `json:"slots"`
 	SlotsUsed int             `json:"slotsUsed"`
+	// HeavyRuns caps the verifications (setup, services, checks) it runs at once; 0: its default, half its
+	// slots (at least one).
+	HeavyRuns int `json:"heavyRuns"`
 	// DiskFreeBytes is the last reported free space, including a measured zero.
 	DiskFreeBytes *int64 `json:"diskFreeBytes,omitempty"`
 	// MaxSlots is the most slots it may have (its CPU cores, at most 16); RecommendedSlots what suits its

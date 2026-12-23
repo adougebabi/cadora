@@ -404,6 +404,8 @@ export interface Space {
   maxSlots?: number
   /** What suits its cores and memory: half the cores, or one per 4 GB, whichever is fewer. */
   recommendedSlots?: number
+  /** Verifications (setup, services, checks) it builds at once; 0: the default, half its slots. */
+  heavyRuns?: number
   cpu: string
   memory: string
   /** Available bytes on the filesystem holding the space data directory, from its last heartbeat. */

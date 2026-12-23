@@ -509,6 +509,42 @@ func SlotLimits(d Detected) (maxSlots, recommended int) {
 	return maxSlots, max(1, min(recommended, maxSlots))
 }
 
+// SetHeavyRuns changes how many heavy steps (verifications, preview builds) a space runs at once; 0 restores
+// its default. The space hears it at its next hello.
+func (s *Store) SetHeavyRuns(spaceID string, n int) (*model.Space, error) {
+	var slots int
+	err := s.db.QueryRow("SELECT slots FROM spaces WHERE id=?", spaceID).Scan(&slots)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, notFound("space", spaceID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if n < 0 || n > max(slots, 1) {
+		return nil, fail(400, "HEAVY_RUNS", "同时验收数可以是 1 到 %d（不超过槽位数），0 表示用默认值", max(slots, 1))
+	}
+	if err := s.write([]string{TopicSpaces}, func(tx *sql.Tx) error {
+		_, err := tx.Exec("UPDATE spaces SET heavy_runs=? WHERE id=?", n, spaceID)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	return s.spaceByID(spaceID)
+}
+
+func (s *Store) spaceByID(spaceID string) (*model.Space, error) {
+	list, err := s.Spaces()
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		if list[i].ID == spaceID {
+			return &list[i], nil
+		}
+	}
+	return nil, notFound("space", spaceID)
+}
+
 // SetSlots changes how many runs a space takes at once. The space hears it at its next hello.
 func (s *Store) SetSlots(spaceID string, slots int) (*model.Space, error) {
 	var detected string

@@ -177,6 +177,7 @@ export const httpApi = {
   resetQuota: (id: string, engine: string) => call<void>('POST', `/spaces/${enc(id)}/quota-reset`, { engine: instanceNumber(engine) ? 'API 引擎#' + instanceNumber(engine) : engine }),
   cleanupSpace: (id: string) => call<{ freedBytes: number | null }>('POST', `/spaces/${enc(id)}/cleanup`),
   setSlots: (id: string, slots: number) => call<Space>('PATCH', `/spaces/${enc(id)}`, { slots }),
+  setHeavyRuns: (id: string, heavyRuns: number) => call<Space>('PATCH', `/spaces/${enc(id)}`, { heavyRuns }),
   saveAssist: (engine: string) => call<ProviderSettings>('PUT', '/provider/assist', { engine }),
   deleteBot: (id: string) => call('DELETE', `/bots/${enc(id)}`),
   restoreBot: (id: string) => call<Bot>('POST', `/bots/${enc(id)}/restore`),
