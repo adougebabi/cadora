@@ -150,7 +150,9 @@ test('web-layout-mobile-tabbar-no-cover at 375px', async () => {
         const children = [...main.querySelectorAll('section, article, li, [data-pattern-card], footer, button, a')]
           .filter(el => {
             const r = el.getBoundingClientRect()
-            return r.width > 0 && r.height > 0 && !bar.contains(el)
+            // Content of a closed <details> keeps a layout box but is not rendered, so it cannot be covered.
+            return r.width > 0 && r.height > 0 && !bar.contains(el) &&
+              el.checkVisibility({ visibilityProperty: true, opacityProperty: true })
           })
         const maxBottom = children.reduce((max, el) => Math.max(max, el.getBoundingClientRect().bottom), 0)
         return { maxBottom, barTop: barRect.top }

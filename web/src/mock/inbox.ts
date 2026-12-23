@@ -96,5 +96,11 @@ export function createInboxHistory(now = Date.now()) {
     entry({ id: 'merge:archive-index', kind: 'merge', projectId: 'mist-tide', title: '展区归档索引已更新', detail: '新索引已合并到发布分支。', at: hr(4) }, '已合并'),
     entry({ id: 'prototype:T-91012', kind: 'prototype', projectId: 'mist-tide', taskId: 'T-91012', title: 'T-91012 展柜标签排版原型（第 3 版）', detail: '第三版统一了展柜标签的字号与留白。', at: hr(6) }, '已批准'),
     entry({ id: 'decision:D-5', kind: 'decision', projectId: 'cadora', title: 'T-91090 草稿保存失败时保留本地副本', detail: '选择先保留本地副本，再排查同步接口。', at: hr(9) }, '已选择：保留本地副本'),
+    // ?inbox=long-history fills 已处理 to its 30-entry cap, so the list runs well past one phone screen.
+    ...(inboxMode() === 'long-history' ? Array.from({ length: 27 }, (_, index) => entry({
+      id: `merge:T-749-${index + 1}`, kind: 'merge', projectId: 'cadora', taskId: `T-${7490 + index}`,
+      title: `T-${7490 + index} 收件箱历史条目 ${index + 1}`,
+      detail: '23 项检查通过，但 2 条验收标准未验证；其中一条依赖手机端截图，需要人工复核。', at: hr(10 + index),
+    }, '已合并')) : []),
   ]
 }

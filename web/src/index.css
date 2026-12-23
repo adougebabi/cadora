@@ -594,9 +594,12 @@ main:has(> :is(.settings-page, .spaces-page)) { overscroll-behavior-y: contain; 
   --tab-bar-gap: 14px;
   /* 3rem items, two 0.25rem paddings and two 1px borders. */
   --tab-bar-height: calc(3.5rem + 2px);
-  padding-bottom: calc(var(--tab-bar-height) + var(--tab-bar-gap) + env(safe-area-inset-bottom, 0px));
+  /* The bottom band the floating bar covers, then the gap kept between the last content and the bar. */
+  --tab-bar-clearance: calc(var(--tab-bar-height) + var(--tab-bar-gap) + env(safe-area-inset-bottom, 0px) + var(--ui-space-16));
 }
-.tab-shell > main { padding-bottom: 1rem; scroll-padding-bottom: 1rem; }
+/* main runs under the floating bar to the screen edge, so its clip edge never shows as a seam that cuts
+   cards above the bar (T-749); its own bottom padding keeps the end of the list clear of the bar. */
+.tab-shell > main { padding-bottom: var(--tab-bar-clearance); scroll-padding-bottom: var(--tab-bar-clearance); }
 .tab-bar {
   position: fixed;
   z-index: 30;
