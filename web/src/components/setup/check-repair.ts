@@ -28,4 +28,5 @@ export function fixCommands(key: CheckKey, repo: string, detail?: string) {
   }
 }
 
-export const failedChecks = (check: ProjectCheck) => check.pending ? [] : check.items.filter(item => !item.ok)
+/** Failed items that block onboarding; an advisory item (the .cadora skeleton) only explains, it never blocks. */
+export const failedChecks = (check: ProjectCheck) => check.pending ? [] : check.items.filter(item => !item.ok && !item.advisory)
