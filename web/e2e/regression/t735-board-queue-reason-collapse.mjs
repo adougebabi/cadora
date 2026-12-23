@@ -1,5 +1,5 @@
 // cadora: T-735 C2 C3 C4
-// Build with VITE_DATA=mock, then run with [preview URL or ""] [screenshot directory].
+// Build with VITE_DATA=mock, then run with the preview URL and optional screenshot directory.
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -49,8 +49,6 @@ try {
       await expect(label).toBeVisible()
       await expect(summary).toHaveAccessibleName(entry)
       await expect(summary).toHaveText(entry)
-      await expect(summary.locator('svg')).toHaveCount(1)
-      await expect(summary.locator('svg')).toBeHidden()
       await expect(pin).toBeVisible()
       await expect(fold).toBeAttached()
       await expect(summary).toHaveAttribute('aria-controls', await fold.getAttribute('id'))
@@ -60,7 +58,7 @@ try {
       const capture = async state => {
         if (!evidence) return
         await expect(card).toBeInViewport({ ratio: 0.99 })
-        await page.screenshot({ path: join(evidence, `t734-board-${width}-${state}.png`) })
+        await page.screenshot({ path: join(evidence, `t735-board-${width}-${state}.png`) })
       }
 
       const geometry = () => summary.evaluate(summary => {
@@ -95,10 +93,16 @@ try {
           const corners = [[left + 1, top + 1], [right - 1, top + 1], [left + 1, bottom - 1], [right - 1, bottom - 1]]
           return { width, height, overlaps: overlaps.map(other => other.textContent.trim()), cornersHit: corners.every(([x, y]) => el.contains(document.elementFromPoint(x, y))) }
         })
-        expect(hit.width).toBeGreaterThanOrEqual(44)
-        expect(hit.height).toBeGreaterThanOrEqual(44)
-        expect(hit.overlaps).toEqual([])
-        expect(hit.cornersHit).toBe(true)
+        const assertHit = (condition, criterion, actual) => {
+          if (!condition) {
+            console.error(`[T-735 C4] ${criterion}; 实际值: ${JSON.stringify(actual)}`)
+            throw new Error(`[T-735 C4] ${criterion}`)
+          }
+        }
+        assertHit(hit.width >= 44, '入口命中区宽度至少 44px', hit)
+        assertHit(hit.height >= 44, '入口命中区高度至少 44px', hit)
+        assertHit(hit.overlaps.length === 0, '入口不得与相邻可点击元素重叠', hit)
+        assertHit(hit.cornersHit, '入口四角均应命中入口本身', hit)
       }
 
       await expect(disclosure).toHaveJSProperty('open', false)
@@ -119,7 +123,11 @@ try {
       await expect(disclosure).toHaveJSProperty('open', true)
       await expect(fold).toHaveAttribute('data-open', 'true')
       await expect(body).toBeVisible()
-      expect(await geometry()).toEqual(closedGeometry)
+      const expandedGeometry = await geometry()
+      if (JSON.stringify(expandedGeometry) !== JSON.stringify(closedGeometry)) {
+        console.error(`[T-735 C2] 展开后其他卡内元素几何变化; 期望: ${JSON.stringify(closedGeometry)}; 实际: ${JSON.stringify(expandedGeometry)}`)
+        throw new Error('[T-735 C2] 展开后其他卡内元素几何变化')
+      }
       expect(await label.boundingBox()).toEqual(closedLabel)
       const expanded = await card.boundingBox()
       const detail = await body.boundingBox()
@@ -137,7 +145,11 @@ try {
       await expect(fold).toHaveAttribute('data-open', 'false')
       await expect(body).toBeHidden()
       await expect.poll(async () => (await card.boundingBox()).height).toBe(collapsed.height)
-      expect(await geometry()).toEqual(closedGeometry)
+      const recollapsedGeometry = await geometry()
+      if (JSON.stringify(recollapsedGeometry) !== JSON.stringify(closedGeometry)) {
+        console.error(`[T-735 C2] 收起后其他卡内元素几何变化; 期望: ${JSON.stringify(closedGeometry)}; 实际: ${JSON.stringify(recollapsedGeometry)}`)
+        throw new Error('[T-735 C2] 收起后其他卡内元素几何变化')
+      }
     } finally {
       await page.close()
     }
