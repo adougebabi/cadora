@@ -83,6 +83,7 @@ func (s *Store) slotSharesTx(tx *sql.Tx, project string, sit *flow.Situation, fi
 		decodeJSON(q.deps, &c.Deps)
 		decodeJSON(q.areas, &c.Areas)
 		decodeJSON(q.files, &c.Files)
+		c.QueuedAt = q.queuedAt
 		if ok, _ := flow.Eligible(c, *sit); !ok {
 			continue
 		}

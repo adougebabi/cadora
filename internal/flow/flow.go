@@ -5,8 +5,10 @@ package flow
 
 import (
 	"fmt"
+	"path"
 	"sort"
 	"strings"
+	"time"
 
 	"cadora/internal/brand"
 	"cadora/internal/model"
@@ -231,7 +233,15 @@ type Candidate struct {
 	Areas     []string
 	// Files the task branch changes (as last reported), for the merge queue's ordering.
 	Files []string
+	// QueuedAt is when the run was queued (ms); with Situation.Now it bounds how long overlap holds it.
+	QueuedAt int64
 }
+
+// OverlapPatience is the longest a queued dev or design run waits because another task touches the same
+// files (2026-12-22: five slots, two busy; 81 task-hours in a day waited on overlaps, most of them for a
+// task in a slow verification). Past it the run starts: a merge conflict costs one repair run, an idle
+// slot costs hours.
+const OverlapPatience = 30 * time.Minute
 
 // Repair is a task being repaired after a merge conflict.
 type Repair struct {
@@ -253,6 +263,7 @@ type Situation struct {
 	IntegratingTask string // the task currently executing an integrate run, if any
 	WaitingOnPerson int    // items waiting for the person (awaiting_merge, awaiting_approval, open decisions)
 	HumanWipCap     int
+	Now             int64             // ms; 0 leaves overlap waits unbounded
 	Repairs         map[string]Repair // tasks being repaired after a merge conflict (exempt from WIP cap; never hold the merge lock)
 }
 
@@ -307,6 +318,9 @@ func Eligible(c Candidate, s Situation) (bool, string) {
 		if s.HumanWipCap > 0 && s.WaitingOnPerson >= s.HumanWipCap {
 			return false, fmt.Sprintf("等你处理的事已有 %d 件，先暂停产出新的待审项", s.WaitingOnPerson)
 		}
+		if c.QueuedAt > 0 && s.Now > 0 && s.Now-c.QueuedAt >= OverlapPatience.Milliseconds() {
+			break // waited long enough on overlaps: start, and let the merge queue settle any conflict
+		}
 		// What this task will touch: its declared areas and, after a first round, the files it changed.
 		mine := append(append([]string{}, c.Areas...), c.Files...)
 		for _, task := range sortedKeys(s.RunningAreas) {
@@ -341,17 +355,29 @@ func sortedKeys(m map[string][]string) []string {
 	return keys
 }
 
-// overlap reports whether two sets of paths touch: equal, or one is a directory prefix of the other.
+// overlap reports whether two sets of paths touch: the same path, or a file inside a directory the other
+// side names. Two directories nested in each other do not count (web/src/components/bot/ and
+// web/src/components): declared areas are guesses at that level, and holding every task under a broad
+// directory kept slots idle for hours.
 func overlap(a, b []string) (string, string, bool) {
 	for _, x := range a {
 		for _, y := range b {
 			x2, y2 := strings.TrimSuffix(x, "/"), strings.TrimSuffix(y, "/")
-			if x2 == y2 || strings.HasPrefix(x2, y2+"/") || strings.HasPrefix(y2, x2+"/") {
+			if x2 == "" || y2 == "" {
+				continue
+			}
+			if x2 == y2 || isDir(x) && !isDir(y) && strings.HasPrefix(y2, x2+"/") || isDir(y) && !isDir(x) && strings.HasPrefix(x2, y2+"/") {
 				return x, y, true
 			}
 		}
 	}
 	return "", "", false
+}
+
+// isDir: a path ending in "/" or whose last element has no extension.
+func isDir(p string) bool {
+	p = strings.TrimSpace(p)
+	return strings.HasSuffix(p, "/") || path.Ext(path.Base(p)) == ""
 }
 
 func firstNonEmpty(vals ...string) string {
