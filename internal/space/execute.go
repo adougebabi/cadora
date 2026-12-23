@@ -274,13 +274,46 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 	// Keep whatever the agent left uncommitted, so nothing is lost between runs. With a merge of the
 	// target in progress this commit completes it, so the branch history records the target as merged.
 	rep.activity("提交改动")
-	if dirty, _ := git(ctx, work, "status", "--porcelain"); strings.TrimSpace(dirty) != "" || merging(ctx, work) {
-		msg := fmt.Sprintf("%s: %s", spec.TaskID, firstLine(res.Summary, "未提交的改动"))
-		if _, err := git(ctx, work, "add", "-A"); err != nil {
-			return failed("git add: %v", err)
+	commitAll := func(summary string) error {
+		if dirty, _ := git(ctx, work, "status", "--porcelain"); strings.TrimSpace(dirty) != "" || merging(ctx, work) {
+			msg := fmt.Sprintf("%s: %s", spec.TaskID, firstLine(summary, "未提交的改动"))
+			if _, err := git(ctx, work, "add", "-A"); err != nil {
+				return fmt.Errorf("git add: %v", err)
+			}
+			if _, err := git(ctx, work, "commit", "-q", "-m", msg); err != nil {
+				return fmt.Errorf("git commit: %v", err)
+			}
 		}
-		if _, err := git(ctx, work, "commit", "-q", "-m", msg); err != nil {
-			return failed("git commit: %v", err)
+		return nil
+	}
+	if err := commitAll(res.Summary); err != nil {
+		return failed("%v", err)
+	}
+	// Self-check (selfcheck.go): the task's own checks and regression tests, before verification runs them.
+	if res.OK && ctx.Err() == nil {
+		fails := n.selfCheck(ctx, spec, work, rep)
+		for round := 1; len(fails) > 0 && round <= SelfCheckRounds && ctx.Err() == nil; round++ {
+			rep.activity(fmt.Sprintf("自检没过，交回修改（第 %d 次）", round))
+			fix, err := n.selfCheckFix(ctx, eng, spec, work, sessionID, sessionCost, fails, rep)
+			addUsage(&res.Usage, fix.Usage)
+			tokens, windows = res.Usage.TokenUsage, res.Usage.Windows
+			if fix.SessionID != "" {
+				sessionID, sessionCost = fix.SessionID, fix.SessionCostUSD
+			}
+			if err != nil || fix.QuotaHit || !fix.OK || ctx.Err() != nil {
+				rep.log("自检修改没有正常结束，带着现有改动交给验收")
+				break
+			}
+			if s := strings.TrimSpace(fix.Summary); s != "" {
+				res.Summary = strings.TrimSpace(res.Summary + "\n自检后修改：" + s)
+			}
+			if err := commitAll(fix.Summary); err != nil {
+				return failed("%v", err)
+			}
+			fails = n.selfCheck(ctx, spec, work, rep)
+		}
+		if len(fails) > 0 {
+			rep.log("自检仍没过：" + strings.Join(checkNames(fails), "、") + "，交给验收")
 		}
 	}
 	commits := countLines(gitOr(ctx, work, "rev-list", base+"..HEAD"))
