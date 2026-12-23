@@ -560,7 +560,9 @@ type Space struct {
 	Running          []SlotRun     `json:"running"` // one per occupied slot
 	// RunningByProject splits SlotsUsed (worker slots, merges excluded) by the project each run belongs
 	// to (T-744): a project's own count next to what other projects occupy on this shared space.
-	// RunningUnknown counts the runs whose project cannot be told; they are in no project's count.
+	// RunningUnknown counts the runs whose project cannot be told (task missing, or its project empty or
+	// gone); they are in no project's count. Runs whose task row is missing are not in SlotsUsed (the
+	// dispatcher's count), so the split can then exceed it.
 	RunningByProject map[string]int `json:"runningByProject"`
 	RunningUnknown   int            `json:"runningUnknown"`
 	// ProjectSlots is the same split seen from one project; only filled when the request names one

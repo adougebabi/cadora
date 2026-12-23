@@ -125,4 +125,27 @@ func TestProjectSlotsAcrossProjects(t *testing.T) {
 	if got := space.SlotsFor("demo"); got.Running != 0 || got.Unknown != 1 || got.OtherProjects != 2 {
 		t.Fatalf("demo slots with unknown = %+v", got)
 	}
+
+	// C4: a running run whose task row is missing is still listed, with an unknown project.
+	s.testExec(t, "DELETE FROM tasks WHERE id=?", demoTask.ID)
+	spaces, err = s.Spaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	space = spaces[0]
+	found := false
+	for _, r := range space.Running {
+		if r.TaskID == demoTask.ID {
+			found = true
+			if r.ProjectKnown || r.ProjectID != "" || r.ProjectName != model.UnknownProject {
+				t.Fatalf("run of missing task = %+v", r)
+			}
+		}
+	}
+	if !found || space.RunningUnknown != 1 || space.RunningByProject["other"] != 2 {
+		t.Fatalf("missing task run: found=%v byProject %v unknown %d running %+v", found, space.RunningByProject, space.RunningUnknown, space.Running)
+	}
+	if st, err := s.Status("demo"); err != nil || st.RunningRuns != 0 || st.Spaces[0].ProjectSlots.Unknown != 1 {
+		t.Fatalf("demo status with missing task = %+v %v", st, err)
+	}
 }
