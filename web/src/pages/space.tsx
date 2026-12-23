@@ -3,7 +3,7 @@ import { PageContainer } from '@/components/layout/page-container'
 import { CurrentProject, readRecentProject } from '@/lib/overview'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { BotSlots } from '@/components/space/bot-slots'
-import { useSlotSnapshot } from '@/lib/slots'
+import { countProjectRuns, hasUnknownRunOwners, spaceProjectRunCount, useSlotSnapshot } from '@/lib/slots'
 import { SpaceResources } from '@/components/space/resources'
 import { SpaceEngineBindings } from '@/components/space/engine-bindings'
 import { EngineImpact, EngineLimit, EngineLog } from '@/components/engine-limit'
@@ -119,26 +119,6 @@ function spaceActivity(space: Space) {
   if (space.running || space.slotsUsed === 0) return 'idle'
 }
 
-function hasUnknownRunOwners(space: Space) {
-  const runs = space.running ?? []
-  return runs.some(run => !run.projectId)
-    || (space.slotsUsed != null && space.slotsUsed > runs.filter(run => run.kind !== 'integrate').length)
-    || (space.mergeSlots?.used != null && space.mergeSlots.used > runs.filter(run => run.kind === 'integrate').length)
-}
-
-function countProjectRuns(spaces: Space[] | undefined, projectId: string) {
-  const sources = spaces?.filter(space => space.projects.includes(projectId)
-    || space.runningByProject?.[projectId] != null || space.running?.some(run => run.projectId === projectId))
-  if (!sources?.length) return null
-  let count = 0
-  for (const space of sources) {
-    const reported = space.runningByProject?.[projectId]
-    if (reported == null || (reported === 0 && hasUnknownRunOwners(space))) return null
-    count += reported
-  }
-  return count
-}
-
 function SpaceSummary({ spaces }: { spaces: Space[] }) {
   const online = spaces.filter(space => space.state === 'online')
   const activity = online.map(spaceActivity)
@@ -252,10 +232,10 @@ function SpaceSlots({ space }: { space: Space }) {
   const mergeUsage = merge?.used != null && merge.limit != null ? `${merge.used}/${merge.limit}` : null
 
   return (
-    <div className="border-y py-(--ui-space-4) text-(length:--ui-text-tab) tabular-nums">
+    <div className="border-y px-(--ui-space-8) py-(--ui-space-4) text-(length:--ui-text-tab) tabular-nums">
       <Action variant="ghost" size="responsive" aria-expanded={expanded} aria-controls={detailsId}
         onClick={() => setExpanded(value => !value)}
-        className="flex w-full justify-between gap-(--ui-space-8) whitespace-normal border-0 px-(--ui-space-8) text-start text-(length:--ui-text-tab)">
+        className="flex w-full justify-between gap-(--ui-space-8) whitespace-normal border-0 px-0 text-start text-(length:--ui-text-tab)">
         <span className="flex min-w-0 items-center gap-(--ui-space-4)">
           <ChevronDown aria-hidden className={`size-(--ui-space-16) shrink-0 text-muted-foreground${expanded ? ' rotate-180' : ''}`} />
           <span>Bot 槽位与合并槽位</span>
@@ -265,7 +245,7 @@ function SpaceSlots({ space }: { space: Space }) {
         </span>
       </Action>
       <MotionFold id={detailsId} open={expanded}>
-        <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-(--ui-space-8) gap-y-(--ui-space-4) pr-(--ui-space-8) pb-(--ui-space-8) pl-[calc(var(--ui-space-24)+var(--ui-space-4))]">
+        <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-(--ui-space-8) gap-y-(--ui-space-4) pb-(--ui-space-8) pl-(--ui-space-20)">
           <dt className="text-muted-foreground">合并槽位占用</dt>
           <dd className="text-right font-medium" title={mergeUsage == null ? '空间未上报合并槽位占用或上限' : undefined}>{mergeUsage ?? '未知'}</dd>
           <dt className="text-muted-foreground">排队合并</dt>
@@ -284,11 +264,11 @@ function SlotList({ space, projects, currentProject }: { space: Space; projects?
   // Running includes merges, which have their own capacity.
   const known = space.running
   const running = known ?? []
-  const count = currentProject && space.runningByProject?.[currentProject.id]
+  const count = currentProject ? spaceProjectRunCount(space, currentProject.id) : null
   const active = count != null && count > 0
   const unknownOwner = hasUnknownRunOwners(space)
-  const unknown = count == null || (count === 0 && unknownOwner)
-  const occupiedByOthers = count === 0 && !unknown && running.some(run => run.projectId !== currentProject?.id)
+  const unknown = count == null
+  const occupiedByOthers = count === 0 && running.some(run => run.projectId && run.projectId !== currentProject?.id)
   const status = active ? `本项目运行 ${count} 项` : unknown ? '本项目运行：未知'
     : occupiedByOthers ? '被其他项目占用' : '暂无本项目任务'
   const note = unknownOwner ? '部分运行归属未知' : unknown ? (currentProject ? '尚未收到项目运行数' : '尚未确定当前项目') : undefined

@@ -26,7 +26,7 @@ try {
       const board = page.getByTestId('kanban-board')
       const firstTask = board.locator('.task-card').first()
       const panel = page.getByRole('region', { name: 'Bot 槽位', exact: true })
-      const trigger = panel.getByRole('button', { name: /运行中.*排队/ })
+      const trigger = panel.getByRole('button', { name: /^Bot 槽位/ })
       const detail = page.getByRole('dialog', { name: 'Bot 槽位详情' })
       await expect(firstTask).toBeVisible()
       await expect(trigger).toBeVisible()

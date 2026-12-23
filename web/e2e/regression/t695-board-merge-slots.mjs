@@ -1,37 +1,31 @@
 // cadora: T-695 C1
-import assert from 'node:assert/strict'
 import { chromium, expect } from '@playwright/test'
 
 const base = process.argv[2].replace(/\/$/, '')
 const browser = await chromium.launch()
 try {
-  for (const width of [390, 1280]) {
-    const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: width === 390 })
+  for (const width of [375, 1280]) {
+    const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: width === 375 })
     try {
       await page.goto(`${base}/#/p/mist-tide/group?tab=board`)
       const panel = page.getByRole('region', { name: 'Bot 槽位', exact: true })
       const botSummary = panel.getByRole('button', { name: /^Bot 槽位/ })
-      const merge = page.getByRole('group', { name: '合并槽位', exact: true })
-      await expect(merge).toBeVisible()
-
-      const busy = merge.locator(':scope > div').filter({ hasText: '琥珀演示节点' })
-      await expect(busy).toContainText(/占用\s*1\/1/)
-      await expect(busy).toContainText('排队合并 2')
-      const idle = merge.locator(':scope > div').filter({ hasText: '白砂演示节点' })
-      await expect(idle).toContainText(/占用\s*0\/1/)
-      await expect(idle).toContainText('排队合并 0')
-      await expect(panel.getByText('合并槽位', { exact: true })).toHaveCount(0)
-      const botBox = await panel.boundingBox()
-      const mergeBox = await merge.boundingBox()
-      assert.ok(mergeBox.y >= botBox.y + botBox.height, `${width}px 合并槽位应排在 Bot 摘要下方`)
+      const botDetails = page.getByRole('dialog', { name: 'Bot 槽位详情' })
+      const merge = botDetails.getByRole('region', { name: '合并槽位', exact: true })
+      await expect(botSummary).toHaveAttribute('aria-expanded', 'false')
+      await expect(merge).toBeHidden()
+      await expect(botSummary).not.toContainText(/运行中.+排队 未知/)
 
       await botSummary.click()
-      const botDetails = page.getByRole('dialog', { name: 'Bot 槽位详情' })
       await expect(botDetails.getByRole('listitem').filter({ hasText: '页帆 Bot' })).toBeVisible()
-      await expect(botDetails).not.toContainText('合并槽位')
+      await expect(merge).toBeVisible()
+      const busy = merge.getByRole('row', { name: /琥珀演示节点/ })
+      await expect(busy.getByRole('cell')).toHaveText(['1/1', '2'])
+      const idle = merge.getByRole('row', { name: /白砂演示节点/ })
+      await expect(idle.getByRole('cell')).toHaveText(['0/1', '0'])
       await page.keyboard.press('Escape')
       await expect(botDetails).toBeHidden()
-      await expect(merge).toBeVisible()
+      await expect(merge).toBeHidden()
     } finally {
       await page.close()
     }

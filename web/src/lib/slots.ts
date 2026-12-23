@@ -17,6 +17,31 @@ export function projectRuns(spaces: Space[] | undefined, pid: string) {
   return sources.flatMap(s => s.running!.filter(r => r.projectId === pid))
 }
 
+export function hasUnknownRunOwners(space: Space) {
+  const runs = space.running ?? []
+  return runs.some(run => !run.projectId)
+    || (space.slotsUsed != null && space.slotsUsed > runs.filter(run => run.kind !== 'integrate').length)
+    || (space.mergeSlots?.used != null && space.mergeSlots.used > runs.filter(run => run.kind === 'integrate').length)
+}
+
+export function countProjectRuns(spaces: Space[] | undefined, projectId: string) {
+  const sources = spaces?.filter(space => space.projects.includes(projectId)
+    || space.runningByProject?.[projectId] != null || space.running?.some(run => run.projectId === projectId))
+  if (!sources?.length) return null
+  let count = 0
+  for (const space of sources) {
+    const reported = spaceProjectRunCount(space, projectId)
+    if (reported == null) return null
+    count += reported
+  }
+  return count
+}
+
+export function spaceProjectRunCount(space: Space, projectId: string) {
+  const count = space.runningByProject?.[projectId]
+  return count == null || (count === 0 && hasUnknownRunOwners(space)) ? null : count
+}
+
 /**
  * Per-bot slot rows. Each value is unknown only for the bot it belongs to: a run without botId makes only
  * the bot it names (by name) unknown, and a bot the spaces do not report on shows unknown limit and queue.

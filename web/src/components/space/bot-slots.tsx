@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react'
-import { ChevronDown, GitMerge, Hourglass } from 'lucide-react'
+import { ChevronDown, Hourglass } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { projectSlots } from '@/lib/slots'
+import { useProjects } from '@/lib/queries'
 import { formatBeijingTime } from '@/lib/wait-reason'
 import type { Bot, Space } from '@/lib/types'
 import { MemberAvatar } from '@/components/bot/avatar'
@@ -14,11 +15,10 @@ export function BotSlots(props: BotSlotsProps) {
   return <SlotPanel key={props.pid} {...props} />
 }
 
-function SlotPanel({ spaces, bots, pid, title, updatedAt, runningCount }: BotSlotsProps) {
-  const { rows, running, queued } = projectSlots(spaces, bots, pid)
-  const count = runningCount === undefined ? running : runningCount
-  const unknownReason = runningCount === undefined ? undefined
-    : queued == null ? '尚未收到排队数' : count == null ? '尚未收到项目运行数' : undefined
+function SlotPanel({ spaces, bots, pid, title, updatedAt, runningCount, board }: BotSlotsProps) {
+  const { rows, queued } = projectSlots(spaces, bots, pid)
+  const unknownReason = runningCount == null && queued == null ? '尚未收到项目运行数和排队数'
+    : queued == null ? '尚未收到排队数' : runningCount == null ? '尚未收到项目运行数' : undefined
   const [expanded, setExpanded] = useState(false)
   const details = useRef<HTMLDivElement>(null)
   const limited = rows?.some(row => row.limited)
@@ -38,7 +38,7 @@ function SlotPanel({ spaces, bots, pid, title, updatedAt, runningCount }: BotSlo
             <span className="hidden shrink-0 text-muted-foreground @sm:inline">每 3 秒更新</span>
             {limited && <span className="shrink-0 text-warning-ink">额度受限</span>}
             <span className="min-w-0 truncate text-muted-foreground" title={unknownReason}>
-              {unknownReason ? '未知' : `运行中 ${count ?? '未知'} · 排队 ${queued ?? '未知'}`}
+              {unknownReason ? '未知' : `运行中 ${runningCount} · 排队 ${queued}`}
             </span>
             <ChevronDown aria-hidden className={cn('size-(--ui-space-16) shrink-0 text-muted-foreground', expanded && 'rotate-180')} />
           </PopoverTrigger>
@@ -47,55 +47,74 @@ function SlotPanel({ spaces, bots, pid, title, updatedAt, runningCount }: BotSlo
           aria-label={title ? `${title} · Bot 槽位` : 'Bot 槽位详情'}
           className="@container w-(--anchor-width) max-w-(--available-width) px-0">
           <SlotRows rows={rows} updatedAt={updatedAt} standardAction />
+          {board && <BoardSlotDetails pid={pid} spaces={spaces} runningCount={runningCount} {...board} />}
         </PopoverContent>
       </Popover>
     </section>
   )
 }
 
-export function BoardMergeSlots({ pid, spaces, cachedSpaces, mergeSpaceIds }: {
+type BoardSlotProps = { cachedSpaces?: Space[]; mergeSpaceIds?: string[] }
+
+function BoardSlotDetails({ pid, spaces, cachedSpaces, mergeSpaceIds, runningCount }: BoardSlotProps & {
   pid: string
   spaces?: Space[]
-  cachedSpaces?: Space[]
-  mergeSpaceIds?: string[]
+  runningCount: number | null
 }) {
-  // Keep the same space rows during a read error, with unavailable counts marked unknown.
-  const sources = (spaces ?? cachedSpaces)?.filter(space => {
+  const projects = useProjects()
+  // Keep space names visible during a read error while leaving counts unknown.
+  const mergeSpaces = (spaces ?? cachedSpaces)?.filter(space => {
     const assigned = mergeSpaceIds?.length ? mergeSpaceIds.includes(space.id) : space.projects.includes(pid)
     return assigned || space.running?.some(run => run.kind === 'integrate' && run.projectId === pid)
   })
-  return (
-    <div role="group" aria-label="合并槽位" className="@container rounded-(--ui-radius-card) border-t bg-card px-(--ui-space-12)">
-      {sources?.length ? sources.map((space, index) => (
-        <MergeSlotRow
-          key={space.id}
-          merge={spaces ? space.mergeSlots : undefined}
-          showLabel={index === 0}
-          spaceName={sources.length > 1 ? space.name : undefined}
-        />
-      )) : <MergeSlotRow />}
-    </div>
-  )
-}
+  const relevant = spaces?.filter(space => space.projects.includes(pid) || mergeSpaces?.includes(space)
+    || space.running?.some(run => run.projectId === pid))
+  const runs = relevant?.flatMap(space => space.running ?? [])
+  const status = runningCount == null ? '本项目运行：未知' : runningCount > 0 ? `本项目运行 ${runningCount} 项`
+    : runs?.some(run => run.projectId && run.projectId !== pid) ? '被其他项目占用' : '暂无本项目任务'
 
-function MergeSlotRow({ merge, showLabel = true, spaceName }: {
-  merge?: Space['mergeSlots']
-  showLabel?: boolean
-  spaceName?: string
-}) {
-  const usage = merge?.used == null || merge.limit == null ? undefined : `${merge.used}/${merge.limit}`
   return (
-    <div className="flex flex-wrap items-center gap-x-(--ui-space-12) gap-y-(--ui-space-4) py-(--ui-space-8) text-(length:--ui-text-tab) tabular-nums @sm:gap-x-(--ui-space-20)">
-      {showLabel && <span className="inline-flex items-center gap-(--ui-space-4) font-medium">
-        <GitMerge aria-hidden className="size-(--ui-space-16) text-muted-foreground" />合并槽位
-      </span>}
-      {spaceName && <span className="min-w-0 break-words text-muted-foreground">{spaceName}</span>}
-      <span className="text-muted-foreground">
-        占用 <strong className="font-medium text-foreground" title={usage == null ? '空间数据未返回合并槽位占用或上限' : undefined}>{usage ?? '未知'}</strong>
-      </span>
-      <span className="text-muted-foreground" title={merge?.queued == null ? '空间数据未返回排队合并数' : undefined}>
-        排队合并 {merge?.queued ?? '未知'}
-      </span>
+    <div className="space-y-(--ui-space-16) px-(--ui-space-16) pt-(--ui-space-16)">
+      <section aria-label="合并槽位" className="space-y-(--ui-space-8)">
+        <h4 className="font-medium">合并槽位</h4>
+        {mergeSpaces?.length ? (
+          <table className="w-full text-start">
+            <thead className="text-muted-foreground">
+              <tr>
+                <th scope="col" className="text-start font-normal">空间</th>
+                <th scope="col" className="whitespace-nowrap pl-(--ui-space-8) text-right font-normal">占用 / 上限</th>
+                <th scope="col" className="whitespace-nowrap pl-(--ui-space-8) text-right font-normal">排队合并</th>
+              </tr>
+            </thead>
+            <tbody>
+              {mergeSpaces.map(space => {
+                const merge = spaces && space.state === 'online' ? space.mergeSlots : undefined
+                const usage = merge?.used == null || merge.limit == null ? undefined : `${merge.used}/${merge.limit}`
+                return (
+                  <tr key={space.id}>
+                    <th scope="row" className="pt-(--ui-space-8) text-start font-medium [overflow-wrap:anywhere]">{space.name}</th>
+                    <td className="pl-(--ui-space-8) pt-(--ui-space-8) text-right" title={usage == null ? '空间未上报合并槽位占用或上限' : undefined}>{usage ?? '未知'}</td>
+                    <td className="pl-(--ui-space-8) pt-(--ui-space-8) text-right" title={merge?.queued == null ? '空间未上报排队合并数' : undefined}>{merge?.queued ?? '未知'}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        ) : <p className="text-muted-foreground">未知（尚未收到合并空间数据）</p>}
+      </section>
+      <section aria-label="运行明细" className="space-y-(--ui-space-8)">
+        <h4 className="font-medium">{status}</h4>
+        {!!runs?.length && (
+          <dl className="grid grid-cols-[minmax(0,1fr)_fit-content(50%)] gap-x-(--ui-space-8) gap-y-(--ui-space-8) [overflow-wrap:anywhere]">
+            {runs.map(run => (
+              <div key={run.runId} className="col-span-full grid grid-cols-subgrid">
+                <dt>{run.title}</dt>
+                <dd className="text-right text-muted-foreground">所属项目：{projects.data?.find(project => project.id === run.projectId)?.name ?? (run.projectId || '未知')}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </section>
     </div>
   )
 }
@@ -121,7 +140,7 @@ function useExpansion(storageKey: string) {
   return [expanded, change] as const
 }
 
-export function MobileBotSlots({ pid, title, spaces, bots, standardAction }: Omit<BotSlotsProps, 'updatedAt'> & {
+export function MobileBotSlots({ pid, title, spaces, bots, standardAction }: Omit<BotSlotsProps, 'updatedAt' | 'runningCount' | 'board'> & {
   allowPageScroll?: boolean
   standardAction?: boolean
 }) {
@@ -193,7 +212,7 @@ function SlotRows({ rows, updatedAt = 0, mobile, standardAction }: {
             <span>槽位上限 {slotLimit ?? '未知'}</span>
             <span aria-hidden className="text-muted-foreground/50">·</span>
             <span className={cn('inline-flex items-center gap-1', queued && queued > 0 ? 'font-medium text-warning-ink' : 'text-muted-foreground')}>
-              {queued && queued > 0 && <Hourglass aria-hidden className="size-3 shrink-0" />}
+              {queued != null && queued > 0 && <Hourglass aria-hidden className="size-(--ui-space-12) shrink-0" />}
               <span>排队 {queued ?? '未知'}</span>
             </span>
           </div>
@@ -228,7 +247,8 @@ function SlotRows({ rows, updatedAt = 0, mobile, standardAction }: {
 }
 
 type BotSlotsProps = {
-  runningCount?: number | null
+  runningCount: number | null
+  board?: BoardSlotProps
   spaces?: Space[]
   bots?: Bot[]
   pid: string
