@@ -243,7 +243,7 @@ func (a *Agent) reportNote(r *store.Report) (string, error) {
 	switch {
 	case strings.HasPrefix(r.Key, "decision:"):
 		q := ""
-		if ds, _ := a.Store.Decisions("open"); ds != nil {
+		if ds, _ := a.Store.DecisionsFor(t.ProjectID, "open"); ds != nil {
 			for _, d := range ds {
 				if d.ID == strings.TrimPrefix(r.Key, "decision:") {
 					q = d.Question
