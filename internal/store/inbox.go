@@ -5,7 +5,8 @@ import "cadora/internal/model"
 // Derive membership on each read. Keep the account key used by dismiss and
 // reset: accounts on different spaces can have different retry times.
 // scope "" reads every project; otherwise the queries carry the project id (T-755): its tasks, and the
-// accounts of the spaces assigned to it. Only the scope is narrowed; which items show is unchanged.
+// accounts of the spaces only it is assigned to (soleOwnedSpaces). Only the scope is narrowed; which
+// items show is unchanged.
 func (s DBReader) blockedInbox(decisions []model.Decision, dismissed map[string]bool, scope string) ([]model.InboxItem, error) {
 	var items []model.InboxItem
 	accounts := map[model.QuotaTarget]int{}
@@ -32,7 +33,7 @@ func (s DBReader) blockedInbox(decisions []model.Decision, dismissed map[string]
 	rows, err := s.query(`SELECT e.space_id, s.name, e.engine, e.limited_until,e.limit_reason,e.limit_reset,e.limit_source,e.probe_at,e.probe_note
 		FROM engine_accounts e JOIN spaces s ON s.id=e.space_id
 		WHERE e.state='limited' AND e.limit_source!='quick_failure'
-			AND (?='' OR e.space_id IN (SELECT space_id FROM space_assignments WHERE project_id=?))
+			AND (?='' OR e.space_id IN (`+soleOwnedSpaces+`))
 		ORDER BY s.id,e.engine`, scope, scope)
 	if err != nil {
 		return nil, err
@@ -97,9 +98,33 @@ func (s DBReader) blockedInbox(decisions []model.Decision, dismissed map[string]
 			deciding[d.TaskID] = true
 		}
 	}
+	// With a scope, an account on a space other projects share (or nobody is assigned) is of unknown
+	// ownership: its alert stays out of this project's inbox even when one of its tasks waits on it.
+	owned := map[string]bool{}
+	if scope != "" {
+		rows, err := s.query(soleOwnedSpaces, scope)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			owned[id] = true
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
 	var project string
 	var waits waitSnapshot
 	for _, t := range tasks {
+		if t.suspended && t.State == "parked" && scope != "" && !owned[t.target.SpaceID] {
+			continue
+		}
 		if t.suspended && t.State == "parked" {
 			it := quota(t.target, t.target.Name+" 额度受限", firstNonEmpty(t.reason, "等待重新检测额度"), t.at, false)
 			it.AffectedTasks = append(it.AffectedTasks, t.InboxTask)

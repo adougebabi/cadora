@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"cadora/internal/store"
 )
@@ -87,7 +88,7 @@ func TestSetTargetBranch(t *testing.T) {
 	if old.TargetBranch != "main" {
 		t.Fatalf("task records its target: %+v", old)
 	}
-	for _, bad := range []string{"", "a b", "x..y", "-x", "a/", "x.lock", "a~1"} {
+	for _, bad := range []string{"a b", "x..y", "-x", "a/", "x.lock", "a~1"} {
 		if _, err := s.SetTargetBranch("demo", bad); code(err) != "INVALID" {
 			t.Fatalf("%q accepted: %v", bad, err)
 		}
@@ -133,5 +134,71 @@ func TestSetTargetBranch(t *testing.T) {
 	}
 	if !said {
 		t.Fatal("the group was not told about the change")
+	}
+}
+
+func TestTargetBranchAfterFirstPush(t *testing.T) {
+	s, clock, sp, _ := spaceSetup(t)
+	if err := s.AssignSpace("demo", sp); err != nil {
+		t.Fatal(err)
+	}
+	read := []store.CheckItem{{Key: "read", OK: true}}
+	if err := s.SaveCheck(sp, "demo", read, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := s.ProjectBranches("demo"); err != nil || b.Known {
+		t.Fatalf("before the space reports branches: %+v, %v", b, err)
+	}
+	if err := s.SaveCheck(sp, "demo", read, []string{}, &store.RepoFacts{Empty: true}); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := s.ProjectBranches("demo"); err != nil || !b.Known || len(b.Branches) != 0 {
+		t.Fatalf("empty repository: %+v, %v", b, err)
+	}
+	if _, err := s.SetTargetBranch("demo", "main"); code(err) != "BRANCH_NOT_FOUND" {
+		t.Fatalf("the current branch is missing too: %v", err)
+	}
+	if p, err := s.SetTargetBranch("demo", " "); err != nil || p.TargetBranch != "" || p.TargetPrev != "main" {
+		t.Fatalf("clear target branch: %+v, %v", p, err)
+	}
+	if p, err := s.SetTargetBranch("demo", ""); err != nil || p.TargetBranch != "" {
+		t.Fatalf("save an already empty target branch: %+v, %v", p, err)
+	}
+	if _, err := s.SetTargetBranch("demo", "dev"); code(err) != "BRANCH_NOT_FOUND" {
+		t.Fatalf("dev before the first push: %v", err)
+	}
+
+	invite, err := s.CreateInvite()
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherSpace, _, err := s.JoinSpace(invite, "Second space", 1, nil, store.Detected{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AssignSpace("demo", otherSpace); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveCheck(otherSpace, "demo", read, []string{"temporary"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	clock.add(time.Minute)
+	if err := s.RecheckProject("demo"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveCheck(sp, "demo", read, []string{"dev", "docs"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetTargetBranch("demo", "temporary"); code(err) != "BRANCH_NOT_FOUND" {
+		t.Fatalf("branch from an older report: %v", err)
+	}
+	if p, err := s.SetTargetBranch("demo", "dev"); err != nil || p.TargetBranch != "dev" {
+		t.Fatalf("save dev after the first push: %+v, %v", p, err)
+	}
+	if p, err := s.Project("demo"); err != nil || p.TargetBranch != "dev" {
+		t.Fatalf("read saved branch: %+v, %v", p, err)
+	}
+	if p, err := s.SetTargetBranch("demo", ""); err != nil || p.TargetBranch != "" || p.TargetPrev != "dev" {
+		t.Fatalf("clear target with a populated branch list: %+v, %v", p, err)
 	}
 }

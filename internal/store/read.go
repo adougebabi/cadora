@@ -636,7 +636,7 @@ func (s DBReader) engineImpact() (map[engineKey]map[string]bool, error) {
 const UnknownProject = "未知"
 
 // ConversationProject is the project a conversation belongs to: "" for the cross-project inbox chat,
-// UnknownProject when nothing owns it. It follows the same order as the messages_project trigger (v76).
+// UnknownProject when nothing owns it. It follows the same order as the messages_project trigger (v77).
 func (s *Store) ConversationProject(conversationID string) string {
 	return s.ReadDB(context.Background(), "conversation_project", conversationID).ConversationProject(conversationID)
 }
@@ -1015,6 +1015,12 @@ func (s DBReader) InboxFor(projectID string) ([]model.InboxItem, error) {
 	return s.inbox(projectID)
 }
 
+// soleOwnedSpaces selects the spaces assigned to exactly one project, that project being the query's
+// argument (T-755). A space shared by several projects, or assigned to none, has no project it can be told
+// to belong to: its offline and quota alerts are 「未知」 and stay out of every project's inbox (they still
+// show in the all-projects inbox).
+const soleOwnedSpaces = `SELECT space_id FROM space_assignments GROUP BY space_id HAVING count(*)=1 AND min(project_id)=?`
+
 // inbox lists the inbox of one project, or of every project when project is "".
 func (s DBReader) inbox(project string) ([]model.InboxItem, error) {
 	dismissed := map[string]bool{}
@@ -1128,7 +1134,7 @@ func (s DBReader) inbox(project string) ([]model.InboxItem, error) {
 	out = append(out, blocked...)
 
 	sr, err := s.query(`SELECT id, name, last_seen, (SELECT COUNT(*) FROM space_assignments a WHERE a.space_id=spaces.id) FROM spaces WHERE state='offline'
-		AND (?='' OR id IN (SELECT space_id FROM space_assignments WHERE project_id=?))`, project, project)
+		AND (?='' OR id IN (`+soleOwnedSpaces+`))`, project, project)
 	if err != nil {
 		return nil, err
 	}
@@ -1209,6 +1215,9 @@ func (s DBReader) inbox(project string) ([]model.InboxItem, error) {
 	}
 	for i := range out {
 		out[i].Read = read[out[i].ID]
+		if project != "" && out[i].ProjectID == "" {
+			out[i].ProjectID = project // every query above carried the project: a space or quota item of a space only it owns
+		}
 	}
 
 	order := map[string]int{"prototype": 0, "merge": 1, "decision": 2, "failure": 2, "knowledge": 3, "budget": 4, "quota": 5, "space": 6, "debt": 7}

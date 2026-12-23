@@ -136,7 +136,7 @@ func TestProjectIsolationOfChatsAndInbox(t *testing.T) {
 	}
 }
 
-// The v76 backfill gives old rows (project_id NULL) their project by conversation, then task, else 「未知」,
+// The v77 backfill gives old rows (project_id NULL) their project by conversation, then task, else 「未知」,
 // and running it twice changes nothing.
 func TestMessageProjectBackfillIdempotent(t *testing.T) {
 	s, _ := schedSetup(t)
@@ -177,7 +177,7 @@ func TestMessageProjectBackfillIdempotent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		m, err := withoutExistingColumns(tx, schemaV76)
+		m, err := withoutExistingColumns(tx, schemaV77)
 		if err == nil {
 			_, err = tx.Exec(m)
 		}
@@ -198,5 +198,61 @@ func TestMessageProjectBackfillIdempotent(t *testing.T) {
 		if first == nil {
 			first = got
 		}
+	}
+}
+
+// cadora: T-755 C3
+// cadora: T-755 C4
+// A space shared by two projects, or assigned to none, cannot be told to belong to either: its offline and
+// quota alerts are 「未知」 and show in neither project's inbox. A space only one project uses shows there.
+func TestSharedSpaceAlertsStayOutOfProjectInboxes(t *testing.T) {
+	s, _ := schedSetup(t)
+	if _, err := s.CreateProject("other", "Other", "file:///tmp/other.git", "main"); err != nil {
+		t.Fatal(err)
+	}
+	s.testExec(t, `INSERT INTO spaces(id,name,state) VALUES('sp-shared','共享机','offline'),('sp-demo','A 独占机','offline'),('sp-none','闲置机','offline')`)
+	s.testExec(t, `INSERT INTO space_assignments(project_id,space_id) VALUES('demo','sp-shared'),('other','sp-shared'),('demo','sp-demo')`)
+	s.testExec(t, `INSERT INTO engine_accounts(space_id,engine,state,limited_until) VALUES('sp-shared','codex','limited',?),('sp-demo','codex','limited',?)`,
+		s.now()+3600_000, s.now()+3600_000)
+	ids := func(project string) map[string]string {
+		items, err := s.InboxFor(project)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, it := range items {
+			if it.Kind == "space" || it.Kind == "quota" {
+				got[it.ID] = it.ProjectID
+			}
+		}
+		return got
+	}
+	demo, other := ids("demo"), ids("other")
+	for _, shared := range []string{"space:sp-shared", "quota:sp-shared:codex", "space:sp-none"} {
+		if _, ok := demo[shared]; ok {
+			t.Fatalf("demo inbox shows %s: %v", shared, demo)
+		}
+		if _, ok := other[shared]; ok {
+			t.Fatalf("other inbox shows %s: %v", shared, other)
+		}
+	}
+	if demo["space:sp-demo"] != "demo" || demo["quota:sp-demo:codex"] != "demo" {
+		t.Fatalf("demo inbox misses its own space alerts: %v", demo)
+	}
+	if len(other) != 0 {
+		t.Fatalf("other inbox = %v", other)
+	}
+	all, err := s.Inbox()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, it := range all {
+		if it.ID == "space:sp-shared" || it.ID == "quota:sp-shared:codex" {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Fatalf("all-projects inbox should still list the shared space alerts: %+v", all)
 	}
 }

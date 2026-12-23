@@ -1,5 +1,6 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type ComponentProps, type ReactElement, type ReactNode, type Ref } from 'react'
 import { Check, ChevronDown, Search } from 'lucide-react'
+import { Control } from '@/components/patterns/field'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 
@@ -36,55 +37,21 @@ export function Combobox({
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
-  const [activeIndex, setActiveIndex] = useState(0)
-  const listId = useId()
-  const triggerRef = useRef<HTMLButtonElement>(null)
-  const listRef = useRef<HTMLUListElement>(null)
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    if (!q) return options
-    return options.filter((o) => `${o.label} ${o.value} ${o.keywords ?? ''}`.toLowerCase().includes(q))
-  }, [options, query])
-
+  const input = useRef<HTMLInputElement>(null)
   const selectedLabel = options.find((o) => o.value === value)?.label ?? (value || placeholder)
 
-  useEffect(() => {
-    if (!open) return
-    const idx = Math.max(0, filtered.findIndex((o) => o.value === value))
-    setActiveIndex(idx)
-    requestAnimationFrame(() => {
-      listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
-    })
-  }, [open, value]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  function closeAndRestore() {
-    setOpen(false)
-    setQuery('')
-    requestAnimationFrame(() => triggerRef.current?.focus())
-  }
-
-  function selectOption(nextValue: string) {
-    onChange(nextValue)
-    closeAndRestore()
+  function changeOpen(next: boolean) {
+    setOpen(next)
+    if (!next) setQuery('')
   }
 
   return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next)
-        if (!next) setQuery('')
-      }}
-    >
+    <Popover open={open} onOpenChange={changeOpen}>
       <PopoverTrigger
-        ref={triggerRef}
         id={id}
         type="button"
         disabled={disabled}
         aria-label={ariaLabel}
-        aria-haspopup="listbox"
-        aria-expanded={open}
         className={cn(
           'flex h-(--field-control-height,var(--ui-control-h)) w-full min-w-0 items-center justify-between gap-2 rounded-(--ui-radius-control) border border-(--ui-border-control) bg-(--ui-surface-2) px-3 text-start text-(length:--ui-text-2) text-(--ui-ink-1) transition-colors outline-none select-none focus-visible:border-(--ui-focus) focus-visible:outline-2 focus-visible:outline-(--ui-focus) disabled:cursor-not-allowed disabled:opacity-50',
           className,
@@ -93,71 +60,185 @@ export function Combobox({
         <span className="min-w-0 truncate">{selectedLabel}</span>
         <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
       </PopoverTrigger>
-      <PopoverContent align="start" side={side} className="w-[max(var(--anchor-width),14rem)] max-w-(--available-width) p-0">
-        <div className="flex items-center gap-2 border-b px-2.5 py-2">
-          <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-          <input
-            autoFocus
-            role="combobox"
-            aria-expanded={open}
-            aria-controls={listId}
-            aria-autocomplete="list"
-            aria-activedescendant={filtered[activeIndex] ? `${listId}-${activeIndex}` : undefined}
-            placeholder={searchPlaceholder}
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value)
-              setActiveIndex(0)
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') {
-                e.preventDefault()
-                closeAndRestore()
-              } else if (e.key === 'ArrowDown' && filtered.length) {
-                e.preventDefault()
-                setActiveIndex((i) => (i + 1) % filtered.length)
-              } else if (e.key === 'ArrowUp' && filtered.length) {
-                e.preventDefault()
-                setActiveIndex((i) => (i - 1 + filtered.length) % filtered.length)
-              } else if (e.key === 'Enter') {
-                e.preventDefault()
-                if (filtered[activeIndex]) selectOption(filtered[activeIndex].value)
-              }
-            }}
-            className="w-full min-w-0 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
-          />
-        </div>
-        <ul ref={listRef} id={listId} role="listbox" className="max-h-60 overflow-y-auto p-1">
-          {filtered.length === 0 ? (
-            <li className="px-2.5 py-3 text-center text-xs text-muted-foreground">{emptyText}</li>
-          ) : (
-            filtered.map((opt, idx) => {
-              const selected = opt.value === value
-              const active = idx === activeIndex
-              return (
-                <li
-                  key={opt.value}
-                  id={`${listId}-${idx}`}
-                  role="option"
-                  aria-selected={selected}
-                  data-active={active || undefined}
-                  onMouseEnter={() => setActiveIndex(idx)}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => selectOption(opt.value)}
-                  className={cn(
-                    'flex min-h-9 cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 text-sm select-none',
-                    active && 'bg-accent text-accent-foreground',
-                    selected && 'font-medium text-primary-ink',
-                  )}
-                >
-                  <span className="min-w-0 truncate">{opt.label}</span>
-                  {selected && <Check className="size-3.5 shrink-0" aria-hidden />}
-                </li>
-              )
-            })
-          )}
-        </ul>
+      <PopoverContent align="start" side={side} initialFocus={input} className="w-[max(var(--anchor-width),14rem)] max-w-(--available-width) p-(--ui-space-8)">
+        <ComboboxSearch
+          options={options}
+          selectedValue={value}
+          query={query}
+          onQueryChange={setQuery}
+          onSelect={next => {
+            onChange(next)
+            changeOpen(false)
+          }}
+          placeholder={searchPlaceholder}
+          status={emptyText}
+          inputLabel={ariaLabel ?? searchPlaceholder}
+          inputRef={input}
+        />
       </PopoverContent>
     </Popover>
+  )
+}
+
+/** The search and options used in a select menu or embedded in an editable field. */
+export function ComboboxSearch({
+  options,
+  selectedValue,
+  selectedText,
+  query,
+  filterText = query,
+  onQueryChange,
+  onSelect,
+  placeholder,
+  status,
+  open = true,
+  editable = false,
+  readOnly = false,
+  inputLabel,
+  listLabel,
+  inputRef,
+  renderField,
+}: {
+  options: readonly ComboboxOption[]
+  selectedValue: string
+  selectedText?: string
+  query: string
+  filterText?: string
+  onQueryChange: (query: string) => void
+  onSelect: (value: string) => void
+  placeholder: string
+  status: string
+  open?: boolean
+  editable?: boolean
+  readOnly?: boolean
+  inputLabel?: string
+  listLabel?: string
+  inputRef: Ref<HTMLInputElement>
+  renderField?: (input: ReactElement<ComponentProps<'input'>>) => ReactNode
+}) {
+  const [highlighted, setHighlighted] = useState<string>()
+  const listId = useId()
+  const listRef = useRef<HTMLUListElement>(null)
+  const term = filterText.trim().toLowerCase()
+  const matches = options.filter(option =>
+    !term || [option.label, option.value, option.keywords].some(text => text?.toLowerCase().includes(term)),
+  )
+  const listOpen = open && matches.length > 0
+  let activeIndex = matches.findIndex(option => option.value === highlighted)
+  if (activeIndex === -1 && !editable) {
+    activeIndex = Math.max(0, matches.findIndex(option => option.value === selectedValue))
+  }
+  const activeId = listOpen && activeIndex >= 0 ? `${listId}-${activeIndex}` : undefined
+
+  useEffect(() => {
+    if (!activeId) return
+    const option = document.getElementById(activeId)
+    const list = listRef.current
+    if (!option || !list) return
+    const item = option.getBoundingClientRect()
+    const viewport = list.getBoundingClientRect()
+    if (item.top < viewport.top) list.scrollTop += item.top - viewport.top
+    if (item.bottom > viewport.bottom) list.scrollTop += item.bottom - viewport.bottom
+  }, [activeId])
+
+  const input = (
+    <ComboboxSearchInput
+      inputRef={inputRef}
+      aria-label={inputLabel}
+      aria-expanded={listOpen}
+      aria-controls={listOpen ? listId : undefined}
+      aria-activedescendant={activeId}
+      placeholder={placeholder}
+      value={query}
+      readOnly={readOnly}
+      onChange={event => {
+        setHighlighted(undefined)
+        onQueryChange(event.target.value)
+      }}
+      onKeyDown={event => {
+        if (readOnly || event.nativeEvent.isComposing) return
+        const { key } = event
+        if (listOpen && (key === 'ArrowDown' || key === 'ArrowUp')) {
+          event.preventDefault()
+          const direction = key === 'ArrowDown' ? 1 : -1
+          const start = activeIndex === -1 && direction < 0 ? 0 : activeIndex
+          const next = (start + direction + matches.length) % matches.length
+          setHighlighted(matches[next].value)
+        } else if (key === 'Enter' && (activeId || !editable)) {
+          event.preventDefault()
+          if (activeId) {
+            setHighlighted(undefined)
+            onSelect(matches[activeIndex].value)
+          }
+        }
+      }}
+    />
+  )
+
+  return (
+    <div className="grid min-w-0 gap-(--ui-space-8)">
+      {renderField ? renderField(input) : input}
+      {open && (listOpen ? (
+        <ul
+          ref={listRef}
+          id={listId}
+          role="listbox"
+          aria-label={listLabel}
+          className="max-h-(--ui-combobox-list-max-h) min-w-0 overflow-y-auto overscroll-contain rounded-(--ui-radius-control) border bg-muted p-(--ui-space-4)"
+        >
+          {matches.map((option, index) => {
+            const selected = option.value === selectedValue
+            return (
+              <li
+                key={option.value}
+                id={`${listId}-${index}`}
+                role="option"
+                aria-selected={selected}
+                aria-disabled={readOnly || undefined}
+                data-active={index === activeIndex || undefined}
+                onPointerMove={() => { if (!readOnly) setHighlighted(option.value) }}
+                onMouseDown={event => event.preventDefault()}
+                onClick={() => {
+                  if (readOnly) return
+                  setHighlighted(undefined)
+                  onSelect(option.value)
+                }}
+                className="flex min-h-(--ui-control-h-touch) min-w-0 cursor-pointer select-none items-center justify-between gap-(--ui-space-8) rounded-(--ui-radius-control) px-(--ui-space-8) text-(length:--ui-text-2) data-active:bg-accent data-active:text-accent-foreground"
+              >
+                <span className="min-w-0 truncate" title={option.label}>{option.label}</span>
+                {selected && (
+                  <span className="flex shrink-0 items-center gap-(--ui-space-4) text-(length:--ui-text-3) text-muted-foreground">
+                    <Check className="size-(--ui-space-16) shrink-0" aria-hidden />{selectedText}
+                  </span>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      ) : (
+        <p role="status" className="text-(length:--ui-text-3) text-muted-foreground">{status}</p>
+      ))}
+    </div>
+  )
+}
+
+function ComboboxSearchInput({ inputRef, ...props }: ComponentProps<'input'> & {
+  inputRef: Ref<HTMLInputElement>
+}) {
+  return (
+    <div className="relative min-w-0">
+      <Search className="pointer-events-none absolute start-(--ui-space-12) top-1/2 size-(--ui-space-16) -translate-y-1/2 text-muted-foreground" aria-hidden />
+      <Control
+        {...props}
+        kind="input"
+        ref={inputRef}
+        role="combobox"
+        aria-autocomplete="list"
+        autoComplete="off"
+        autoCapitalize="off"
+        spellCheck={false}
+        className="ps-(--ui-control-h-compact)"
+      />
+    </div>
   )
 }
