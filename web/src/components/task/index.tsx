@@ -8,7 +8,7 @@ import { projectRuns, useSlotSnapshot } from '@/lib/slots'
 import { BoardEngineLimitNotice } from '@/components/engine-limit'
 import { MemberAvatar } from '@/components/bot/avatar'
 import type { BoardFilters } from '@/router'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
@@ -1908,6 +1908,8 @@ function BoardCard({
     ? cardQueueText({ ...task, queueRank: undefined, queueReason: task.queueReason?.trim(), waiting: task.waiting?.trim() })
     : ''
   const queueDetails = queueDetailsText === '等待中' ? task.queueReason?.trim() : queueDetailsText
+  const hasQueueDetails = !!queueDetails && queueDetails !== '等待中' && queueDetails !== '未知'
+  const queueDetailsId = useId()
 
   return (
     <Card
@@ -2089,7 +2091,15 @@ function BoardCard({
         {compact && <CardLabels labels={task.labels} />}
         {compact && hasProblem(task) && !blocked && !task.queueWait && <Badge tone="warning">失败或阻塞</Badge>}
       </div>}
-      <div data-card-actions className="flex flex-wrap items-center gap-2 empty:hidden">
+      <div data-card-actions className="peer/card-actions flex flex-wrap items-center gap-2 empty:hidden">
+        {hasQueueDetails && (
+          <details className="group/queue-reason shrink-0">
+            <summary aria-controls={queueDetailsId} className="flex w-fit min-h-(--ui-control-h-touch) min-w-(--ui-control-h-touch) cursor-pointer list-none items-center gap-(--ui-space-4) whitespace-nowrap text-(length:--ui-text-3) text-muted-foreground hover:underline focus-visible:outline-2 focus-visible:outline-(--ui-focus) lg:pointer-fine:min-h-(--ui-control-h-compact) lg:pointer-fine:min-w-(--ui-control-h-compact) [&::-webkit-details-marker]:hidden">
+              <span>{t('task.waitingReason')}</span>
+              <ChevronDown className="size-4 shrink-0 transition-transform group-open/queue-reason:rotate-180 motion-reduce:transition-none" aria-hidden />
+            </summary>
+          </details>
+        )}
         {showQueueDetails && reason && (
           <Action variant="secondary" size="compact" aria-expanded={reasonOpen} onClick={() => setReasonOpen(open => !open)}>
             {dependencyError ? '依赖异常' : '阻塞原因'}
@@ -2097,7 +2107,7 @@ function BoardCard({
           </Action>
         )}
         {compact && pinned ? (
-          <span className="inline-flex w-full items-center gap-1 text-xs font-medium text-primary-ink">
+          <span className={cn('inline-flex items-center gap-1 text-xs font-medium text-primary-ink', hasQueueDetails ? 'ms-auto' : 'w-full')}>
             <Pin className="size-3.5" aria-hidden />置顶
           </span>
         ) : sortable && (
@@ -2129,19 +2139,9 @@ function BoardCard({
       ) : (!compact || reasonOpen || !reason) && !summary && retry && <div className="self-end">{retry}</div>}
       {action.isError && <p role="alert" className="text-xs text-destructive">重新排队失败，请检查连接后重试</p>}
       {!compact && !summary && task.state === 'done' && <Badge tone="success" className="w-fit">已合并</Badge>}
-      {queueDetails && queueDetails !== '等待中' && queueDetails !== '未知' && (
-        <details data-card-actions className="group/queue-reason">
-          <summary className="flex w-fit min-h-(--ui-control-h-touch) min-w-(--ui-control-h-touch) cursor-pointer list-none items-center gap-(--ui-space-4) text-(length:--ui-text-3) text-muted-foreground focus-visible:outline-2 focus-visible:outline-(--ui-focus) lg:pointer-fine:min-h-(--ui-control-h-compact) lg:pointer-fine:min-w-(--ui-control-h-compact) [&::-webkit-details-marker]:hidden">
-            <ListOrdered className="size-4 shrink-0" aria-hidden />
-            <span>{t('task.waitingReason')}</span>
-            <span aria-hidden className="inline-flex shrink-0 items-center gap-(--ui-space-4)">
-              <span className="group-open/queue-reason:hidden">{t('subtask.expand')}</span>
-              <span className="hidden group-open/queue-reason:inline">{t('subtask.collapse')}</span>
-              <ChevronDown className="size-4 transition-transform group-open/queue-reason:rotate-180 motion-reduce:transition-none" />
-            </span>
-          </summary>
-          <p className="pb-(--ui-space-4) text-(length:--ui-text-3) leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">{queueDetails}</p>
-        </details>
+      {/* Open below the footer so the action row and footer keep their positions. */}
+      {hasQueueDetails && (
+        <p id={queueDetailsId} data-card-actions className="hidden pb-(--ui-space-4) text-(length:--ui-text-3) leading-relaxed text-muted-foreground [overflow-wrap:anywhere] peer-has-[>details[open]]/card-actions:block">{queueDetails}</p>
       )}
       </>}
     </Card>
