@@ -130,7 +130,7 @@ type mergeSlotReader struct {
 func spaceProjectIDs(sp *model.Space) []string {
 	pids := append([]string{}, sp.Projects...)
 	for _, r := range sp.Running {
-		if !contains(pids, r.ProjectID) {
+		if r.ProjectKnown && !contains(pids, r.ProjectID) {
 			pids = append(pids, r.ProjectID)
 		}
 	}
