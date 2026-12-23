@@ -44,7 +44,6 @@ try {
       const card = message.locator('article')
       const section = card.getByRole('region', { name: '待拍板问题', exact: true })
       await expect(section).toBeVisible({ timeout: 15_000 })
-      await page.evaluate(() => document.fonts.ready.then(() => undefined))
       await expectInMessageArea(card)
       for (const label of ['T-60', '待拍板', '方案文档']) {
         const headerItem = card.getByText(label, { exact: true })
