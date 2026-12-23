@@ -526,12 +526,31 @@ export interface ApiInstance extends EngineApi {
   ready: boolean
   /** The model reads images (chat images go to it only then). */
   vision: boolean
-  /** Allow extended thinking/reasoning for PM (off by default). */
-  thinking: boolean
+  /** Thinking effort: 'off', 'auto' (the model's default) or one of the model's levels (EffortChoices). */
+  effort: string
   /** USD per million tokens; 0 uses the built-in price table by model name. */
   priceIn: number
   priceOut: number
   updated?: number
+}
+
+/** The thinking efforts a model takes, from the server's built-in price table. */
+export interface EffortChoices {
+  /** Levels, lowest first. */
+  efforts: string[]
+  /** 'off' really turns thinking off; otherwise it runs the lowest level. */
+  off: boolean
+  /** The table describes the model (otherwise every level is offered). */
+  known: boolean
+}
+
+const effortNames: Record<string, string> = { minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高' }
+
+/** How an instance's thinking effort reads in the app. */
+export function effortLabel(effort: string, off = true): string {
+  if (effort === 'auto') return '模型默认'
+  if (!effort || effort === 'off') return off ? '关闭' : '最低'
+  return effortNames[effort] ?? effort
 }
 
 /** Add or edit an instance; an empty key keeps the saved one. */
@@ -545,7 +564,7 @@ export interface ApiInstanceInput {
   enabled?: boolean
   /** Omitted keeps the saved value. */
   vision?: boolean
-  thinking?: boolean
+  effort?: string
   priceIn?: number
   priceOut?: number
 }

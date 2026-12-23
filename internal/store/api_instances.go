@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"cadora/internal/engine"
+	"cadora/internal/pricing"
 )
 
 // ---------- API engine instances (T-265) ----------
@@ -51,8 +53,9 @@ type APIInstanceView struct {
 	Updated     int64  `json:"updated"`
 	// Vision: the model reads images (PM's chat refuses images otherwise). PriceIn/PriceOut are USD per million
 	// tokens for PM's chat; 0 uses the built-in price table by model name.
-	Vision   bool    `json:"vision"`
-	Thinking bool    `json:"thinking"`
+	Vision bool `json:"vision"`
+	// Effort is the thinking effort: "off", "auto" (the model's default) or one of the model's levels.
+	Effort   string  `json:"effort"`
 	PriceIn  float64 `json:"priceIn"`
 	PriceOut float64 `json:"priceOut"`
 }
@@ -69,7 +72,7 @@ type APIInstanceInput struct {
 	Concurrency *int     `json:"concurrency"`
 	Enabled     *bool    `json:"enabled"`
 	Vision      *bool    `json:"vision"`
-	Thinking    *bool    `json:"thinking"`
+	Effort      *string  `json:"effort"`
 	PriceIn     *float64 `json:"priceIn"`
 	PriceOut    *float64 `json:"priceOut"`
 }
@@ -85,7 +88,8 @@ type apiInstanceRow struct {
 	id                           int64
 	name, protocol, base, key, m string
 	concurrency                  int
-	enabled, vision, thinking    bool
+	enabled, vision              bool
+	effort                       string
 	priceIn, priceOut            float64
 	updated                      int64
 }
@@ -97,14 +101,14 @@ func (r apiInstanceRow) config() engine.APIConfig {
 func (r apiInstanceRow) view() APIInstanceView {
 	return APIInstanceView{ID: r.id, Key: APIInstanceKey(r.id), Name: r.name, Protocol: r.protocol, BaseURL: r.base, Model: r.m,
 		HasKey: strings.TrimSpace(r.key) != "", KeyMasked: maskKey(r.key), Concurrency: r.concurrency, Enabled: r.enabled,
-		Ready: len(engine.APIEngineMissing(r.config())) == 0, Updated: r.updated, Vision: r.vision, Thinking: r.thinking, PriceIn: r.priceIn, PriceOut: r.priceOut}
+		Ready: len(engine.APIEngineMissing(r.config())) == 0, Updated: r.updated, Vision: r.vision, Effort: r.effort, PriceIn: r.priceIn, PriceOut: r.priceOut}
 }
 
-const apiInstanceCols = `id, name, protocol, base_url, api_key, model, max_concurrency, enabled, updated, vision, thinking, price_in, price_out`
+const apiInstanceCols = `id, name, protocol, base_url, api_key, model, max_concurrency, enabled, updated, vision, effort, price_in, price_out`
 
 func scanAPIInstance(sc interface{ Scan(...any) error }) (apiInstanceRow, error) {
 	var r apiInstanceRow
-	err := sc.Scan(&r.id, &r.name, &r.protocol, &r.base, &r.key, &r.m, &r.concurrency, &r.enabled, &r.updated, &r.vision, &r.thinking, &r.priceIn, &r.priceOut)
+	err := sc.Scan(&r.id, &r.name, &r.protocol, &r.base, &r.key, &r.m, &r.concurrency, &r.enabled, &r.updated, &r.vision, &r.effort, &r.priceIn, &r.priceOut)
 	if p := engine.NormalizeProtocol(r.protocol); p != "" {
 		r.protocol = p
 	}
@@ -198,8 +202,21 @@ func (in APIInstanceInput) apply(r *apiInstanceRow) error {
 	if in.Vision != nil {
 		r.vision = *in.Vision
 	}
-	if in.Thinking != nil {
-		r.thinking = *in.Thinking
+	if in.Effort != nil {
+		r.effort = strings.TrimSpace(*in.Effort)
+	}
+	if r.effort == "" {
+		r.effort = pricing.EffortOff
+	}
+	if c := pricing.ChoicesFor(r.m); r.effort != pricing.EffortOff && r.effort != pricing.EffortAuto && !slices.Contains(c.Efforts, r.effort) {
+		switch {
+		case in.Effort == nil: // the model changed under a saved level it does not take
+			r.effort = pricing.EffortOff
+		case len(c.Efforts) == 0:
+			return fail(400, "INVALID", "模型 %s 没有思考强度档位，只能选关闭或模型默认", r.m)
+		default:
+			return fail(400, "INVALID", "模型 %s 的思考强度只能选 %s", r.m, strings.Join(c.Efforts, "/"))
+		}
 	}
 	if in.PriceIn != nil {
 		r.priceIn = *in.PriceIn
@@ -253,8 +270,8 @@ func (s *Store) CreateAPIInstance(in APIInstanceInput) (*APIInstanceView, error)
 
 // insertAPIInstance stores a new row and sets its id.
 func insertAPIInstance(tx *sql.Tx, r *apiInstanceRow) error {
-	res, err := tx.Exec(`INSERT INTO api_engine_instances(name,protocol,base_url,api_key,model,max_concurrency,enabled,updated,vision,thinking,price_in,price_out)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, r.name, r.protocol, r.base, r.key, r.m, r.concurrency, r.enabled, r.updated, r.vision, r.thinking, r.priceIn, r.priceOut)
+	res, err := tx.Exec(`INSERT INTO api_engine_instances(name,protocol,base_url,api_key,model,max_concurrency,enabled,updated,vision,effort,thinking,price_in,price_out)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, r.name, r.protocol, r.base, r.key, r.m, r.concurrency, r.enabled, r.updated, r.vision, r.effort, r.effort != pricing.EffortOff, r.priceIn, r.priceOut)
 	if err != nil {
 		return err
 	}
@@ -280,8 +297,8 @@ func (s *Store) UpdateAPIInstance(id int64, in APIInstanceInput) (*APIInstanceVi
 		}
 		r.updated = s.now()
 		if _, err := tx.Exec(`UPDATE api_engine_instances SET name=?,protocol=?,base_url=?,api_key=?,model=?,max_concurrency=?,enabled=?,updated=?,
-			vision=?,thinking=?,price_in=?,price_out=? WHERE id=?`, r.name, r.protocol, r.base, r.key, r.m, r.concurrency, r.enabled, r.updated,
-			r.vision, r.thinking, r.priceIn, r.priceOut, id); err != nil {
+			vision=?,effort=?,thinking=?,price_in=?,price_out=? WHERE id=?`, r.name, r.protocol, r.base, r.key, r.m, r.concurrency, r.enabled, r.updated,
+			r.vision, r.effort, r.effort != pricing.EffortOff, r.priceIn, r.priceOut, id); err != nil {
 			return err
 		}
 		keyChanged = old != r.key
