@@ -41,9 +41,10 @@ try {
       await expect(noReason.getByText(entry, { exact: true })).toHaveCount(0)
 
       const summary = card.locator('summary').filter({ has: page.getByText(entry, { exact: true }) })
-      const fold = summary.locator('..')
+      const disclosure = summary.locator('..')
       const label = summary.getByText(entry, { exact: true })
       const pin = card.getByText('置顶', { exact: true })
+      const fold = card.locator('[data-motion-fold][data-card-actions]')
       const body = card.getByText('高优先级 · 手动置顶，开发槽位释放后自动派工', { exact: true })
       await expect(label).toBeVisible()
       await expect(summary).toHaveAccessibleName(entry)
@@ -51,8 +52,8 @@ try {
       await expect(summary.locator('svg.lucide-chevron-down')).toHaveCount(1)
       await expect(summary.locator('svg')).toHaveCount(1)
       await expect(pin).toBeVisible()
-      await expect(body).toBeAttached()
-      await expect(summary).toHaveAttribute('aria-controls', await body.getAttribute('id'))
+      await expect(fold).toBeAttached()
+      await expect(summary).toHaveAttribute('aria-controls', await fold.getAttribute('id'))
       await expect(card.locator('button, [role="button"]').filter({ hasText: entry })).toHaveCount(0)
       await page.evaluate(() => document.fonts.ready)
       await card.evaluate(node => node.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }))
@@ -67,7 +68,7 @@ try {
         const detail = document.getElementById(summary.getAttribute('aria-controls'))
         const cardRect = card.getBoundingClientRect()
         const arrow = summary.querySelector('svg')
-        return [...card.querySelectorAll('*')].filter(el => el !== detail && !arrow.contains(el)).map(el => {
+        return [...card.querySelectorAll('*')].filter(el => !detail.contains(el) && !arrow.contains(el)).map(el => {
           const { x, y, width, height } = el.getBoundingClientRect()
           return [x - cardRect.x, y - cardRect.y, width, height]
         })
@@ -77,7 +78,7 @@ try {
       const closedLabel = await label.boundingBox()
       const trigger = await summary.boundingBox()
       const pinBox = await pin.boundingBox()
-      const row = await fold.locator('..').boundingBox()
+      const row = await disclosure.locator('..').boundingBox()
       expect(trigger.x).toBe(row.x)
       expect(trigger.x + trigger.width).toBeLessThan(pinBox.x)
       expect(Math.abs(trigger.y + trigger.height / 2 - (pinBox.y + pinBox.height / 2))).toBeLessThan(1)
@@ -100,12 +101,14 @@ try {
         expect(hit.cornersHit).toBe(true)
       }
 
-      await expect(fold).toHaveJSProperty('open', false)
+      await expect(disclosure).toHaveJSProperty('open', false)
+      await expect(fold).toHaveAttribute('data-open', 'false')
       await expect(body).toBeHidden()
       await capture('collapsed')
       if (width < 769) await label.tap()
       else await label.click()
-      await expect(fold).toHaveJSProperty('open', true)
+      await expect(disclosure).toHaveJSProperty('open', true)
+      await expect(fold).toHaveAttribute('data-open', 'true')
       await expect(body).toBeVisible()
       expect(await geometry()).toEqual(closedGeometry)
       expect(await label.boundingBox()).toEqual(closedLabel)
@@ -120,7 +123,8 @@ try {
 
       if (width < 769) await label.tap()
       else await label.click()
-      await expect(fold).toHaveJSProperty('open', false)
+      await expect(disclosure).toHaveJSProperty('open', false)
+      await expect(fold).toHaveAttribute('data-open', 'false')
       await expect(body).toBeHidden()
       await expect.poll(async () => (await card.boundingBox()).height).toBe(collapsed.height)
       expect(await geometry()).toEqual(closedGeometry)
