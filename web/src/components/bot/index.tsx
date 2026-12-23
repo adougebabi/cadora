@@ -193,7 +193,7 @@ function BotDetail({ bot, onClose, onNavigate, onEditAvatar, settingsTab, onSett
         if (scroll.current.parentElement?.parentElement) scroll.current.parentElement.parentElement.scrollTop = 0
       }
     }} className="min-h-0 gap-0 [&_[data-pattern-action]]:[--action-height:var(--ui-control-h-touch)]! [&_:is([data-pattern-control],[data-pattern-switch-field],[data-pattern-segmented])]:[--field-control-height:var(--ui-control-h-touch)]!">
-      <header className="sticky top-0 z-10 bg-popover px-3 pt-3 sm:px-6 sm:pt-4 lg:static lg:top-auto lg:z-auto lg:bg-transparent">
+      <header className="sticky top-0 z-10 shrink-0 bg-popover px-3 pt-3 sm:px-6 sm:pt-4 lg:static lg:top-auto lg:z-auto lg:bg-transparent">
         <div className="flex flex-col items-center text-center">
           <div className={bot.deleted ? undefined : 'hidden sm:block'}><MemberAvatar bot={bot} size={56} label={bot.name} /></div>
           {!bot.deleted && (
