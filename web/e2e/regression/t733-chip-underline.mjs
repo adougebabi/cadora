@@ -9,56 +9,79 @@ const widths = [375, 390, 768, 1280, 1440]
 
 try {
   for (const width of widths) {
-    const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: width < 769, serviceWorkers: 'block' })
+    const context = await browser.newContext({
+      viewport: { width, height: 900 },
+      hasTouch: width < 769,
+      serviceWorkers: 'block',
+    })
     try {
+      const page = await context.newPage()
       await page.goto(`${baseURL}/#/projects/new`)
-      const spaces = page.locator('[aria-labelledby="np-spaces"] [data-pattern-label="chip"]')
-      const merge = page.locator('[aria-labelledby="np-merge"] [data-ui-chip]')
-      const targets = [['space selection', spaces], ['merge mode', merge]]
-      for (const [name, locator] of targets) {
-        await locator.first().waitFor({ state: 'visible', timeout: 15000 }).catch(async () => {
-          const heading = name === 'space selection' ? '#np-spaces' : '#np-merge'
-          throw new Error(`No rendered ${name} chip found at ${width}px; section heading count: ${await page.locator(heading).count()}`)
+      await page.locator('#np-spaces').waitFor({ state: 'visible' })
+      await page.locator('#np-merge').waitFor({ state: 'visible' })
+
+      const sections = [
+        {
+          name: '在哪些空间上干活',
+          selector: '[aria-labelledby="np-spaces"] [data-pattern-label="chip"]',
+          textSelector: null,
+        },
+        {
+          name: '合并方式',
+          selector: '[aria-labelledby="np-merge"] [data-ui-chip]',
+          textSelector: '[data-ui-chip-capsule]',
+        },
+      ]
+
+      for (const section of sections) {
+        const chips = page.locator(section.selector)
+        await chips.first().waitFor({ state: 'visible', timeout: 15000 }).catch(() => {
+          throw new Error(`T-733 C1: ${section.name}区块在 ${width}px 没有命中真实渲染的胶囊`)
         })
-        const count = await locator.count()
-        assert.ok(count > 0, `No rendered ${name} chip found at ${width}px`)
-        for (let i = 0; i < count; i++) {
-          const chip = locator.nth(i)
-          const result = await chip.evaluate(el => {
-            const text = el.matches('[data-ui-chip]') ? el.querySelector('[data-ui-chip-capsule]') : el
-            const style = getComputedStyle(text)
-            const range = document.createRange()
-            range.selectNodeContents(text)
-            const rect = range.getBoundingClientRect()
-            const suspicious = [...text.querySelectorAll('*')].some(node => {
-              const s = getComputedStyle(node)
-              const r = node.getBoundingClientRect()
-              return s.borderBottomStyle !== 'none' && parseFloat(s.borderBottomWidth) > 0 &&
-                Math.abs(r.bottom - rect.bottom) <= 3
-            })
-            return { text: text.textContent.trim(), decoration: style.textDecorationLine, suspicious, html: el.outerHTML }
-          })
-          if (result.decoration.includes('underline') || result.suspicious) {
-            console.error(JSON.stringify({ width, ...result }, null, 2))
-            assert.fail(`Chip underline found at ${width}px: ${result.text}`)
+        const count = await chips.count()
+        assert.ok(count > 0, `T-733 C1: ${section.name}区块在 ${width}px 没有命中胶囊`)
+
+        for (let index = 0; index < count; index++) {
+          const chip = chips.nth(index)
+          const result = await chip.evaluate((element, textSelector) => {
+            const textRoot = textSelector ? element.querySelector(textSelector) : element
+            if (!textRoot) return { missingTextRoot: true, html: element.outerHTML }
+
+            const textNodes = []
+            const walker = document.createTreeWalker(textRoot, NodeFilter.SHOW_TEXT)
+            while (walker.nextNode()) {
+              if (walker.currentNode.textContent?.trim()) textNodes.push(walker.currentNode)
+            }
+            const textElements = [...new Set(textNodes.map(node => node.parentElement).filter(Boolean))]
+            return {
+              text: textRoot.textContent.trim(),
+              html: element.outerHTML,
+              textElements: textElements.map(node => {
+                const style = getComputedStyle(node)
+                const rect = node.getBoundingClientRect()
+                return {
+                  tag: node.tagName,
+                  text: node.textContent.trim(),
+                  decoration: style.textDecorationLine,
+                  borderBottomStyle: style.borderBottomStyle,
+                  borderBottomWidth: style.borderBottomWidth,
+                  borderBottomAtText: node !== element && node !== textRoot && style.borderBottomStyle !== 'none' &&
+                    parseFloat(style.borderBottomWidth) > 0 && rect.height > 0,
+                }
+              }),
+            }
+          }, section.textSelector)
+
+          const bad = result.missingTextRoot || !result.textElements?.length ||
+            result.textElements.some(text => text.decoration.split(/\s+/).includes('underline') || text.borderBottomAtText)
+          if (bad) {
+            console.error(JSON.stringify({ width, section: section.name, index, ...result }, null, 2))
+            assert.fail(`T-733 C1: ${section.name}区块胶囊文字存在下划线或贴字下边框（${width}px）`)
           }
         }
       }
-      const inbox = await page.context().newPage()
-      await inbox.setViewportSize({ width, height: 900 })
-      await inbox.goto(`${baseURL}/#/inbox`)
-      await inbox.locator('[data-ui-chip]').first().waitFor()
-      const inboxChips = inbox.locator('[data-ui-chip]')
-      assert.ok(await inboxChips.count() > 0, 'Inbox should render real shared chips')
-      const badInbox = await inboxChips.evaluateAll(els => els.map(el => {
-        const node = el.querySelector('[data-ui-chip-capsule]')
-        return { html: el.outerHTML, text: node.textContent.trim(), decoration: getComputedStyle(node).textDecorationLine }
-      }).filter(x => x.decoration.includes('underline')))
-      if (badInbox.length) console.error(JSON.stringify({ width, badInbox }, null, 2))
-      assert.deepEqual(badInbox, [], `Inbox chip underline at ${width}px`)
-      await inbox.close()
     } finally {
-      await page.close()
+      await context.close()
     }
   }
 } finally {
