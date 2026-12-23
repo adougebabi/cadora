@@ -2130,9 +2130,15 @@ function BoardCard({
       {action.isError && <p role="alert" className="text-xs text-destructive">重新排队失败，请检查连接后重试</p>}
       {!compact && !summary && task.state === 'done' && <Badge tone="success" className="w-fit">已合并</Badge>}
       {queueDetails && queueDetails !== '等待中' && queueDetails !== '未知' && (
-        <details data-card-actions>
-          <summary className="flex w-fit min-h-(--ui-control-h-touch) min-w-(--ui-control-h-touch) list-none items-center text-(length:--ui-text-3) font-medium text-primary-ink underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-(--ui-focus) lg:pointer-fine:min-h-(--ui-control-h-compact) lg:pointer-fine:min-w-(--ui-control-h-compact) [&::-webkit-details-marker]:hidden">
-            {t('task.waitingReason')}
+        <details data-card-actions className="group/queue-reason">
+          <summary className="flex w-fit min-h-(--ui-control-h-touch) min-w-(--ui-control-h-touch) cursor-pointer list-none items-center gap-(--ui-space-4) text-(length:--ui-text-3) text-muted-foreground focus-visible:outline-2 focus-visible:outline-(--ui-focus) lg:pointer-fine:min-h-(--ui-control-h-compact) lg:pointer-fine:min-w-(--ui-control-h-compact) [&::-webkit-details-marker]:hidden">
+            <ListOrdered className="size-4 shrink-0" aria-hidden />
+            <span>{t('task.waitingReason')}</span>
+            <span aria-hidden className="inline-flex shrink-0 items-center gap-(--ui-space-4)">
+              <span className="group-open/queue-reason:hidden">{t('subtask.expand')}</span>
+              <span className="hidden group-open/queue-reason:inline">{t('subtask.collapse')}</span>
+              <ChevronDown className="size-4 transition-transform group-open/queue-reason:rotate-180 motion-reduce:transition-none" />
+            </span>
           </summary>
           <p className="pb-(--ui-space-4) text-(length:--ui-text-3) leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">{queueDetails}</p>
         </details>

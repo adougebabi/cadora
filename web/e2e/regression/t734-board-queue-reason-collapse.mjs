@@ -39,9 +39,15 @@ try {
       await expect(noReason.getByText('切换项目时清空旧标签筛选', { exact: true })).toBeVisible()
       await expect(noReason.getByText(entry, { exact: true })).toHaveCount(0)
 
-      const summary = card.locator('summary').filter({ hasText: entry })
+      const summary = card.locator('summary').filter({ has: page.getByText(entry, { exact: true }) })
       const fold = summary.locator('..')
-      await expect(summary).toHaveText(entry)
+      const label = summary.getByText(entry, { exact: true })
+      const expand = summary.getByText('展开', { exact: true })
+      const collapse = summary.getByText('收起', { exact: true })
+      await expect(label).toBeVisible()
+      await expect(summary).toHaveAccessibleName(entry)
+      await expect(expand).toBeVisible()
+      await expect(collapse).toBeHidden()
       await expect(card.locator('button, [role="button"]').filter({ hasText: entry })).toHaveCount(0)
       await page.evaluate(() => document.fonts.ready)
       await card.evaluate(node => node.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }))
@@ -51,17 +57,20 @@ try {
         await page.screenshot({ path: join(evidence, `t734-board-${width}-${state}.png`) })
       }
 
-      const geometry = () => card.evaluate((node, label) => {
-        const summary = [...node.querySelectorAll('summary')].find(el => el.textContent.trim() === label)
+      const geometry = () => summary.evaluate(summary => {
+        const card = summary.closest('.task-card')
         const fold = summary.parentElement
-        const cardRect = node.getBoundingClientRect()
-        return [...node.querySelectorAll('*')].filter(el => el === summary || !fold.contains(el)).map(el => {
+        const cardRect = card.getBoundingClientRect()
+        return [...card.querySelectorAll('*')].filter(el => el === summary || !fold.contains(el)).map(el => {
           const { x, y, width, height } = el.getBoundingClientRect()
           return [x - cardRect.x, y - cardRect.y, width, height]
         })
-      }, entry)
+      })
       const closedGeometry = await geometry()
       const collapsed = await card.boundingBox()
+      const closedLabel = await label.boundingBox()
+      const leftAligned = await summary.evaluate(el => el.getBoundingClientRect().left === el.parentElement.getBoundingClientRect().left)
+      expect(leftAligned).toBe(true)
 
       if (width === 375) {
         const hit = await summary.evaluate(el => {
@@ -85,10 +94,14 @@ try {
       await expect(fold).toHaveJSProperty('open', false)
       await expect(body).toBeHidden()
       await capture('collapsed')
-      await summary.click()
+      if (width < 769) await label.tap()
+      else await label.click()
       await expect(fold).toHaveJSProperty('open', true)
       await expect(body).toBeVisible()
+      await expect(collapse).toBeVisible()
+      await expect(expand).toBeHidden()
       expect(await geometry()).toEqual(closedGeometry)
+      expect(await label.boundingBox()).toEqual(closedLabel)
       const expanded = await card.boundingBox()
       const detail = await body.boundingBox()
       const trigger = await summary.boundingBox()
@@ -99,9 +112,11 @@ try {
       expect(expanded.y + expanded.height).toBeLessThanOrEqual(nextCard.y)
       await capture('expanded')
 
-      await summary.click()
+      if (width < 769) await label.tap()
+      else await label.click()
       await expect(fold).toHaveJSProperty('open', false)
       await expect(body).toBeHidden()
+      await expect(expand).toBeVisible()
       await expect.poll(async () => (await card.boundingBox()).height).toBe(collapsed.height)
       expect(await geometry()).toEqual(closedGeometry)
     } finally {
