@@ -1,5 +1,4 @@
 // cadora: T-645 C1 C2 C3
-// cadora: T-728 C1
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
