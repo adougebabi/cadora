@@ -80,6 +80,12 @@ func TestHeavyStepsAreLimited(t *testing.T) {
 	if got := n.heavyLimit(); got != 3 {
 		t.Fatalf("configured limit = %d", got)
 	}
+	// The Spaces page wins over the local config; 0 there leaves it to the config.
+	n.heavyRuns = 4
+	if got := n.heavyLimit(); got != 4 {
+		t.Fatalf("limit set on the Spaces page = %d", got)
+	}
+	n.heavyRuns = 0
 	// A canceled wait gives up without taking a slot.
 	n.Cfg.HeavyRuns = 1
 	hold := n.acquireHeavy(context.Background(), nil, "验收")

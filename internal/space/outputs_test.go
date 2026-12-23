@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"cadora/internal/engine"
 	"cadora/internal/store"
 )
 
@@ -142,5 +143,33 @@ func TestEngineRunsGetEvidenceDir(t *testing.T) {
 	}
 	if !strings.Contains(store.OutputsRule, EvidenceDirEnv) {
 		t.Fatal("the brief rule does not name the environment variable the space sets")
+	}
+}
+
+// browserProbeEngine checks, from inside the run, that the launcher the brief names is where it says.
+type browserProbeEngine struct{ found *bool }
+
+func (browserProbeEngine) Info() engine.Info { return engine.Info{} }
+func (browserProbeEngine) Available() bool   { return true }
+func (e browserProbeEngine) Run(_ context.Context, inv engine.Invocation, _ chan<- engine.Event) (engine.Result, error) {
+	_, err := os.Stat(filepath.Join(inv.Env[EvidenceDirEnv], "browser.cjs"))
+	_, jerr := os.Stat(filepath.Join(inv.Env[EvidenceDirEnv], "browser.json"))
+	*e.found = err == nil && jerr == nil
+	return engine.Result{OK: true}, nil
+}
+
+// cadora: T-754 C1
+// A dev run starts Chromium the way verification does: browser.cjs is in its evidence directory, and the
+// dev brief tells it to use exactly that.
+func TestDevRunGetsBrowserLauncher(t *testing.T) {
+	t.Setenv(envPlaywright(), "false") // no npx lookup; browser.cjs falls back to the workspace's Playwright
+	n := &Node{Dir: t.TempDir(), Log: log.New(io.Discard, "", 0)}
+	var found bool
+	spec := store.RunSpec{RunID: "R-7", Kind: "dev"}
+	if _, _, err := n.runEngine(context.Background(), browserProbeEngine{&found}, spec, t.TempDir(), "brief", nil, newReporter(n, "R-7", nil)); err != nil || !found {
+		t.Fatalf("dev run has no browser.cjs in %s (err %v)", EvidenceDirEnv, err)
+	}
+	if !strings.Contains(store.BrowserRule, EvidenceDirEnv) || !strings.Contains(store.BrowserRule, "browser.cjs") {
+		t.Fatal("the dev brief does not point at the launcher the space writes")
 	}
 }

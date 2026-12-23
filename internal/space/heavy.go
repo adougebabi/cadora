@@ -19,14 +19,18 @@ import (
 //   - a recipe check with paths runs only when the change touches one of them (a CSS change does not run
 //     the Go test suite).
 
-// heavyLimit is how many heavy steps may run at once: Config.HeavyRuns, or half the slots (at least one).
+// heavyLimit is how many heavy steps may run at once: what the Spaces page set, else Config.HeavyRuns, else
+// half the slots (at least one).
 func (n *Node) heavyLimit() int {
+	n.mu.Lock()
+	slots, set := n.slots, n.heavyRuns
+	n.mu.Unlock()
+	if set > 0 {
+		return set // set on the Spaces page
+	}
 	if n.Cfg != nil && n.Cfg.HeavyRuns > 0 {
 		return n.Cfg.HeavyRuns
 	}
-	n.mu.Lock()
-	slots := n.slots
-	n.mu.Unlock()
 	if slots == 0 && n.Cfg != nil {
 		slots = n.Cfg.Slots
 	}

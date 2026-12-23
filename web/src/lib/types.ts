@@ -404,6 +404,8 @@ export interface Space {
   maxSlots?: number
   /** What suits its cores and memory: half the cores, or one per 4 GB, whichever is fewer. */
   recommendedSlots?: number
+  /** Verifications (setup, services, checks) it builds at once; 0: the default, half its slots. */
+  heavyRuns?: number
   cpu: string
   memory: string
   /** Available bytes on the filesystem holding the space data directory, from its last heartbeat. */
@@ -420,6 +422,11 @@ export interface Space {
   projects: string[]
   /** One entry per active run, including merges that use separate slots. */
   running?: SlotRun[]
+  /** Occupied worker slots (slotsUsed) split by project; runs whose project cannot be told are in runningUnknown. */
+  runningByProject?: Record<string, number>
+  runningUnknown?: number
+  /** The same split seen from one project, only when the request names it (?project=). */
+  projectSlots?: SpaceProjectSlots
   /** Per-bot slot data for the teams of the projects on this space; a bot left out shows as unknown. */
   bots?: SpaceBot[]
   queuedByBot?: Record<string, number>
@@ -449,11 +456,23 @@ export interface SpaceBot {
 }
 
 /** A run occupying one of a space's slots. */
+/** A space's occupied worker slots seen from one project: its own, other projects', and unknown ones. */
+export interface SpaceProjectSlots {
+  projectId: string
+  running: number
+  otherProjects: number
+  unknown: number
+}
+
 export interface SlotRun {
   botId?: string
   runId: string
   taskId: string
+  /** Empty when the run's project cannot be told (projectKnown false). */
   projectId: string
+  /** The project's name; "未知" when its project cannot be told. */
+  projectName?: string
+  projectKnown?: boolean
   title: string
   kind: string
   bot?: string

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { onlineManager, useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/backend'
-import type { Bot, Space } from '@/lib/types'
+import type { Bot, SlotRun, Space } from '@/lib/types'
 
 const subscribe = (notify: () => void) => onlineManager.subscribe(notify)
 
@@ -15,6 +15,30 @@ export function projectRuns(spaces: Space[] | undefined, pid: string) {
   const sources = spaces?.filter(s => s.projects.includes(pid) || s.running?.some(r => r.projectId === pid))
   if (!sources?.length || sources.some(s => !s.running)) return undefined
   return sources.flatMap(s => s.running!.filter(r => r.projectId === pid))
+}
+
+/**
+ * Worker slots on the project's spaces, split into this project's runs and the slots other projects occupy
+ * (T-744). Undefined (shown as unknown) when a space does not report the split.
+ */
+export function projectOccupancy(spaces: Space[] | undefined, pid: string) {
+  const sources = spaces?.filter(s => s.projects.includes(pid) || s.running?.some(r => r.projectId === pid))
+  if (!sources?.length || sources.some(s => !s.runningByProject)) return undefined
+  let own = 0, others = 0, unknown = 0
+  for (const s of sources) {
+    for (const [id, n] of Object.entries(s.runningByProject!)) {
+      if (id === pid) own += n
+      else others += n
+    }
+    unknown += s.runningUnknown ?? 0
+  }
+  return { own, others, unknown }
+}
+
+/** The project a slot run belongs to, for display: its name, or 未知 when it cannot be told. */
+export function runProjectLabel(run: SlotRun, projectName?: (id: string) => string | undefined) {
+  if (run.projectKnown === false || !run.projectId) return '未知'
+  return run.projectName || projectName?.(run.projectId) || run.projectId
 }
 
 /**
@@ -41,5 +65,6 @@ export function projectSlots(spaces: Space[] | undefined, bots: Bot[] | undefine
     return { bot, used, slotLimit: bot.slotLimit ?? mine?.entry.slotLimit, space, engine, queued, limited: limit != null || engine?.state === 'limited', until: engine?.until ?? limit?.entry.until }
   })
   const queue = rows?.length && rows.every(r => r.queued != null) ? rows.reduce((n,r) => n + r.queued!, 0) : undefined
-  return { running: runs?.length, queued: queue, rows }
+  // Integrations use the separate merge slots and must not inflate the Bot slot summary.
+  return { running: runs?.filter(run => run.kind !== 'integrate').length, queued: queue, rows }
 }

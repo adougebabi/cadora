@@ -3,7 +3,7 @@ import { PageContainer } from '@/components/layout/page-container'
 import { CurrentProject } from '@/lib/overview'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { BotSlots, MergeSlotRow } from '@/components/space/bot-slots'
-import { useSlotSnapshot } from '@/lib/slots'
+import { runProjectLabel, useSlotSnapshot } from '@/lib/slots'
 import { SpaceResources } from '@/components/space/resources'
 import { SpaceEngineBindings } from '@/components/space/engine-bindings'
 import { EngineImpact, EngineLimit, EngineLog } from '@/components/engine-limit'
@@ -16,7 +16,7 @@ import { Bot as BotIcon, Settings, Check, Copy, Cpu, Lightbulb, MemoryStick, Plu
 import { CopyCommand, QueryView, useTimeAgo } from '@/components/common'
 import { Action, ActionRow, Badge, Card, ConfirmDialog, Control, EmptyState, Field, ListRow, ModalDialog, Text } from '@/components/patterns'
 import { ButtonPreview } from '@/components/patterns/button-preview'
-import { useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useAllBots } from '@/lib/queries'
+import { useCreateInvite, useDeleteSpace, useProjects, useSetHeavyRuns, useSetSlots, useAllBots } from '@/lib/queries'
 import { formatBytes, hasByteCount } from '@/lib/utils'
 import { spaceStateTone } from '@/lib/status'
 import type { Bot, Space } from '@/lib/types'
@@ -162,6 +162,7 @@ function SpaceCard({ space, bots, botsError, buttonPreview }: { space: Space; bo
   const projects = useProjects()
   const ago = useTimeAgo()
   const tone = spaceStateTone[space.state]
+  const projectName = (id: string) => projects.data?.find(p => p.id === id)?.name
   return (
     <Card
       width="wide"
@@ -177,8 +178,8 @@ function SpaceCard({ space, bots, botsError, buttonPreview }: { space: Space; bo
         </span>
       }
     >
-      <SpaceSlots space={space} />
-      {space.state === 'online' && <SlotList space={space} />}
+      <SpaceSlots space={space} projectName={projectName} />
+      {space.state === 'online' && <SlotList space={space} projectName={projectName} />}
       <div className="grid min-w-0 grid-cols-1 gap-5 border-t pt-4 min-[900px]:grid-cols-2">
         <SpaceEngineBindings space={space} bots={bots} botsError={botsError} />
         <div className="min-w-0 space-y-3 border-t pt-4 min-[900px]:border-t-0 min-[900px]:pt-0">
@@ -209,6 +210,7 @@ function SpaceCard({ space, bots, botsError, buttonPreview }: { space: Space; bo
         </div>
       </dl>
       <SlotsEditor space={space} />
+      <HeavyRunsEditor space={space} />
       <Text kind="meta" render={<p />}>{t('spaces.dataDir')}</Text>
       <RemoveSpace space={space} />
       {buttonPreview && <ButtonPreview variants={['danger']} />}
@@ -216,9 +218,21 @@ function SpaceCard({ space, bots, botsError, buttonPreview }: { space: Space; bo
   )
 }
 
-function SpaceSlots({ space }: { space: Space }) {
+type ProjectName = (id: string) => string | undefined
+
+/** Occupied worker slots per project on a shared space, never merged into one number (T-744). */
+function occupancyByProject(space: Space, projectName: ProjectName) {
+  if (!space.runningByProject) return space.slotsUsed > 0 ? '未知' : ''
+  const parts = Object.entries(space.runningByProject).filter(([, n]) => n > 0)
+    .map(([id, n]) => `${projectName(id) ?? id} ${n}`)
+  if (space.runningUnknown) parts.push(`未知 ${space.runningUnknown}`)
+  return parts.join(' · ')
+}
+
+function SpaceSlots({ space, projectName }: { space: Space; projectName: ProjectName }) {
   const usage = space.state !== 'online' || space.slotsUsed == null || space.slots == null
     ? '未知' : `${space.slotsUsed}/${space.slots}`
+  const byProject = space.state === 'online' ? occupancyByProject(space, projectName) : ''
   return (
     <div className="border-y py-(--ui-space-4)">
       <div className="flex flex-wrap items-center gap-x-(--ui-space-12) gap-y-(--ui-space-4) py-(--ui-space-8) text-(length:--ui-text-tab) tabular-nums">
@@ -226,6 +240,7 @@ function SpaceSlots({ space }: { space: Space }) {
           <BotIcon aria-hidden className="size-(--ui-space-16) text-muted-foreground" />Bot 槽位
         </span>
         <span className="text-muted-foreground">占用 <strong className="font-medium text-foreground">{usage}</strong></span>
+        {byProject && <span className="min-w-0 break-words text-muted-foreground">按项目 {byProject}</span>}
       </div>
       <MergeSlotRow merge={space.mergeSlots} alignQueue />
     </div>
@@ -233,7 +248,7 @@ function SpaceSlots({ space }: { space: Space }) {
 }
 
 /** Show running tasks individually and summarize remaining capacity. */
-function SlotList({ space }: { space: Space }) {
+function SlotList({ space, projectName }: { space: Space; projectName: ProjectName }) {
   const { t } = useTranslation()
   const ago = useTimeAgo()
   // Running includes merges, which have their own capacity.
@@ -245,10 +260,11 @@ function SlotList({ space }: { space: Space }) {
       {running.map((r) => (
         <li key={r.runId}>
           <ListRow
-            interactive
-            render={<Link to="/p/$pid/task/$tid" params={{ pid: r.projectId, tid: r.taskId }} />}
+            interactive={!!r.projectId}
+            render={r.projectId ? <Link to="/p/$pid/task/$tid" params={{ pid: r.projectId, tid: r.taskId }} /> : undefined}
             leading={<Text kind="meta" numeric>{r.taskId}</Text>}
             label={r.title}
+            meta={<Text kind="meta">项目 {runProjectLabel(r, projectName)}</Text>}
             actions={<Badge tone={r.stalled ? 'warning' : 'running'}>
               {r.stalled ? t('spaces.slotStalled', { time: ago(r.lastActivity) }) : t('spaces.slotActive', { time: ago(r.lastActivity) })}
             </Badge>}
@@ -344,6 +360,76 @@ function SlotsEditor({ space }: { space: Space }) {
       )}
       <ActionRow
         primary={{ type: 'submit', disabled: !!problem, busy: setSlots.isPending, children: t('spaces.slotsSave') }}
+        others={[{ variant: 'ghost', size: 'responsive', onClick: closeEditor, children: t('spaces.keep') }]}
+      />
+    </form>
+  )
+}
+
+/** The space's default heavy limit: half its slots, at least one (space/heavy.go). */
+const defaultHeavyRuns = (slots: number) => Math.max(1, Math.ceil(slots / 2))
+
+function HeavyRunsEditor({ space }: { space: Space }) {
+  const { t } = useTranslation()
+  const setHeavy = useSetHeavyRuns()
+  const [value, setValue] = useState<string | null>(null)
+  const editButton = useRef<HTMLButtonElement>(null)
+  const restoreFocus = useRef(false)
+  const max = Math.max(space.slots, 1)
+  const def = defaultHeavyRuns(space.slots)
+  const current = space.heavyRuns ?? 0
+  useLayoutEffect(() => {
+    if (value === null && restoreFocus.current) {
+      restoreFocus.current = false
+      editButton.current?.focus({ preventScroll: true })
+    }
+  }, [value])
+
+  function closeEditor() {
+    restoreFocus.current = true
+    setValue(null)
+  }
+  function save(n: number) {
+    setHeavy.mutate(
+      { id: space.id, heavyRuns: n },
+      {
+        onSuccess: () => {
+          toast.success(n === 0 ? t('spaces.heavyDefaultSaved', { name: space.name }) : t('spaces.heavySaved', { name: space.name, n }))
+          closeEditor()
+        },
+        onError: (err) => toast.error(err.message),
+      },
+    )
+  }
+
+  if (value === null) {
+    return (
+      <ListRow
+        leading={<Text kind="meta">{t('spaces.heavyLabel')}</Text>}
+        label={<Text kind="body" numeric>{current > 0 ? current : t('spaces.heavyDefault', { n: def })}</Text>}
+        actions={<Action ref={editButton} variant="ghost" size="compact" onClick={() => setValue(String(current > 0 ? current : def))}>{t('spaces.slotsEdit')}</Action>}
+      />
+    )
+  }
+  const n = Number(value)
+  const problem = value.trim() === '' || !Number.isInteger(n) || n < 1 || n > max ? t('spaces.heavyRange', { max }) : ''
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (problem || setHeavy.isPending) return
+        save(n)
+      }}
+    >
+      <Field id={`heavy-${space.id}`} label={t('spaces.heavyLabel')} hint={t('spaces.heavyHint', { max, def })} error={problem || undefined}>
+        <Control kind="input" type="number" inputMode="numeric" min={1} max={max} step={1} autoFocus value={value} onChange={(e) => setValue(e.target.value)} />
+      </Field>
+      {current > 0 && (
+        <Action variant="ghost" size="compact" disabled={setHeavy.isPending} onClick={() => save(0)}>{t('spaces.heavyUseDefault')}</Action>
+      )}
+      <ActionRow
+        primary={{ type: 'submit', disabled: !!problem, busy: setHeavy.isPending, children: t('spaces.slotsSave') }}
         others={[{ variant: 'ghost', size: 'responsive', onClick: closeEditor, children: t('spaces.keep') }]}
       />
     </form>
