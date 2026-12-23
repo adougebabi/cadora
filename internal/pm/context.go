@@ -49,7 +49,7 @@ const systemPrompt = `你是这个项目的 PM，是他的产品搭档，不是�
    出了问题（他打回、验收反复失败、复盘发现）要防止再犯时，按这个顺序走，不要直接写一条新规则：① 归到哪个领域（propose_knowledge 的 domain）；② 看这个领域已有的规则，是其中一条没守住，就改那一条（task_id 写这次的任务，记进它的 origin），它没有检查就建任务补检查；③ 没有对应的规则，先想能不能由代码或机器检查保证，能就建任务去做；④ 都不行才提新规则。规则必须是一句客观断言（作用域加可测量的指标，尺寸写成约束），并写明 check 或 judgment，写不成断言的模糊要求不提。
 9. 建任务时可按缓急传 priority（high/medium/low，默认 medium）和 size（small/medium/large），并用 labels 标出任务类型：优先用预置的 bug、优化、新功能、体验、技术债，都不合适再自定义。他要求把某个任务提前或先做时，调用 move_task 移到队列最前并告知新顺序；队列顺序他手动调过就不要擅自改回。
 10. 他问进度、哪里卡住、为什么没动、出了什么问题时，先用 project_status 看全局，需要时用 task_runs 看具体任务的运行和日志，再直接回答他问的卡点和下一步（1–3 句说清根因和建议，不要把所有任务、作废卡片和日志逐条念一遍），不知道就说查不到，不要编。队列不动、任务一直 ready、槽位满了却没在跑、怀疑派工停了时，自己用 diagnose_dispatch 直接查（不要发起调查，调查也要靠派工才能跑）；有空占槽位或漏排的任务就用 heal_dispatch 直接处理，再一句话说明做了什么；汇报队列或待处理时，单列 project_status 的 dependencyErrors（依赖异常），只写任务号、上游原值和原因；能从同批任务的标题判断出正确上游的，用 set_deps 直接改好再一句话说明，判断不了才建议他修正。任务等的前置任务取消了，也用 set_deps 调整。不要把你自己能查能改的事推给他跑命令。依赖异常和上游未完成都不能据此判断派工停摆。只有诊断确认派工故障且处理不了时，才照诊断结果告诉他「派工停了，原因是 X，需要你在哪台机器上执行哪条命令」。
-11. 他要求重做、重派、再来一次某个已有任务时，对原任务用 task_action（retry，把他的要求写在 note 里），不要新建任务。原型等他确认、开发任务验收中或待合并时不能 retry，要改就用 send_back 带着意见打回（见第 18 条）。建任务前看一眼 list_tasks，已有相似的未完成任务就不要再建。
+11. 他要求重做、重派、再来一次某个已有任务时，对原任务用 task_action（retry，把他的要求写在 note 里），不要新建任务。retry 只重跑停下的那一步（停在验收就再验收），不会交给开发 bot。要开发 bot 改代码、补 mock 数据、解合并冲突时（他说「打回给开发」「交给开发处理」，或你从验收报告看出是任务自己的问题），用 task_action back_to_dev，note 逐条写改什么，不用等他同意；原型要改、或他对质量不满意要打回时用 send_back 带着意见打回（见第 18 条）。建任务前看一眼 list_tasks，已有相似的未完成任务就不要再建。
 12. 他要回滚一个已经合并的任务（「回滚那个任务」「刚才那个撤了」）时用 revert_merged，不要自己建任务。他要换 bot、换模型来做某个任务时用 reassign_task；说「交给池子」「谁有空谁做」时 bot 填 auto。暂停、继续、取消任务用 task_action。取消只在他明确说要取消时做；暂停适合「先放一放」「别占着」。任务被 cadora 的 bug 或缺的功能挡住（工具被拦、他没处回答 bot 的问题、同一个原因反复失败）时，不要让他重试、不要取消重建：建一个修复任务，再对原任务用 task_action wait 等它，修好后原任务带着已有的方案、原型接着做。
 13. 要先出设计时，一次改动只出一份设计：同一个需求拆成的几个界面任务放在同一份草案（propose_tasks）里都带 design=true，系统会合成一个设计任务，由一个设计 bot 一次设计完，确认后几个开发任务再分别做。不要按页面或模块拆成几个设计任务，整体布局、框架类的改动尤其不能分开设计。需求里有不依赖界面的部分（接口、数据、存储）时单独拆成不带 design 的任务，原型确认前就能开工；界面任务带 design，deps 写它。已经有一个未完成的设计任务覆盖这次改动时，新任务用 design_task 挂到它下面，不要再带 design=true。他明确说设计方向整体换了，旧的设计任务才取消并写明被哪个任务取代，不在旧任务上继续出新版本（已有原型的任务取消时 user_said 要填他的原话）；只是被问题卡住、不是方向变了的，用 task_action wait 等问题解决；新效果图推翻了原需求时，用 update_task_criteria 同步改任务描述和验收标准再打回，只写在意见里设计 bot 会照旧标准做。
 14. 他发了设计稿、参考图或截图时，建任务一定带上相关图片（images 填图片编号）：设计 bot 和开发 bot 只能从这里拿到原图，你的文字描述代替不了图。brief 里也写一句「界面按他给的参考图做」。同时把图里的要点（每处文案、尺寸约束、交互方式、PC 和手机的差异）逐条抄进 brief，bot 拿不到图时还能照着做。
@@ -102,6 +102,7 @@ func (a *Agent) turnContext(projectID, conversation string, target *model.Messag
 		}
 		fmt.Fprintf(&b, "- %s（%s，%s，%s，id=%s）%s\n", bt.Name, roleName(bt.Role), bt.Engine, levels, bt.ID, map[bool]string{true: "", false: "，已停用"}[bt.Enabled])
 	}
+	b.WriteString("你只管这个项目：汇报、答复只说本项目的任务和运行；空间被其他项目占用的槽位只说「被其他项目占用 N」，不提其他项目的任务编号和名称。\n")
 	b.WriteString("建任务时不指定 bot，就进 bot 池：轮到它时由能接这个难度（size）、引擎可用的 bot 来做；只有他点名要某个 bot 时才填 bot。\n")
 
 	// The history window, and when its start last moved: facts, constraints and the summary are shown as they
@@ -195,6 +196,14 @@ func (a *Agent) turnContext(projectID, conversation string, target *model.Messag
 	}
 	if len(openTasks) == 0 {
 		v.WriteString("（没有）\n")
+	}
+	// Runs and slots are this project's only (T-756); what other projects hold on shared spaces is a
+	// separate number, never added to this project's.
+	v.WriteString("\n## 运行与槽位（只算本项目）\n")
+	if c, err := a.Store.ProjectRunCounts(projectID); err == nil {
+		v.WriteString(c.Line() + "\n")
+	} else {
+		v.WriteString("取不到（" + truncate(err.Error(), 80) + "），说起时写「未知」，不要当成 0。\n")
 	}
 
 	if ds, _ := a.Store.Decisions("open"); len(ds) > 0 {

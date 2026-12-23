@@ -27,7 +27,7 @@ type ChatModel struct {
 	PriceIn   float64
 	PriceOut  float64
 	Vision    bool
-	Thinking  bool
+	Effort    string
 }
 
 // ChatModelByKey returns the instance an engine key ("api:3") names.
@@ -41,7 +41,7 @@ func (s *Store) ChatModelByKey(key string) (*ChatModel, error) {
 		return nil, err
 	}
 	return &ChatModel{Key: key, Name: r.name, Enabled: r.enabled, Missing: engine.APIEngineMissing(r.config()), Protocol: r.protocol,
-		BaseURL: r.base, APIKey: r.key, Model: r.m, PriceIn: r.priceIn, PriceOut: r.priceOut, Vision: r.vision, Thinking: r.thinking}, nil
+		BaseURL: r.base, APIKey: r.key, Model: r.m, PriceIn: r.priceIn, PriceOut: r.priceOut, Vision: r.vision, Effort: r.effort}, nil
 }
 
 // PMEngines returns the engine and fallback engine of the project's PM bot ("" when none chosen).

@@ -789,7 +789,14 @@ func spaceDetailLines(spaces []StatusSpace) string {
 	}
 	lines := make([]string, 0, len(spaces))
 	for _, sp := range spaces {
-		lines = append(lines, fmt.Sprintf("- %s（%s，%d 槽位）", sp.Name, sp.State, sp.Slots))
+		line := fmt.Sprintf("- %s（%s，%d 槽位", sp.Name, sp.State, sp.Slots)
+		if ps := sp.ProjectSlots; ps.Running+ps.OtherProjects+ps.Unknown > 0 {
+			line += fmt.Sprintf("：本项目在跑 %d", ps.Running)
+			if note := OtherProjectsNote(ps); note != "" {
+				line += "，" + note
+			}
+		}
+		lines = append(lines, line+"）")
 	}
 	return "空间状态：\n" + strings.Join(lines, "\n")
 }

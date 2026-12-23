@@ -6,6 +6,7 @@ package flow
 import (
 	"fmt"
 	"path"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -92,6 +93,49 @@ type CheckResult struct {
 	Output   string   `json:"output,omitempty"` // last lines, for the failure report
 	// AI marks a criterion judged by the verify bot's engine rather than by a command or request.
 	AI bool `json:"ai,omitempty"`
+	// Cause of a failure, when its reporter knows it: CauseEnv, CauseMock. Empty: see FailureCause.
+	Cause string `json:"cause,omitempty"`
+}
+
+// Why a check did not pass, which decides who deals with it (spec: verification failures by cause).
+const (
+	// CauseEnv: the verification could not run — a service or setup step broke, the browser would not start,
+	// a check command errored or timed out. PM decides: the person fixes the environment, or an investigation.
+	CauseEnv = "env"
+	// CauseMock: the page under test lacks the scenario or data the check needs (an element it cannot find,
+	// mock data that was never built). The task's dev bot builds it.
+	CauseMock = "mock"
+)
+
+// TimedOutMark ends the output of a check the space stopped at its timeout (space.verifyEnv.shell).
+const TimedOutMark = "没跑完，已停止"
+
+// StatusGap is a result that is not a check: the AI verify bot found cases or scenarios the task's checks do
+// not cover. It does not fail the task; PM decides whether to tell the person or add them.
+const StatusGap = "gap"
+
+// browserBroken matches output of a browser that could not be started, as opposed to a page that is wrong.
+var browserBroken = regexp.MustCompile(`(?i)failed to launch|browsertype\.launch: |no usable sandbox|executable doesn't exist|host system is missing dependencies to run browsers`)
+
+// FailureCause is who a failed check belongs to: CauseEnv for PM, "" (or CauseMock) for the task's dev bot.
+func FailureCause(r CheckResult) string {
+	if r.Cause != "" {
+		return r.Cause
+	}
+	switch r.Status {
+	case "error":
+		return CauseEnv
+	case "fail":
+		if browserBroken.MatchString(r.Output) || browserBroken.MatchString(r.Summary) {
+			return CauseEnv
+		}
+		if strings.Contains(r.Output, TimedOutMark) {
+			// A check that never finished: a slow environment or a script waiting on nothing. PM reads the
+			// log and decides (it hands it to the dev bot when the page lacks what the script waits for).
+			return CauseEnv
+		}
+	}
+	return ""
 }
 
 // Verdict is what verification means for the task.
@@ -103,8 +147,13 @@ type Verdict struct {
 	// task waits for the person instead of merging on its own.
 	Unverified []string
 	Debts      []string // flags: things let through that a person should look at
-	Report     string   // failure report handed to the dev bot on rework
-	Summary    string   // one line for people, e.g. "3 项检查通过"
+	// Env are the failures of the verification itself (FailureCause CauseEnv): with any, the round goes to
+	// PM instead of the dev bot — the other results are not trustworthy either.
+	Env []string
+	// Gaps are cases or scenarios the AI verify bot found uncovered (StatusGap); they do not fail the task.
+	Gaps    []string
+	Report  string // failure report handed to the dev bot on rework
+	Summary string // one line for people, e.g. "3 项检查通过"
 }
 
 // Verified reports whether every acceptance criterion was proved by a check or the AI verify bot.
@@ -125,6 +174,9 @@ func Judge(criteria []model.Criterion, results []CheckResult, noRecipe bool) Ver
 		case "pass":
 			pass++
 		case "skip", "unverified":
+		case StatusGap:
+			v.Gaps = append(v.Gaps, r.Summary)
+			continue
 		case "baseline_fail":
 			// Already broken on the target branch: not this change's fault, but worth knowing.
 			baseline++
@@ -137,6 +189,9 @@ func Judge(criteria []model.Criterion, results []CheckResult, noRecipe bool) Ver
 				line += "\n```\n" + r.Output + "\n```"
 			}
 			report = append(report, line)
+			if FailureCause(r) == CauseEnv {
+				v.Env = append(v.Env, fmt.Sprintf("- %s：%s", r.ID, firstNonEmpty(r.Summary, "退出码非 0")))
+			}
 		}
 		status := "pass"
 		switch r.Status {

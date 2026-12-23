@@ -510,6 +510,7 @@ type actionOpt struct {
 	extra         func(tx *sql.Tx, now int64, t *model.Task) error
 	acceptanceRun string
 	planVersion   *int
+	handBack      string // PM's one-line reason for handing it back to the dev bot (HandBackToDev)
 }
 
 func (s *Store) taskAction(id, action, by, reason, actor string, opts ...actionOpt) (*model.Task, error) {
@@ -615,6 +616,15 @@ func (s *Store) taskAction(id, action, by, reason, actor string, opts ...actionO
 					return err
 				}
 			}
+			// PM handing it back after a failed verification: only what failed is judged again. Any other
+			// send-back disputes a pass, so everything is (recheck.go).
+			if acc := loadAcceptance(tx, id); opt.handBack != "" && acc != nil && acc.State == "failed" {
+				if err := addFlags(tx, id, flagRecheck); err != nil {
+					return err
+				}
+			} else if err := removeFlag(tx, id, flagRecheck); err != nil {
+				return err
+			}
 			count := t.ReworkCount + 1
 			report := firstNonEmpty(opt.report, "你看过之后打回了，请按验收标准重新检查并修改。")
 			tx.Exec("UPDATE tasks SET state='ready', rework_count=?, last_report=?, parked_reason='', updated=? WHERE id=?", count, report, now, id)
@@ -631,6 +641,8 @@ func (s *Store) taskAction(id, action, by, reason, actor string, opts ...actionO
 			}
 			note := fmt.Sprintf("被你打回（第 %d 次），请重新检查", count)
 			switch {
+			case opt.handBack != "":
+				note = fmt.Sprintf("PM 交回开发（第 %d 次）：%s", count, opt.handBack)
 			case by == RejectByPM:
 				note = fmt.Sprintf("PM 打回（第 %d 次），意见逐条见任务", count)
 			case opt.report != "":
@@ -706,6 +718,9 @@ func (s *Store) taskAction(id, action, by, reason, actor string, opts ...actionO
 			closeDecisions(tx, id)
 			endRepair(tx, id)
 			if err := revokeTrust(tx, now, t, "重新打开"); err != nil {
+				return err
+			}
+			if err := removeFlag(tx, id, flagRecheck); err != nil {
 				return err
 			}
 			report := "你重新打开了这个任务，请按验收标准重新检查并修改。"
@@ -1030,6 +1045,15 @@ func (s *Store) applyDecision(d model.Decision) error {
 	switch d.Choice {
 	case "cancel":
 		_, err := s.TaskActionAs(d.TaskID, "cancel", "")
+		return err
+	case "to_dev":
+		// The stop is the task's own code (a merge check it fails): its dev bot fixes it, then it is verified
+		// and merged again.
+		t, err := s.Task(d.TaskID)
+		if err != nil {
+			return err
+		}
+		_, err = s.HandBackToDev(d.TaskID, "合并前的检查没过，按下面的报错改好："+firstNonEmpty(t.ParkedReason, "见上一次的情况"))
 		return err
 	case "retry":
 		_, err := s.TaskActionAs(d.TaskID, "retry", "")

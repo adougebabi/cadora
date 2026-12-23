@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"cadora/internal/model"
 )
 
 // PM's read-only diagnosis (T-170): when the queue does not move PM looks at the
@@ -166,17 +168,22 @@ type DiagSpaces struct {
 }
 
 type DiagSpace struct {
-	Name      string       `json:"name"`
-	State     string       `json:"state"`
-	Heartbeat string       `json:"heartbeat"`
-	Slots     int          `json:"slots"`
-	SlotsUsed int          `json:"slotsUsed"`
-	Running   []DiagRunner `json:"running"`
+	Name      string `json:"name"`
+	State     string `json:"state"`
+	Heartbeat string `json:"heartbeat"`
+	Slots     int    `json:"slots"`
+	SlotsUsed int    `json:"slotsUsed"`
+	// ProjectSlots splits SlotsUsed for this project (T-756): its own runs, other projects' and unknown
+	// ones; OtherNote says 被其他项目占用 N. Runs of other projects carry no task or run ID.
+	ProjectSlots model.SpaceProjectSlots `json:"projectSlots"`
+	OtherNote    string                  `json:"otherNote,omitempty"`
+	Running      []DiagRunner            `json:"running"`
 }
 
 type DiagRunner struct {
-	Run       string `json:"run"`
-	Task      string `json:"task"`
+	Project   string `json:"project"` // the run's project ID, or model.UnknownProject (T-744)
+	Run       string `json:"run,omitempty"`
+	Task      string `json:"task,omitempty"`
 	Kind      string `json:"kind"`
 	Started   string `json:"started"`
 	Heartbeat string `json:"heartbeat"`
@@ -285,7 +292,9 @@ func (s *Store) diagSpaces(projectID string, now int64) (*DiagSpaces, error) {
 		if !contains(sp.Projects, projectID) {
 			continue
 		}
-		ds := DiagSpace{Name: sp.Name, State: sp.State, Heartbeat: s.diagTimeOr(sp.LastSeen, "从没连上过"), Slots: sp.Slots, SlotsUsed: sp.SlotsUsed, Running: []DiagRunner{}}
+		ds := DiagSpace{Name: sp.Name, State: sp.State, Heartbeat: s.diagTimeOr(sp.LastSeen, "从没连上过"), Slots: sp.Slots, SlotsUsed: sp.SlotsUsed,
+			ProjectSlots: sp.SlotsFor(projectID), Running: []DiagRunner{}}
+		ds.OtherNote = OtherProjectsNote(ds.ProjectSlots)
 		out.Total++
 		if sp.State == "online" {
 			out.Online++
@@ -300,8 +309,16 @@ func (s *Store) diagSpaces(projectID string, now int64) (*DiagSpaces, error) {
 			} else {
 				out.LostRunner++
 			}
-			ds.Running = append(ds.Running, DiagRunner{Run: r.RunID, Task: r.TaskID, Kind: r.Kind, Started: s.diagTime(r.StartedAt),
-				Heartbeat: s.diagTimeOr(beat, "没有心跳"), QuietMins: int((now - r.LastActivity) / 60_000), Alive: alive})
+			runner := DiagRunner{Project: r.ProjectID, Run: r.RunID, Task: r.TaskID, Kind: r.Kind, Started: s.diagTime(r.StartedAt),
+				Heartbeat: s.diagTimeOr(beat, "没有心跳"), QuietMins: int((now - r.LastActivity) / 60_000), Alive: alive}
+			switch {
+			case !r.ProjectKnown:
+				runner.Project = model.UnknownProject // kept with its IDs: no project to leak, and it may be a stuck slot
+			case r.ProjectID != projectID:
+				// Another project's run (T-756): PM sees the slot is taken, not which task holds it.
+				runner.Project, runner.Run, runner.Task = OtherProjectRun, "", ""
+			}
+			ds.Running = append(ds.Running, runner)
 		}
 		out.Items = append(out.Items, ds)
 	}

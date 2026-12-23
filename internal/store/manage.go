@@ -127,7 +127,7 @@ func validBranch(b string) error {
 type Branches struct {
 	Target   string   `json:"target"`
 	Branches []string `json:"branches"`
-	// Known: at least one space has listed the repository's branches (otherwise any valid name is accepted).
+	// Known: a space has listed the repository's branches, even if the list was empty.
 	Known bool `json:"known"`
 }
 
@@ -146,21 +146,27 @@ func branchesOf(q interface {
 	out := &Branches{Target: p.TargetBranch, Branches: []string{}}
 	seen := map[string]bool{}
 	spaces := projectSpaces(q, p.ID, p.Settings)
-	rows, err := q.Query("SELECT space_id, branches FROM project_checks WHERE project_id=?", p.ID)
+	rows, err := q.Query(`SELECT space_id, branches, branches_at FROM project_checks
+		WHERE project_id=? AND branches_at>0 ORDER BY branches_at DESC`, p.ID)
 	if err != nil {
 		return out
 	}
 	defer rows.Close()
+	var latest int64
 	for rows.Next() {
 		var spaceID, raw string
-		rows.Scan(&spaceID, &raw)
-		if !contains(spaces, spaceID) {
+		var at int64
+		if err := rows.Scan(&spaceID, &raw, &at); err != nil || !contains(spaces, spaceID) {
 			continue
 		}
+		if latest > at {
+			break
+		}
+		latest = at
+		out.Known = true
 		var list []string
 		decodeJSON(raw, &list)
 		for _, b := range list {
-			out.Known = true
 			if !seen[b] {
 				seen[b] = true
 				out.Branches = append(out.Branches, b)
@@ -196,19 +202,26 @@ func branchesOf(q interface {
 // branches, the new one must be among them.
 func (s *Store) SetTargetBranch(projectID, branch string) (*model.Project, error) {
 	branch = strings.TrimSpace(branch)
-	if err := validBranch(branch); err != nil {
-		return nil, err
+	if branch != "" {
+		if err := validBranch(branch); err != nil {
+			return nil, err
+		}
 	}
 	err := s.write([]string{TopicProjects, TopicMessages}, func(tx *sql.Tx) error {
 		p, err := projectTx(tx, projectID)
 		if err != nil {
 			return err
 		}
-		if branch == p.TargetBranch {
-			return fail(400, "UNCHANGED", "这就是当前的目标分支，不需要保存")
+		if branch != "" {
+			if b := branchesOf(tx, p); b.Known && !contains(b.Branches, branch) {
+				return fail(400, "BRANCH_NOT_FOUND", "仓库里没有找到「%s」。请检查分支名，或创建分支后重新检查仓库", branch)
+			}
 		}
-		if b := branchesOf(tx, p); b.Known && !contains(b.Branches, branch) {
-			return fail(400, "BRANCH_NOT_FOUND", "仓库里没有找到 %s。先在仓库里建好这个分支，或从上面选一个", branch)
+		if branch == p.TargetBranch {
+			if branch == "" {
+				return nil
+			}
+			return fail(400, "UNCHANGED", "这就是当前的目标分支，不需要保存")
 		}
 		now := s.now()
 		if _, err := tx.Exec("UPDATE projects SET target_branch=?, target_prev=?, target_changed=? WHERE id=?", branch, p.TargetBranch, now, projectID); err != nil {
@@ -217,10 +230,18 @@ func (s *Store) SetTargetBranch(projectID, branch string) (*model.Project, error
 		// The access checks look for the target branch, and the knowledge files are read from it.
 		markChecksStale(tx, projectID)
 		markKnowledgeStale(tx, projectID)
-		if err := say(tx, now, projectID, "user", chatLine{Text: fmt.Sprintf("目标分支从 %s 改成 %s 吧", p.TargetBranch, branch)}); err != nil {
+		var request, response string
+		if branch == "" {
+			request = fmt.Sprintf("清除目标分支 %s 吧", p.TargetBranch)
+			response = "好，目标分支已清除"
+		} else {
+			request = fmt.Sprintf("目标分支从 %s 改成 %s 吧", firstNonEmpty(p.TargetBranch, "未设置"), branch)
+			response = fmt.Sprintf("好，之后的新任务从 %s 开出并合并回 %s，已有任务不变", branch, branch)
+		}
+		if err := say(tx, now, projectID, "user", chatLine{Text: request}); err != nil {
 			return err
 		}
-		return say(tx, now, projectID, "pm", chatLine{Text: fmt.Sprintf("好，之后的新任务从 %s 开出并合并回 %s，已有任务不变", branch, branch)})
+		return say(tx, now, projectID, "pm", chatLine{Text: response})
 	})
 	if err != nil {
 		return nil, err

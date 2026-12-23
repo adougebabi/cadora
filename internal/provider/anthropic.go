@@ -25,7 +25,8 @@ type Anthropic struct {
 	// PriceIn and PriceOut are USD per million tokens (0: the built-in price table by model name).
 	PriceIn, PriceOut float64
 	Vision            bool
-	Thinking          bool
+	// Effort is the instance's thinking effort (EffortOff, EffortAuto or one of the model's levels).
+	Effort string
 }
 
 func (a *Anthropic) Name() string                            { return a.Model }
@@ -101,21 +102,10 @@ func (a *Anthropic) post(ctx context.Context, req Request, stream bool) (*http.R
 	header.Set("x-api-key", a.Key)
 	header.Set("anthropic-version", "2023-06-01")
 	header.Set("Content-Type", "application/json")
-	var opts requestOptions
-	if !a.Thinking {
-		opts.MaxTokens = req.MaxTokens
-		if req.DisableThinking {
-			opts.ThinkingParam = "thinking"
-			opts.ThinkingValue = map[string]any{"type": "disabled"}
-		}
-	}
-	return postCapped(url, a.Model, "max_tokens", opts, func(c outputCap, sendThinking bool) (*http.Response, error) {
+	opts := anthropicThinking(a.Model, a.Effort, req)
+	return postCapped(url, a.Model, "max_tokens", opts, func(c outputCap, params []optionalParam) (*http.Response, error) {
 		body[c.Field] = c.N
-		if sendThinking {
-			body["thinking"] = opts.ThinkingValue
-		} else {
-			delete(body, "thinking")
-		}
+		setOptional(body, opts.Optional, params)
 		return sendJSON(ctx, a.HTTP, url, header, body, stream)
 	})
 }
