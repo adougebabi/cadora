@@ -791,9 +791,9 @@ func spaceDetailLines(spaces []StatusSpace) string {
 	for _, sp := range spaces {
 		line := fmt.Sprintf("- %s（%s，%d 槽位", sp.Name, sp.State, sp.Slots)
 		if ps := sp.ProjectSlots; ps.Running+ps.OtherProjects+ps.Unknown > 0 {
-			line += fmt.Sprintf("：本项目在跑 %d，其他项目占用 %d", ps.Running, ps.OtherProjects)
-			if ps.Unknown > 0 {
-				line += fmt.Sprintf("，归属未知 %d", ps.Unknown)
+			line += fmt.Sprintf("：本项目在跑 %d", ps.Running)
+			if note := OtherProjectsNote(ps); note != "" {
+				line += "，" + note
 			}
 		}
 		lines = append(lines, line+"）")
