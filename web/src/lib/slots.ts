@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { onlineManager, useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/backend'
-import type { Bot, Space } from '@/lib/types'
+import type { Bot, SlotRun, Space } from '@/lib/types'
 
 const subscribe = (notify: () => void) => onlineManager.subscribe(notify)
 
@@ -15,6 +15,30 @@ export function projectRuns(spaces: Space[] | undefined, pid: string) {
   const sources = spaces?.filter(s => s.projects.includes(pid) || s.running?.some(r => r.projectId === pid))
   if (!sources?.length || sources.some(s => !s.running)) return undefined
   return sources.flatMap(s => s.running!.filter(r => r.projectId === pid))
+}
+
+/**
+ * Worker slots on the project's spaces, split into this project's runs and the slots other projects occupy
+ * (T-744). Undefined (shown as unknown) when a space does not report the split.
+ */
+export function projectOccupancy(spaces: Space[] | undefined, pid: string) {
+  const sources = spaces?.filter(s => s.projects.includes(pid) || s.running?.some(r => r.projectId === pid))
+  if (!sources?.length || sources.some(s => !s.runningByProject)) return undefined
+  let own = 0, others = 0, unknown = 0
+  for (const s of sources) {
+    for (const [id, n] of Object.entries(s.runningByProject!)) {
+      if (id === pid) own += n
+      else others += n
+    }
+    unknown += s.runningUnknown ?? 0
+  }
+  return { own, others, unknown }
+}
+
+/** The project a slot run belongs to, for display: its name, or 未知 when it cannot be told. */
+export function runProjectLabel(run: SlotRun, projectName?: (id: string) => string | undefined) {
+  if (run.projectKnown === false || !run.projectId) return '未知'
+  return run.projectName || projectName?.(run.projectId) || run.projectId
 }
 
 /**

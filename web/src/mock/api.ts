@@ -538,7 +538,8 @@ function slotSnapshot() {
       if (run.spaceId !== space.id || run.state !== 'running' || run.endedAt) return []
       const task = db.tasks.find(t => t.id === run.taskId)
       if (!task || task.kind === 'parent') return []
-      return [{ runId: run.id, taskId: task.id, projectId: task.projectId, title: task.title,
+      return [{ runId: run.id, taskId: task.id, projectId: task.projectId, projectKnown: true,
+        projectName: db.projects.find(p => p.id === task.projectId)?.name ?? task.projectId, title: task.title,
         kind: run.kind, botId: run.botId, bot: db.bots.find(b => b.id === run.botId)?.name,
         startedAt: run.startedAt, lastActivity: task.updatedAt, stalled: false }]
     })
@@ -546,7 +547,10 @@ function slotSnapshot() {
     const queuedByBot = Object.fromEntries(db.bots.filter(b => b.spaceId === space.id).map(bot => [
       bot.id, db.tasks.filter(t => t.botId === bot.id && t.kind !== 'parent' && t.state === 'ready' && (t.queueRank || queuedRuns.has(t.id)) && !t.queueWait).length,
     ]))
-    return { ...space, running, slotsUsed: running.length, queuedByBot }
+    // Worker slots by project, as the server splits them (merges have their own slot).
+    const runningByProject: Record<string, number> = {}
+    for (const r of running) if (r.kind !== 'integrate') runningByProject[r.projectId] = (runningByProject[r.projectId] ?? 0) + 1
+    return { ...space, running, slotsUsed: running.length, queuedByBot, runningByProject, runningUnknown: 0 }
   })
   return withT697Slots(snapshot, db.bots)
 }
