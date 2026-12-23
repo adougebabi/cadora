@@ -18,9 +18,10 @@ try {
         return ['auto', 'scroll'].includes(style.overflowY) && element.scrollHeight > element.clientHeight
       })
       const documentScrollable = document.scrollingElement.scrollHeight > document.scrollingElement.clientHeight
-      main.scrollTop = main.scrollHeight
-      const last = main.querySelector('[data-page-container="wide"] > [role="tabpanel"]')?.lastElementChild
-        ?? main.querySelector('[role="tabpanel"]')?.lastElementChild
+      const panel = [...main.querySelectorAll('[role="tabpanel"]')].find(element => getComputedStyle(element).display !== 'none')
+      const last = panel?.lastElementChild
+      if (!last) throw new Error('active project settings content is missing')
+      last.scrollIntoView({ block: 'end' })
       const rect = last?.getBoundingClientRect()
       const mainRect = main.getBoundingClientRect()
       return {
@@ -33,7 +34,8 @@ try {
       }
     })
     assert.ok(result.maxScroll > 0, `${width}: fixture must overflow the viewport`)
-    assert.equal(result.scrollTop, result.maxScroll, `${width}: main did not reach its bottom`)
+    assert.ok(result.scrollTop > 0, `${width}: main did not scroll to the last section`)
+    assert.ok(result.maxScroll - result.scrollTop <= 1, `${width}: main did not reach its bottom`)
     assert.deepEqual(result.scrollers, ['main'], `${width}: expected main to be the only vertical scroller`)
     assert.equal(result.documentScrollable, false, `${width}: document must not add another scroller`)
     assert.ok(result.lastBottom <= result.mainBottom + 1, `${width}: last section is clipped below main`)
