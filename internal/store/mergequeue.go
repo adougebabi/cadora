@@ -170,7 +170,7 @@ func (f *flowTx) conflictCapCard(tried int, files []string, report string) error
 		question = fmt.Sprintf("%s 在 %s 的冲突已经处理了 %d 次，还要再试一轮吗？", f.t.ID, truncate(files[0], 48), tried)
 	}
 	return f.escalate("merge_conflict_cap", text, basis, question, []model.Option{
-		{ID: "retry", Label: "再自动处理一轮", Detail: fmt.Sprintf("从合并重新开始，冲突照常交回 %s，最多再试 %d 次", firstNonEmpty(botName(f.tx, f.t.BotID), "开发 bot"), MaxConflictRepairs), Recommended: true},
+		{ID: "retry", Label: "交回开发再解一轮", Detail: fmt.Sprintf("重新合并最新的 %s，冲突交回 %s 处理，最多再试 %d 次", f.target(), firstNonEmpty(botName(f.tx, f.t.BotID), "开发 bot"), MaxConflictRepairs), Recommended: true},
 		{ID: "cancel", Label: "取消任务", Detail: "先不做了，分支保留，可以手动解决后再合"},
 	})
 }
