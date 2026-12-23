@@ -1034,6 +1034,15 @@ func (s *Store) applyDecision(d model.Decision) error {
 	case "cancel":
 		_, err := s.TaskActionAs(d.TaskID, "cancel", "")
 		return err
+	case "to_dev":
+		// The stop is the task's own code (a merge check it fails): its dev bot fixes it, then it is verified
+		// and merged again.
+		t, err := s.Task(d.TaskID)
+		if err != nil {
+			return err
+		}
+		_, err = s.HandBackToDev(d.TaskID, "合并前的检查没过，按下面的报错改好："+firstNonEmpty(t.ParkedReason, "见上一次的情况"))
+		return err
 	case "retry":
 		_, err := s.TaskActionAs(d.TaskID, "retry", "")
 		return err
