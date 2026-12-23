@@ -178,7 +178,7 @@ func TestTaskWaitingReasonsOverHTTP(t *testing.T) {
 		return v
 	}
 
-	t1, _ := st.CreateTask("demo", store.NewTask{Title: "A", Bot: "demo-dev-1", Areas: []string{"web/src/"}})
+	t1, _ := st.CreateTask("demo", store.NewTask{Title: "A", Bot: "demo-dev-1", Areas: []string{"web/src/pages/"}})
 	t2, _ := st.CreateTask("demo", store.NewTask{Title: "B", Bot: "demo-dev-1", Areas: []string{"web/src/pages/"}})
 	t3, _ := st.CreateTask("demo", store.NewTask{Title: "C", Bot: "demo-dev-1", Areas: []string{"internal/"}})
 	codexBot, _ := st.AddBot("demo", "dev", "Codex", "codex")
