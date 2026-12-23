@@ -184,6 +184,19 @@ for (const { file, line, text } of added) {
     }
   }
 
+  if (checkPatternLockout && !file.startsWith('web/src/components/ui/') && !file.startsWith('web/src/components/patterns/')) {
+    const isHeaderWrapper = file === 'web/src/components/layout/page-top-bar.tsx' || file === 'web/src/components/layout/mobile-page-header.tsx'
+    if (!isHeaderWrapper && (/(?:from\s+['"]@\/components\/ui\/button['"]|<Button\b)/.test(text))) {
+      errors.push(`${file}:${line} [pattern-lockout] Use <Action> from @/components/patterns instead of legacy <Button> from @/components/ui/button.`)
+    }
+    if (/<input\b/.test(text) && !/\btype=(?:['"](?:file|checkbox|radio)['"]|\{)/.test(text) && !/\bhidden\b/.test(text)) {
+      errors.push(`${file}:${line} [pattern-lockout] Use <Control kind="input"> from @/components/patterns instead of raw <input>.`)
+    }
+    if (file !== 'web/src/components/chat/index.tsx' && /<textarea\b/.test(text)) {
+      errors.push(`${file}:${line} [pattern-lockout] Use <Control kind="textarea"> from @/components/patterns instead of raw <textarea>.`)
+    }
+  }
+
   if (checkTabs && !isExemptTabs(file) && SEGMENTED_OR_TOGGLE_RE.test(text)) {
     errors.push(`${file}:${line} [web-component-tabs-and-chips] Use underline Tabs ([role=tablist]) or Chip (button[aria-pressed]) instead of Segmented/ToggleGroup.`)
   }
