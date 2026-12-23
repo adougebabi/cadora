@@ -701,7 +701,13 @@ fi`
 
 	// The dev task lands squashed (spec cadora/merge-strategy): main gains one commit for it on top of the
 	// unrelated main commit; design v1, v2 and the dev work are all in its content (checked below).
-	subjects := strings.Split(run(t, tmp, "git", "--git-dir", origin, "log", "--format=%s", mainSHA+"..main"), "\n")
+	// The access check may also add the .cadora skeleton commit (initSkeleton); it is not part of the task.
+	var subjects []string
+	for _, s := range strings.Split(run(t, tmp, "git", "--git-dir", origin, "log", "--format=%s", mainSHA+"..main"), "\n") {
+		if s != "Cadora: 初始化 .cadora 骨架" {
+			subjects = append(subjects, s)
+		}
+	}
 	if len(subjects) != 2 || !strings.HasPrefix(subjects[0], devTask.ID+": ") || subjects[1] != "unrelated main commit" {
 		t.Errorf("main should gain the unrelated commit and one squashed commit for %s: %q", devTask.ID, subjects)
 	}

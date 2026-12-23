@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from '@tanstack/react-router'
-import { CheckCircle2, CircleDashed, Loader2, Plus, RotateCw, Server, XCircle } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, CircleDashed, Loader2, Plus, RotateCw, Server, XCircle } from 'lucide-react'
 import { PageContainer } from '@/components/layout/page-container'
 import { CopyCommand, EmptyState, Pill, QueryView, Section, StatusDot, useTimeAgo } from '@/components/common'
 import { PageTopBar } from '@/components/layout/page-top-bar'
@@ -54,7 +54,7 @@ function SetupBody({ project }: { project: Project }) {
   const [adding, setAdding] = useState(false)
   const list = checks.data ?? []
   const spaceIds = list.map((c) => c.spaceId)
-  const checksOk = list.length > 0 && list.every((c) => !c.pending && c.items.length > 0 && c.items.every((i) => i.ok))
+  const checksOk = list.length > 0 && list.every((c) => !c.pending && c.items.length > 0 && c.items.every((i) => i.ok || i.advisory))
   const workers = (bots.data ?? []).filter((b) => b.role !== 'pm' && b.enabled)
   const engineOk = (key?: string) => engineSpaces(engines.data?.find((e) => e.key === key), spaceIds).length > 0
   const botsOk = workers.some((b) => b.role === 'dev') && workers.every((b) => engineOk(b.engineKey))
@@ -157,13 +157,13 @@ function SpaceChecks({ check, repo }: { check: ProjectCheck; repo: string }) {
           return (
             <li key={key} className="space-y-2 py-1">
               <div className="flex items-center gap-2 text-[13px]">
-                {check.pending || !item ? <CircleDashed className="size-4 text-muted-foreground" /> : item.ok ? <CheckCircle2 className="size-4 text-success-ink" /> : <XCircle className="size-4 text-destructive" />}
+                {check.pending || !item ? <CircleDashed className="size-4 text-muted-foreground" /> : item.ok ? <CheckCircle2 className="size-4 text-success-ink" /> : item.advisory ? <AlertTriangle className="size-4 text-warning-ink" /> : <XCircle className="size-4 text-destructive" />}
                 <span>{t(`onboard.check.${key}`)}</span>
                 {!check.pending && item?.ok && item.detail && <span className="text-xs text-muted-foreground">{item.detail}</span>}
               </div>
               {failed && (
                 <div className="ml-6 space-y-2">
-                  {item.detail && <pre className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 font-mono text-xs whitespace-pre-wrap text-destructive [overflow-wrap:anywhere]">{item.detail}</pre>}
+                  {item.detail && <pre className={cn('rounded-md border px-3 py-2 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]', item.advisory ? 'border-warning/40 bg-warning/5 text-foreground' : 'border-destructive/30 bg-destructive/5 text-destructive')}>{item.detail}</pre>}
                   <p className="text-xs text-muted-foreground">{t(`onboard.fix.${key}`)}</p>
                   {cmd && <CopyCommand command={cmd} label={t('onboard.copy')} />}
                 </div>

@@ -630,7 +630,7 @@ export function apiReady(config?: EngineApi) {
   return !!(config?.hasKey && config.model.trim() && config.baseUrl.trim())
 }
 
-export type CheckKey = 'read' | 'target' | 'push' | 'gh' | 'go' | 'node' | 'pm' | 'browser' | 'host'
+export type CheckKey = 'read' | 'target' | 'push' | 'gh' | 'go' | 'node' | 'pm' | 'browser' | 'host' | 'skeleton'
 
 /** What one space found when it checked that it can work on a project. */
 export interface ProjectCheck {
@@ -639,7 +639,8 @@ export interface ProjectCheck {
   spaceState: SpaceState | 'removed'
   pending: boolean
   at: number
-  items: { key: CheckKey; ok: boolean; detail?: string }[]
+  /** advisory: a failed item that only explains something (the .cadora skeleton) and does not block onboarding. */
+  items: { key: CheckKey; ok: boolean; detail?: string; advisory?: boolean }[]
 }
 
 /** Whether the repository describes itself to coding engines (CLAUDE.md or the direction file). */

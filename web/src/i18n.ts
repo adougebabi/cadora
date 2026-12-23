@@ -184,7 +184,7 @@ const zh = {
     spaceOffline: '这台空间不在线，上线后会自动检查',
     noSpaces: '这个项目还没有分配空间。',
     pickSpaces: '选择空间',
-    check: { read: '读取仓库', target: '目标分支', push: '推送权限', gh: 'GitHub CLI（gh）', go: 'Go 工具链', node: 'Node.js', pm: '包管理器', browser: '截图浏览器（Playwright）', host: '临时目录与磁盘' },
+    check: { read: '读取仓库', target: '目标分支', push: '推送权限', gh: 'GitHub CLI（gh）', go: 'Go 工具链', node: 'Node.js', pm: '包管理器', browser: '截图浏览器（Playwright）', host: '临时目录与磁盘', skeleton: '.cadora 骨架' },
     fix: {
       read: '在这台机器上让 git 能访问这个仓库。SSH 地址：把这台机器的公钥加到 GitHub（账号的 SSH keys，或仓库的 Deploy keys 并勾选允许写入），再运行一次下面的命令确认主机指纹。HTTPS 地址：先登录 gh，再让 git 用 gh 的凭据。',
       target: '在仓库里推一个目标分支（新仓库推一个只有 README 的提交就行），或者把项目建在已有的分支上。',
@@ -195,6 +195,7 @@ const zh = {
       pm: '项目用的包管理器没装上，自动安装也没成功：用下面的命令通过 corepack 装上，或按项目说明安装。',
       browser: '验收截图用 Playwright 打开 Chromium。浏览器本身已尝试自动安装；还失败通常是缺系统库，需要用 root 装一次。',
       host: '按上面的提示处理：临时目录不能执行程序时在配方或环境里设置 GOTMPDIR；磁盘不够时清理空间或换数据目录。',
+      skeleton: '不影响接入。没建成时可以在目标分支上手动建 .cadora/direction.md、rules/、specs/、decisions/，或处理好推送权限后重新检查。',
     },
     botsTitle: 'Bot 和引擎',
     botsHint: '每个 bot 用一种引擎，引擎要装在空间上。',
