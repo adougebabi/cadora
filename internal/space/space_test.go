@@ -122,7 +122,9 @@ if [ $n -ge 2 ]; then echo hi > greeting.txt; else echo bye > greeting.txt
 		}
 	}
 	got := waitFor("awaiting_merge")
-	if got.ReworkCount != 1 || got.Criteria[0].Status != "pass" || got.Summary != "2 项检查通过，1 项基线失败（与这次改动无关）" {
+	// The first attempt fails the task's own check: the dev run's self-check hands it back to the engine
+	// and the second attempt passes, so verification passes the first time (no rework round).
+	if got.ReworkCount != 0 || got.Criteria[0].Status != "pass" || got.Summary != "2 项检查通过，1 项基线失败（与这次改动无关）" {
 		t.Fatalf("after verification: %+v", got)
 	}
 	// Someone else lands a commit on main meanwhile, so the merge has to rebase.
@@ -150,8 +152,11 @@ if [ $n -ge 2 ]; then echo hi > greeting.txt; else echo bye > greeting.txt
 	for i := len(runs) - 1; i >= 0; i-- {
 		kinds = append(kinds, runs[i].Kind+":"+runs[i].State)
 	}
-	if strings.Join(kinds, ",") != "dev:succeeded,verify:succeeded,dev:succeeded,verify:succeeded,integrate:succeeded" {
+	if strings.Join(kinds, ",") != "dev:succeeded,verify:succeeded,integrate:succeeded" {
 		t.Fatalf("runs = %v", kinds)
+	}
+	if n := run(t, tmp, "cat", counter); n != "2" {
+		t.Fatalf("the engine ran %s times, want 2 (once, then once for the self-check)", n)
 	}
 }
 

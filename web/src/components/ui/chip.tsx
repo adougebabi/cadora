@@ -2,6 +2,7 @@ import { Toggle } from '@base-ui/react/toggle'
 import { ToggleGroup } from '@base-ui/react/toggle-group'
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
+import './chip.css'
 
 const control = 'group/ui-chip inline-flex w-auto min-w-0 shrink-0 cursor-pointer items-center justify-center whitespace-nowrap text-(length:--ui-text-3) font-medium outline-none disabled:cursor-default disabled:opacity-50 [@media(max-width:768px),(pointer:coarse)]:min-h-(--ui-control-h-touch) [@media(max-width:768px),(pointer:coarse)]:min-w-(--ui-control-h-touch)'
 const capsule = 'inline-flex h-(--ui-control-h-compact) min-w-0 max-w-full items-center gap-(--ui-space-4) rounded-(--ui-radius-pill) border border-(--ui-border-card) bg-(--ui-surface-2) px-(--ui-space-12) text-(--ui-ink-1) group-focus-visible/ui-chip:outline-2 group-focus-visible/ui-chip:outline-offset-[-2px] group-focus-visible/ui-chip:outline-(--ui-focus)'

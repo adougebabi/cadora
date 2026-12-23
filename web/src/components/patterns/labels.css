@@ -1,4 +1,17 @@
 @layer components {
+  [data-pattern-label="chip"] {
+    text-decoration: none;
+  }
+
+  [data-pattern-label="chip"][aria-pressed="true"] {
+    --button-background: var(--ui-transparent);
+    --button-hover: var(--ui-transparent);
+    --button-active: var(--ui-transparent);
+    --button-border: var(--ui-border-primary);
+    --button-ink: var(--ui-primary-ink);
+    text-decoration: none;
+  }
+
   [data-pattern-badge],
   [data-pattern-tag] {
     display: inline-flex;
