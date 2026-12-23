@@ -352,14 +352,17 @@ func (s *Store) SaveCheck(spaceID, projectID string, items []CheckItem, branches
 		if err := envCheckNotice(tx, s.now(), projectID, spaceID, before, items); err != nil {
 			return err
 		}
-		var list any // NULL keeps the stored list
+		now := s.now()
+		var list, branchesAt any // NULL keeps the last successful branch report.
 		if branches != nil {
 			list = encodeJSON(branches)
+			branchesAt = now
 		}
-		_, err := tx.Exec(`INSERT INTO project_checks(project_id, space_id, result, facts, at, stale, asked, branches) VALUES(?,?,?,?,?,0,0,COALESCE(?,'[]'))
+		_, err := tx.Exec(`INSERT INTO project_checks(project_id, space_id, result, facts, at, stale, asked, branches, branches_at)
+			VALUES(?,?,?,?,?,0,0,COALESCE(?,'[]'),COALESCE(?,0))
 			ON CONFLICT(project_id, space_id) DO UPDATE SET result=excluded.result, facts=excluded.facts, at=excluded.at, stale=0, asked=0,
-			branches=COALESCE(?, project_checks.branches)`,
-			projectID, spaceID, encodeJSON(items), rawFacts, s.now(), list, list)
+			branches=COALESCE(?, project_checks.branches), branches_at=COALESCE(?, project_checks.branches_at)`,
+			projectID, spaceID, encodeJSON(items), rawFacts, now, list, branchesAt, list, branchesAt)
 		if err != nil && strings.Contains(err.Error(), "FOREIGN KEY") {
 			return notFound("project", projectID)
 		}

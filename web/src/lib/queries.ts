@@ -99,8 +99,16 @@ export const useTeam = (projectId: string) => useQuery({ queryKey: ['bots', proj
 /** On-duty bots available to @mention in a project's group chat. */
 export const useMentionCandidates = (projectId: string) =>
   useQuery({ queryKey: ['mentionCandidates', projectId], queryFn: () => api.mentionCandidates(projectId), enabled: !!projectId })
-export const useBranches = (projectId: string, enabled: boolean) =>
-  useQuery({ queryKey: ['branches', projectId], queryFn: () => api.branches(projectId), enabled, staleTime: 0 })
+export function useBranches(projectId: string, enabled: boolean) {
+  const live = useLive(s => s.live)
+  return useQuery({
+    queryKey: ['branches', projectId],
+    queryFn: () => api.branches(projectId),
+    enabled,
+    staleTime: 0,
+    refetchInterval: !live && enabled ? 3000 : false,
+  })
+}
 export function useDeleteBot() {
   const done = useInvalidateAll()
   return useMutation({ mutationFn: (id: string) => api.deleteBot(id), onSettled: done })
@@ -110,8 +118,17 @@ export function useRestoreBot() {
   return useMutation({ mutationFn: (id: string) => api.restoreBot(id), onSuccess: done })
 }
 export function useSetTargetBranch(projectId: string) {
+  const qc = useQueryClient()
   const done = useInvalidateAll()
-  return useMutation({ mutationFn: (branch: string) => api.setTargetBranch(projectId, branch), onSuccess: done })
+  const projectKey = ['project', projectId]
+  return useMutation({
+    mutationFn: (branch: string) => api.setTargetBranch(projectId, branch),
+    onSuccess: async (project) => {
+      await qc.cancelQueries({ queryKey: projectKey, exact: true })
+      qc.setQueryData(projectKey, project)
+      void done()
+    },
+  })
 }
 export function useAllBots(enabled = true, pollMs?: number) {
   const qc = useQueryClient()
@@ -580,7 +597,7 @@ const topicKeys: Record<string, readonly (readonly string[])[]> = {
   messages: [['messages'], ['conversations'], ['mentionCandidates']],
   tasks: [['tasks'], ['task'], ['taskLabelChoices'], ['runs'], ['taskUsage'], ['verification'], ['prototypeInfo'], ['rejections'], ['botDetail'], [OVERVIEW_KEY]],
   bots: [['bots'], ['botDetail'], ['mentionCandidates']],
-  projects: [['projects'], ['project'], ['spend'], ['knowledge'], ['checks'], ['docs'], [OVERVIEW_KEY]],
+  projects: [['projects'], ['project'], ['spend'], ['knowledge'], ['checks'], ['branches'], ['docs'], [OVERVIEW_KEY]],
   inbox: [['inbox'], ['conversations'], [OVERVIEW_KEY]],
   spaces: [['spaces'], ['mentionCandidates'], [OVERVIEW_KEY]],
   engines: [['engines'], ['bots'], ['mentionCandidates']],
