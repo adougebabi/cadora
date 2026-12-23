@@ -70,7 +70,7 @@ export default function ProjectSettingsPage() {
     </Action>
   )
   return (
-    <TabsRoot value={currentTab} onValueChange={selectTab} className="min-h-full min-w-0 gap-0 pb-10">
+    <TabsRoot value={currentTab} onValueChange={selectTab} className="relative min-w-0 gap-0 pb-10">
       <div className="sticky top-0 z-20 min-w-0 bg-background">
         <PageTopBar
           desktop={desktop}
