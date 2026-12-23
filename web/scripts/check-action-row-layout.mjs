@@ -1,7 +1,16 @@
+import { createRequire } from 'node:module'
+import { existsSync } from 'node:fs'
+import { copyFile, mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
 const VIEWPORTS = [375, 768, 1024, 1280, 1440]
 const MAX_TEXT_LINE_RATIO = 1.6
 const SAME_ROW_TOLERANCE_PX = 6
 const WIDTH_TOLERANCE_PX = 1
+const require = createRequire(import.meta.url)
+const repo = fileURLToPath(new URL('../../', import.meta.url))
 
 const CADORA_ROUTES = [
   { path: '/', ready: 'main header h1' },
@@ -250,10 +259,28 @@ async function resolveRoutes(page, target) {
   }))
 }
 
+async function launchBrowser() {
+  const launcherDir = await mkdtemp(join(tmpdir(), 'action-row-launcher-'))
+  for (const dir of [process.env.INVESTIGATION_DIR, process.env.CADORA_EVIDENCE_DIR]) {
+    if (dir && existsSync(join(dir, 'browser.cjs')) && existsSync(join(dir, 'browser.json'))) {
+      return require(join(dir, 'browser.cjs'))()
+    }
+  }
+  const own = join(repo, 'internal/space/browser.cjs')
+  if (existsSync(join(repo, 'internal/space/browser.json'))) return require(own)()
+
+  const playwright = dirname(require.resolve('playwright/package.json', {
+    paths: [dirname(require.resolve('@playwright/test/package.json'))],
+  }))
+  const launcher = join(launcherDir, 'browser.cjs')
+  await copyFile(own, launcher)
+  await writeFile(join(launcherDir, 'browser.json'), JSON.stringify({ playwright }))
+  return require(launcher)()
+}
+
 async function main() {
   const target = resolveTarget()
-  const { chromium } = await import('@playwright/test')
-  const browser = await chromium.launch()
+  const browser = await launchBrowser()
   const allViolations = []
 
   try {
