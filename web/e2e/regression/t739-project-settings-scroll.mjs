@@ -43,19 +43,39 @@ async function openWorkflow(page, base, width) {
   const workflowTab = tabStrip.getByRole('tab', { name: '流程与策略', exact: true })
   const panel = main.locator('[data-slot="tabs-content"]:visible')
   const lastSection = panel.locator('details:has(summary:text-is("其他策略"))')
-  await expect(pageHeader).toBeVisible({ timeout: 15000 })
-  await expect(tabStrip).toBeVisible({ timeout: 15000 })
-  await expect(workflowTab).toHaveAttribute('aria-selected', 'true', { timeout: 15000 })
-  if (width === 1280) {
+  const allowedSpaces = panel.getByRole('group', { name: '允许的空间', exact: true })
+  const spaceChips = allowedSpaces.locator('[data-pattern-label="chip"]')
+  try {
+    await expect(pageHeader).toBeVisible({ timeout: 15000 })
+    await expect(tabStrip).toBeVisible({ timeout: 15000 })
     const tabDom = await tabStrip.evaluate(element => ({
       wrapper: element.outerHTML.slice(0, 5000),
       tabs: [...element.querySelectorAll('[role="tab"]')].map(tab => ({ text: tab.textContent?.trim(), ariaLabel: tab.getAttribute('aria-label'), selected: tab.getAttribute('aria-selected') })),
     }))
-    console.log(`1280px project settings tabs DOM selector="main [data-ui-tabs]"; ${JSON.stringify(tabDom)}`)
+    if (width === 1280) console.log(`1280px project settings tabs DOM selector="main [data-ui-tabs]"; ${JSON.stringify(tabDom)}`)
+    await expect(workflowTab).toHaveAttribute('aria-selected', 'true', { timeout: 15000 })
+    await expect(panel.getByRole('heading', { name: '工作流与自动化' })).toBeVisible({ timeout: 15000 })
+    await expect(allowedSpaces).toBeVisible({ timeout: 15000 })
+    await expect(spaceChips).toHaveCount(60, { timeout: 15000 })
+    await expect(lastSection).toBeVisible({ timeout: 15000 })
+  } catch (error) {
+    const actualDom = await main.evaluate(element => ({
+      pageText: element.innerText.slice(0, 3000),
+      tabStrips: [...element.querySelectorAll('[data-ui-tabs]')].map(strip => ({
+        html: strip.outerHTML.slice(0, 5000),
+        text: strip.innerText,
+        tabs: [...strip.querySelectorAll('[role="tab"]')].map(tab => ({ text: tab.textContent?.trim(), selected: tab.getAttribute('aria-selected') })),
+      })),
+      visiblePanels: [...element.querySelectorAll('[data-slot="tabs-content"]')]
+        .filter(panel => getComputedStyle(panel).display !== 'none')
+        .map(panel => ({
+          text: panel.innerText.slice(0, 3000),
+          groups: [...panel.querySelectorAll('[role="group"]')].map(group => ({ label: group.getAttribute('aria-label'), chips: group.querySelectorAll('[data-pattern-label="chip"]').length })),
+        })),
+    })).catch(() => ({}))
+    console.error(`${width}px project settings DOM after mockScenarioUrl=${page.url()}: selector main [data-ui-tabs], [data-slot=tabs-content], [data-pattern-label=chip]; actual=${JSON.stringify(actualDom)}`)
+    throw error
   }
-  await expect(panel.getByRole('button', { name: '流程与策略验收 · 交付批次专用工作空间 60', exact: true })).toBeVisible({ timeout: 15000 })
-  await expect(panel.getByRole('heading', { name: '工作流与自动化' })).toBeVisible({ timeout: 15000 })
-  await expect(lastSection).toBeVisible({ timeout: 15000 })
   return { main, pageHeader, panel, lastSection }
 }
 
@@ -107,11 +127,21 @@ try {
         `${width}px mobile header add-bot button must stay inside its header: ${JSON.stringify(headerLayout)}`)
       assert.ok(headerLayout.tabsRoot.className.split(/\s+/).includes('min-h-full') && headerLayout.tabsRoot.position === 'static',
         `${width}px mobile tabs root must retain its baseline height and positioning constraints: ${JSON.stringify(headerLayout.tabsRoot)}`)
+    } catch (error) {
+      console.error(`T-739 mobile header guard failed at ${width}px; selectors: header="main [data-testid=project-settings-bar]", addBot="[data-testid=project-settings-bar] button"; reason=${error.message}`)
+      throw error
+    } finally {
+      await page.close()
+    }
 
-      const { main: workflowMain, lastSection } = await openWorkflow(page, base, width)
-      await workflowMain.evaluate(element => { element.scrollTop = element.scrollHeight })
-      const metrics = await readMetrics(workflowMain, lastSection)
-      const diagnostic = `${width}px mobile selectors: main="main", header="main [data-testid=project-settings-bar]", last="details:has(summary:text-is(其他策略))"; header=${JSON.stringify(headerLayout)}; metrics=${JSON.stringify(metrics)}`
+    // mock/api.ts injects scenarios when the document first loads. Start a new page on the
+    // scenario URL so the workflow-scroll fixture is present before the mock module initializes.
+    const workflowPage = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: true, reducedMotion: 'reduce' })
+    try {
+      const { main, lastSection } = await openWorkflow(workflowPage, base, width)
+      await main.evaluate(element => { element.scrollTop = element.scrollHeight })
+      const metrics = await readMetrics(main, lastSection)
+      const diagnostic = `${width}px mobile selectors: main="main", header="main [data-testid=project-settings-bar]", last="details:has(summary:text-is(其他策略))"; metrics=${JSON.stringify(metrics)}`
       console.log(diagnostic)
       const maxScroll = metrics.main.scrollHeight - metrics.main.clientHeight
       assert.ok(maxScroll > 0, `workflow-scroll fixture must overflow mobile main; ${diagnostic}`)
@@ -119,10 +149,10 @@ try {
       assert.ok(metrics.lastSection.top >= metrics.mainBounds.top - 1 && metrics.lastSection.bottom <= metrics.mainBounds.bottom + 1,
         `mobile last section must be fully visible and not covered below the viewport; ${diagnostic}`)
     } catch (error) {
-      console.error(`T-739 mobile guard failed at ${width}px; selectors: header="main [data-testid=project-settings-bar]", addBot="[data-testid=project-settings-bar] button", last="details:has(summary:text-is(其他策略))"; reason=${error.message}`)
+      console.error(`T-739 mobile scroll guard failed at ${width}px; selectors: main="main", panel="main [data-slot=tabs-content]:visible", last="details:has(summary:text-is(其他策略))"; reason=${error.message}`)
       throw error
     } finally {
-      await page.close()
+      await workflowPage.close()
     }
   }
   console.log('ok t739-project-settings-scroll')
