@@ -13,6 +13,7 @@ const projectId = 'cadora'
 export const boardPinTaskId = 'T-75302'
 export const boardKeyboardTaskId = 'T-75303'
 export const planCardReply = '1. 每页 30 条。\n  2. 保留摘录并标注来源已删除。'
+export const workflowScrollSpaceCount = 60
 
 function addBoardTasks(tasks: Task[], now: number) {
   // Keep the first three cards together so pin and keyboard reorder start near the top of the lane.
@@ -46,7 +47,7 @@ function addInboxRows(inbox: InboxItem[], now: number) {
 function addWorkflowSpaces(data: ScenarioData, now: number) {
   const project = data.projects.find(project => project.id === projectId)
   if (!project) return
-  const spaces = Array.from({ length: 60 }, (_, index): Space => ({
+  const spaces = Array.from({ length: workflowScrollSpaceCount }, (_, index): Space => ({
     id: `t753-workflow-node-${index + 1}`,
     name: `流程与策略验收 · 交付批次专用工作空间 ${String(index + 1).padStart(2, '0')}`,
     state: 'online', lastSeen: now, labels: ['linux'], slots: 2, slotsUsed: 0,

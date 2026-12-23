@@ -1,7 +1,7 @@
 // cadora: T-739 C1, T-753 C2
 import assert from 'node:assert/strict'
 import { chromium, expect } from '@playwright/test'
-import { mockScenarioUrl } from '../mock-scenarios.mjs'
+import { mockScenarioUrl, workflowScrollSpaceCount } from '../mock-scenarios.mjs'
 
 const base = process.argv[2]?.replace(/\/$/, '')
 assert.ok(base, 'usage: node t739-project-settings-scroll.mjs <preview-url>')
@@ -41,10 +41,12 @@ async function openWorkflow(page, base, width) {
   const pageHeader = main.locator('[data-testid="project-settings-bar"]')
   const tabStrip = main.locator('[data-ui-tabs]')
   const workflowTab = tabStrip.getByRole('tab', { name: '流程与策略', exact: true })
-  const panel = main.locator('[data-slot="tabs-content"]:visible')
+  const panelSelector = '[data-slot="tabs-content"]:visible'
+  const panel = main.locator(panelSelector)
   const lastSection = panel.locator('details:has(summary:text-is("其他策略"))')
   const allowedSpaces = panel.getByRole('group', { name: '允许的空间', exact: true })
   const spaceChips = allowedSpaces.locator('[data-pattern-label="chip"]')
+  const injectedSpacePrefix = '流程与策略验收 · 交付批次专用工作空间'
   try {
     await expect(pageHeader).toBeVisible({ timeout: 15000 })
     await expect(tabStrip).toBeVisible({ timeout: 15000 })
@@ -56,11 +58,38 @@ async function openWorkflow(page, base, width) {
     await expect(workflowTab).toHaveAttribute('aria-selected', 'true', { timeout: 15000 })
     await expect(panel.getByRole('heading', { name: '工作流与自动化' })).toBeVisible({ timeout: 15000 })
     await expect(allowedSpaces).toBeVisible({ timeout: 15000 })
-    await expect(spaceChips).toHaveCount(60, { timeout: 15000 })
+    await expect.poll(async () => spaceChips.count(), { timeout: 15000, message: 'workflow-scroll mock must render at least 30 space chips' })
+      .toBeGreaterThanOrEqual(30)
+    const fixtureCounts = await allowedSpaces.evaluate((group, prefix) => {
+      const chips = [...group.querySelectorAll('[data-pattern-label="chip"]')]
+      const injected = chips.filter(chip => chip.textContent?.trim().startsWith(prefix))
+      return {
+        renderedCount: chips.length,
+        scenarioChipCount: injected.length,
+        injectedNames: injected.map(chip => chip.textContent?.trim()),
+        groupText: group.innerText.slice(0, 2500),
+      }
+    }, injectedSpacePrefix)
+    const expectedInjectedCount = workflowScrollSpaceCount
+    console.log(`${width}px workflow-scroll fixture: rendered chip count=${fixtureCounts.renderedCount}, expected mock injection=${expectedInjectedCount}, rendered scenario chips=${fixtureCounts.scenarioChipCount}, selector="${panelSelector} [role=group][aria-label=允许的空间] [data-pattern-label=chip]"`)
+    assert.ok(expectedInjectedCount >= 30,
+      `${width}px workflow-scroll mock data must be large enough to force vertical overflow; expected injection=${expectedInjectedCount}`)
+    assert.ok(fixtureCounts.scenarioChipCount >= expectedInjectedCount,
+      `${width}px scenario spaces did not all reach the rendered chip group; expected injection=${expectedInjectedCount}, metrics=${JSON.stringify(fixtureCounts)}`)
+    assert.ok(fixtureCounts.renderedCount >= expectedInjectedCount,
+      `${width}px rendered space chips are fewer than mock injected spaces; expected injection=${expectedInjectedCount}, metrics=${JSON.stringify(fixtureCounts)}`)
     await expect(lastSection).toBeVisible({ timeout: 15000 })
   } catch (error) {
     const actualDom = await main.evaluate(element => ({
       pageText: element.innerText.slice(0, 3000),
+      metrics: {
+        scrollTop: element.scrollTop,
+        scrollHeight: element.scrollHeight,
+        clientHeight: element.clientHeight,
+        documentScrollTop: document.scrollingElement.scrollTop,
+        documentScrollHeight: document.scrollingElement.scrollHeight,
+        documentClientHeight: document.scrollingElement.clientHeight,
+      },
       tabStrips: [...element.querySelectorAll('[data-ui-tabs]')].map(strip => ({
         html: strip.outerHTML.slice(0, 5000),
         text: strip.innerText,
