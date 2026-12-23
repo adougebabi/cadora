@@ -456,7 +456,7 @@ func (s *Store) Spaces() ([]model.Space, error) {
 }
 
 func (s DBReader) Spaces() ([]model.Space, error) {
-	rows, err := s.query("SELECT id,name,state,last_seen,labels,slots,cpu,memory,detected,COALESCE(version,'') FROM spaces ORDER BY name")
+	rows, err := s.query("SELECT id,name,state,last_seen,labels,slots,heavy_runs,cpu,memory,detected,COALESCE(version,'') FROM spaces ORDER BY name")
 	if err != nil {
 		return nil, err
 	}
@@ -464,7 +464,7 @@ func (s DBReader) Spaces() ([]model.Space, error) {
 	for rows.Next() {
 		var sp model.Space
 		var labels, detected string
-		if err := rows.Scan(&sp.ID, &sp.Name, &sp.State, &sp.LastSeen, &labels, &sp.Slots, &sp.CPU, &sp.Memory, &detected, &sp.Version); err != nil {
+		if err := rows.Scan(&sp.ID, &sp.Name, &sp.State, &sp.LastSeen, &labels, &sp.Slots, &sp.HeavyRuns, &sp.CPU, &sp.Memory, &detected, &sp.Version); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -636,7 +636,7 @@ func (s DBReader) engineImpact() (map[engineKey]map[string]bool, error) {
 const UnknownProject = "未知"
 
 // ConversationProject is the project a conversation belongs to: "" for the cross-project inbox chat,
-// UnknownProject when nothing owns it. It follows the same order as the messages_project trigger (v77).
+// UnknownProject when nothing owns it. It follows the same order as the messages_project trigger (v78).
 func (s *Store) ConversationProject(conversationID string) string {
 	return s.ReadDB(context.Background(), "conversation_project", conversationID).ConversationProject(conversationID)
 }

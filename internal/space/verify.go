@@ -790,8 +790,15 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 	ph.mark("regression")
 	var ai aiJudgement
 	if broken == nil {
+		before := ""
+		if visual {
+			// The target branch's build for "before" screenshots, made once per target commit (basepreview.go).
+			var stop func()
+			before, stop = n.basePreview(ctx, spec, recipe, rep)
+			defer stop()
+		}
 		// The verify bot judges the criteria no check covers, while the services are still up.
-		ai = n.judgeCriteria(ctx, spec, work, env, visual, rep)
+		ai = n.judgeCriteria(ctx, spec, work, env, visual, rep, before)
 		results = append(results, ai.checks...)
 	}
 	ph.mark("judge")

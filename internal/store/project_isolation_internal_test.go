@@ -136,7 +136,7 @@ func TestProjectIsolationOfChatsAndInbox(t *testing.T) {
 	}
 }
 
-// The v77 backfill gives old rows (project_id NULL) their project by conversation, then task, else 「未知」,
+// The v78 backfill gives old rows (project_id NULL) their project by conversation, then task, else 「未知」,
 // and running it twice changes nothing.
 func TestMessageProjectBackfillIdempotent(t *testing.T) {
 	s, _ := schedSetup(t)
@@ -177,7 +177,7 @@ func TestMessageProjectBackfillIdempotent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		m, err := withoutExistingColumns(tx, schemaV77)
+		m, err := withoutExistingColumns(tx, schemaV78)
 		if err == nil {
 			_, err = tx.Exec(m)
 		}
