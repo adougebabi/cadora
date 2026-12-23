@@ -35,10 +35,19 @@ func (a Antigravity) Run(ctx context.Context, inv Invocation, events chan<- Even
 	if len(inv.Images) > 0 {
 		return Result{}, fmt.Errorf("当前 Antigravity 适配器不支持原图输入，请换用支持图片的设计引擎")
 	}
+	if inv.Steer != nil {
+		return runSteerByResume(ctx, inv, events, func(tCtx context.Context, tInv Invocation, onSession func(string)) (Result, error) {
+			return a.runTurn(tCtx, tInv, events, onSession)
+		})
+	}
+	return a.runTurn(ctx, inv, events, nil)
+}
+
+func (a Antigravity) runTurn(ctx context.Context, inv Invocation, events chan<- Event, onSession func(string)) (Result, error) {
 	cmd := exec.Command("agy", a.Args(inv)...)
 	cmd.Dir = inv.Dir
 	cmd.Env = baseEnv(inv.Env)
-	p := &agyParser{events: events, text: map[int]*strings.Builder{}}
+	p := &agyParser{events: events, onSession: onSession, text: map[int]*strings.Builder{}}
 	tail := &tailBuffer{}
 	err := runProcess(ctx, cmd, p.line, tail)
 	if p.res.Summary == "" {
@@ -80,6 +89,7 @@ type agyResult struct {
 
 type agyParser struct {
 	events    chan<- Event
+	onSession func(string)
 	res       Result
 	sawResult bool
 	failed    bool
@@ -114,6 +124,9 @@ func (p *agyParser) line(raw string) {
 	}
 	if l.ConversationID != "" {
 		p.res.SessionID = l.ConversationID
+		if p.onSession != nil {
+			p.onSession(l.ConversationID)
+		}
 	}
 	switch l.Event {
 	case "step_update":
@@ -154,6 +167,9 @@ func (p *agyParser) line(raw string) {
 		p.sawResult = true
 		if r.ConversationID != "" {
 			p.res.SessionID = r.ConversationID
+			if p.onSession != nil {
+				p.onSession(r.ConversationID)
+			}
 		}
 		p.res.Usage.InputTokens, p.res.Usage.OutputTokens = r.Usage.InputTokens, r.Usage.OutputTokens
 		p.res.Usage.Known = true
