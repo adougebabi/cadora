@@ -455,7 +455,9 @@ type HelloReply struct {
 	// Engines defined in the app; the space offers those whose program is installed.
 	Engines []engine.CustomDef `json:"engines"`
 	// Slots: how many runs it takes at once (set on the Spaces page).
-	Slots         int               `json:"slots"`
+	Slots int `json:"slots"`
+	// HeavyRuns: how many heavy steps it runs at once (Spaces page); 0: its own default.
+	HeavyRuns     int               `json:"heavyRuns"`
 	ProcessStates map[string]string `json:"processStates,omitempty"`
 	Cleanup       []CleanupItem     `json:"cleanup"`
 	// Targets: projects whose target branch head it should report (see ReportTargetHeads).
@@ -474,7 +476,7 @@ func (s *Store) Hello(spaceID, version string, det Detected, running []string) (
 	var targets []TargetWatch
 	var probes []EngineProbe
 	var audits []SiteAuditWant
-	var slots int
+	var slots, heavyRuns int
 	err := s.write([]string{TopicSpaces, TopicTasks, TopicMessages, TopicBots, TopicInbox}, func(tx *sql.Tx) error {
 		now := s.now()
 		if _, err := tx.Exec("UPDATE spaces SET state='online', last_seen=?, version=?, detected=?, cpu=?, memory=? WHERE id=?",
@@ -512,13 +514,13 @@ func (s *Store) Hello(spaceID, version string, det Detected, running []string) (
 		if probes, err = dueProbes(tx, spaceID, now); err != nil {
 			return err
 		}
-		tx.QueryRow("SELECT slots FROM spaces WHERE id=?", spaceID).Scan(&slots)
+		tx.QueryRow("SELECT slots, heavy_runs FROM spaces WHERE id=?", spaceID).Scan(&slots, &heavyRuns)
 		return nil
 	})
 	if kill == nil {
 		kill = []string{}
 	}
-	return HelloReply{Kill: kill, Knowledge: wants, Checks: checks, Engines: s.CustomEngines(), Slots: slots, Targets: targets, Probes: probes, SiteAudits: audits}, err
+	return HelloReply{Kill: kill, Knowledge: wants, Checks: checks, Engines: s.CustomEngines(), Slots: slots, HeavyRuns: heavyRuns, Targets: targets, Probes: probes, SiteAudits: audits}, err
 }
 
 func (s *Store) touchSpace(tx *sql.Tx, spaceID string) error {
@@ -1372,7 +1374,7 @@ func (s *Store) NextRunContext(ctx context.Context, spaceID string) (*RunSpec, e
 						sp.Keep = append(sp.Keep, cr)
 					}
 				}
-				aiVerifySpec(&sp, c.title, c.brief, criteria, func(k string) (engine.CustomDef, bool) { return customEngineTx(tx, k) })
+				aiVerifySpec(&sp, c.title, c.brief, criteria, func(k string) (engine.CustomDef, bool) { return customEngineTx(tx, k) }, rechecking(tx, c.taskID))
 				// The rules for verify and the change areas: the AI check judges the criteria against them too.
 				// Verify runs never carried rules before, so every rule addressed to verify went unread.
 				if strings.Contains(sp.Brief, verifyRulesMarker) {
@@ -2428,6 +2430,13 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				return f.park(summary, "verify_failed")
 			}
 			prevAcc := loadAcceptance(tx, taskID)
+			if hasFlag(t, flagRecheck) {
+				// Criteria passed last round were not judged again (recheck.go): their verdicts carry over.
+				r.Checks = append(r.Checks, reusedResults(t.Criteria)...)
+				if err := removeFlag(tx, taskID, flagRecheck); err != nil {
+					return err
+				}
+			}
 			v := flow.Judge(t.Criteria, r.Checks, r.NoRecipe)
 			acc := buildAcceptance(t, runID, started, now, r.Checks, v)
 			var prevMsgID string
@@ -2754,6 +2763,11 @@ func (f *flowTx) rework(report, from string, tally ...string) error {
 		if _, err := f.tx.Exec("UPDATE tasks SET state='ready', rework_count=?, last_report=?, updated=? WHERE id=?", count, report, f.now, f.t.ID); err != nil {
 			return err
 		}
+		if from == "verify" {
+			if err := addFlags(f.tx, f.t.ID, flagRecheck); err != nil {
+				return err
+			}
+		}
 		if err := queueRun(f.tx, f.now, f.t.ID, initialRunKind(f.t.Kind), f.t.BotID, 1); err != nil {
 			return err
 		}
@@ -2967,8 +2981,9 @@ func (f *flowTx) park(reason, kind string) error {
 // mergeCheckCard asks him to deal with a merge check the space will not retry by itself.
 func (f *flowTx) mergeCheckCard(reason string) error {
 	taskID := f.t.ID
-	return f.escalate("merge_failed", "我暂停了 "+taskID+" 的合并，请按详情处理合并检查问题后再重试。", reason, taskID+" 的合并问题处理好了吗？", []model.Option{
-		{ID: "retry", Label: "重新检查", Detail: "重新检查任务分支并尝试合并"},
+	return f.escalate("merge_failed", "我暂停了 "+taskID+" 的合并，合并前的检查没过，建议交回开发 bot 按报错修好再合。", reason, taskID+" 的合并检查问题怎么处理？", []model.Option{
+		{ID: "to_dev", Label: "交回开发修", Detail: "带上报错交回开发 bot，改完重新验收再合并", Recommended: true},
+		{ID: "retry", Label: "重新检查", Detail: "代码不动，重新检查任务分支并尝试合并（报错是偶发的时候用）"},
 		{ID: "cancel", Label: "取消任务", Detail: "先不做了，分支保留"},
 	})
 }

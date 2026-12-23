@@ -21,7 +21,7 @@ import { ApiError } from '@/lib/http'
 import { applyMoveToTasks, isOpenTask, laneOf, normalizePriority, normalizeSize, sortByQueue } from '@/lib/queue'
 import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, EffortChoices, PrototypeInfo } from '@/lib/types'
 import { unavailable } from '@/lib/types'
-import type { Bot, BotPatch, ChatImage, CheckKey, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Memory, MentionCandidate, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TaskUsage, TextMessage } from '@/lib/types'
+import type { Bot, BotPatch, ChatImage, CheckKey, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Memory, MentionCandidate, Message, NewProject, ProgressMessage, Project, ProjectCheck, ProjectSettings, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TaskUsage, TextMessage } from '@/lib/types'
 
 // Project memory in the demo (design §7.7).
 const mockMemories: Partial<Record<string, Memory[]>> = {
@@ -34,8 +34,23 @@ const mockMemories: Partial<Record<string, Memory[]>> = {
   ],
 }
 
+const emptyRepository: Project = {
+  ...seed.projects[0],
+  id: 'empty-repository',
+  name: '溪桥资料库',
+  repo: 'repo.cadora.example/demo/creek-archive',
+  targetBranch: '',
+  settings: { ...seed.projects[0].settings, devSpaces: [], verifySpaces: [] },
+}
+
+const demoBranches = ['main', 'master', 'develop', 'release/2.0', 'release/2.1-rc']
+const repositoryBranches = new Map(seed.projects.map(project => [
+  project.id, [...new Set([project.targetBranch, ...demoBranches].filter(Boolean))],
+]))
+repositoryBranches.set(emptyRepository.id, [])
+
 const db = {
-  projects: structuredClone(seed.projects),
+  projects: structuredClone([...seed.projects, emptyRepository]),
   bots: structuredClone(seed.bots),
   tasks: structuredClone(seed.tasks),
   detailTasks: structuredClone(detailTasks),
@@ -1415,6 +1430,13 @@ export const api = {
     sp.slots = slots
     return structuredClone(sp)
   },
+  async setHeavyRuns(id: string, heavyRuns: number) {
+    await wait(200)
+    const sp = db.spaces.find((x) => x.id === id)!
+    if (heavyRuns < 0 || heavyRuns > Math.max(sp.slots, 1)) throw new ApiError(400, 'HEAVY_RUNS', `同时验收数可以是 1 到 ${Math.max(sp.slots, 1)}（不超过槽位数），0 表示用默认值`)
+    sp.heavyRuns = heavyRuns
+    return structuredClone(sp)
+  },
   async deleteSpace(id: string) {
     await wait(200)
     db.spaces = db.spaces.filter((sp) => sp.id !== id)
@@ -1422,7 +1444,9 @@ export const api = {
   async createProject(v: NewProject) {
     await wait(300)
     const base = db.projects[0]
-    const p = { ...structuredClone(base), id: v.id, name: v.name || v.id, repo: v.repo }
+    const targetBranch = v.targetBranch.trim()
+    const p = { ...structuredClone(base), id: v.id, name: v.name || v.id, repo: v.repo, targetBranch, targetPrev: undefined, targetChanged: undefined }
+    repositoryBranches.set(p.id, targetBranch ? [targetBranch] : [])
     db.projects.push(p)
     return p
   },
@@ -1472,6 +1496,10 @@ export const api = {
   },
   async recheck(projectId: string) {
     await wait(250)
+    // This preview scenario simulates a first push discovered by the next workspace check.
+    if (projectId === emptyRepository.id && new URLSearchParams(globalThis.location?.search).get('branch-picker') === 'first-push') {
+      repositoryBranches.set(projectId, ['workbench/stable', 'workbench/preview', 'docs/initial'])
+    }
     checkedAt.set(projectId, Date.now())
   },
   async assignSpace(projectId: string, spaceId: string) {
@@ -1521,15 +1549,18 @@ export const api = {
   async branches(projectId: string) {
     await wait(500)
     const p = db.projects.find((x) => x.id === projectId)
-    const list = ['main', 'master', 'develop', 'release/2.0', 'release/2.1-rc']
-    return { target: p?.targetBranch ?? '', branches: [p?.targetBranch ?? 'main', ...list.filter((b) => b !== p?.targetBranch)], known: true }
+    const listed = repositoryBranches.get(projectId)
+    return { target: p?.targetBranch ?? '', branches: listed ?? [], known: listed !== undefined }
   },
   async setTargetBranch(projectId: string, branch: string) {
     await wait(700)
-    const p = db.projects.find((x) => x.id === projectId)!
-    const { branches } = await api.branches(projectId)
-    if (branch === p.targetBranch) throw Object.assign(new Error('这就是当前的目标分支，不需要保存'), { status: 400, code: 'UNCHANGED' })
-    if (!branches.includes(branch)) throw Object.assign(new Error(`仓库里没有找到 ${branch}。先在仓库里建好这个分支，或从上面选一个`), { status: 400, code: 'BRANCH_NOT_FOUND' })
+    const p = db.projects.find((x) => x.id === projectId)
+    if (!p) throw new ApiError(404, 'NOT_FOUND', '找不到这个项目')
+    branch = branch.trim()
+    if (branch && !repositoryBranches.get(projectId)?.includes(branch)) {
+      throw new ApiError(400, 'BRANCH_NOT_FOUND', `仓库里没有找到「${branch}」。请检查分支名，或创建分支后重新检查仓库`)
+    }
+    if (branch === p.targetBranch) return structuredClone(p)
     for (const t of db.tasks) if (t.projectId === projectId && !t.targetBranch) t.targetBranch = p.targetBranch
     Object.assign(p, { targetPrev: p.targetBranch, targetChanged: Date.now(), targetBranch: branch })
     notify()
