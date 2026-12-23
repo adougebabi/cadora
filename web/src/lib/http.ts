@@ -1,5 +1,5 @@
 // Client for the control plane API (/api/v1). Same surface as the mock in src/mock/api.ts.
-import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, Bot, BotPatch, BotQuota, Branches, ChatImage, Conversation, CustomEngine, EngineApi, EngineApiInput, EngineChoice, InboxItem, Me, MentionCandidate, Message, NewProject, PlanRewriteFeedback, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderSettings, QueueEntry, Role, Run, Space, Spend, StepSkip, Task, TextMessage, Verification, KnowledgeView, Memory, Proposal, DocsCheck, ProjectQuota, QuotaWindowKey, Rejection, RejectNote } from './types'
+import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, EffortChoices, Bot, BotPatch, BotQuota, Branches, ChatImage, Conversation, CustomEngine, EngineApi, EngineApiInput, EngineChoice, InboxItem, Me, MentionCandidate, Message, NewProject, PlanRewriteFeedback, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderSettings, QueueEntry, Role, Run, Space, Spend, StepSkip, Task, TextMessage, Verification, KnowledgeView, Memory, Proposal, DocsCheck, ProjectQuota, QuotaWindowKey, Rejection, RejectNote } from './types'
 import { apiInstanceKeyOf } from './types'
 import type { GlobalTiers } from './model-tiers'
 import type { AutomationInput, AutomationItem, AutomationListResponse, CreateAutomationInput } from './types'
@@ -170,12 +170,14 @@ export const httpApi = {
   setApiEngineEnabled: (id: number, enabled: boolean) => call<ApiInstance>('POST', `/api-engines/${id}/enabled`, { enabled }),
   deleteApiEngine: (id: number) => call<void>('DELETE', `/api-engines/${id}`),
   testApiEngine: (id: number) => call<ApiInstanceTest>('POST', `/api-engines/${id}/test`),
+  apiEngineEfforts: (model: string) => call<EffortChoices>('GET', `/api-engines/efforts?model=${encodeURIComponent(model)}`),
 
   deleteSpace: (id: string) => call('DELETE', `/spaces/${enc(id)}`),
   // An instance is lifted on its engine account ("api:3" → "API 引擎#3").
   resetQuota: (id: string, engine: string) => call<void>('POST', `/spaces/${enc(id)}/quota-reset`, { engine: instanceNumber(engine) ? 'API 引擎#' + instanceNumber(engine) : engine }),
   cleanupSpace: (id: string) => call<{ freedBytes: number | null }>('POST', `/spaces/${enc(id)}/cleanup`),
   setSlots: (id: string, slots: number) => call<Space>('PATCH', `/spaces/${enc(id)}`, { slots }),
+  setHeavyRuns: (id: string, heavyRuns: number) => call<Space>('PATCH', `/spaces/${enc(id)}`, { heavyRuns }),
   saveAssist: (engine: string) => call<ProviderSettings>('PUT', '/provider/assist', { engine }),
   deleteBot: (id: string) => call('DELETE', `/bots/${enc(id)}`),
   restoreBot: (id: string) => call<Bot>('POST', `/bots/${enc(id)}/restore`),

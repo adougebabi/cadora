@@ -89,7 +89,7 @@ func toolActivity(name, args string) string {
 	case "reassign_task":
 		return on("改派", "", "改派任务")
 	case "task_action":
-		verb := map[string]string{"retry": "重跑", "pause": "暂停", "resume": "继续", "cancel": "取消"}[a.Action]
+		verb := map[string]string{"back_to_dev": "交回开发", "retry": "重跑", "pause": "暂停", "resume": "继续", "cancel": "取消"}[a.Action]
 		if verb == "" {
 			verb = "处理"
 		}

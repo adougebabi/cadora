@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strconv"
 	"time"
+
+	"cadora/internal/model"
 )
 
 // ProjectStatus is what PM looks at to answer "how is it going / why is nothing moving": where work
@@ -25,11 +27,16 @@ type ProjectStatus struct {
 }
 
 type StatusSpace struct {
-	Name    string          `json:"name"`
-	State   string          `json:"state"`
-	Slots   int             `json:"slots"`
-	Running []StatusRunning `json:"running"`
-	Engines []string        `json:"engines"` // "Claude Code: ok", "Codex: 限流到 05:25"
+	Name  string `json:"name"`
+	State string `json:"state"`
+	Slots int    `json:"slots"`
+	// Running lists this project's runs on the space only (T-744). Worker slots the space shares with
+	// other projects are counted apart: ProjectSlots says how many are this project's, how many other
+	// projects occupy, and how many runs cannot be told apart (their runs are in OtherRuns).
+	Running      []StatusRunning         `json:"running"`
+	ProjectSlots model.SpaceProjectSlots `json:"projectSlots"`
+	OtherRuns    []StatusRunning         `json:"otherRuns,omitempty"`
+	Engines      []string                `json:"engines"` // "Claude Code: ok", "Codex: 限流到 05:25"
 	// Dispatch is how taking work (/space/v1/next) goes for this space, apart from engine limits.
 	Dispatch StatusDispatch `json:"dispatch"`
 }
@@ -46,6 +53,7 @@ type StatusDispatch struct {
 }
 
 type StatusRunning struct {
+	Project    string `json:"project"` // project ID, or model.UnknownProject
 	Task       string `json:"task"`
 	Title      string `json:"title"`
 	Kind       string `json:"kind"`
@@ -108,13 +116,20 @@ func (s DBReader) Status(projectID string) (*ProjectStatus, error) {
 		if !mine {
 			continue
 		}
-		ss := StatusSpace{Name: sp.Name, State: sp.State, Slots: sp.Slots, Running: []StatusRunning{}, Engines: []string{}}
+		ss := StatusSpace{Name: sp.Name, State: sp.State, Slots: sp.Slots, Running: []StatusRunning{}, Engines: []string{},
+			ProjectSlots: sp.SlotsFor(projectID)}
 		for _, r := range sp.Running {
-			if r.ProjectID == projectID {
-				out.RunningRuns++
+			run := StatusRunning{Project: r.ProjectID, Task: r.TaskID, Title: r.Title, Kind: r.Kind,
+				Minutes: int((now - r.StartedAt) / 60_000), QuietMins: int((now - r.LastActivity) / 60_000), MaybeStuck: r.Stalled}
+			if !r.ProjectKnown {
+				run.Project = model.UnknownProject
 			}
-			ss.Running = append(ss.Running, StatusRunning{Task: r.TaskID, Title: r.Title, Kind: r.Kind,
-				Minutes: int((now - r.StartedAt) / 60_000), QuietMins: int((now - r.LastActivity) / 60_000), MaybeStuck: r.Stalled})
+			if r.ProjectKnown && r.ProjectID == projectID {
+				out.RunningRuns++
+				ss.Running = append(ss.Running, run)
+			} else {
+				ss.OtherRuns = append(ss.OtherRuns, run)
+			}
 		}
 		for _, e := range sp.Engines {
 			line := e.Name + ": " + e.State

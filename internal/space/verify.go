@@ -326,7 +326,7 @@ func (e *verifyEnv) shell(ctx context.Context, command string, timeout time.Dura
 		return false, r.tail, err
 	}
 	if r.timedOut {
-		return false, r.tail + fmt.Sprintf("\n（超过 %v 没跑完，已停止）", timeout), nil
+		return false, r.tail + fmt.Sprintf("\n（超过 %v %s）", timeout, flow.TimedOutMark), nil
 	}
 	return r.exit == 0, r.tail, nil
 }
@@ -790,8 +790,15 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 	ph.mark("regression")
 	var ai aiJudgement
 	if broken == nil {
+		before := ""
+		if visual {
+			// The target branch's build for "before" screenshots, made once per target commit (basepreview.go).
+			var stop func()
+			before, stop = n.basePreview(ctx, spec, recipe, rep)
+			defer stop()
+		}
 		// The verify bot judges the criteria no check covers, while the services are still up.
-		ai = n.judgeCriteria(ctx, spec, work, env, visual, rep)
+		ai = n.judgeCriteria(ctx, spec, work, env, visual, rep, before)
 		results = append(results, ai.checks...)
 	}
 	ph.mark("judge")

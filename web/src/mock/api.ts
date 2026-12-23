@@ -11,6 +11,7 @@ import { withIncompleteInvestigation } from './investigation-fixture'
 import { withHistoricalPlan } from './plan-fixture'
 import { withDraftOutcomes } from './draft-outcome-fixture'
 import { withPmStreamFixture } from './pm-stream-fixture'
+import { injectScenario } from './scenarios'
 import * as mockQuota from './quota'
 import { mockAutomations } from './automations'
 import { toPlainText } from '@/lib/markdown'
@@ -18,9 +19,9 @@ import { cleanLabel, distinctLabels, labelKey, MAX_LABEL_LENGTH, MAX_TASK_LABELS
 import { actionLines, assignmentLine } from '@/store/action-echo'
 import { ApiError } from '@/lib/http'
 import { applyMoveToTasks, isOpenTask, laneOf, normalizePriority, normalizeSize, sortByQueue } from '@/lib/queue'
-import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, PrototypeInfo } from '@/lib/types'
+import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, EffortChoices, PrototypeInfo } from '@/lib/types'
 import { unavailable } from '@/lib/types'
-import type { Bot, BotPatch, ChatImage, CheckKey, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Memory, MentionCandidate, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TaskUsage, TextMessage } from '@/lib/types'
+import type { Bot, BotPatch, ChatImage, CheckKey, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Memory, MentionCandidate, Message, NewProject, ProgressMessage, Project, ProjectCheck, ProjectSettings, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TaskUsage, TextMessage } from '@/lib/types'
 
 // Project memory in the demo (design §7.7).
 const mockMemories: Partial<Record<string, Memory[]>> = {
@@ -33,8 +34,23 @@ const mockMemories: Partial<Record<string, Memory[]>> = {
   ],
 }
 
+const emptyRepository: Project = {
+  ...seed.projects[0],
+  id: 'empty-repository',
+  name: '溪桥资料库',
+  repo: 'repo.cadora.example/demo/creek-archive',
+  targetBranch: '',
+  settings: { ...seed.projects[0].settings, devSpaces: [], verifySpaces: [] },
+}
+
+const demoBranches = ['main', 'master', 'develop', 'release/2.0', 'release/2.1-rc']
+const repositoryBranches = new Map(seed.projects.map(project => [
+  project.id, [...new Set([project.targetBranch, ...demoBranches].filter(Boolean))],
+]))
+repositoryBranches.set(emptyRepository.id, [])
+
 const db = {
-  projects: structuredClone(seed.projects),
+  projects: structuredClone([...seed.projects, emptyRepository]),
   bots: structuredClone(seed.bots),
   tasks: structuredClone(seed.tasks),
   detailTasks: structuredClone(detailTasks),
@@ -50,6 +66,8 @@ if (inboxMode() === 'investigation-proposal') {
   db.messages.push(investigationProposalMessage())
 }
 
+const scenario = isDemoEntry || import.meta.env?.VITE_DATA === 'mock' ? injectScenario(db, seed.demoNow) : null
+
 // Motion fixtures come from ?key=value, or from sessionStorage for hash routes that carry their own query.
 function motionFixture(key: string) {
   const fromUrl = new URLSearchParams(globalThis.location?.search).get(key)
@@ -62,7 +80,7 @@ function motionFixture(key: string) {
 }
 
 export function mockInboxSnapshot() {
-  if (motionFixture('motion-list') === 'slow') return undefined
+  if (scenario === 'inbox-list' || motionFixture('motion-list') === 'slow') return undefined
   return structuredClone(db.inbox)
 }
 
@@ -156,7 +174,7 @@ function taskById(id: string) {
 }
 
 // The real store keeps queue order in the database; the mock keeps it in localStorage so a reload shows the saved order.
-const QUEUE_KEY = 'cadora-mock-queue'
+const QUEUE_KEY = scenario === 'board' ? 'cadora-mock-queue:board-scenario' : 'cadora-mock-queue'
 function loadQueue() {
   try {
     const saved = JSON.parse(localStorage.getItem(QUEUE_KEY) ?? '{}') as Record<string, number>
@@ -228,8 +246,8 @@ async function respond<T>(value: T, _empty?: T): Promise<T> {
 
 let customEngines: CustomEngine[] = []
 const labels: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' }
-const instance = (id: number, v: Omit<ApiInstance, 'id' | 'key' | 'ready' | 'hasKey' | 'keyMasked' | 'vision' | 'thinking' | 'priceIn' | 'priceOut'> & Partial<Pick<ApiInstance, 'vision' | 'thinking' | 'priceIn' | 'priceOut'>>): ApiInstance =>
-  ({ vision: false, thinking: false, priceIn: 0, priceOut: 0, ...v, id, key: 'api:' + id, hasKey: true, keyMasked: '••••' + (4200 + id), ready: true, updated: Date.now() })
+const instance = (id: number, v: Omit<ApiInstance, 'id' | 'key' | 'ready' | 'hasKey' | 'keyMasked' | 'vision' | 'effort' | 'priceIn' | 'priceOut'> & Partial<Pick<ApiInstance, 'vision' | 'effort' | 'priceIn' | 'priceOut'>>): ApiInstance =>
+  ({ vision: false, effort: 'off', priceIn: 0, priceOut: 0, ...v, id, key: 'api:' + id, hasKey: true, keyMasked: '••••' + (4200 + id), ready: true, updated: Date.now() })
 const instances: ApiInstance[] = [
   instance(1, { name: '萤石推理', baseUrl: 'https://inference.glowstone.example/v1', model: 'gpt-5', protocol: 'openai', concurrency: 4, enabled: true, vision: true }),
   instance(2, { name: '云砾编程', baseUrl: 'https://inference.cloud-grit.example/v1', model: 'deepseek-chat', protocol: 'openai', concurrency: 2, enabled: true, priceIn: 0.27, priceOut: 1.1 }),
@@ -330,6 +348,18 @@ function buildMentionAckText(b: Bot, planInfo?: { taskId: string; planVersion: n
   return '收到，我看到了 👀 这条只是确认已读，我不会因此开始干活；要安排事情请跟 PM 说。'
 }
 
+/** A few rows of the server's thinking table (pricing.go), for the demo. */
+function mockEfforts(model: string): EffortChoices {
+  const m = model.trim().toLowerCase()
+  const five = ['low', 'medium', 'high', 'xhigh', 'max']
+  if (/claude-(opus|sonnet)-5|claude-fable/.test(m)) return { efforts: five, off: false, known: true }
+  if (/claude-haiku-5/.test(m)) return { efforts: five, off: true, known: true }
+  if (/claude-(sonnet|haiku)-4-5/.test(m)) return { efforts: [], off: true, known: true }
+  if (/^gpt-5(-mini)?$/.test(m)) return { efforts: ['minimal', 'low', 'medium', 'high'], off: false, known: true }
+  if (/deepseek/.test(m)) return { efforts: ['low', 'high', 'max'], off: true, known: true }
+  return { efforts: ['minimal', ...five], off: true, known: false }
+}
+
 /** Validate and merge v into item, as the server does (store/api_instances.go). */
 function applyInstance(item: ApiInstance, v: Partial<ApiInstanceInput>) {
   const name = (v.name ?? item.name).trim()
@@ -347,7 +377,7 @@ function applyInstance(item: ApiInstance, v: Partial<ApiInstanceInput>) {
   const priceOut = v.priceOut ?? item.priceOut
   if (!(priceIn >= 0) || !(priceOut >= 0)) throw new ApiError(400, 'INVALID', '单价不能小于 0')
   Object.assign(item, { name, baseUrl, model, concurrency, protocol: v.protocol ?? item.protocol, enabled: v.enabled ?? item.enabled,
-    vision: v.vision ?? item.vision, thinking: v.thinking ?? item.thinking, priceIn, priceOut,
+    vision: v.vision ?? item.vision, effort: v.effort ?? item.effort, priceIn, priceOut,
     hasKey, keyMasked: key ? '••••' + key.slice(-4) : item.keyMasked, ready: hasKey && !!model && !!baseUrl, updated: Date.now() })
   for (const t of db.tasks) if (t.instanceId === item.key) t.instanceName = name
   for (const b of db.bots) if (b.engineKey === item.key) Object.assign(b, { engine: name, model })
@@ -525,7 +555,8 @@ function slotSnapshot() {
       if (run.spaceId !== space.id || run.state !== 'running' || run.endedAt) return []
       const task = db.tasks.find(t => t.id === run.taskId)
       if (!task || task.kind === 'parent') return []
-      return [{ runId: run.id, taskId: task.id, projectId: task.projectId, title: task.title,
+      return [{ runId: run.id, taskId: task.id, projectId: task.projectId, projectKnown: true,
+        projectName: db.projects.find(p => p.id === task.projectId)?.name ?? task.projectId, title: task.title,
         kind: run.kind, botId: run.botId, bot: db.bots.find(b => b.id === run.botId)?.name,
         startedAt: run.startedAt, lastActivity: task.updatedAt, stalled: false }]
     })
@@ -533,7 +564,10 @@ function slotSnapshot() {
     const queuedByBot = Object.fromEntries(db.bots.filter(b => b.spaceId === space.id).map(bot => [
       bot.id, db.tasks.filter(t => t.botId === bot.id && t.kind !== 'parent' && t.state === 'ready' && (t.queueRank || queuedRuns.has(t.id)) && !t.queueWait).length,
     ]))
-    return { ...space, running, slotsUsed: running.length, queuedByBot }
+    // Worker slots by project, as the server splits them (merges have their own slot).
+    const runningByProject: Record<string, number> = {}
+    for (const r of running) if (r.kind !== 'integrate') runningByProject[r.projectId] = (runningByProject[r.projectId] ?? 0) + 1
+    return { ...space, running, slotsUsed: running.length, queuedByBot, runningByProject, runningUnknown: 0 }
   })
 }
 
@@ -667,7 +701,7 @@ export const api = {
   },
   spaces: () => respond(slotSnapshot(), []),
   async inbox() {
-    if (motionFixture('motion-list') === 'slow') await wait(750)
+    if (scenario === 'inbox-list' || motionFixture('motion-list') === 'slow') await wait(750)
     return respond(db.inbox, [])
   },
   messages: (conversationId: string) => {
@@ -1315,10 +1349,14 @@ export const api = {
     }
     return structuredClone(instances)
   },
+  async apiEngineEfforts(model: string): Promise<EffortChoices> {
+    await wait(80)
+    return mockEfforts(model)
+  },
   async createApiEngine(v: ApiInstanceInput) {
     await wait(300)
     const item: ApiInstance = { id: Math.max(0, ...instances.map(i => i.id)) + 1, key: '', name: '', protocol: 'anthropic', baseUrl: '', model: '',
-      hasKey: false, concurrency: 1, enabled: true, ready: false, vision: false, thinking: false, priceIn: 0, priceOut: 0 }
+      hasKey: false, concurrency: 1, enabled: true, ready: false, vision: false, effort: 'off', priceIn: 0, priceOut: 0 }
     item.key = 'api:' + item.id
     const saved = applyInstance(item, v)
     instances.push(item)
@@ -1393,6 +1431,13 @@ export const api = {
     sp.slots = slots
     return structuredClone(sp)
   },
+  async setHeavyRuns(id: string, heavyRuns: number) {
+    await wait(200)
+    const sp = db.spaces.find((x) => x.id === id)!
+    if (heavyRuns < 0 || heavyRuns > Math.max(sp.slots, 1)) throw new ApiError(400, 'HEAVY_RUNS', `同时验收数可以是 1 到 ${Math.max(sp.slots, 1)}（不超过槽位数），0 表示用默认值`)
+    sp.heavyRuns = heavyRuns
+    return structuredClone(sp)
+  },
   async deleteSpace(id: string) {
     await wait(200)
     db.spaces = db.spaces.filter((sp) => sp.id !== id)
@@ -1400,7 +1445,9 @@ export const api = {
   async createProject(v: NewProject) {
     await wait(300)
     const base = db.projects[0]
-    const p = { ...structuredClone(base), id: v.id, name: v.name || v.id, repo: v.repo }
+    const targetBranch = v.targetBranch.trim()
+    const p = { ...structuredClone(base), id: v.id, name: v.name || v.id, repo: v.repo, targetBranch, targetPrev: undefined, targetChanged: undefined }
+    repositoryBranches.set(p.id, targetBranch ? [targetBranch] : [])
     db.projects.push(p)
     return p
   },
@@ -1450,6 +1497,10 @@ export const api = {
   },
   async recheck(projectId: string) {
     await wait(250)
+    // This preview scenario simulates a first push discovered by the next workspace check.
+    if (projectId === emptyRepository.id && new URLSearchParams(globalThis.location?.search).get('branch-picker') === 'first-push') {
+      repositoryBranches.set(projectId, ['workbench/stable', 'workbench/preview', 'docs/initial'])
+    }
     checkedAt.set(projectId, Date.now())
   },
   async assignSpace(projectId: string, spaceId: string) {
@@ -1499,15 +1550,18 @@ export const api = {
   async branches(projectId: string) {
     await wait(500)
     const p = db.projects.find((x) => x.id === projectId)
-    const list = ['main', 'master', 'develop', 'release/2.0', 'release/2.1-rc']
-    return { target: p?.targetBranch ?? '', branches: [p?.targetBranch ?? 'main', ...list.filter((b) => b !== p?.targetBranch)], known: true }
+    const listed = repositoryBranches.get(projectId)
+    return { target: p?.targetBranch ?? '', branches: listed ?? [], known: listed !== undefined }
   },
   async setTargetBranch(projectId: string, branch: string) {
     await wait(700)
-    const p = db.projects.find((x) => x.id === projectId)!
-    const { branches } = await api.branches(projectId)
-    if (branch === p.targetBranch) throw Object.assign(new Error('这就是当前的目标分支，不需要保存'), { status: 400, code: 'UNCHANGED' })
-    if (!branches.includes(branch)) throw Object.assign(new Error(`仓库里没有找到 ${branch}。先在仓库里建好这个分支，或从上面选一个`), { status: 400, code: 'BRANCH_NOT_FOUND' })
+    const p = db.projects.find((x) => x.id === projectId)
+    if (!p) throw new ApiError(404, 'NOT_FOUND', '找不到这个项目')
+    branch = branch.trim()
+    if (branch && !repositoryBranches.get(projectId)?.includes(branch)) {
+      throw new ApiError(400, 'BRANCH_NOT_FOUND', `仓库里没有找到「${branch}」。请检查分支名，或创建分支后重新检查仓库`)
+    }
+    if (branch === p.targetBranch) return structuredClone(p)
     for (const t of db.tasks) if (t.projectId === projectId && !t.targetBranch) t.targetBranch = p.targetBranch
     Object.assign(p, { targetPrev: p.targetBranch, targetChanged: Date.now(), targetBranch: branch })
     notify()

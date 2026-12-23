@@ -1,8 +1,10 @@
-// cadora: T-717 C1 C2 C3
+// cadora: T-717 C1 C2 C3, T-753 C2
 // Check the visible order after pinning or keyboard reordering, including rollback and conflict recovery.
 import assert from 'node:assert/strict'
 import { chromium, expect } from '@playwright/test'
 import { previewBase } from '../preview-base.mjs'
+import { mockScenarioUrl } from '../mock-scenarios.mjs'
+import { boardKeyboardTaskId, boardPinTaskId } from '../../src/mock/scenarios.ts'
 import { waitDiagnostics } from './support/wait-diagnostics.mjs'
 
 const timeout = 10_000
@@ -11,7 +13,13 @@ const browser = await chromium.launch({ timeout }).catch(error => {
   preview.close()
   throw error
 })
-const boardUrl = scenario => `${preview.base}/?motion-order=${scenario}#/p/cadora/group?tab=board`
+function boardUrl(scenario) {
+  const url = new URL(mockScenarioUrl(preview.base, 'board'))
+  url.searchParams.set('motion-order', scenario)
+  // Keep the fixture active on reload even if the router rewrites the hash search.
+  url.searchParams.set('mock-scenario', 'board')
+  return url.href
+}
 const toasts = {
   success: id => `${id} 已置顶`,
   error: () => '排序未能保存，已恢复原来的顺序，请稍后重试',
@@ -19,16 +27,25 @@ const toasts = {
 }
 
 async function showTodoLane(page, step, width) {
+  const board = page.getByTestId('kanban-board')
+  await step(board, target => expect(target, 'board 场景未打开看板').toBeVisible({ timeout }))
   if (width < 768) {
     const header = page.getByTestId('group-bar')
     await step(header.getByRole('button', { name: '更多', exact: true }), target => target.click())
     await step(page.getByRole('menuitem', { name: '筛选任务' }), target => target.click())
     await step(page.locator('[data-lane-tab="todo"][role="tab"]'), target => target.click())
   }
-  await step(todoCards(page).first(), target => expect(target).toBeVisible({ timeout }))
+  await step(todoCard(page, 'T-75301'), target =>
+    expect(target, 'board 场景未渲染待开发验收卡 T-75301').toBeVisible({ timeout }))
+  await step(todoCards(page), target =>
+    expect.poll(() => target.count(), { timeout, message: 'board 场景应渲染至少 12 张待开发任务卡' }).toBeGreaterThanOrEqual(12))
+  await step(page.getByRole('main'), target =>
+    expect.poll(() => target.evaluate(el => el.scrollHeight - el.clientHeight),
+      { timeout, message: 'board 场景的看板应超过一屏，可纵向滚动' }).toBeGreaterThan(0))
 }
 
 const todoCards = page => page.locator('li.task-card[data-lane="todo"]:visible')
+const todoCard = (page, id) => todoCards(page).and(page.locator(`[data-task-id="${id}"]`))
 const laneOrder = cards => cards.evaluateAll(elements => elements.map(card => card.dataset.taskId))
 const expectOrder = (page, step, order, message) => step(todoCards(page), cards =>
   expect.poll(() => laneOrder(cards), { timeout, message }).toEqual(order))
@@ -46,13 +63,12 @@ try {
       try {
         await step(boardUrl(scenario), url => page.goto(url))
         await showTodoLane(page, step, width)
-        const pinnable = todoCards(page).filter({ has: page.locator('[data-pin-button]') })
-        await step(pinnable.first(), target => expect(target).toBeVisible({ timeout }))
+        const target = boardPinTaskId
+        const pin = todoCard(page, target).locator('[data-pin-button]')
+        await step(pin, button => expect(button, `验收卡 ${target} 应有置顶按钮`).toBeVisible({ timeout }))
         const before = await laneOrder(todoCards(page))
-        assert.ok(before.length > 2, `${context}: 待开发列至少要有 3 张可排序卡片，实际 ${before.length}`)
-        const target = (await laneOrder(pinnable)).at(-1)
-        assert.ok(target && target !== before[0], `${context}: 没有可置顶的非首位卡片`)
-        await step(pinnable.last().locator('[data-pin-button]'), button => button.click())
+        assert.ok(before.indexOf(target) > 0, `${context}: 验收卡 ${target} 应在非首位，实际 ${before}`)
+        await step(pin, button => button.click())
         await expectToast(page, step, toasts[scenario](target))
 
         let after
@@ -78,7 +94,7 @@ try {
       }
     }
   }
-  // Move the last sortable card up one slot using the keyboard.
+  // Move the dedicated fixture card up one slot using the keyboard.
   for (const scenario of ['success', 'error']) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' })
     const step = waitDiagnostics(page, timeout)
@@ -86,10 +102,12 @@ try {
     try {
       await step(boardUrl(scenario), url => page.goto(url))
       await showTodoLane(page, step, 1280)
-      const handle = todoCards(page).and(page.locator('[data-sortable="true"]')).locator('[data-drag-handle]').last()
+      const moved = boardKeyboardTaskId
+      const card = todoCard(page, moved)
+      await step(card, target => expect(target).toHaveAttribute('data-sortable', 'true', { timeout }))
+      const handle = card.locator('[data-drag-handle]')
       await step(handle, target => expect(target).toBeVisible({ timeout }))
       const before = await laneOrder(todoCards(page))
-      const moved = await step(handle, target => target.evaluate(el => el.closest('li').dataset.taskId))
       const index = before.indexOf(moved)
       assert.ok(index > 0, `${context}: 待移动卡片 ${moved} 必须有上一项，实际 ${before}`)
       const expected = [...before.slice(0, index - 1), moved, before[index - 1], ...before.slice(index + 1)]
