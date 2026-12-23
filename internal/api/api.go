@@ -437,7 +437,13 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		}
 		return d, nil
 	})
-	a("GET /api/v1/spaces", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) { return s.Store.Spaces() })
+	a("GET /api/v1/spaces", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		// ?project=<id> adds each space's slot split for that project (T-744).
+		if p := r.URL.Query().Get("project"); p != "" {
+			return s.Store.ProjectSpaces(p)
+		}
+		return s.Store.Spaces()
+	})
 	a("GET /api/v1/inbox", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) { return s.Store.Inbox() })
 	a("POST /api/v1/inbox/read", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		var body struct {

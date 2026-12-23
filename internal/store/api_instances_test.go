@@ -88,3 +88,28 @@ func TestAPIInstanceValidation(t *testing.T) {
 		t.Fatalf("short key: %+v %v", v, err)
 	}
 }
+
+func TestAPIInstanceEffort(t *testing.T) {
+	s, _ := schedSetup(t)
+	str := func(n string) *string { return &n }
+	v, err := s.CreateAPIInstance(APIInstanceInput{Name: str("opus"), BaseURL: str("https://api.example.org"), Model: str("claude-opus-5-5"), Key: "sk-0123456789abcdef"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Effort != "off" {
+		t.Fatalf("new instance effort = %q, want off", v.Effort)
+	}
+	if v, err = s.UpdateAPIInstance(v.ID, APIInstanceInput{Effort: str("xhigh")}); err != nil || v.Effort != "xhigh" {
+		t.Fatalf("set xhigh: %v %+v", err, v)
+	}
+	if m, err := s.ChatModelByKey(v.Key); err != nil || m.Effort != "xhigh" {
+		t.Fatalf("chat model effort: %v %+v", err, m)
+	}
+	if _, err := s.UpdateAPIInstance(v.ID, APIInstanceInput{Effort: str("turbo")}); err == nil {
+		t.Fatal("a level the model does not take must be refused")
+	}
+	// Switching to a model without that level falls back to off instead of failing the edit.
+	if v, err = s.UpdateAPIInstance(v.ID, APIInstanceInput{Model: str("claude-haiku-4-5")}); err != nil || v.Effort != "off" {
+		t.Fatalf("model change: %v %+v", err, v)
+	}
+}

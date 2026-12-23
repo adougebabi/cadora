@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { ChevronDown, GitMerge, Hourglass } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { projectSlots } from '@/lib/slots'
+import { projectOccupancy, projectSlots } from '@/lib/slots'
 import { formatBeijingTime } from '@/lib/wait-reason'
 import type { Bot, Space } from '@/lib/types'
 import { MemberAvatar } from '@/components/bot/avatar'
@@ -10,12 +10,24 @@ import { Action, ModalDialog } from '@/components/patterns'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 
+/**
+ * The worker slots other projects hold on this project's spaces, kept apart from its own 运行中 (T-744).
+ * Empty when nothing else runs there; 未知 when the spaces do not report the split.
+ */
+function sharedSlotsText(spaces: Space[] | undefined, pid: string) {
+  if (!spaces) return ''
+  const occ = projectOccupancy(spaces, pid)
+  if (!occ) return '其他项目占用 未知'
+  return [occ.others > 0 && `其他项目占用 ${occ.others}`, occ.unknown > 0 && `归属未知 ${occ.unknown}`].filter(Boolean).join(' · ')
+}
+
 export function BotSlots(props: BotSlotsProps) {
   return <SlotPanel key={props.pid} {...props} />
 }
 
 function SlotPanel({ spaces, bots, pid, title, updatedAt }: BotSlotsProps) {
   const { rows, running, queued } = projectSlots(spaces, bots, pid)
+  const shared = sharedSlotsText(spaces, pid)
   const [expanded, setExpanded] = useState(false)
   const details = useRef<HTMLDivElement>(null)
   const limited = rows?.some(row => row.limited)
@@ -35,7 +47,7 @@ function SlotPanel({ spaces, bots, pid, title, updatedAt }: BotSlotsProps) {
             <span className="hidden shrink-0 text-muted-foreground @sm:inline">每 3 秒更新</span>
             {limited && <span className="shrink-0 text-warning-ink">额度受限</span>}
             <span className="min-w-0 truncate text-muted-foreground">
-              运行中 {running ?? '未知'} · 排队 {queued ?? '未知'}
+              运行中 {running ?? '未知'} · 排队 {queued ?? '未知'}{shared && ` · ${shared}`}
             </span>
             <ChevronDown aria-hidden className={cn('size-(--ui-space-16) shrink-0 text-muted-foreground', expanded && 'rotate-180')} />
           </PopoverTrigger>
@@ -126,7 +138,8 @@ export function MobileBotSlots({ pid, title, spaces, bots, standardAction }: Omi
   const { rows, running, queued } = projectSlots(spaces, bots, pid)
   const [open, setOpen] = useExpansion(`cadora:bot-slots:sheet:${pid}`)
   const limited = rows?.some(row => row.limited)
-  const count = `运行中 ${running ?? '未知'} · 排队 ${queued ?? '未知'}`
+  const shared = sharedSlotsText(spaces, pid)
+  const count = `运行中 ${running ?? '未知'} · 排队 ${queued ?? '未知'}${shared && ` · ${shared}`}`
 
   return (
     <ModalDialog

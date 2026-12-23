@@ -239,7 +239,7 @@ func (t *tools) defs() []provider.Tool {
 		fn("retro", "复盘：他说「复盘一下」「最近老出什么问题」「总结下这周」时用。只读、立即返回，不调用模型、不进队列。返回这段时间按类型归好的问题清单（每条带任务编号、证据、他打回时的原话、花费），以及总数和一次就过的任务。拿到后你来写复盘，按四部分：1. 做错了什么、原因是什么（按花费从高到低，每条说清属于流程、任务安排、需求理解、能力边界还是 PM 把关，带任务编号）；2. 做得好的；3. 可以怎么改（要防止再犯的：先归到领域，看同领域已有的规则是不是其中一条没守住，是就改那一条（task_id 记进它的 origin）；能由代码或检查保证的建任务去做；都不行才提新规则。流程或任务安排的建议直接说）；4. 同一目标反复失败时，直接判断是不是超出了 bot 的能力，给出替代做法。数字只用清单里的，不要自己估算", obj(map[string]any{
 			"days": map[string]any{"type": "integer", "description": "看最近几天，默认 7，最多 90"},
 		})),
-		fn("project_status", "看项目现在的整体情况：空间和槽位上在跑什么（多久没动静）、引擎额度、今天花费和预算、等他处理的事（及上限）、实际排队的运行数（queuedRuns）、排队任务各自为什么没开始、每个空间领活是否正常（dispatch：连续领活失败是派工异常，和引擎限额分开看）、最近 24 小时失败或失联的运行。回答进度、卡住、为什么没动之类的问题前先调用", nil),
+		fn("project_status", "看项目现在的整体情况：空间和槽位上在跑什么（多久没动静；spaces[].running 只列本项目的运行，projectSlots 分开给出本项目在跑、其他项目占用、归属未知的槽位数，其他项目的运行在 otherRuns，不要算成本项目在跑）、引擎额度、今天花费和预算、等他处理的事（及上限）、实际排队的运行数（queuedRuns）、排队任务各自为什么没开始、每个空间领活是否正常（dispatch：连续领活失败是派工异常，和引擎限额分开看）、最近 24 小时失败或失联的运行。回答进度、卡住、为什么没动之类的问题前先调用", nil),
 		fn("task_runs", "看一个任务的运行记录（每次是哪一步、结果、摘要），以及最近一次运行的日志末尾。排查某个任务为什么失败或卡住时用", obj(map[string]any{"id": map[string]any{"type": "string"}}, "id")),
 		fn("diagnose", "只读诊断派工是否正常（不派 bot、不改现场）：调度循环最后推进时间、派工接口 /next 最近应答与连续报错（出错接口、错误摘要、首次出现时间）、ready 任务多久没被拉起、在线空间数与心跳、已占槽位与每个槽位上的运行。verdict 是 healthy/unhealthy/unknown，unhealthy 时 cause 区分「调度没拉起」(not_dispatching) 和「拉起了但 /next 报错」(next_error)；unknown 表示有数据取不到，不能当正常。队列不动、任务一直 ready、槽位说满了但没在跑时先调用这个，不要派 bot 去查", nil),
 		fn("engine_quota", "只读查看引擎额度判定：每个空间上每个引擎现在是否受限、判定依据（触发的运行、引擎原始报错摘要、记录时间、重试/重置时间）、是否已解除及怎么解除的（手动解除人和时间，或到时自动恢复）", obj(map[string]any{
@@ -249,12 +249,12 @@ func (t *tools) defs() []provider.Tool {
 			"id":    map[string]any{"type": "string", "description": "任务编号，如 T-5"},
 			"lines": map[string]any{"type": "integer", "description": "要最后几行，默认 60，最多 300"},
 		}, "id")),
-		fn("task_action", "对已有任务操作：retry 让它重跑当前这一步（重做、重派、再来一次都用这个；原型等他确认、开发任务待合并时不能 retry，用 send_back），pause 暂停（不占槽位、不算待处理），resume 继续，wait 等 wait_for 那个任务（多半是你刚建的修复任务）完成后自动接着做这一步、已有的方案和原型都保留——任务被系统 bug、缺的功能挡住时用它，不要取消重建；cancel 取消（只在他明确要取消时用，已经有方案、原型或改动的任务要在 user_said 填他的原话）。note 写他补充的要求，会交给下一次运行的 bot", obj(map[string]any{
+		fn("task_action", "对已有任务操作：back_to_dev 交回开发 bot 改（验收没过、验收没跑起来、合并失败、待合并时都能用；note 必填，逐条写开发 bot 要改什么，交给开发 bot 而不是验收；这是流程上的交接，不用等他同意）；retry 重跑停下来的那一步——停在验收就再验收一次、停在合并就再合并一次，不会交给开发 bot，开发需要改东西时用 back_to_dev（原型等他确认时不能 retry，用 send_back），pause 暂停（不占槽位、不算待处理），resume 继续，wait 等 wait_for 那个任务（多半是你刚建的修复任务）完成后自动接着做这一步、已有的方案和原型都保留——任务被系统 bug、缺的功能挡住时用它，不要取消重建；cancel 取消（只在他明确要取消时用，已经有方案、原型或改动的任务要在 user_said 填他的原话）。note 写他补充的要求，会交给下一次运行的 bot", obj(map[string]any{
 			"id":         map[string]any{"type": "string"},
-			"action":     map[string]any{"type": "string", "enum": []string{"retry", "pause", "resume", "wait", "cancel"}},
+			"action":     map[string]any{"type": "string", "enum": []string{"back_to_dev", "retry", "pause", "resume", "wait", "cancel"}},
 			"wait_for":   map[string]any{"type": "string", "description": "wait 时填要等的任务编号"},
 			"user_said":  map[string]any{"type": "string", "description": "cancel 一个已有产出的任务时，填他要求取消的原话（系统会核对他最近说过）"},
-			"note":       map[string]any{"type": "string", "description": "cancel 时填写用户说明的取消原因，retry、resume、wait 时填写给下一次运行的补充要求"},
+			"note":       map[string]any{"type": "string", "description": "back_to_dev 时逐条写开发 bot 要改什么（必填）；cancel 时填写用户说明的取消原因；retry、resume、wait 时填写给下一次运行的补充要求（retry 的下一次运行是停下来的那一步，不是开发）"},
 			"hotspot_ok": map[string]any{"type": "string", "description": "这个任务在复盘后等他确认、工具拒绝了，而他在对话里已经明确说继续时，填他的原话"},
 		}, "id", "action")),
 		fn("view_evidence", "看一个开发任务最近一次验收的截图证据（图会直接给你看）和每条验收标准的结论。签字合并前先用它自己看", obj(map[string]any{
@@ -1034,6 +1034,13 @@ func (t *tools) run(name, args string) (string, string) {
 		}
 		if in.Action == "wait" {
 			return t.waitFor(task, strings.ToUpper(strings.TrimSpace(in.WaitFor)), in.Note)
+		}
+		if in.Action == "back_to_dev" {
+			got, err := t.st.HandBackToDev(task.ID, in.Note)
+			if err != nil {
+				return fail(err)
+			}
+			return jsonText(map[string]string{"id": got.ID, "state": got.State}), "交回开发 " + got.ID
 		}
 		if (in.Action == "retry" || in.Action == "resume") && strings.TrimSpace(in.HotspotOK) == "" {
 			if err := t.retroHold(nil, task.ID); err != nil {

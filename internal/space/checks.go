@@ -85,7 +85,15 @@ func checkRepo(ctx context.Context, n *Node, w store.CheckWant) ([]store.CheckIt
 	branches := remoteHeads(out)
 	items := []store.CheckItem{{Key: "read", OK: true}}
 	if len(branches) == 0 {
-		return append(items, store.CheckItem{Key: "target", Detail: "仓库是空的：先推一个 " + w.Target + " 分支（哪怕只有一个 README）"}), branches, &store.RepoFacts{Empty: true}
+		detail := "先在仓库里创建分支"
+		if w.Target != "" {
+			detail = "仓库是空的：先推一个 " + w.Target + " 分支（哪怕只有一个 README）"
+		}
+		return append(items, store.CheckItem{Key: "target", Detail: detail}), branches, &store.RepoFacts{Empty: true}
+	}
+	if w.Target == "" {
+		detail := "请在项目设置里选择目标分支"
+		return append(items, store.CheckItem{Key: "target", Detail: detail}), branches, &store.RepoFacts{Error: detail}
 	}
 	if !contains(branches, w.Target) {
 		detail := "仓库里没有 " + w.Target + " 分支"

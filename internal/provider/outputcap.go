@@ -34,10 +34,27 @@ var learnedCaps sync.Map // endpoint+"|"+model -> outputCap
 // noThinkingParam remembers endpoint+model+param pairs that rejected a thinking/reasoning parameter.
 var noThinkingParam sync.Map // endpoint+"|"+model+"|"+param -> true
 
+// optionalParam is a top-level body field the request can do without (thinking, effort): when the server
+// refuses a request naming it (Match, or Name when empty), it is dropped and left out of later requests.
+type optionalParam struct {
+	Name  string
+	Value any
+	Match string
+}
+
 type requestOptions struct {
-	MaxTokens     int
-	ThinkingParam string
-	ThinkingValue any
+	MaxTokens int
+	Optional  []optionalParam
+}
+
+// setOptional puts the params that are still sent into body, removing every other optional field.
+func setOptional(body map[string]any, all, send []optionalParam) {
+	for _, p := range all {
+		delete(body, p.Name)
+	}
+	for _, p := range send {
+		body[p.Name] = p.Value
+	}
 }
 
 // defaultOutputCap is the most a known model writes in one answer; unknown models start at 32K and are lowered
@@ -138,31 +155,31 @@ func isParamRefusal(err error, param string) bool {
 	return strings.Contains(strings.ToLower(he.Body), strings.ToLower(param))
 }
 
-// postCapped sends a request built for an output cap (and optional thinking/reasoning parameter), lowering
-// the cap or dropping an unsupported thinking parameter while the server refuses it.
-func postCapped(endpoint, model, field string, opts requestOptions, send func(outputCap, bool) (*http.Response, error)) (*http.Response, error) {
+// postCapped sends a request built for an output cap (and optional thinking/effort parameters), lowering
+// the cap or dropping an unsupported optional parameter while the server refuses it.
+func postCapped(endpoint, model, field string, opts requestOptions, send func(outputCap, []optionalParam) (*http.Response, error)) (*http.Response, error) {
 	c := capFor(endpoint, model, field)
 	if opts.MaxTokens > 0 && c.N > opts.MaxTokens {
 		c.N = opts.MaxTokens
 	}
-	sendThinking := opts.ThinkingParam != ""
-	if sendThinking {
-		if _, rejected := noThinkingParam.Load(endpoint + "|" + model + "|" + opts.ThinkingParam); rejected {
-			sendThinking = false
+	var params []optionalParam
+	for _, p := range opts.Optional {
+		if _, rejected := noThinkingParam.Load(endpoint + "|" + model + "|" + p.Name); !rejected {
+			params = append(params, p)
 		}
 	}
 	for try := 0; ; try++ {
-		res, err := send(c, sendThinking)
-		if err == nil || try == 4 {
+		res, err := send(c, params)
+		if err == nil || try == 4+len(opts.Optional) {
 			if try > 0 {
-				log.Printf("provider: postCapped %s model=%s succeeded=%v after %d retries (cap=%s:%d sendThinking=%v)",
-					endpoint, model, err == nil, try, c.Field, c.N, sendThinking)
+				log.Printf("provider: postCapped %s model=%s succeeded=%v after %d retries (cap=%s:%d optional=%d)",
+					endpoint, model, err == nil, try, c.Field, c.N, len(params))
 			}
 			return res, err
 		}
-		if sendThinking && isParamRefusal(err, opts.ThinkingParam) {
-			noThinkingParam.Store(endpoint+"|"+model+"|"+opts.ThinkingParam, true)
-			sendThinking = false
+		if i := refusedParam(err, params); i >= 0 {
+			noThinkingParam.Store(endpoint+"|"+model+"|"+params[i].Name, true)
+			params = append(params[:i:i], params[i+1:]...)
 			continue
 		}
 		next, remember, ok := lowerCap(err, c)
@@ -174,6 +191,20 @@ func postCapped(endpoint, model, field string, opts requestOptions, send func(ou
 		}
 		c = next
 	}
+}
+
+// refusedParam is the index of the optional param a refusal names (-1: none).
+func refusedParam(err error, params []optionalParam) int {
+	for i, p := range params {
+		match := p.Match
+		if match == "" {
+			match = p.Name
+		}
+		if isParamRefusal(err, match) {
+			return i
+		}
+	}
+	return -1
 }
 
 // Long answers take minutes, so no request has a fixed total timeout. A streamed answer is cut only when the
