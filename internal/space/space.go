@@ -149,25 +149,27 @@ type Node struct {
 	// runTimeout overrides a run's execution deadline in tests; nil uses spec.Engine.MaxMinutes.
 	runTimeout func(store.RunSpec) time.Duration
 
-	mu       sync.Mutex
-	running  map[string]context.CancelFunc
-	syncing  map[string]bool
-	repoMu   map[string]*sync.Mutex // serializes operations per repository or dependency cache path
-	checking map[string]bool        // projects being checked now
-	watching bool                   // a target head report is under way (see watchTargets)
-	watched  time.Time              // when the target heads were last reported
-	custom   []engine.CustomDef     // engines defined in the app (from hello)
-	gone     chan struct{}          // closed when the control plane no longer knows this space
-	slots    int                    // regular slots (from the control plane)
-	heavy    int                    // heavy steps running now (heavy.go), guarded by mu
-	workers  map[int]bool           // worker indexes that are running
-	runCtx   context.Context
-	wg       sync.WaitGroup
-	goneOnce sync.Once
-	base     *baselineCache
-	inUse    map[string]string // worktree directory → who has it now (a run reusing it, or the cleaner)
-	recMu    sync.Mutex        // guards reuse.json
-	upd      updateState       // self-update (update.go), guarded by mu
+	mu        sync.Mutex
+	running   map[string]context.CancelFunc
+	syncing   map[string]bool
+	repoMu    map[string]*sync.Mutex // serializes operations per repository or dependency cache path
+	checking  map[string]bool        // projects being checked now
+	watching  bool                   // a target head report is under way (see watchTargets)
+	watched   time.Time              // when the target heads were last reported
+	custom    []engine.CustomDef     // engines defined in the app (from hello)
+	gone      chan struct{}          // closed when the control plane no longer knows this space
+	slots     int                    // regular slots (from the control plane)
+	heavy     int                    // heavy steps running now (heavy.go), guarded by mu
+	heavyRuns int                    // heavy step limit set on the Spaces page (0: default), guarded by mu
+	workers   map[int]bool           // worker indexes that are running
+	runCtx    context.Context
+	wg        sync.WaitGroup
+	goneOnce  sync.Once
+	base      *baselineCache
+	passed    *baselineCache    // checks that passed on a task commit (checkcache.go), guarded by mu
+	inUse     map[string]string // worktree directory → who has it now (a run reusing it, or the cleaner)
+	recMu     sync.Mutex        // guards reuse.json
+	upd       updateState       // self-update (update.go), guarded by mu
 
 	// Dependency stores in use by runs, guarded by mu.
 	cacheUsers map[string]int
@@ -327,6 +329,9 @@ func (n *Node) hello(ctx context.Context) error {
 		return err
 	}
 	n.setSlots(out.Slots)
+	n.mu.Lock()
+	n.heavyRuns = out.HeavyRuns
+	n.mu.Unlock()
 	n.planUpdate(out.Update)
 	n.mu.Lock()
 	changed := !equalDefs(n.custom, out.Engines)

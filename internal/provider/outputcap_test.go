@@ -183,13 +183,13 @@ func TestThinkingOptInPreservesThinkingAndCap(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	a := &Anthropic{BaseURL: srv.URL, Model: "claude-opus-5-5", Thinking: true}
+	a := &Anthropic{BaseURL: srv.URL, Model: "claude-opus-5-5", Effort: "auto"}
 	res, err := a.Chat(context.Background(), Request{Messages: []Message{{Role: "user", Content: "hi"}}, MaxTokens: 16384, DisableThinking: true})
 	if err != nil || res.Message.Content != "ok" {
 		t.Fatalf("chat: %v %+v", err, res)
 	}
 	if _, has := got["thinking"]; has {
-		t.Fatalf("Thinking=true should not inject disabled thinking: %v", got["thinking"])
+		t.Fatalf("Effort=auto should not inject disabled thinking: %v", got["thinking"])
 	}
 	if n, _ := got["max_tokens"].(float64); n != 128000 {
 		t.Fatalf("max_tokens = %v, want 128000", got["max_tokens"])

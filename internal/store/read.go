@@ -456,7 +456,7 @@ func (s *Store) Spaces() ([]model.Space, error) {
 }
 
 func (s DBReader) Spaces() ([]model.Space, error) {
-	rows, err := s.query("SELECT id,name,state,last_seen,labels,slots,cpu,memory,detected,COALESCE(version,'') FROM spaces ORDER BY name")
+	rows, err := s.query("SELECT id,name,state,last_seen,labels,slots,heavy_runs,cpu,memory,detected,COALESCE(version,'') FROM spaces ORDER BY name")
 	if err != nil {
 		return nil, err
 	}
@@ -464,7 +464,7 @@ func (s DBReader) Spaces() ([]model.Space, error) {
 	for rows.Next() {
 		var sp model.Space
 		var labels, detected string
-		if err := rows.Scan(&sp.ID, &sp.Name, &sp.State, &sp.LastSeen, &labels, &sp.Slots, &sp.CPU, &sp.Memory, &detected, &sp.Version); err != nil {
+		if err := rows.Scan(&sp.ID, &sp.Name, &sp.State, &sp.LastSeen, &labels, &sp.Slots, &sp.HeavyRuns, &sp.CPU, &sp.Memory, &detected, &sp.Version); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -544,10 +544,33 @@ func (s DBReader) Spaces() ([]model.Space, error) {
 		if sp.Running, err = s.slotRuns(sp.ID); err != nil {
 			return nil, err
 		}
+		sp.RunningByProject = map[string]int{}
+		for _, r := range sp.Running {
+			switch {
+			case !r.OccupiesWorkerSlot():
+			case r.ProjectKnown:
+				sp.RunningByProject[r.ProjectID]++
+			default:
+				sp.RunningUnknown++
+			}
+		}
 	}
 	s.spaceBots(out)
 	s.spaceMergeSlots(out)
 	return out, nil
+}
+
+// ProjectSpaces is Spaces with each space's worker slots split for one project (T-744).
+func (s *Store) ProjectSpaces(projectID string) ([]model.Space, error) {
+	spaces, err := s.Spaces()
+	if err != nil {
+		return nil, err
+	}
+	for i := range spaces {
+		split := spaces[i].SlotsFor(projectID)
+		spaces[i].ProjectSlots = &split
+	}
+	return spaces, nil
 }
 
 type engineKey struct{ space, engine string }

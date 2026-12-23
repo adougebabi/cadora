@@ -121,6 +121,7 @@ func TestExistingGPT5RatesUnchanged(t *testing.T) {
 	}
 	for model, w := range want {
 		got, ok := Lookup(model)
+		got.Thinking = nil // rates only
 		if !ok || got != w {
 			t.Errorf("Lookup(%q) = (%+v, %v), want (%+v, true)", model, got, ok, w)
 		}
@@ -174,5 +175,21 @@ func TestCalculateDeepSeekCacheHit(t *testing.T) {
 	}
 	if math.Abs(got-0.6354) > 1e-9 {
 		t.Fatalf("got %v, want 0.6354", got)
+	}
+}
+
+func TestChoicesFor(t *testing.T) {
+	c := ChoicesFor("anthropic/claude-opus-5-5")
+	if !c.Known || c.Off || len(c.Efforts) != 5 || c.Efforts[0] != "low" {
+		t.Fatalf("opus 5.5: %+v", c)
+	}
+	if c := ChoicesFor("gpt-5.2"); !c.Off || c.Efforts[0] != "low" {
+		t.Fatalf("gpt-5.2: none is the off choice, not a level: %+v", c)
+	}
+	if c := ChoicesFor("claude-haiku-4-5"); !c.Off || len(c.Efforts) != 0 {
+		t.Fatalf("haiku 4.5: %+v", c)
+	}
+	if c := ChoicesFor("some-local-model"); c.Known || len(c.Efforts) == 0 {
+		t.Fatalf("unknown model offers every level: %+v", c)
 	}
 }

@@ -381,7 +381,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		}
 		a.setPM(pmBot, "working", label)
 	}
-	w := &replyWriter{store: a.Store, conv: j.conversation, onStart: func() {
+	w := &replyWriter{store: a.Store, conv: j.conversation, scrub: a.scrubber(projectID), onStart: func() {
 		if !writing {
 			writing = true
 			show()
@@ -417,7 +417,9 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	spent, continues, stepsUsed := 0, 0, 0
 	turnStart := time.Now()
 	var modelTime, toolTime time.Duration
-	var toolNames []string // the tools this turn called, in order: which lookups the steps go to
+	var toolNames []string    // the tools this turn called, in order: which lookups the steps go to
+	done := map[string]bool{} // calls that succeeded (claims.go)
+	nudged := false
 	for i := 0; i < MaxSteps; i++ {
 		stepsUsed = i + 1
 		if i > 0 && j.more != nil {
@@ -502,6 +504,18 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 			reply = w.kept + m.Content
 			break
 		}
+		if len(m.ToolCalls) == 0 && !req.NoToolCalls && !nudged && i < MaxSteps-2 {
+			said := w.kept + m.Content
+			if claims := unbackedClaims(said, done); len(claims) > 0 {
+				// It says it did something it did not: one more round to do it or say so (claims.go).
+				nudged = true
+				a.Log.Printf("pm: %s unbacked claims: %v", j.conversation, claims)
+				w.discard()
+				msgs = append(msgs, provider.Message{Role: "assistant", Content: said, ReasoningContent: m.ReasoningContent},
+					provider.Message{Role: "system", Content: claimsNudge(claims)})
+				continue
+			}
+		}
 		if len(m.ToolCalls) == 0 || req.NoToolCalls {
 			reply = strings.TrimSpace(w.kept + m.Content)
 			if reply == "" && req.NoToolCalls {
@@ -538,6 +552,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 			out, summary := tools.run(tc.Function.Name, tc.Function.Arguments)
 			toolTime += time.Since(toolStart)
 			if summary != "" {
+				done[doneKey(tc.Function.Name, tc.Function.Arguments)] = true
 				did = append(did, summary)
 				actions[len(actions)-1] = summary // what it did, in place of what it set out to do
 				show()
@@ -568,6 +583,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	finished = true
 	a.Store.UpdateMessage(progress.ID, final)
 	// The final text replaces whatever was streamed: what a reconnecting client loads is the whole answer.
+	reply = w.clean(reply) // other projects' tasks are not named in this project's chat (T-756)
 	parts := []replyPart{{text: reply}}
 	if len(batch) > 1 && w.notice == "" {
 		parts = splitReplies(reply, batch)
@@ -581,7 +597,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		a.Log.Printf("pm: quote %s: %v", parts[0].replyTo, err)
 	}
 	for _, p := range parts[1:] {
-		m, err := a.Store.PostMessage(j.conversation, "pm", "text", map[string]any{"text": p.text})
+		m, err := a.Store.PostMessage(j.conversation, "pm", "text", map[string]any{"text": w.clean(p.text)})
 		if err != nil {
 			return err
 		}
@@ -617,6 +633,7 @@ type replyWriter struct {
 	reasoning          *string
 	store              *store.Store
 	conv               string
+	scrub              func(string) string // rewrites other projects' task references (T-756)
 	onStart            func()
 	msgID              string
 	buf                strings.Builder
@@ -652,7 +669,7 @@ func (w *replyWriter) write(piece string) {
 		w.startedRound = true
 	}
 	if w.msgID == "" {
-		m, err := w.store.PostMessage(w.conv, "pm", "text", map[string]any{"text": strings.TrimLeft(plainReply(text), " \n"), "streaming": true})
+		m, err := w.store.PostMessage(w.conv, "pm", "text", map[string]any{"text": w.clean(strings.TrimLeft(plainReply(text), " \n")), "streaming": true})
 		if err != nil {
 			return
 		}
@@ -666,7 +683,7 @@ func (w *replyWriter) write(piece string) {
 }
 
 func (w *replyWriter) flush() {
-	w.store.UpdateMessage(w.msgID, map[string]any{"text": strings.TrimLeft(plainReply(w.buf.String()), " \n"), "streaming": true})
+	w.store.UpdateMessage(w.msgID, map[string]any{"text": w.clean(strings.TrimLeft(plainReply(w.buf.String()), " \n")), "streaming": true})
 	w.flushed = time.Now()
 }
 
@@ -678,6 +695,14 @@ func (w *replyWriter) discard() {
 		w.flush()
 	}
 	w.buf.Reset()
+}
+
+// clean is the text as it may be shown in this project's chat.
+func (w *replyWriter) clean(text string) string {
+	if w.scrub == nil {
+		return text
+	}
+	return w.scrub(text)
 }
 
 func (w *replyWriter) annotate(body map[string]any) {
@@ -692,7 +717,7 @@ func (w *replyWriter) annotate(body map[string]any) {
 
 // finish stores the final reply, in the streamed message when there is one, and closes it.
 func (w *replyWriter) finish(reply, detail string) error {
-	body := map[string]any{"text": reply}
+	body := map[string]any{"text": w.clean(reply)}
 	w.annotate(body)
 	if w.retryOf != "" {
 		body["retryOf"] = w.retryOf
@@ -914,4 +939,22 @@ func turnTiming(queued, start time.Time) int64 {
 		return 0
 	}
 	return start.Sub(queued).Milliseconds()
+}
+
+// scrubber rewrites references to other projects' tasks (their numbers and names) in what PM says in this
+// project (T-756). The other projects' tasks are read once, on first use; when they cannot be read the
+// text goes out as it is.
+func (a *Agent) scrubber(projectID string) func(string) string {
+	var refs *store.ForeignRefs
+	loaded := false
+	return func(text string) string {
+		if !loaded {
+			loaded = true
+			var err error
+			if refs, err = a.Store.ForeignRefs(projectID); err != nil {
+				a.Log.Printf("pm: other projects' tasks for %s: %v", projectID, err)
+			}
+		}
+		return refs.Scrub(text)
+	}
 }

@@ -61,8 +61,8 @@ func (n *Node) execute(parent context.Context, spec store.RunSpec) {
 	rep := newReporter(n, spec.RunID, cancel)
 	go rep.loop(ctx)
 	result := n.do(ctx, spec, rep)
-	rep.flush(context.WithoutCancel(ctx))
-	rep.stop()
+	rep.stop()                            // no new ticker reports; one in flight finishes before the last flush
+	rep.flush(context.WithoutCancel(ctx)) // everything logged reaches the control plane before the result
 
 	if parent.Err() != nil {
 		return // shutting down: the control plane requeues the run when it goes silent
@@ -835,10 +835,13 @@ type reporter struct {
 	runID    string
 	cancelFn context.CancelFunc
 	mu       sync.Mutex
-	buf      []store.RunEvent
-	cancel   bool
-	done     chan struct{}
-	once     sync.Once
+	// sending makes reports go one at a time: the last flush (before the result) waits for a batch the
+	// ticker has in flight, so no log lines arrive after the run has ended and get dropped.
+	sending sync.Mutex
+	buf     []store.RunEvent
+	cancel  bool
+	done    chan struct{}
+	once    sync.Once
 	// steer carries what he says to the bot while the engine runs (from the control plane's answer to
 	// each report); steering is false when nothing takes it (not running an engine that can, or done):
 	// then it goes straight back as steer_missed and becomes a note for the next run.
@@ -898,6 +901,15 @@ func (r *reporter) canceled() bool {
 }
 
 func (r *reporter) flush(ctx context.Context) {
+	if r.send(ctx) {
+		r.send(ctx) // send the missed steers back now: this may be the run's last report
+	}
+}
+
+// send posts the buffered events once; it reports whether steers were handed back and need sending.
+func (r *reporter) send(ctx context.Context) (missed bool) {
+	r.sending.Lock()
+	defer r.sending.Unlock()
 	r.mu.Lock()
 	batch := r.buf
 	r.buf = nil
@@ -913,13 +925,12 @@ func (r *reporter) flush(ctx context.Context) {
 		r.mu.Lock()
 		r.buf = append(batch, r.buf...) // keep them for the next try
 		r.mu.Unlock()
-		return
+		return false
 	}
 	if len(out.Steer) > 0 {
 		r.mu.Lock()
 		on := r.steering
 		r.mu.Unlock()
-		missed := false
 		for _, text := range out.Steer {
 			if on {
 				select {
@@ -931,9 +942,6 @@ func (r *reporter) flush(ctx context.Context) {
 			r.missedSteer(text)
 			missed = true
 		}
-		if missed {
-			defer r.flush(ctx) // send them back now: this may be the run's last report
-		}
 	}
 	if out.Cancel {
 		r.mu.Lock()
@@ -941,6 +949,7 @@ func (r *reporter) flush(ctx context.Context) {
 		r.mu.Unlock()
 		r.cancelFn()
 	}
+	return missed
 }
 
 func (r *reporter) loop(ctx context.Context) {
@@ -1125,6 +1134,10 @@ func (n *Node) runEngine(ctx context.Context, eng engine.Engine, spec store.RunS
 	}
 	if dir := n.evidenceDir(spec.RunID); dir != "" {
 		extra[EvidenceDirEnv] = dir // screenshots, logs, patches: outside the repository (outputs.go)
+		if spec.Kind == "dev" {
+			// The dev bot starts its browser the way verification does (store.BrowserRule).
+			writeBrowser(ctx, dir)
+		}
 	}
 	maps.Copy(extra, env)
 	var images []string
