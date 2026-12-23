@@ -51,7 +51,7 @@ export function BotSheet() {
         size="lg"
         title={bot ? bot.name : t('bot.title')}
         className="grid-rows-[auto_minmax(0,1fr)] overflow-hidden p-0 [&_[data-slot=dialog-header]]:shrink-0 [&_[data-slot=dialog-header]]:px-5 [&_[data-slot=dialog-header]]:pt-5 [&_[data-slot=dialog-header]]:pb-0"
-        bodyClassName="min-h-0 overflow-y-auto overscroll-contain space-y-0"
+        bodyClassName="min-h-0 overflow-y-auto overscroll-contain space-y-0 [scrollbar-gutter:stable]"
       >
         {bot ? <BotDetail key={bot.id} bot={bot} onClose={close}
           settingsTab={settingsBot ? settingsTab ?? 'basic' : undefined}

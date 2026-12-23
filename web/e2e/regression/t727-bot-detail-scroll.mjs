@@ -62,17 +62,23 @@ for (const [width, height] of [[375, 812], [390, 844], [500, 900], [768, 1024]])
         `弹窗壳 scrollHeight (${shellState.scrollHeight}) 不应超过 clientHeight (${shellState.clientHeight})`,
       )
 
-      const otherScrollers = await dialog.evaluate((dlg) => {
+      const scrollContainers = await dialog.evaluate((dlg) => {
         const contentScroller = dlg.querySelector(':scope > div:last-child')
-        return Array.from(dlg.querySelectorAll('*'))
+        const vertical = Array.from(dlg.querySelectorAll('*'))
           .filter((el) => {
-            if (el === contentScroller) return false
             const s = getComputedStyle(el)
-            return (s.overflowY === 'auto' || s.overflowY === 'scroll') && el.scrollHeight > el.clientHeight
+            return s.overflowY === 'auto' || s.overflowY === 'scroll'
           })
-          .map((el) => ({ tag: el.tagName, cls: String(el.className).slice(0, 60) }))
+        return {
+          count: vertical.length,
+          extras: vertical.filter(el => el !== contentScroller)
+            .map((el) => ({ tag: el.tagName, cls: String(el.className).slice(0, 80) })),
+          contentScrollerIncluded: vertical.includes(contentScroller),
+        }
       })
-      assert.deepEqual(otherScrollers, [], '弹窗内不应出现第二个纵向滚动容器')
+      assert.equal(scrollContainers.count, 1, '弹窗内应恰好只有一个纵向滚动容器')
+      assert.equal(scrollContainers.contentScrollerIncluded, true, '唯一纵向滚动容器应为 Sheet 内容区本体')
+      assert.deepEqual(scrollContainers.extras, [], 'Sheet 内容区内部不应出现额外纵向滚动容器')
 
       const headerBefore = await header.boundingBox()
       const scrollMetrics = await scroller.evaluate((el) => {
