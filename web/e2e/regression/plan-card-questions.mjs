@@ -15,7 +15,7 @@ async function expectInMessageArea(locator) {
     const box = element.getBoundingClientRect()
     const scroller = element.closest('#group-chat-scroll').getBoundingClientRect()
     return box.top >= scroller.top && box.bottom <= scroller.bottom
-  }), { timeout: 15_000 }).toBe(true)
+  })).toBe(true)
 }
 
 try {

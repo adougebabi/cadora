@@ -222,7 +222,7 @@ export function PlanCard({ m, task, version, onTaskClick }: {
         <Text kind="meta" role="status" className="text-(--ui-ink-2)">方案 bot {state === 'ready' ? '排队等写新版' : '正在写新版'}，新版完成后会发到这里。</Text>
       )}
       {waiting && (
-        <footer data-plan-actions="" className="chat-plan-actions min-w-0 gap-(--ui-space-4) md:gap-(--ui-space-8)">
+        <footer data-plan-actions="" className="flex min-w-0 flex-wrap items-center gap-(--ui-space-4) md:gap-(--ui-space-8)">
           <Text kind="meta" className="min-w-0 text-(--ui-ink-2)">
             {canApprove
               ? count == null ? '开发任务数量未知，方案未附任务清单。' : `确认后自动创建 ${count} 个开发任务`

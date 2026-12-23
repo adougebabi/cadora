@@ -148,29 +148,12 @@ main:has(> [data-group-chat-page]) {
   }
 
   /* Plan actions follow the card's available width: the copy and controls get separate rows when the card is narrow. */
-  .chat-plan-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-  }
-
   @container (max-width: 32rem) {
     .chat-plan-card .chat-plan-answer-input {
       field-sizing: fixed !important;
     }
 
-    .chat-plan-card .chat-plan-actions {
-      align-items: flex-start;
-    }
-
-    .chat-plan-card .chat-plan-actions > div {
-      flex: 0 0 100%;
-      min-inline-size: 0;
-      justify-content: flex-end;
-      margin-inline-start: 0;
-    }
-
-    .chat-plan-card .chat-plan-actions [data-pattern-action] {
+    .chat-plan-card [data-plan-actions] [data-pattern-action] {
       flex: none;
       white-space: nowrap;
     }
