@@ -18,7 +18,7 @@ import { cleanLabel, distinctLabels, labelKey, MAX_LABEL_LENGTH, MAX_TASK_LABELS
 import { actionLines, assignmentLine } from '@/store/action-echo'
 import { ApiError } from '@/lib/http'
 import { applyMoveToTasks, isOpenTask, laneOf, normalizePriority, normalizeSize, sortByQueue } from '@/lib/queue'
-import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, PrototypeInfo } from '@/lib/types'
+import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, EffortChoices, PrototypeInfo } from '@/lib/types'
 import { unavailable } from '@/lib/types'
 import type { Bot, BotPatch, ChatImage, CheckKey, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Memory, MentionCandidate, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TaskUsage, TextMessage } from '@/lib/types'
 
@@ -228,8 +228,8 @@ async function respond<T>(value: T, _empty?: T): Promise<T> {
 
 let customEngines: CustomEngine[] = []
 const labels: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' }
-const instance = (id: number, v: Omit<ApiInstance, 'id' | 'key' | 'ready' | 'hasKey' | 'keyMasked' | 'vision' | 'thinking' | 'priceIn' | 'priceOut'> & Partial<Pick<ApiInstance, 'vision' | 'thinking' | 'priceIn' | 'priceOut'>>): ApiInstance =>
-  ({ vision: false, thinking: false, priceIn: 0, priceOut: 0, ...v, id, key: 'api:' + id, hasKey: true, keyMasked: '••••' + (4200 + id), ready: true, updated: Date.now() })
+const instance = (id: number, v: Omit<ApiInstance, 'id' | 'key' | 'ready' | 'hasKey' | 'keyMasked' | 'vision' | 'effort' | 'priceIn' | 'priceOut'> & Partial<Pick<ApiInstance, 'vision' | 'effort' | 'priceIn' | 'priceOut'>>): ApiInstance =>
+  ({ vision: false, effort: 'off', priceIn: 0, priceOut: 0, ...v, id, key: 'api:' + id, hasKey: true, keyMasked: '••••' + (4200 + id), ready: true, updated: Date.now() })
 const instances: ApiInstance[] = [
   instance(1, { name: '萤石推理', baseUrl: 'https://inference.glowstone.example/v1', model: 'gpt-5', protocol: 'openai', concurrency: 4, enabled: true, vision: true }),
   instance(2, { name: '云砾编程', baseUrl: 'https://inference.cloud-grit.example/v1', model: 'deepseek-chat', protocol: 'openai', concurrency: 2, enabled: true, priceIn: 0.27, priceOut: 1.1 }),
@@ -330,6 +330,18 @@ function buildMentionAckText(b: Bot, planInfo?: { taskId: string; planVersion: n
   return '收到，我看到了 👀 这条只是确认已读，我不会因此开始干活；要安排事情请跟 PM 说。'
 }
 
+/** A few rows of the server's thinking table (pricing.go), for the demo. */
+function mockEfforts(model: string): EffortChoices {
+  const m = model.trim().toLowerCase()
+  const five = ['low', 'medium', 'high', 'xhigh', 'max']
+  if (/claude-(opus|sonnet)-5|claude-fable/.test(m)) return { efforts: five, off: false, known: true }
+  if (/claude-haiku-5/.test(m)) return { efforts: five, off: true, known: true }
+  if (/claude-(sonnet|haiku)-4-5/.test(m)) return { efforts: [], off: true, known: true }
+  if (/^gpt-5(-mini)?$/.test(m)) return { efforts: ['minimal', 'low', 'medium', 'high'], off: false, known: true }
+  if (/deepseek/.test(m)) return { efforts: ['low', 'high', 'max'], off: true, known: true }
+  return { efforts: ['minimal', ...five], off: true, known: false }
+}
+
 /** Validate and merge v into item, as the server does (store/api_instances.go). */
 function applyInstance(item: ApiInstance, v: Partial<ApiInstanceInput>) {
   const name = (v.name ?? item.name).trim()
@@ -347,7 +359,7 @@ function applyInstance(item: ApiInstance, v: Partial<ApiInstanceInput>) {
   const priceOut = v.priceOut ?? item.priceOut
   if (!(priceIn >= 0) || !(priceOut >= 0)) throw new ApiError(400, 'INVALID', '单价不能小于 0')
   Object.assign(item, { name, baseUrl, model, concurrency, protocol: v.protocol ?? item.protocol, enabled: v.enabled ?? item.enabled,
-    vision: v.vision ?? item.vision, thinking: v.thinking ?? item.thinking, priceIn, priceOut,
+    vision: v.vision ?? item.vision, effort: v.effort ?? item.effort, priceIn, priceOut,
     hasKey, keyMasked: key ? '••••' + key.slice(-4) : item.keyMasked, ready: hasKey && !!model && !!baseUrl, updated: Date.now() })
   for (const t of db.tasks) if (t.instanceId === item.key) t.instanceName = name
   for (const b of db.bots) if (b.engineKey === item.key) Object.assign(b, { engine: name, model })
@@ -1319,10 +1331,14 @@ export const api = {
     }
     return structuredClone(instances)
   },
+  async apiEngineEfforts(model: string): Promise<EffortChoices> {
+    await wait(80)
+    return mockEfforts(model)
+  },
   async createApiEngine(v: ApiInstanceInput) {
     await wait(300)
     const item: ApiInstance = { id: Math.max(0, ...instances.map(i => i.id)) + 1, key: '', name: '', protocol: 'anthropic', baseUrl: '', model: '',
-      hasKey: false, concurrency: 1, enabled: true, ready: false, vision: false, thinking: false, priceIn: 0, priceOut: 0 }
+      hasKey: false, concurrency: 1, enabled: true, ready: false, vision: false, effort: 'off', priceIn: 0, priceOut: 0 }
     item.key = 'api:' + item.id
     const saved = applyInstance(item, v)
     instances.push(item)

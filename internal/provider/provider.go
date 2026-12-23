@@ -211,8 +211,8 @@ type OpenAI struct {
 	PriceIn, PriceOut float64
 	// Vision says the model reads images; without it, messages with images are refused before they are sent.
 	Vision bool
-	// Thinking allows extended thinking/reasoning when the API engine instance opts into it.
-	Thinking bool
+	// Effort is the instance's thinking effort (EffortOff, EffortAuto or one of the model's levels).
+	Effort string
 }
 
 func (o *OpenAI) AcceptsImages() bool { return o.Vision }
@@ -303,36 +303,14 @@ func (o *OpenAI) post(ctx context.Context, req Request, stream bool) (*http.Resp
 	header := http.Header{}
 	header.Set("Authorization", "Bearer "+o.Key)
 	header.Set("Content-Type", "application/json")
-	var opts requestOptions
-	if !o.Thinking {
-		opts.MaxTokens = req.MaxTokens
-		if req.DisableThinking {
-			opts.ThinkingParam, opts.ThinkingValue = openaiDisableThinking(url, o.Model)
-		}
-	}
-	return postCapped(url, o.Model, "max_tokens", opts, func(c outputCap, sendThinking bool) (*http.Response, error) {
+	opts := openaiThinking(url, o.Model, o.Effort, req)
+	return postCapped(url, o.Model, "max_tokens", opts, func(c outputCap, params []optionalParam) (*http.Response, error) {
 		delete(body, "max_tokens")
 		delete(body, "max_completion_tokens")
 		body[c.Field] = c.N
-		if sendThinking {
-			body[opts.ThinkingParam] = opts.ThinkingValue
-		} else if opts.ThinkingParam != "" {
-			delete(body, opts.ThinkingParam)
-		}
+		setOptional(body, opts.Optional, params)
 		return sendJSON(ctx, o.HTTP, url, header, body, stream)
 	})
-}
-
-func openaiDisableThinking(url, model string) (string, any) {
-	m := strings.ToLower(model)
-	u := strings.ToLower(url)
-	switch {
-	case strings.Contains(m, "deepseek") || strings.Contains(u, "deepseek"):
-		return "thinking", map[string]any{"type": "disabled"}
-	case strings.HasPrefix(m, "gpt-5"), strings.HasPrefix(m, "o1"), strings.HasPrefix(m, "o3"), strings.HasPrefix(m, "o4"):
-		return "reasoning_effort", "low"
-	}
-	return "", nil
 }
 
 // chatStream reads a server-sent-events answer, passing reply text on as it arrives and assembling the same
