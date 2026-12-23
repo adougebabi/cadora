@@ -30,7 +30,13 @@ type SteerResult struct {
 }
 
 // steerEngine reports whether an engine takes input while it works.
-func steerEngine(key string) bool { return key == "claude" }
+func steerEngine(key string) bool {
+	switch key {
+	case "claude", "codex", "antigravity", "api":
+		return true
+	}
+	return false
+}
 
 // SteerTask hands text to the task's running run when it can take it. When it cannot, nothing is stored
 // and the caller falls back to a note for the next run.
