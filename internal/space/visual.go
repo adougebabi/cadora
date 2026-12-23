@@ -117,7 +117,11 @@ func domCheck(targets []visualTarget) *flow.CheckResult {
 //go:embed capture.cjs
 var captureScript []byte
 
-func visualBrief(dir, criteria string) string {
+func visualBrief(dir, criteria string, prebuilt ...bool) string {
+	beforeLine := `- before=false 只用本次验收服务 BASE_URL 或 BASE_URL_PREVIEW。before=true 用 git archive "$VISUAL_BASE" 导出到输出目录，按同一配方构建，在独立本地端口预览同一位置和状态。不要切分支或改动验收服务。完成后关闭自己启动的预览。`
+	if len(prebuilt) > 0 && prebuilt[0] {
+		beforeLine = `- before=false 只用本次验收服务 BASE_URL 或 BASE_URL_PREVIEW。before=true 用 $` + beforeURLEnv + `：空间已经按同一配方把目标分支（$VISUAL_BASE）构建好并在本地端口提供，路由、查询串和 hash 与改动后一样，直接打开同一位置和状态，不要自己导出或构建改动前的版本。不要切分支或改动验收服务。`
+	}
 	return fmt.Sprintf(`
 ## 界面取证（独立于标准判断）
 检查 diff 和全部标准，逐一列出受影响的页面、组件、交互状态，包括脚本已覆盖的位置。只为上面要求判断的标准写 criteria，没有则写 []。
@@ -130,9 +134,9 @@ await capture({page:'实际路由，含开头 /、查询串和 hash，不含域�
   // 打开对应版本，操作到指定状态，断言变化可见，返回具体改动元素的 Playwright Locator。定位失败抛出中文原因。
 })
 - UI 修复 fix=true，自动截 390、500、768、1024、1280、1440 六档前后对比；其他界面 fix=false 截 375、768、1280。有前后对比就 compare=true。
-- before=false 只用本次验收服务 BASE_URL 或 BASE_URL_PREVIEW。before=true 用 git archive "$VISUAL_BASE" 导出到输出目录，按同一配方构建，在独立本地端口预览同一位置和状态。不要切分支或改动验收服务。完成后关闭自己启动的预览。
+%s
 - 每处都调用，包括无法复现的位置。打开图片确认能看出改动，不可用默认页、加载占位、其他任务或已有图片。截图由 capture.cjs 自动记录，不写进 verdict.json。
-`, criteria, dir)
+`, criteria, dir, beforeLine)
 }
 
 func readTargets(dir string) []visualTarget {

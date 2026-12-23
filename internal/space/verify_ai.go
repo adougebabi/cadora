@@ -88,7 +88,8 @@ type aiJudgement struct {
 // judgeCriteria lets the verify bot's engine judge the criteria no check covers (spec.Criteria), read-only,
 // with the recipe's services still running. Anything that keeps it from answering — no engine here, quota,
 // no verdict — leaves those criteria unverified, never passed: the person is told and decides.
-func (n *Node) judgeCriteria(ctx context.Context, spec store.RunSpec, work string, env *verifyEnv, visual bool, rep *reporter) aiJudgement {
+// before is the address of the target branch's prebuilt site for "before" screenshots ("": none).
+func (n *Node) judgeCriteria(ctx context.Context, spec store.RunSpec, work string, env *verifyEnv, visual bool, rep *reporter, before ...string) aiJudgement {
 	var out aiJudgement
 	unverified := func(reason string) aiJudgement {
 		rep.log("验收 bot 没能判断验收标准：" + reason)
@@ -125,9 +126,14 @@ func (n *Node) judgeCriteria(ctx context.Context, spec store.RunSpec, work strin
 	if visual {
 		vars["VISUAL_HEAD"] = strings.TrimSpace(gitOr(ctx, work, "rev-parse", "HEAD"))
 		vars["VISUAL_BASE"] = strings.TrimSpace(gitOr(ctx, work, "rev-parse", "origin/"+spec.Repo.Target))
+		beforeURL := ""
+		if len(before) > 0 && before[0] != "" {
+			beforeURL = before[0]
+			vars[beforeURLEnv] = beforeURL
+		}
 		os.WriteFile(filepath.Join(dir, "domaudit.cjs"), domAuditScript, 0600)
 		if err := os.WriteFile(filepath.Join(dir, "capture.cjs"), captureScript, 0600); err == nil {
-			brief += visualBrief(dir, spec.VisualContext)
+			brief += visualBrief(dir, spec.VisualContext, beforeURL != "")
 		} else {
 			out.issue = "未截到改动位置，截图脚本写入失败"
 		}
