@@ -34,6 +34,7 @@ try {
           top: headerBox.top - el.closest('main').getBoundingClientRect().top,
           left: headerBox.left,
           width: headerBox.width,
+          paneWidth: el.closest('main').clientWidth,
           height: headerBox.height,
           padding: style.paddingInline,
           divider: style.borderBottomWidth,
@@ -51,8 +52,11 @@ try {
       assert.equal(geometry.padding, '24px', `${label}: header padding`)
       assert.equal(geometry.divider, '1px', `${label}: bottom divider`)
       assert.equal(geometry.top, 0, `${label}: header starts at the top of the pane`)
-      workbench ??= geometry
-      assert.deepEqual(geometry, workbench, `${label}: title and divider align with the workbench`)
+      // The group chat scrolls inside its message pane instead of reserving a scrollbar in main.
+      const { width: headerWidth, paneWidth, ...alignment } = geometry
+      assert.equal(headerWidth, paneWidth, `${label}: header spans its pane`)
+      workbench ??= alignment
+      assert.deepEqual(alignment, workbench, `${label}: title and divider align with the workbench`)
       await expect(header).toHaveAttribute('data-page-header', 'desktop')
     }
     await page.close()

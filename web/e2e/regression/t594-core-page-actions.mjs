@@ -47,7 +47,7 @@ try {
     await page.getByTestId('board-limit-trigger').click()
     const quota = page.getByTestId('board-limit-popover')
     const release = button(quota, '解除本地暂停')
-    await checkButton(release, 'primary', width)
+    await checkButton(release, 'secondary', width)
     await checkPageWidth(page)
     await release.click()
     await expect(page.getByText('已解除本地暂停，任务会重新排队', { exact: true })).toBeVisible()

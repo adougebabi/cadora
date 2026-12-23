@@ -94,8 +94,9 @@ try {
     `Expected exit 0 for preview URL ${previewUrl}, got ${previewRun.status}\n${previewRun.stdout}\n${previewRun.stderr}`,
   )
 
-  // C3: git diff against origin/dev...HEAD only adds the two expected files and touches zero files under web/src.
-  const diffRaw = execFileSync('git', ['diff', '--name-status', 'origin/dev...HEAD'], {
+  // C3 applies to the original T-725 delivery, regardless of which branch runs this regression.
+  const delivery = '23f616bc'
+  const diffRaw = execFileSync('git', ['diff', '--name-status', `${delivery}^`, delivery], {
     cwd: repoRoot,
     encoding: 'utf8',
   }).trim()

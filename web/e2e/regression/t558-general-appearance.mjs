@@ -3,11 +3,12 @@
 // avatar motion reduction toggle (stops portrait animations, persists across reload, affects group chat, expandable scope),
 // and language selector (简体中文).
 import assert from 'node:assert/strict'
-import { chromium } from '@playwright/test'
+import { chromium, expect } from '@playwright/test'
 
 const base = (process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
 
-const browser = await chromium.launch()
+const timeout = 15_000
+const browser = await chromium.launch({ timeout })
 try {
   const context = await browser.newContext({
     viewport: { width: 1280, height: 900 },
@@ -15,49 +16,59 @@ try {
     reducedMotion: 'no-preference',
   })
   const page = await context.newPage()
+  page.setDefaultTimeout(timeout)
 
   await page.goto(`${base}/#/settings`)
-  await page.getByRole('heading', { name: '外观主题' }).waitFor({ state: 'visible', timeout: 15000 })
 
   // C1: Three theme chip options, immediate effect, and persistence across reload.
   const themeGroup = page.getByRole('group', { name: '界面主题' })
+  const themeButton = name => themeGroup.getByRole('button', { name, exact: true })
+  const root = page.locator('html')
+  const darkClass = /(?:^|\s)dark(?:\s|$)/
+
+  async function waitForTheme(name, dark) {
+    const button = themeButton(name)
+    const started = performance.now()
+    try {
+      await Promise.all([
+        expect(button).toHaveAttribute('aria-pressed', 'true', { timeout }),
+        dark ? expect(root).toHaveClass(darkClass, { timeout }) : expect(root).not.toHaveClass(darkClass, { timeout }),
+      ])
+    } catch (cause) {
+      const elapsed = Math.round(performance.now() - started)
+      const snapshot = await page.locator('body').ariaSnapshot({ timeout: 1_000 })
+        .catch(error => `无法读取页面元素（${error.message.split('\n')[0]}）`)
+      const actualClass = await root.getAttribute('class', { timeout: 1_000 }).catch(() => '无法读取')
+      const elements = snapshot.slice(0, 6_000) || '暂无可访问元素'
+      throw new Error(
+        `等待 ${elapsed} ms 后，${button} 的 aria-pressed=true 或 html 的暗色状态（预期 ${dark}）未就绪。\n`
+        + `页面 ${page.url()} 实际 html.class=${JSON.stringify(actualClass)}，实际元素：\n${elements}`,
+        { cause },
+      )
+    }
+  }
+
+  await waitForTheme('跟随系统', false)
   const themeChips = themeGroup.getByRole('button')
   assert.deepEqual(
     (await themeChips.allInnerTexts()).map(t => t.trim()),
     ['跟随系统', '浅色', '深色'],
     'theme options are 跟随系统 / 浅色 / 深色',
   )
-  assert.equal(await themeGroup.getByRole('button', { name: '跟随系统' }).getAttribute('aria-pressed'), 'true')
-
-  await themeGroup.getByRole('button', { name: '深色' }).click()
-  assert.equal(await themeGroup.getByRole('button', { name: '深色' }).getAttribute('aria-pressed'), 'true')
-  assert.equal(await page.evaluate(() => document.documentElement.classList.contains('dark')), true, 'dark class applied immediately')
+  await themeButton('深色').click()
+  await waitForTheme('深色', true)
 
   await page.reload()
-  await page.getByRole('heading', { name: '外观主题' }).waitFor({ state: 'visible', timeout: 15000 })
-  assert.equal(
-    await page.getByRole('group', { name: '界面主题' }).getByRole('button', { name: '深色' }).getAttribute('aria-pressed'),
-    'true',
-    'dark theme persists after reload',
-  )
-  assert.equal(await page.evaluate(() => document.documentElement.classList.contains('dark')), true, 'dark class persists after reload')
+  await waitForTheme('深色', true)
 
-  await page.getByRole('group', { name: '界面主题' }).getByRole('button', { name: '浅色' }).click()
-  assert.equal(await page.evaluate(() => document.documentElement.classList.contains('dark')), false, 'light theme removes dark class immediately')
+  await themeButton('浅色').click()
+  await waitForTheme('浅色', false)
 
   await page.reload()
-  await page.getByRole('heading', { name: '外观主题' }).waitFor({ state: 'visible', timeout: 15000 })
-  assert.equal(
-    await page.getByRole('group', { name: '界面主题' }).getByRole('button', { name: '浅色' }).getAttribute('aria-pressed'),
-    'true',
-    'light theme persists after reload',
-  )
+  await waitForTheme('浅色', false)
 
-  await page.getByRole('group', { name: '界面主题' }).getByRole('button', { name: '跟随系统' }).click()
-  assert.equal(
-    await page.getByRole('group', { name: '界面主题' }).getByRole('button', { name: '跟随系统' }).getAttribute('aria-pressed'),
-    'true',
-  )
+  await themeButton('跟随系统').click()
+  await waitForTheme('跟随系统', false)
 
   // C2: Avatar motion switch, hint copy, expandable scope, and actual animation state.
   const motionSwitch = page.getByRole('switch', { name: '减少动态效果' })
@@ -96,10 +107,18 @@ try {
   assert.equal(await page.getByRole('switch', { name: '减少动态效果' }).getAttribute('aria-checked'), 'false')
 
   // C3: Language select defaults to 简体中文.
-  const langSelect = page.getByLabel('界面语言')
-  assert.equal(await langSelect.inputValue(), 'zh-CN')
-  const selectedLabel = await langSelect.evaluate(el => el.options[el.selectedIndex]?.textContent?.trim())
-  assert.equal(selectedLabel, '简体中文')
+  const langSelect = page.locator('#settings-language')
+  const nativeSelect = await langSelect.evaluate(el => el instanceof HTMLSelectElement)
+  if (nativeSelect) {
+    await expect(langSelect).toHaveValue('zh-CN')
+    const selectedLabel = await langSelect.evaluate(el => el.selectedOptions[0]?.textContent?.trim())
+    assert.equal(selectedLabel, '简体中文')
+  } else {
+    await expect(langSelect).toHaveRole('combobox')
+    await expect(langSelect.locator('[data-slot="select-value"]')).toHaveText('简体中文')
+    const formValue = langSelect.locator('..').locator('input[aria-hidden="true"]')
+    await expect(formValue).toHaveValue('zh-CN')
+  }
 
   await context.close()
   console.log('t558-general-appearance: ok')

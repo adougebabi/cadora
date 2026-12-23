@@ -68,7 +68,7 @@ try {
       await expect(firstCard.getByRole('heading', { name: /^T-91022/ })).toBeVisible()
       await expect(page.locator('.inbox-card').filter({ hasText: 'T-91099 跨多端公共收件箱' })
         .locator('.inbox-project')).toHaveText('cadora')
-      await expect(firstCard.locator(':scope > .inbox-card-title')).toBeVisible()
+      await expect(firstCard.locator(':scope > .inbox-card-title-row > .inbox-card-title')).toBeVisible()
       await expect(firstCard.locator('.inbox-card-heading')).toHaveCount(0)
       const notices = page.getByRole('region', { name: '其他通知' })
       const toggle = notices.getByRole('button', { name: /^其他通知/ })

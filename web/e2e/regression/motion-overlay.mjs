@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { chromium, expect } from '@playwright/test'
 
 const base = (process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
-const browser = await chromium.launch()
+const timeout = 10_000
+const browser = await chromium.launch({ timeout })
 
 async function recordTransitions(page) {
   await page.addInitScript(() => {
@@ -32,20 +33,52 @@ async function recordTransitions(page) {
 
 const scale = locator => locator.evaluate(el => Number.parseFloat(getComputedStyle(el).scale) || 1)
 
+async function readOpeningTransition(page, trigger, popup) {
+  await trigger.waitFor({ state: 'visible', timeout })
+  const started = performance.now()
+  const session = await page.context().newCDPSession(page)
+  try {
+    // Keep the real CSS transition alive until its timing and starting transform are sampled.
+    await session.send('Animation.enable')
+    await session.send('Animation.setPlaybackRate', { playbackRate: 0 })
+    await trigger.click({ timeout })
+    await expect(popup).toBeVisible({ timeout })
+    let opening
+    await expect.poll(async () => {
+      opening = await popup.evaluate(el => {
+        const transition = el.getAnimations().find(animation => animation.transitionProperty === 'transform')
+        const effect = transition?.effect
+        if (!effect) return null
+        const duration = effect.getTiming().duration
+        if (!Number.isFinite(duration)) return null
+        const matrix = new DOMMatrix(effect.getKeyframes()[0].transform)
+        return { duration, scaleX: matrix.a, scaleY: matrix.d, x: matrix.e, y: matrix.f }
+      }, undefined, { timeout: 1_000 })
+      return opening
+    }, { timeout, message: `等待 ${popup} 注册展开 transform 过渡` }).toBeTruthy()
+    return opening
+  } catch (cause) {
+    const elapsed = Math.round(performance.now() - started)
+    const elements = await page.locator('body').ariaSnapshot({ timeout: 1_000 }).catch(() => '无法读取页面元素')
+    throw new Error(`等待 ${elapsed} ms 后仍无法测量 ${popup} 的展开过渡。页面实际元素：\n${elements.slice(0, 6_000)}`, { cause })
+  } finally {
+    await session.send('Animation.setPlaybackRate', { playbackRate: 1 })
+    await session.detach()
+  }
+}
+
 try {
   for (const width of [1280, 375]) {
     const page = await browser.newPage({ viewport: { width, height: 850 }, hasTouch: width < 768, serviceWorkers: 'block' })
+    page.setDefaultTimeout(timeout)
     await recordTransitions(page)
     await page.goto(`${base}/#/p/mist-tide/group?tab=board`)
     const more = page.locator('main header').getByRole('button', { name: '更多', exact: true })
-    await more.click()
     const popup = page.locator('[data-slot="dropdown-menu-content"][data-open]')
-    await expect(popup).toBeVisible()
+    const opening = await readOpeningTransition(page, more, popup)
     const direction = await popup.getAttribute('data-side')
-    const enter = () => page.evaluate(() => globalThis.motionFrames.find(frame => frame.kind === 'anchor' && frame.property === 'transform' && !frame.closing))
-    await expect.poll(enter).toBeTruthy()
-    const opening = await enter()
-    assert.ok(opening.duration >= 200 && opening.duration <= 240)
+    assert.ok(opening.duration >= 200 && opening.duration <= 240,
+      `${width}px: 下拉浮层展开 transform 期望 200–240ms，实测 ${opening.duration}ms`)
     assert.equal(opening.scaleX, 1)
     assert.equal(opening.scaleY, 1)
     if (direction === 'bottom') assert.ok(opening.y < 0, 'popup enters from its trigger above')

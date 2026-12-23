@@ -31,6 +31,8 @@ try {
       const detail = page.getByRole('dialog', { name: 'Bot 槽位详情' })
       await expect(task).toBeVisible()
       await expect(trigger).toContainText(/运行中 \d+/)
+      await expect.poll(() => task.evaluate(el => el.getAnimations().some(a => a.animationName === 'ui-list-enter')),
+        { timeout: 5_000, message: '首张任务卡入场动画应在记录位置前结束' }).toBe(false)
       const elements = [summary, board, task]
       if (width > 768) elements.push(page.getByTestId('status-filter-count-running'), page.locator('#board-search'))
       const scrollPosition = await main.evaluate(el => {

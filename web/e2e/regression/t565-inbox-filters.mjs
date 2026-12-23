@@ -2,7 +2,7 @@
 // 公共收件箱保留原来的「全部 (N)」「需你拍板 (N)」「异常与卡住 (N)」入口，N 为该组的条目数；
 // 当前项使用主色描边胶囊；触屏热区至少 44px，横滑不露滚动条，页面不横向溢出。
 import assert from 'node:assert/strict'
-import { chromium } from '@playwright/test'
+import { chromium, expect } from '@playwright/test'
 
 const base = (process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
 const labels = ['全部', '需你拍板', '异常与卡住']
@@ -38,11 +38,13 @@ try {
     const pendingCards = await page.locator('.inbox-card').count()
     for (const [i, id] of [[1, 'decisions'], [2, 'exceptions']]) {
       await buttons.nth(i).click()
-      assert.equal(await buttons.nth(i).getAttribute('aria-pressed'), 'true', `${width}: ${labels[i]} selected after click`)
-      assert.equal(await buttons.nth(0).getAttribute('aria-pressed'), 'false', `${width}: 全部 deselected`)
-      const shown = await page.locator(`section[aria-labelledby="inbox-group-${id}"] .inbox-card`).count()
-      assert.equal(shown, counts[i], `${width}: ${labels[i]} count matches its cards`)
-      assert.equal(await page.locator('.inbox-card').count(), counts[i], `${width}: ${labels[i]} shows only its own cards`)
+      await expect(buttons.nth(i), `${width}: ${labels[i]} selected after click`).toHaveAttribute('aria-pressed', 'true')
+      await expect(buttons.nth(0), `${width}: 全部 deselected`).toHaveAttribute('aria-pressed', 'false')
+      // The chip updates before the data refresh commits the new URL filter.
+      await expect(page).toHaveURL(`${base}/#/inbox?filter=${id}`, { timeout: 10_000 })
+      const shown = page.locator(`section[aria-labelledby="inbox-group-${id}"] .inbox-card`)
+      await expect(shown, `${width}: ${labels[i]} count matches its cards`).toHaveCount(counts[i], { timeout: 5_000 })
+      await expect(page.locator('.inbox-card'), `${width}: ${labels[i]} shows only its own cards`).toHaveCount(counts[i], { timeout: 5_000 })
       assert.ok(counts[i] > 0, `${width}: demo data has ${labels[i]} items`)
 
       // Selected filter: primary border on capsule; the others keep neutral border. Wait out the color transition.

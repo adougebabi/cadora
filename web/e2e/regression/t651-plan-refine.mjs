@@ -29,10 +29,12 @@ try {
       await expect(section.getByRole('button', { name: '按方案开工', exact: true })).toHaveCount(0)
 
       // Clearing the only answer leaves nothing to refine with.
+      await section.getByRole('button', { name: '上一题', exact: true }).click({ timeout: 5_000 })
       const q1 = section.locator('[data-plan-question="1"]')
       await q1.getByRole('button', { name: /^清除所选/ }).click()
       await expect(refine).toBeDisabled()
       // Typed but not saved still counts.
+      await section.getByRole('button', { name: '下一题', exact: true }).click({ timeout: 5_000 })
       await section.locator('[data-plan-question="2"] textarea').fill('保留摘录，标注来源已删除')
       await expect(refine).toBeEnabled()
 

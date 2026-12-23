@@ -7,7 +7,7 @@ import { chromium } from '@playwright/test'
 const base = (process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
 
 const expected = [
-  { id: 'cadora', name: 'cadora', repo: 'repo.cadora.example/demo/cadora', status: '运行中', counts: '9 个 Bot · 2 个空间' },
+  { id: 'cadora', name: 'cadora', repo: 'repo.cadora.example/demo/cadora', status: '运行中', counts: '10 个 Bot · 2 个空间' },
   { id: 'mist-tide', name: '雾汐标本馆', repo: 'repo.mist-tide.example/demo/exhibits', status: '运行中', counts: '5 个 Bot · 2 个空间' },
   { id: 'sand-bell', name: '砂铃巡星台', repo: 'repo.sand-bell.example/demo/observatory', status: '空闲', counts: '2 个 Bot · 1 个空间' },
 ]

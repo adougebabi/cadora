@@ -7,10 +7,9 @@ const browser = await chromium.launch()
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })
   await page.goto(`${base}/#/p/cadora/pm`)
-  const last = page.getByRole('log').locator('li[data-message-id]').last()
-  await expect(last).toHaveAttribute('data-message-id', 'cad-pm-awaiting-first-token')
-
-  const bubble = last.locator('[data-slot="message-bubble"]')
+  // Thinking rows can follow the waiting reply in the PM timeline.
+  const reply = page.getByRole('log').locator('li[data-message-id="cad-pm-awaiting-first-token"]')
+  const bubble = reply.locator('[data-slot="message-bubble"]')
   await expect(bubble).toHaveAttribute('aria-busy', 'true')
   await expect(bubble.getByText('等待回复…', { exact: true })).toBeVisible()
   await expect(bubble.locator('[data-streaming]')).toBeHidden()

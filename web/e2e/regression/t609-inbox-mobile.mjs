@@ -11,7 +11,7 @@ try {
   const tab = name => nav.getByRole('link', { name: new RegExp(`^${name}(，|$)`) })
 
   await page.goto(`${base}/#/`)
-  const workbench = page.locator('.workbench > header')
+  const workbench = page.locator('.workbench header').filter({ has: page.getByRole('heading', { level: 1, name: '工作台' }) })
   await expect(workbench).toBeVisible()
   const workbenchHeight = (await workbench.boundingBox()).height
   await expect(tab('工作台')).toHaveAttribute('aria-current', 'page')

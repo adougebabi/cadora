@@ -30,6 +30,8 @@ try {
       const detail = page.getByRole('dialog', { name: 'Bot 槽位详情' })
       await expect(firstTask).toBeVisible()
       await expect(trigger).toBeVisible()
+      await expect.poll(() => firstTask.evaluate(el => el.getAnimations().some(a => a.animationName === 'ui-list-enter')),
+        { timeout: 5_000, message: '首张任务卡入场动画应在记录位置前结束' }).toBe(false)
       assert.equal(await panel.evaluate(el => {
         const height = getComputedStyle(el).getPropertyValue('--ui-control-h-touch')
         return el.getBoundingClientRect().height === Number.parseFloat(height)

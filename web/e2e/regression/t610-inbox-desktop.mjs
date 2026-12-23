@@ -23,7 +23,7 @@ try {
     // T-613 C5 moved the PC PageHeader of the three tab pages to the h-14 step.
     assert.equal((await header.boundingBox()).height, 56)
     await expect(card.locator('.inbox-card-meta')).toBeVisible()
-    await expect(card.locator(':scope > .inbox-card-title')).toBeVisible()
+    await expect(card.locator(':scope > .inbox-card-title-row > .inbox-card-title')).toBeVisible()
     await expect(card.locator('.inbox-card-heading')).toHaveCount(0)
     await expect(card.locator('.inbox-card-actions')).toHaveCSS('justify-content', 'flex-end')
     const surface = await card.evaluate(element => {
