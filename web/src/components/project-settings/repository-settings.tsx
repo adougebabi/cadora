@@ -33,20 +33,22 @@ export function RepositorySettings({ project }: { project: Project }) {
 
   return (
     <Card width="full">
-      <p className="flex min-w-0 items-center gap-(--ui-space-8) text-(length:--ui-text-2)">
+      <div className="flex min-w-0 items-start gap-(--ui-space-8) text-(length:--ui-text-2)">
         <Box className={iconClass + ' text-muted-foreground'} aria-hidden />
-        <span className="min-w-0">
-          <span className="text-muted-foreground">{t('repo.title')} </span>
-          <span className="wrap-anywhere">{project.repo || '尚未填写'}</span>
-        </span>
-      </p>
+        <div className="grid min-w-0 gap-(--ui-space-4)">
+          <h2 className="font-medium">{t('repo.title')}</h2>
+          <p className="wrap-anywhere text-muted-foreground">{project.repo || '尚未填写'}</p>
+        </div>
+      </div>
       <div className="flex min-w-0 items-center justify-between gap-(--ui-space-12)">
-        <div className="flex min-w-0 items-center gap-(--ui-space-8) text-(length:--ui-text-2)">
+        <div className="flex min-w-0 items-start gap-(--ui-space-8) text-(length:--ui-text-2)">
           <GitBranch className={iconClass + ' text-muted-foreground'} aria-hidden />
-          <span className="shrink-0 font-medium text-foreground">{t('repo.target')}</span>
-          <span className="min-w-0 truncate text-muted-foreground" title={savedBranch || undefined}>
-            {savedBranch || t('repo.unset')}
-          </span>
+          <div className="grid min-w-0 gap-(--ui-space-4)">
+            <h2 className="font-medium">{t('repo.target')}</h2>
+            <p className="truncate text-muted-foreground" title={savedBranch || undefined}>
+              {savedBranch || t('repo.unset')}
+            </p>
+          </div>
         </div>
         <Button
           ref={trigger}
@@ -122,8 +124,6 @@ function BranchForm({ project, save, savedBranch, hidden, expanded, pickerId, cl
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (save.isPending) return
-    closePicker()
-    setKeyword('')
     if (invalidBranchName(branch)) {
       setError(t('repo.errChars'))
       input.current?.focus()
@@ -141,6 +141,7 @@ function BranchForm({ project, save, savedBranch, hidden, expanded, pickerId, cl
         const code = (failure as { code?: string }).code
         if (code === 'BRANCH_NOT_FOUND' || code === 'INVALID') {
           setError(code === 'BRANCH_NOT_FOUND' ? t('repo.errNotFound', { branch }) : failure.message)
+          openPicker()
           input.current?.focus()
         } else {
           setSaveError(code && code !== 'HTTP' ? failure.message : t('repo.saveFailed'))
@@ -163,7 +164,8 @@ function BranchForm({ project, save, savedBranch, hidden, expanded, pickerId, cl
       <Field
         id={inputId}
         label={t('repo.target')}
-        hint={<span className="text-muted-foreground">{t('repo.inputHint')}</span>}
+        className="[&>[data-slot=label]]:sr-only"
+        hint={t('repo.inputHint')}
         error={error ? (
           <span className="flex items-start gap-(--ui-space-4)">
             <AlertCircle className={iconClass} aria-hidden="true" />
@@ -195,6 +197,7 @@ function BranchForm({ project, save, savedBranch, hidden, expanded, pickerId, cl
         <BranchResults
           projectId={project.id}
           enabled={expanded}
+          disabled={save.isPending}
           savedBranch={savedBranch}
           keyword={keyword.trim().toLowerCase()}
           onSelect={selected => {
@@ -209,7 +212,7 @@ function BranchForm({ project, save, savedBranch, hidden, expanded, pickerId, cl
       <div className="flex min-w-0 items-start gap-(--ui-space-8) rounded-(--ui-radius-control) bg-muted p-(--ui-space-12) text-(length:--ui-text-3)">
         <Info className={iconClass + ' text-muted-foreground'} aria-hidden />
         <span className="min-w-0 wrap-anywhere">
-          {branch && branch !== savedBranch && !invalidBranchName(branch) ? (
+          {branch && branch !== savedBranch && !error && !invalidBranchName(branch) ? (
             <>
               保存后，新建的任务从 <b className="font-mono font-medium">{branch}</b> 开出并合并到 <b className="font-mono font-medium">{branch}</b>。
               {running.length > 0 && savedBranch && (
@@ -235,9 +238,10 @@ function BranchForm({ project, save, savedBranch, hidden, expanded, pickerId, cl
   )
 }
 
-function BranchResults({ projectId, enabled, savedBranch, keyword, onSelect }: {
+function BranchResults({ projectId, enabled, disabled, savedBranch, keyword, onSelect }: {
   projectId: string
   enabled: boolean
+  disabled: boolean
   savedBranch: string
   keyword: string
   onSelect: (branch: string) => void
@@ -250,7 +254,7 @@ function BranchResults({ projectId, enabled, savedBranch, keyword, onSelect }: {
   let status = ''
   if (branches.isPending) status = t('repo.branchesLoading')
   else if (branches.isError) status = t('repo.branchesFailed')
-  else if (!branches.data?.known) status = t('repo.branchesUnknown')
+  else if (!branches.data?.known || !branches.data.branches) status = t('repo.branchesUnknown')
   else if (!names.length) status = t('repo.branchesEmpty')
   else if (!matches.length) status = t('repo.noMatches')
 
@@ -268,6 +272,7 @@ function BranchResults({ projectId, enabled, savedBranch, keyword, onSelect }: {
             <li key={branch} className="min-w-0">
               <Action
                 variant="ghost"
+                disabled={disabled}
                 className="w-full min-w-0 justify-start gap-(--ui-space-8) px-(--ui-space-8)"
                 onClick={() => onSelect(branch)}
               >
