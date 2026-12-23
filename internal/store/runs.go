@@ -455,7 +455,9 @@ type HelloReply struct {
 	// Engines defined in the app; the space offers those whose program is installed.
 	Engines []engine.CustomDef `json:"engines"`
 	// Slots: how many runs it takes at once (set on the Spaces page).
-	Slots         int               `json:"slots"`
+	Slots int `json:"slots"`
+	// HeavyRuns: how many heavy steps it runs at once (Spaces page); 0: its own default.
+	HeavyRuns     int               `json:"heavyRuns"`
 	ProcessStates map[string]string `json:"processStates,omitempty"`
 	Cleanup       []CleanupItem     `json:"cleanup"`
 	// Targets: projects whose target branch head it should report (see ReportTargetHeads).
@@ -474,7 +476,7 @@ func (s *Store) Hello(spaceID, version string, det Detected, running []string) (
 	var targets []TargetWatch
 	var probes []EngineProbe
 	var audits []SiteAuditWant
-	var slots int
+	var slots, heavyRuns int
 	err := s.write([]string{TopicSpaces, TopicTasks, TopicMessages, TopicBots, TopicInbox}, func(tx *sql.Tx) error {
 		now := s.now()
 		if _, err := tx.Exec("UPDATE spaces SET state='online', last_seen=?, version=?, detected=?, cpu=?, memory=? WHERE id=?",
@@ -512,13 +514,13 @@ func (s *Store) Hello(spaceID, version string, det Detected, running []string) (
 		if probes, err = dueProbes(tx, spaceID, now); err != nil {
 			return err
 		}
-		tx.QueryRow("SELECT slots FROM spaces WHERE id=?", spaceID).Scan(&slots)
+		tx.QueryRow("SELECT slots, heavy_runs FROM spaces WHERE id=?", spaceID).Scan(&slots, &heavyRuns)
 		return nil
 	})
 	if kill == nil {
 		kill = []string{}
 	}
-	return HelloReply{Kill: kill, Knowledge: wants, Checks: checks, Engines: s.CustomEngines(), Slots: slots, Targets: targets, Probes: probes, SiteAudits: audits}, err
+	return HelloReply{Kill: kill, Knowledge: wants, Checks: checks, Engines: s.CustomEngines(), Slots: slots, HeavyRuns: heavyRuns, Targets: targets, Probes: probes, SiteAudits: audits}, err
 }
 
 func (s *Store) touchSpace(tx *sql.Tx, spaceID string) error {
