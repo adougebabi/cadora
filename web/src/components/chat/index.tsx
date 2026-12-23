@@ -1,3 +1,4 @@
+import { MotionFold } from '@/components/common/motion-fold'
 import './layout.css'
 import { Action } from '@/components/patterns'
 import { QuotaCard } from './quota-card'
@@ -1082,7 +1083,8 @@ function DispatchCard({ group, items, taskById, lookup, onTaskClick }: MessageLi
             {open ? '收起' : '展开'}<ChevronDown className={cn('size-4', open && 'rotate-180')} />
           </span>
         </button>
-        <div id={panelId} hidden={!open} className="mt-3 text-[13px] [overflow-wrap:anywhere]">
+        <MotionFold open={open} id={panelId} gap="var(--ui-space-16)">
+        <div className="mt-3 text-(length:--ui-text-detail) [overflow-wrap:anywhere]">
           <ul className={cn('divide-y', !group && 'overflow-hidden rounded-lg border divide-y-0')}>
             {rows.map(({ item, label, dot }) => {
               const to = item.reassignedTo || item.to
@@ -1133,6 +1135,7 @@ function DispatchCard({ group, items, taskById, lookup, onTaskClick }: MessageLi
             )
           })}
         </div>
+        </MotionFold>
       </ChatCard>
     </div>
   )
@@ -1371,7 +1374,9 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
             {criteria.length > 0 && <Action variant="ghost" className="self-start" aria-expanded={showCriteria} onClick={() => setShowCriteria(!showCriteria)}>
               {showCriteria ? '收起' : '展开'}验收标准明细（{criteria.length} 条）<ChevronDown className={cn('size-4', showCriteria && 'rotate-180')} />
             </Action>}
-            {showCriteria && <ol className="list-decimal space-y-1 ps-5 pb-3 text-[13px] text-muted-foreground">{criteria.map((line, i) => <li key={i}>{line}</li>)}</ol>}
+            {criteria.length > 0 && <MotionFold open={showCriteria} gap="var(--ui-space-8)">
+              <ol className="list-decimal space-y-1 ps-5 pb-3 text-(length:--ui-text-detail) text-muted-foreground">{criteria.map((line, i) => <li key={i}>{line}</li>)}</ol>
+            </MotionFold>}
           </ChatCardInset>
         </>}
         <div className={cn('flex flex-wrap items-center gap-2', draft && 'flex-col items-start')}>

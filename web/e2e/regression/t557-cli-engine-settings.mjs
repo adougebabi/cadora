@@ -1,5 +1,6 @@
 // cadora: T-557 C5
 import { chromium, expect as playwrightExpect } from '@playwright/test'
+import { waitDiagnostics } from './support/wait-diagnostics.mjs'
 
 const base = process.argv[2].replace(/\/$/, '')
 const timeout = 15_000
@@ -7,20 +8,7 @@ const expect = playwrightExpect.configure({ timeout: 5_000 })
 const browser = await chromium.launch({ timeout })
 try {
   const page = await browser.newPage({ viewport: { width: 768, height: 900 } })
-  page.setDefaultTimeout(timeout)
-
-  async function step(target, action) {
-    const started = performance.now()
-    try {
-      return await action(target)
-    } catch (cause) {
-      const elapsed = Math.round(performance.now() - started)
-      const snapshot = await page.locator('body').ariaSnapshot({ timeout: 1_000 })
-        .catch(error => `无法读取页面元素（${error.message.split('\n')[0]}）`)
-      const elements = snapshot.slice(0, 6_000) || '暂无可访问元素'
-      throw new Error(`等待或操作 ${target} 失败（${elapsed} ms，${page.url()}）。页面实际元素：\n${elements}`, { cause })
-    }
-  }
+  const step = waitDiagnostics(page, timeout)
 
   async function isNativeSelect(field) {
     return step(field, el => el.evaluate(node => node instanceof HTMLSelectElement, undefined, { timeout }))
