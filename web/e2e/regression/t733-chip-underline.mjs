@@ -12,13 +12,16 @@ try {
     const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: width < 769, serviceWorkers: 'block' })
     try {
       await page.goto(`${baseURL}/#/projects/new`)
-      await page.locator('#np-spaces').waitFor()
-      const spaces = page.locator('#np-spaces').locator('..').locator('[data-pattern-label="chip"]')
-      const merge = page.locator('[data-ui-chips][aria-label="合并方式"] [data-ui-chip]')
-      const targets = [spaces, merge]
-      for (const locator of targets) {
+      const spaces = page.locator('[aria-labelledby="np-spaces"] [data-pattern-label="chip"]')
+      const merge = page.locator('[aria-labelledby="np-merge"] [data-ui-chip]')
+      const targets = [['space selection', spaces], ['merge mode', merge]]
+      for (const [name, locator] of targets) {
+        await locator.first().waitFor({ state: 'visible', timeout: 15000 }).catch(async () => {
+          const heading = name === 'space selection' ? '#np-spaces' : '#np-merge'
+          throw new Error(`No rendered ${name} chip found at ${width}px; section heading count: ${await page.locator(heading).count()}`)
+        })
         const count = await locator.count()
-        assert.ok(count > 0, `No rendered chip found at ${width}px`)
+        assert.ok(count > 0, `No rendered ${name} chip found at ${width}px`)
         for (let i = 0; i < count; i++) {
           const chip = locator.nth(i)
           const result = await chip.evaluate(el => {
