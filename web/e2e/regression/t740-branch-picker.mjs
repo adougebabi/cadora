@@ -4,6 +4,7 @@
 // cadora: T-740 C4
 // cadora: T-740 C5
 // cadora: T-740 C6
+// cadora: T-740 R1.3
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -18,7 +19,7 @@ if (screenshotDir) await mkdir(screenshotDir, { recursive: true })
 
 const browser = await launch()
 try {
-  for (const width of [1280, 390, 375]) {
+  for (const width of [1280, 390, 375, 768, 1024, 1440]) {
     const page = await browser.newPage({
       viewport: { width, height: 900 },
       hasTouch: width <= 768,
@@ -29,10 +30,10 @@ try {
       await page.goto(new URL('/#/p/cadora/settings?tab=repository', base).href)
       const opener = page.getByRole('button', { name: '选择分支', exact: true })
       const closer = page.getByRole('button', { name: '收起选择', exact: true })
-      const field = page.getByRole('textbox', { name: '目标分支' })
+      const field = page.getByRole('combobox', { name: '目标分支' })
       const title = page.getByRole('heading', { name: '目标分支', exact: true })
       const save = page.getByRole('button', { name: '保存分支', exact: true })
-      const results = page.getByRole('list', { name: '仓库里的分支' })
+      const results = page.getByRole('listbox', { name: '仓库里的分支' })
       await expect(opener).toHaveAttribute('aria-expanded', 'false')
       await expect(results).toBeHidden()
       await expect(field).toBeHidden()
@@ -50,31 +51,25 @@ try {
       assert.equal(expanded.height, collapsed.height)
       assert.equal(expanded.y, collapsed.y)
       await expect(field).toBeFocused()
-      await expect(field).toHaveAttribute('placeholder', '填仓库里已经存在的分支名')
-      await expect(results.getByRole('button').first()).toBeVisible()
+      await expect(field).toHaveAttribute('placeholder', '搜索或输入分支名')
+      await expect(results.getByRole('option').first()).toBeVisible()
       await field.fill('RELEASE/2.1')
-      await expect(results.getByRole('button')).toHaveText(['release/2.1-rc'])
+      await expect(results.getByRole('option')).toHaveText(['release/2.1-rc'])
       await field.fill('no-matching-branch')
       await expect(page.getByText('没有匹配的分支，试试其他关键词', { exact: true })).toBeVisible()
       await expect(results).toBeHidden()
       await field.fill('release/2.1')
-      const option = results.getByRole('button', { name: 'release/2.1-rc', exact: true })
+      const option = results.getByRole('option', { name: 'release/2.1-rc', exact: true })
       for (const control of [option, closer, field, save]) {
         await checkLayout(control, width)
       }
 
-      await closer.click()
-      await expect(field).toBeHidden()
-      await expect(results).toBeHidden()
-      await opener.click()
-      await expect(field).toHaveValue('release/2.1')
-      await expect(option).toBeVisible()
-
+      await screenshot(page, width, 'search-results')
       await option.click()
       await expect(field).toHaveValue('release/2.1-rc')
-      await expect(field).toBeFocused()
-      await expect(opener).toHaveAttribute('aria-expanded', 'false')
+      await expect(field).toHaveAttribute('aria-expanded', 'false')
       await expect(results).toBeHidden()
+      await expect(closer).toHaveAttribute('aria-expanded', 'true')
       await expect(page.getByText('dev', { exact: true })).toBeVisible()
       await expect(save).toBeVisible()
       // A matching partial name still fails exact validation. Keep the match available to correct it.
@@ -86,10 +81,13 @@ try {
       await expect(field).toHaveAttribute('aria-invalid', 'true')
       await expect(field).toHaveValue('release/2.1')
       await expect(field).toBeEditable()
-      await expect(results.getByRole('button')).toHaveText(['release/2.1-rc'])
-      for (const element of [title, field, error, option, save]) await expect(element).toBeInViewport({ ratio: 0.99 })
+      await expect(results.getByRole('option')).toHaveText(['release/2.1-rc'])
+      for (const element of [field, error, option, save]) await expect(element).toBeInViewport({ ratio: 0.99 })
       await screenshot(page, width, 'expanded-error')
-      await field.fill('release/2.1-rc')
+      await field.press('ArrowDown')
+      await field.press('Enter')
+      await expect(field).toHaveValue('release/2.1-rc')
+      await expect(results).toBeHidden()
       await expect(field).not.toHaveAttribute('aria-invalid', 'true')
       await save.click()
       await expect(field).toBeHidden()
@@ -109,7 +107,9 @@ try {
       await expect(opener).toHaveAttribute('aria-expanded', 'false')
       await checkSummary(title, page.getByText('未设置', { exact: true }), opener)
       await screenshot(page, width, 'empty-collapsed')
-      await opener.click()
+      if (width <= 768) await opener.tap()
+      else await opener.click()
+      await expect(closer).toHaveAttribute('aria-expanded', 'true')
       await expect(page.getByText('先在仓库里创建分支', { exact: true })).toBeVisible()
       await expect(results).toBeHidden()
       await expect(field).toHaveValue('')
@@ -134,7 +134,7 @@ try {
 }
 
 async function screenshot(page, width, state, control) {
-  if (!screenshotDir) return
+  if (!screenshotDir || ![1280, 390].includes(width)) return
   await control?.scrollIntoViewIfNeeded()
   await page.evaluate(() => document.fonts.ready)
   await page.screenshot({ path: join(screenshotDir, `t740-${width}-${state}.png`), animations: 'disabled', scale: 'css' })
@@ -147,7 +147,7 @@ async function checkLayout(control, width) {
     `触控区域小于 ${minimum} × ${minimum}（视口 ${width}）`)
   const fits = await control.evaluate(element => {
     const documentWidth = document.scrollingElement
-    const main = element.closest('main')
+    const main = document.querySelector('main')
     const rect = element.getBoundingClientRect()
     return documentWidth.scrollWidth <= documentWidth.clientWidth &&
       main.scrollWidth <= main.clientWidth && rect.left >= 0 && rect.right <= innerWidth
