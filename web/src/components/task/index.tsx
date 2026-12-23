@@ -8,7 +8,7 @@ import { projectRuns, useSlotSnapshot } from '@/lib/slots'
 import { BoardEngineLimitNotice } from '@/components/engine-limit'
 import { MemberAvatar } from '@/components/bot/avatar'
 import type { BoardFilters } from '@/router'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
@@ -477,6 +477,10 @@ export function SubtaskProgressLine({ subtasks, className }: { subtasks: readonl
   )
 }
 
+function TaskFoldChevron({ open }: { open: boolean }) {
+  return <ChevronDown className={cn('size-4 shrink-0 transition-transform motion-reduce:transition-none', open && 'rotate-180')} aria-hidden />
+}
+
 /**
  * Sub-tasks folded under a parent card on the board (C-19, C3): one disclosure button carrying the
  * progress, collapsed by default; open, it lists every sub-task with its state, each linking to its
@@ -534,7 +538,7 @@ function SubtaskFold({
         <SubtaskProgressLine subtasks={progressTasks ?? subtasks} />
         <span className="inline-flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground">
           {open ? t('subtask.collapse') : t('subtask.expand')}
-          <ChevronDown className={cn('size-4 transition-transform motion-reduce:transition-none', open && 'rotate-180')} aria-hidden />
+          <TaskFoldChevron open={open} />
         </span>
       </Action>
       <MotionFold className="board-fold" open={open}>
@@ -1903,7 +1907,14 @@ function BoardCard({
   const queuePosition = backlog && task.queueRank && !task.queueWait
     ? `队列第 ${task.queueRank} 位 · ${priorityNumber} 级`
     : queued
-  const showQueueDetails = (!cardState && compact) || dependencyError || (backlog && !!queued && queuePosition !== queued)
+  const showQueueDetails = dependencyError || (blocked && ((!cardState && compact) || (backlog && !!queued && queuePosition !== queued)))
+  const queueDetailsText = !dependencyError && !blocked && (backlog || (!cardState && compact))
+    ? cardQueueText({ ...task, queueRank: undefined, queueReason: task.queueReason?.trim(), waiting: task.waiting?.trim() })
+    : ''
+  const queueDetails = queueDetailsText === '等待中' ? task.queueReason?.trim() : queueDetailsText
+  const hasQueueDetails = !!queueDetails && queueDetails !== '等待中' && queueDetails !== '未知'
+  const queueDetailsId = useId()
+  const [queueDetailsOpen, setQueueDetailsOpen] = useState(false)
 
   return (
     <Card
@@ -2086,14 +2097,22 @@ function BoardCard({
         {compact && hasProblem(task) && !blocked && !task.queueWait && <Badge tone="warning">失败或阻塞</Badge>}
       </div>}
       <div data-card-actions className="flex flex-wrap items-center gap-2 empty:hidden">
+        {hasQueueDetails && (
+          <details className="shrink-0" open={queueDetailsOpen} onToggle={event => setQueueDetailsOpen(event.currentTarget.open)}>
+            <summary aria-controls={queueDetailsId} className="flex w-fit min-h-(--ui-control-h-touch) min-w-(--ui-control-h-touch) cursor-pointer list-none items-center gap-(--ui-space-4) whitespace-nowrap text-(length:--ui-text-3) text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-(--ui-focus) lg:pointer-fine:min-h-(--ui-control-h-compact) lg:pointer-fine:min-w-(--ui-control-h-compact) [&::-webkit-details-marker]:hidden">
+              <span>{t('task.waitingReason')}</span>
+              <TaskFoldChevron open={queueDetailsOpen} />
+            </summary>
+          </details>
+        )}
         {showQueueDetails && reason && (
           <Action variant="secondary" size="compact" aria-expanded={reasonOpen} onClick={() => setReasonOpen(open => !open)}>
-            {dependencyError ? '依赖异常' : blocked ? '阻塞原因' : '排队原因'}
+            {dependencyError ? '依赖异常' : '阻塞原因'}
             <ChevronDown className={cn('size-3.5', reasonOpen && 'rotate-180')}/>
           </Action>
         )}
         {compact && pinned ? (
-          <span className="inline-flex w-full items-center gap-1 text-xs font-medium text-primary-ink">
+          <span className={cn('inline-flex items-center gap-1 text-xs font-medium text-primary-ink', hasQueueDetails ? 'ms-auto' : 'w-full')}>
             <Pin className="size-3.5" aria-hidden />置顶
           </span>
         ) : sortable && (
@@ -2125,6 +2144,12 @@ function BoardCard({
       ) : (!compact || reasonOpen || !reason) && !summary && retry && <div className="self-end">{retry}</div>}
       {action.isError && <p role="alert" className="text-xs text-destructive">重新排队失败，请检查连接后重试</p>}
       {!compact && !summary && task.state === 'done' && <Badge tone="success" className="w-fit">已合并</Badge>}
+      {/* Offset the card gap while closed and let the fold grow from below the footer. */}
+      {hasQueueDetails && (
+        <MotionFold id={queueDetailsId} data-card-actions className="-mt-(--ui-space-8)" open={queueDetailsOpen}>
+          <p className="pt-(--ui-space-8) pb-(--ui-space-4) text-(length:--ui-text-3) leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">{queueDetails}</p>
+        </MotionFold>
+      )}
       </>}
     </Card>
   )
