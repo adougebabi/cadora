@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { ChevronDown, Hourglass } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { projectSlots } from '@/lib/slots'
+import { projectOccupancy, projectSlots } from '@/lib/slots'
 import { formatBeijingTime } from '@/lib/wait-reason'
 import type { Bot, Space } from '@/lib/types'
 import { MemberAvatar } from '@/components/bot/avatar'
@@ -14,12 +14,24 @@ function slotSummary(running: number | null | undefined, queued: number | undefi
   return running == null || queued == null ? '未知' : `运行中 ${running} · 排队 ${queued}`
 }
 
+/** Worker slots held by other projects, reported separately from this project's runs. */
+function sharedSlotsText(spaces: Space[] | undefined, pid: string) {
+  if (!spaces) return ''
+  const occupancy = projectOccupancy(spaces, pid)
+  if (!occupancy) return '其他项目占用 未知'
+  return [
+    occupancy.others > 0 && `其他项目占用 ${occupancy.others}`,
+    occupancy.unknown > 0 && `归属未知 ${occupancy.unknown}`,
+  ].filter(Boolean).join(' · ')
+}
+
 export function BotSlots(props: BotSlotsProps) {
   return <SlotPanel key={props.pid} {...props} />
 }
 
 function SlotPanel({ spaces, bots, pid, title, updatedAt, runningCount, board }: BotSlotsProps) {
   const { rows, queued } = projectSlots(spaces, bots, pid)
+  const shared = sharedSlotsText(spaces, pid)
   const unknownReason = runningCount == null && queued == null ? '尚未收到项目运行数和排队数'
     : queued == null ? '尚未收到排队数' : runningCount == null ? '尚未收到项目运行数' : undefined
   const [expanded, setExpanded] = useState(false)
@@ -45,9 +57,10 @@ function SlotPanel({ spaces, bots, pid, title, updatedAt, runningCount, board }:
             )} />}>
             <span className="min-w-0 flex-1 truncate font-medium text-foreground">{title ?? 'Bot 槽位'}</span>
             {limited && <span className={cn('shrink-0 text-warning-ink', board && 'hidden @sm:inline')}>额度受限</span>}
-            <span className="flex shrink-0 items-center gap-(--ui-space-8) text-muted-foreground">
-              <span className={cn(!board && 'hidden @sm:inline')}>每 3 秒更新</span>
-              <span title={unknownReason}>{slotSummary(runningCount, queued)}</span>
+            <span className="flex min-w-0 items-center gap-(--ui-space-8) text-muted-foreground">
+              <span className={cn('shrink-0', !board && 'hidden @sm:inline')}>每 3 秒更新</span>
+              <span className="shrink-0" title={unknownReason}>{slotSummary(runningCount, queued)}</span>
+              {shared && <span className="min-w-0 truncate" title={shared}>{shared}</span>}
             </span>
             <ChevronDown aria-hidden className={cn('size-(--ui-space-16) shrink-0 text-muted-foreground', expanded && 'rotate-180')} />
           </PopoverTrigger>
@@ -133,7 +146,8 @@ export function MobileBotSlots({ pid, title, spaces, bots, standardAction }: Omi
   const { rows, running, queued } = projectSlots(spaces, bots, pid)
   const [open, setOpen] = useExpansion(`cadora:bot-slots:sheet:${pid}`)
   const limited = rows?.some(row => row.limited)
-  const count = slotSummary(running, queued)
+  const shared = sharedSlotsText(spaces, pid)
+  const count = [slotSummary(running, queued), shared].filter(Boolean).join(' · ')
 
   return (
     <ModalDialog
@@ -145,11 +159,11 @@ export function MobileBotSlots({ pid, title, spaces, bots, standardAction }: Omi
         <button
           type="button"
           aria-label={`${title} Bot 槽位，${count}${limited ? '，额度受限' : ''}`}
-          className="flex min-h-11 shrink-0 items-center rounded-lg active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex min-h-11 max-w-full shrink-0 items-center rounded-lg active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <span className="rail-count inline-flex items-center gap-1.5 tabular-nums">
-            Bot 槽位 · {count}
-            {limited && <span aria-hidden className="size-1.5 rounded-full bg-warning" />}
+          <span className="rail-count inline-flex min-w-0 items-center gap-1.5 tabular-nums">
+            <span className="truncate">Bot 槽位 · {count}</span>
+            {limited && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />}
           </span>
         </button>
       }

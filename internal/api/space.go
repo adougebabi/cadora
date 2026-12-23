@@ -523,12 +523,28 @@ func (s *Server) webSpaceRoutes(a func(string, handler)) {
 	a("POST /api/v1/spaces/{id}/cleanup", s.requestCleanup)
 	a("PATCH /api/v1/spaces/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		var in struct {
-			Slots int `json:"slots"`
+			Slots     *int `json:"slots"`
+			HeavyRuns *int `json:"heavyRuns"`
 		}
 		if err := decode(r, &in, 1<<10); err != nil {
 			return nil, err
 		}
-		return s.Store.SetSlots(r.PathValue("id"), in.Slots)
+		var sp *model.Space
+		var err error
+		if in.Slots != nil {
+			if sp, err = s.Store.SetSlots(r.PathValue("id"), *in.Slots); err != nil {
+				return nil, err
+			}
+		}
+		if in.HeavyRuns != nil {
+			if sp, err = s.Store.SetHeavyRuns(r.PathValue("id"), *in.HeavyRuns); err != nil {
+				return nil, err
+			}
+		}
+		if sp == nil {
+			return nil, &store.Error{Status: 400, Code: "INVALID", Message: "要改槽位（slots）或同时验收数（heavyRuns）"}
+		}
+		return sp, nil
 	})
 	a("DELETE /api/v1/spaces/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return ok(s.Store.DeleteSpace(r.PathValue("id")))

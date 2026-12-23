@@ -3,28 +3,28 @@ import { TabsRoot, TabsList, TabsContent } from '@/components/ui/tabs'
 import type { ProjectSettingsTab } from '@/router'
 import { PageTopBar } from '@/components/layout/page-top-bar'
 import { PageContainer } from '@/components/layout/page-container'
-import { ChipButton } from '@/components/ui/chip'
 import { AvatarDialog } from '@/components/bot/avatar-builder'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Box, ChevronDown, GitBranch, Info, Loader2, MessageSquare, Bot as BotIcon, MoreHorizontal, Plus, RotateCw } from 'lucide-react'
-import { Action, ActionRow, Card, Control, Field, ListRow, SwitchField } from '@/components/patterns'
+import { ChevronDown, Loader2, MessageSquare, Bot as BotIcon, MoreHorizontal, Plus, RotateCw } from 'lucide-react'
+import { Action, ListRow, SwitchField } from '@/components/patterns'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { EmptyState, ErrorState, ListSkeleton, QueryView, StatusDot } from '@/components/common'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { ProjectQuotaSection } from '@/components/quota'
 import { AddBotSheet } from '@/components/bot/add-bot'
-import { DeleteBotDialog, Note, useBotWork, useDeleteFlow } from '@/components/bot/delete-bot'
+import { DeleteBotDialog, useBotWork, useDeleteFlow } from '@/components/bot/delete-bot'
 import { useBotBinding } from '@/store/ui'
-import { useBranches, useProject, useProjectChecks, useRecheck, useSetTargetBranch, useSpaces, useTasks, useTeam, useUpdateBot } from '@/lib/queries'
+import { useProject, useProjectChecks, useRecheck, useSpaces, useTasks, useTeam, useUpdateBot } from '@/lib/queries'
 import { botStatusTone } from '@/lib/status'
 import { isRunningTask } from '@/lib/queue'
-import type { Bot, Project, Task } from '@/lib/types'
+import type { Bot, Task } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { WorkflowSettings } from '@/components/project-settings/workflow-settings'
+import { RepositorySettings } from '@/components/project-settings/repository-settings'
 import { AccessChecks } from '@/components/project-settings/access-checks'
 import { failedChecks } from '@/components/setup/check-repair'
 
@@ -120,7 +120,7 @@ export default function ProjectSettingsPage() {
               <WorkflowSettings project={p} />
             </TabsContent>
             <TabsContent value="repository" className="space-y-4">
-              <RepoSection project={p} />
+              <RepositorySettings key={p.id} project={p} />
               <AccessChecks project={p} checks={checks} recheckButton={recheckButton} />
             </TabsContent>
             <TabsContent value="quota">
@@ -290,196 +290,5 @@ function BotRow({ bot, spaceName, runningTaskId, updating, onEnabledChange }: {
       </DropdownMenu>
       <DeleteBotDialog bot={bot} flow={flow} />
     </ListRow>
-  )
-}
-
-// Git's rules for branch names (git check-ref-format), in the person's words. The server checks again.
-function branchError(v: string, t: (k: string) => string) {
-  v = v.trim()
-  if (!v) return t('repo.errEmpty')
-  if (/[\s~^:?*[\\]/.test(v) || v.includes('..') || v.includes('@{') || v.includes('//') || v.startsWith('/') || v.endsWith('/') || v.startsWith('-') || v.endsWith('.') || v.endsWith('.lock'))
-    return t('repo.errChars')
-  return ''
-}
-
-function changedLabel(at: number) {
-  const d = new Date(at)
-  const now = new Date()
-  if (d.toDateString() === now.toDateString()) return '今天'
-  const y = new Date(now)
-  y.setDate(now.getDate() - 1)
-  if (d.toDateString() === y.toDateString()) return '昨天'
-  return d.getFullYear() === now.getFullYear() ? `${d.getMonth() + 1}月${d.getDate()}日` : `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`
-}
-
-/** Repository and target branch. Changing the branch affects new tasks only. */
-function RepoSection({ project }: { project: Project }) {
-  const { t } = useTranslation()
-  const [editing, setEditing] = useState(false)
-  const editBtn = useRef<HTMLButtonElement>(null)
-  const stop = () => {
-    setEditing(false)
-    requestAnimationFrame(() => editBtn.current?.focus())
-  }
-  return (
-    <Card width="full">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <p className="flex min-w-0 flex-1 items-center gap-2">
-          <Box className="hidden size-4 shrink-0 text-muted-foreground sm:block" aria-hidden />
-          <span><span className="text-muted-foreground">仓库 </span><span className="select-text wrap-anywhere">{project.repo || '尚未填写'}</span></span>
-        </p>
-        {!editing && (
-          <>
-            <p className="flex min-w-0 items-center gap-2">
-              <GitBranch className="hidden size-4 shrink-0 text-muted-foreground sm:block" aria-hidden />
-              <span><span className="text-muted-foreground">分支 </span><span className="select-text wrap-anywhere">{project.targetBranch}</span></span>
-            </p>
-            <Action ref={editBtn} size="compact" onClick={() => setEditing(true)}>{t('repo.edit')}</Action>
-          </>
-        )}
-      </div>
-      {editing ? <BranchForm project={project} onDone={stop} /> : project.targetChanged && project.targetPrev ? (
-        <p className="text-xs text-muted-foreground">{changedLabel(project.targetChanged)}从 {project.targetPrev} 改为当前分支</p>
-      ) : null}
-    </Card>
-  )
-}
-
-function BranchForm({ project, onDone }: { project: Project; onDone: () => void }) {
-  const { t } = useTranslation()
-  const [value, setValue] = useState(project.targetBranch)
-  const [error, setError] = useState('')
-  const [saveError, setSaveError] = useState('')
-  const input = useRef<HTMLInputElement>(null)
-  const branches = useBranches(project.id, true)
-  const tasks = useTasks(project.id)
-  const save = useSetTargetBranch(project.id)
-  useEffect(() => {
-    input.current?.focus()
-    input.current?.select()
-  }, [])
-  const v = value.trim()
-  const running = (tasks.data ?? []).filter((x) => x.state !== 'done' && x.state !== 'canceled' && (x.targetBranch || project.targetBranch) === project.targetBranch)
-  const change = (next: string) => {
-    setValue(next)
-    setSaveError('')
-    if (error) setError(branchError(next, t)) // already showing an error: clear it as soon as it is fixed
-  }
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (save.isPending) return
-    const err = branchError(v, t) || (v === project.targetBranch ? t('repo.errSame') : '')
-    setError(err)
-    if (err) {
-      input.current?.focus()
-      return
-    }
-    setSaveError('')
-    save.mutate(v, {
-      onSuccess: () => {
-        toast(t('repo.saved', { branch: v }))
-        onDone()
-      },
-      onError: (e) => {
-        const code = (e as { code?: string }).code
-        if (code === 'BRANCH_NOT_FOUND' || code === 'INVALID' || code === 'UNCHANGED') {
-          setError(e.message)
-          input.current?.focus()
-        } else setSaveError(code && code !== 'HTTP' ? e.message : t('repo.saveFailed'))
-      },
-    })
-  }
-  return (
-    <form
-      noValidate
-      onSubmit={submit}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape' && !save.isPending) {
-          e.stopPropagation()
-          onDone()
-        }
-      }}
-      className="space-y-3"
-    >
-      <Field id="branch-input" label={t('repo.target')} hint={t('repo.inputHint')} error={error || undefined}>
-        <Control kind="input"
-          ref={input}
-          value={value}
-          onChange={(e) => change(e.target.value)}
-          onBlur={(e) => {
-            if (e.relatedTarget && (e.relatedTarget as HTMLElement).closest('form') === e.currentTarget.form) return // moving to a chip or a button
-            setError(branchError(value, t))
-          }}
-          autoComplete="off"
-          autoCapitalize="off"
-          spellCheck={false}
-          placeholder={t('repo.placeholder')}
-        />
-      </Field>
-
-      <div>
-        <p className="mb-1.5 text-[13px] text-muted-foreground">{t('repo.repoBranches')}</p>
-        {branches.isPending ? (
-          <div className="flex flex-wrap gap-2" aria-busy="true" aria-label={t('repo.branchesLoading')}>
-            {['w-14', 'w-18', 'w-22', 'w-26'].map((w) => <Skeleton key={w} className={cn('rounded-lg', w)} />)}
-          </div>
-        ) : branches.isError ? (
-          <p className="text-[13px] text-muted-foreground">
-            {t('repo.branchesFailed')}
-            <Action variant="ghost" size="compact" onClick={() => branches.refetch()}>{t('state.retry')}</Action>
-          </p>
-        ) : !branches.data.known || branches.data.branches.length === 0 ? (
-          <p className="text-[13px] text-muted-foreground">{t('repo.branchesUnknown')}</p>
-        ) : (
-          <div className="flex flex-wrap gap-2">
-            {branches.data.branches.map((b) => (
-              <ChipButton
-                key={b}
-                pressed={b === v}
-                onPressedChange={() => {
-                  change(b)
-                  if (error) setError(branchError(b, t))
-                  input.current?.focus()
-                }}
-                className="font-mono"
-              >
-                {b}
-                {b === project.targetBranch && <span className="font-sans text-muted-foreground">· {t('repo.current')}</span>}
-              </ChipButton>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className="flex items-start gap-2 rounded-lg bg-muted px-3 py-2.5 text-[13px]">
-        <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-        <span>
-          {!v || v === project.targetBranch || branchError(v, t) ? (
-            t('repo.impactNone')
-          ) : (
-            <>
-              保存后，新建的任务从 <b className="font-mono font-medium">{v}</b> 开出并合并到 <b className="font-mono font-medium">{v}</b>。
-              {running.length > 0 && (
-                <>
-                  进行中的 {running.length} 个任务（{running.map((x) => x.id).join('、')}）仍按 <span className="font-mono">{project.targetBranch}</span> 完成。
-                </>
-              )}
-              已完成任务的记录保持不变。
-            </>
-          )}
-        </span>
-      </div>
-
-      {saveError && <Note tone="err">{saveError}</Note>}
-
-      <ActionRow
-        others={[{ variant: 'ghost', children: t('repo.cancel'), disabled: save.isPending, onClick: onDone }]}
-        primary={{
-          type: 'submit',
-          busy: save.isPending,
-          children: saveError ? t('repo.retrySave') : t('repo.save'),
-        }}
-      />
-    </form>
   )
 }

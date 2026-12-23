@@ -37,6 +37,7 @@
   --ui-control-h-compact: 32px;
   --ui-control-h: 40px;
   --ui-control-h-touch: 44px;
+  --ui-combobox-list-max-h: 240px; /* Keep actions close when a picker has many options. */
   --ui-page-header-mobile-h: 48px;
   --btn-sm-height: 32px;
   --btn-sm-px: 12px;

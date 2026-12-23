@@ -162,6 +162,7 @@ func engineeringWhat(kind string) string {
 		"merge_check":        "的合并检查没过",
 		"merge_failed":       "的合并连续没成功",
 		"verify_failed":      "的验收没跑起来",
+		"verify_env":         "的验收环境出了问题（浏览器、服务或检查脚本跑不起来）",
 		"knowledge_failed":   "的知识没写进仓库",
 		"plan_failed":        "的技术方案没写出来",
 		"design_failed":      "的设计停下来了",

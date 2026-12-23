@@ -54,6 +54,32 @@ export function spaceProjectRunCount(space: Space, projectId: string) {
 }
 
 /**
+ * Worker slots on the project's spaces, split into this project's runs and the slots other projects occupy
+ * (T-744). Undefined (shown as unknown) when a space does not report the split.
+ */
+export function projectOccupancy(spaces: Space[] | undefined, pid: string) {
+  const sources = spaces?.filter(s => s.projects.includes(pid) || s.running?.some(r => slotRunProjectId(r) === pid))
+  if (!sources?.length) return undefined
+  let own = 0, others = 0, unknown = 0
+  for (const s of sources) {
+    if (!s.runningByProject || s.runningUnknown == null) return undefined
+    for (const [id, n] of Object.entries(s.runningByProject)) {
+      if (n == null) return undefined
+      if (id === pid) own += n
+      else others += n
+    }
+    unknown += s.runningUnknown
+  }
+  return { own, others, unknown }
+}
+
+/** The project a slot run belongs to, for display: its name, or 未知 when it cannot be told. */
+export function runProjectLabel(run: SlotRun, projectName?: (id: string) => string | undefined) {
+  const pid = slotRunProjectId(run)
+  return pid ? run.projectName || projectName?.(pid) || pid : '未知'
+}
+
+/**
  * Per-bot slot rows. Each value is unknown only for the bot it belongs to: a run without botId makes only
  * the bot it names (by name) unknown, and a bot the spaces do not report on shows unknown limit and queue.
  */
