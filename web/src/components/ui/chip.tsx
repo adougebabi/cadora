@@ -11,7 +11,8 @@ const content = 'inline-flex min-w-0 items-center gap-(--ui-space-4) group-hover
 export function ChipButton({ children, className, fill = false, ...props }: Toggle.Props & { fill?: boolean }) {
   return (
     <Toggle {...props} data-ui-chip className={cn(control, className)}>
-      <span data-ui-chip-capsule className={cn(capsule, fill
+      {/* Pressed: every text inside the capsule (secondary notes included) takes the pressed foreground. */}
+      <span data-ui-chip-capsule className={cn(capsule, 'group-aria-pressed/ui-chip:**:text-inherit', fill
         ? 'group-aria-pressed/ui-chip:border-(--ui-primary) group-aria-pressed/ui-chip:bg-(--ui-primary) group-aria-pressed/ui-chip:text-(--ui-on-primary)'
         : 'group-aria-pressed/ui-chip:border-(--ui-border-primary) group-aria-pressed/ui-chip:text-(--ui-primary-ink)')}>
         <span className={content}>{children}</span>
