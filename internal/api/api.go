@@ -444,7 +444,13 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		}
 		return s.Store.Spaces()
 	})
-	a("GET /api/v1/inbox", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) { return s.Store.Inbox() })
+	// ?project=<id> lists only that project's items (T-755); without it, every project's.
+	a("GET /api/v1/inbox", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		if p := r.URL.Query().Get("project"); p != "" {
+			return s.Store.InboxFor(p)
+		}
+		return s.Store.Inbox()
+	})
 	a("POST /api/v1/inbox/read", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		var body struct {
 			IDs []string `json:"ids"`
@@ -457,11 +463,15 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 	a("POST /api/v1/inbox/{key}/dismiss", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return ok(s.Store.DismissInbox(r.PathValue("key")))
 	})
-	// The home list, at most ?limit= entries (default and cap store.MaxConversations).
+	// The home list, at most ?limit= entries (default and cap store.MaxConversations). ?project=<id> keeps
+	// only that project's conversations and counts (T-755).
 	a("GET /api/v1/conversations", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		limit, err := intParam(r, "limit")
 		if err != nil {
 			return nil, err
+		}
+		if p := r.URL.Query().Get("project"); p != "" {
+			return s.cached(r, fmt.Sprintf("conversations:%s:%d", p, limit), func() (any, error) { return s.Store.ProjectConversations(p, limit) })
 		}
 		return s.cached(r, fmt.Sprintf("conversations:%d", limit), func() (any, error) { return s.Store.ConversationsN(limit) })
 	})

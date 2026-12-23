@@ -11,6 +11,7 @@ import { withIncompleteInvestigation } from './investigation-fixture'
 import { withHistoricalPlan } from './plan-fixture'
 import { withDraftOutcomes } from './draft-outcome-fixture'
 import { withPmStreamFixture } from './pm-stream-fixture'
+import { withT697Slots } from './t697-slots-fixture'
 import { injectScenario } from './scenarios'
 import * as mockQuota from './quota'
 import { mockAutomations } from './automations'
@@ -549,7 +550,7 @@ function setBot(id: string, patch: Partial<Bot>) {
 }
 
 function slotSnapshot() {
-  return spacesWithImpact().map(space => {
+  const snapshot = spacesWithImpact().map(space => {
     if (space.state !== 'online') return space
     const running = db.runs.flatMap(run => {
       if (run.spaceId !== space.id || run.state !== 'running' || run.endedAt) return []
@@ -569,6 +570,7 @@ function slotSnapshot() {
     for (const r of running) if (r.kind !== 'integrate') runningByProject[r.projectId] = (runningByProject[r.projectId] ?? 0) + 1
     return { ...space, running, slotsUsed: running.length, queuedByBot, runningByProject, runningUnknown: 0 }
   })
+  return withT697Slots(snapshot, db.bots)
 }
 
 export const api = {
