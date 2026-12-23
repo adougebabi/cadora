@@ -112,11 +112,13 @@ export function useRestoreBot() {
 export function useSetTargetBranch(projectId: string) {
   const qc = useQueryClient()
   const done = useInvalidateAll()
+  const projectKey = ['project', projectId]
   return useMutation({
     mutationFn: (branch: string) => api.setTargetBranch(projectId, branch),
-    onSuccess: (project) => {
-      qc.setQueryData(['project', projectId], project)
-      return done()
+    onSuccess: async (project) => {
+      await qc.cancelQueries({ queryKey: projectKey, exact: true })
+      qc.setQueryData(projectKey, project)
+      void done()
     },
   })
 }

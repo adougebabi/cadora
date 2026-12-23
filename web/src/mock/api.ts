@@ -1524,7 +1524,7 @@ export const api = {
     branch = branch.trim()
     if (branch === p.targetBranch) return structuredClone(p)
     if (branch && !repositoryBranches.get(projectId)?.includes(branch)) {
-      throw new ApiError(400, 'BRANCH_NOT_FOUND', `仓库里没有找到「${branch}」。请检查分支名。刚创建的分支可先点「重新检查」，检查完成后再保存`)
+      throw new ApiError(400, 'BRANCH_NOT_FOUND', `仓库里没有找到「${branch}」。请检查分支名。刚创建的分支可先用「重新检查」更新仓库信息`)
     }
     for (const t of db.tasks) if (t.projectId === projectId && !t.targetBranch) t.targetBranch = p.targetBranch
     Object.assign(p, { targetPrev: p.targetBranch, targetChanged: Date.now(), targetBranch: branch })

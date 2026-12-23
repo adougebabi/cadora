@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AlertCircle, Box, Check, ChevronDown, ChevronUp, GitBranch, Info } from 'lucide-react'
+import { AlertCircle, Box, Check, ChevronDown, GitBranch, Info } from 'lucide-react'
 import { toast } from 'sonner'
 import { Note } from '@/components/bot/delete-bot'
 import { MotionFold } from '@/components/common/motion-fold'
@@ -19,16 +19,15 @@ const iconClass = 'size-(--ui-space-16) shrink-0'
 
 export function RepositorySettings({ project }: { project: Project }) {
   const { t } = useTranslation()
-  const [editing, setEditing] = useState(false)
-  const [expanded, setExpanded] = useState(false)
+  const [editor, setEditor] = useState<'closed' | 'collapsed' | 'search' | 'draft'>('closed')
+  const expanded = editor === 'search'
   const trigger = useRef<HTMLButtonElement>(null)
   const pickerId = useId()
   const savedBranch = project.targetBranch ?? ''
   const save = useSetTargetBranch(project.id)
 
   function closeEditor() {
-    setExpanded(false)
-    setEditing(false)
+    setEditor('closed')
     requestAnimationFrame(() => trigger.current?.focus())
   }
 
@@ -42,14 +41,12 @@ export function RepositorySettings({ project }: { project: Project }) {
         </span>
       </p>
       <div className="flex min-w-0 items-center justify-between gap-(--ui-space-12)">
-        <div className="flex min-w-0 items-center gap-(--ui-space-8)">
+        <div className="flex min-w-0 items-center gap-(--ui-space-8) text-(length:--ui-text-2)">
           <GitBranch className={iconClass + ' text-muted-foreground'} aria-hidden />
-          <div className="grid min-w-0 gap-(--ui-space-4)">
-            <span className="text-(length:--ui-text-2) font-medium">{t('repo.target')}</span>
-            <span className="truncate text-(length:--ui-text-2) text-muted-foreground" title={savedBranch || undefined}>
-              {savedBranch || t('repo.unset')}
-            </span>
-          </div>
+          <span className="shrink-0 font-medium text-foreground">{t('repo.target')}</span>
+          <span className="min-w-0 truncate text-muted-foreground" title={savedBranch || undefined}>
+            {savedBranch || t('repo.unset')}
+          </span>
         </div>
         <Button
           ref={trigger}
@@ -58,26 +55,24 @@ export function RepositorySettings({ project }: { project: Project }) {
           size="md"
           disabled={save.isPending}
           aria-expanded={expanded}
-          aria-controls={editing ? pickerId : undefined}
-          className="min-h-(--ui-control-h-touch) min-w-(--ui-control-h-touch) gap-(--ui-space-4) rounded-(--ui-radius-control) text-(length:--ui-text-2) focus-visible:outline-solid focus-visible:outline-(length:--ui-focus-width) focus-visible:outline-ring"
-          onClick={() => {
-            setEditing(true)
-            setExpanded(!expanded)
-          }}
+          aria-controls={editor !== 'closed' ? pickerId : undefined}
+          className="min-h-(--ui-control-h-touch) min-w-(--ui-control-h-touch) gap-(--ui-space-4) rounded-(--ui-radius-control) px-(--ui-space-4) text-(length:--ui-text-2) focus-visible:outline-solid focus-visible:outline-(length:--ui-focus-width) focus-visible:outline-ring"
+          onClick={() => setEditor(expanded ? 'collapsed' : 'search')}
         >
           {expanded ? t('repo.collapse') : t('repo.choose')}
-          {expanded ? <ChevronUp className={iconClass} aria-hidden /> : <ChevronDown className={iconClass} aria-hidden />}
+          <ChevronDown className={iconClass + (expanded ? ' rotate-180' : '')} aria-hidden />
         </Button>
       </div>
-      {editing && (
+      {editor !== 'closed' && (
         <BranchForm
           project={project}
           save={save}
           savedBranch={savedBranch}
+          hidden={editor === 'collapsed'}
           expanded={expanded}
           pickerId={pickerId}
-          closePicker={() => setExpanded(false)}
-          focusTrigger={() => trigger.current?.focus()}
+          closePicker={() => setEditor('draft')}
+          openPicker={() => setEditor('search')}
           closeEditor={closeEditor}
         />
       )}
@@ -85,26 +80,33 @@ export function RepositorySettings({ project }: { project: Project }) {
   )
 }
 
-function BranchForm({ project, save, savedBranch, expanded, pickerId, closePicker, focusTrigger, closeEditor }: {
+function BranchForm({ project, save, savedBranch, hidden, expanded, pickerId, closePicker, openPicker, closeEditor }: {
   project: Project
   save: ReturnType<typeof useSetTargetBranch>
   savedBranch: string
+  hidden: boolean
   expanded: boolean
   pickerId: string
   closePicker: () => void
-  focusTrigger: () => void
+  openPicker: () => void
   closeEditor: () => void
 }) {
   const { t } = useTranslation()
   const [value, setValue] = useState(savedBranch)
+  const [keyword, setKeyword] = useState('')
   const [error, setError] = useState('')
   const [saveError, setSaveError] = useState('')
   const input = useRef<HTMLInputElement>(null)
+  const inputId = useId()
   const tasks = useTasks(project.id)
   const branch = value.trim()
   const running = tasks.data?.filter(task =>
     task.state !== 'done' && task.state !== 'canceled' && (task.targetBranch || savedBranch) === savedBranch,
   ) ?? []
+
+  useEffect(() => {
+    if (expanded) input.current?.focus()
+  }, [expanded])
 
   function change(next: string) {
     setValue(next)
@@ -121,6 +123,7 @@ function BranchForm({ project, save, savedBranch, expanded, pickerId, closePicke
     event.preventDefault()
     if (save.isPending) return
     closePicker()
+    setKeyword('')
     if (invalidBranchName(branch)) {
       setError(t('repo.errChars'))
       input.current?.focus()
@@ -148,37 +151,19 @@ function BranchForm({ project, save, savedBranch, expanded, pickerId, closePicke
 
   return (
     <form
-      className="relative grid min-w-0 gap-(--ui-space-12)"
+      className={hidden ? 'hidden' : 'relative grid min-w-0 gap-(--ui-space-12)'}
       noValidate
       onSubmit={submit}
       onKeyDown={event => {
         if (event.key !== 'Escape' || save.isPending) return
         event.stopPropagation()
-        if (expanded) {
-          closePicker()
-          focusTrigger()
-        } else {
-          closeEditor()
-        }
+        closeEditor()
       }}
     >
-      <MotionFold id={pickerId} open={expanded} gap="var(--ui-space-12)">
-        <BranchSearch
-          projectId={project.id}
-          enabled={expanded}
-          savedBranch={savedBranch}
-          onSelect={selected => {
-            change(selected)
-            closePicker()
-            input.current?.focus()
-          }}
-        />
-      </MotionFold>
-
       <Field
-        id="branch-input"
+        id={inputId}
         label={t('repo.target')}
-        hint={t('repo.inputHint')}
+        hint={<span className="text-muted-foreground">{t('repo.inputHint')}</span>}
         error={error ? (
           <span className="flex items-start gap-(--ui-space-4)">
             <AlertCircle className={iconClass} aria-hidden="true" />
@@ -191,7 +176,11 @@ function BranchForm({ project, save, savedBranch, expanded, pickerId, closePicke
           ref={input}
           value={value}
           readOnly={save.isPending}
-          onChange={event => change(event.target.value)}
+          onChange={event => {
+            change(event.target.value)
+            setKeyword(event.target.value)
+            openPicker()
+          }}
           onBlur={() => {
             if (invalidBranchName(branch)) setError(t('repo.errChars'))
           }}
@@ -201,6 +190,21 @@ function BranchForm({ project, save, savedBranch, expanded, pickerId, closePicke
           placeholder={t('repo.placeholder')}
         />
       </Field>
+
+      <MotionFold id={pickerId} open={expanded} gap="var(--ui-space-12)">
+        <BranchResults
+          projectId={project.id}
+          enabled={expanded}
+          savedBranch={savedBranch}
+          keyword={keyword.trim().toLowerCase()}
+          onSelect={selected => {
+            change(selected)
+            setKeyword('')
+            closePicker()
+            input.current?.focus()
+          }}
+        />
+      </MotionFold>
 
       <div className="flex min-w-0 items-start gap-(--ui-space-8) rounded-(--ui-radius-control) bg-muted p-(--ui-space-12) text-(length:--ui-text-3)">
         <Info className={iconClass + ' text-muted-foreground'} aria-hidden />
@@ -231,21 +235,16 @@ function BranchForm({ project, save, savedBranch, expanded, pickerId, closePicke
   )
 }
 
-function BranchSearch({ projectId, enabled, savedBranch, onSelect }: {
+function BranchResults({ projectId, enabled, savedBranch, keyword, onSelect }: {
   projectId: string
   enabled: boolean
   savedBranch: string
+  keyword: string
   onSelect: (branch: string) => void
 }) {
   const { t } = useTranslation()
-  const [query, setQuery] = useState('')
-  const search = useRef<HTMLInputElement>(null)
   const branches = useBranches(projectId, enabled)
-  useEffect(() => {
-    if (enabled) search.current?.focus()
-  }, [enabled])
 
-  const keyword = query.trim().toLowerCase()
   const names = branches.data?.branches?.filter(Boolean) ?? []
   const matches = names.filter(branch => branch.toLowerCase().includes(keyword))
   let status = ''
@@ -257,21 +256,6 @@ function BranchSearch({ projectId, enabled, savedBranch, onSelect }: {
 
   return (
     <div className="grid min-w-0 gap-(--ui-space-8)">
-      <Field id="branch-search" label={t('repo.search')}>
-        <Control
-          ref={search}
-          kind="input"
-          className="focus-visible:-outline-offset-(--ui-focus-width)"
-          value={query}
-          onChange={event => setQuery(event.target.value)}
-          onKeyDown={event => {
-            if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault()
-          }}
-          autoComplete="off"
-          autoCapitalize="off"
-          spellCheck={false}
-        />
-      </Field>
       {status && <p role="status" className="text-(length:--ui-text-3) text-muted-foreground">{status}</p>}
       {branches.isError && (
         <Action variant="ghost" className="justify-self-start" onClick={() => void branches.refetch()}>
