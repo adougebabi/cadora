@@ -67,16 +67,13 @@ func (c ProjectRunCounts) Line() string {
 // OtherProjectMention is what a reference to another project's task becomes in PM's reply.
 const OtherProjectMention = "其他项目的任务"
 
-// foreignTitleMin is the shortest task title that is matched by name: shorter ones ("修 bug") are too
-// likely to be ordinary words in a reply.
-const foreignTitleMin = 6
-
 var taskRef = regexp.MustCompile(`\bT-\d+\b`)
 
 // ForeignRefs knows the task numbers and names of the projects other than one.
 type ForeignRefs struct {
 	ids    map[string]bool
 	titles []string // longest first
+	own    []string // this project's titles, longest first: never rewritten, even when a foreign name is inside one
 }
 
 // ForeignRefs reads the other projects' task numbers and titles. Titles this project also uses are not
@@ -100,7 +97,7 @@ func (s *Store) ForeignRefs(projectID string) (*ForeignRefs, error) {
 			continue
 		}
 		out.ids[id] = true
-		if utf8.RuneCountInString(title) >= foreignTitleMin {
+		if title != "" {
 			other[title] = true
 		}
 	}
@@ -112,28 +109,42 @@ func (s *Store) ForeignRefs(projectID string) (*ForeignRefs, error) {
 			out.titles = append(out.titles, t)
 		}
 	}
-	sort.Slice(out.titles, func(i, j int) bool {
-		if len(out.titles[i]) != len(out.titles[j]) {
-			return len(out.titles[i]) > len(out.titles[j])
+	for t := range own {
+		if t != "" {
+			out.own = append(out.own, t)
 		}
-		return out.titles[i] < out.titles[j]
-	})
+	}
+	longestFirst(out.titles)
+	longestFirst(out.own)
 	return out, nil
 }
 
 var repeatedMention = regexp.MustCompile(`(` + OtherProjectMention + `[\s「」“”"'（）()：:，,、]*){2,}`)
 
-// Scrub replaces other projects' task numbers and names in text with OtherProjectMention; a number
-// followed by its name becomes one mention.
+// Scrub replaces other projects' task numbers and names in text with OtherProjectMention, whatever their
+// length; a number followed by its name becomes one mention. This project's own titles are kept whole
+// (a foreign "修页面" inside an own "修页面布局" stays), and an ASCII name only matches as a whole word
+// ("ui" is not taken out of "build").
 func (f *ForeignRefs) Scrub(text string) string {
 	if f == nil || text == "" {
 		return text
 	}
+	// Hold this project's titles aside while foreign names are replaced.
+	var held []string
+	for _, t := range f.own {
+		if strings.Contains(text, t) && f.coversForeign(t) {
+			text = strings.ReplaceAll(text, t, fmt.Sprintf("\x00%d\x00", len(held)))
+			held = append(held, t)
+		}
+	}
 	changed := false
 	for _, t := range f.titles {
-		if strings.Contains(text, t) {
-			text = strings.ReplaceAll(text, t, OtherProjectMention)
-			changed = true
+		if !strings.Contains(text, t) {
+			continue
+		}
+		next := titlePattern(t).ReplaceAllString(text, OtherProjectMention)
+		if next != text {
+			text, changed = next, true
 		}
 	}
 	text = taskRef.ReplaceAllStringFunc(text, func(id string) string {
@@ -143,8 +154,46 @@ func (f *ForeignRefs) Scrub(text string) string {
 		}
 		return id
 	})
-	if !changed {
-		return text
+	if changed {
+		text = repeatedMention.ReplaceAllString(text, OtherProjectMention)
 	}
-	return repeatedMention.ReplaceAllString(text, OtherProjectMention)
+	for i, t := range held {
+		text = strings.ReplaceAll(text, fmt.Sprintf("\x00%d\x00", i), t)
+	}
+	return text
+}
+
+// coversForeign: an own title contains some foreign name, so it has to be held aside.
+func (f *ForeignRefs) coversForeign(own string) bool {
+	for _, t := range f.titles {
+		if strings.Contains(own, t) {
+			return true
+		}
+	}
+	return false
+}
+
+// titlePattern matches a title literally; ends made of ASCII letters or digits must not run into more of them.
+func titlePattern(t string) *regexp.Regexp {
+	p := regexp.QuoteMeta(t)
+	if r, _ := utf8.DecodeRuneInString(t); asciiWord(r) {
+		p = `(?:^|\b)` + p
+	}
+	if r, _ := utf8.DecodeLastRuneInString(t); asciiWord(r) {
+		p += `(?:\b|$)`
+	}
+	return regexp.MustCompile(p)
+}
+
+func asciiWord(r rune) bool {
+	return r < utf8.RuneSelf && (r == '_' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z')
+}
+
+func longestFirst(list []string) {
+	sort.Slice(list, func(i, j int) bool {
+		if len(list[i]) != len(list[j]) {
+			return len(list[i]) > len(list[j])
+		}
+		return list[i] < list[j]
+	})
 }
