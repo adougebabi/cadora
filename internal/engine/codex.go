@@ -56,12 +56,21 @@ func (Codex) Args(inv Invocation) []string {
 }
 
 func (c Codex) Run(ctx context.Context, inv Invocation, events chan<- Event) (Result, error) {
+	if inv.Steer != nil {
+		return runSteerByResume(ctx, inv, events, func(tCtx context.Context, tInv Invocation, onSession func(string)) (Result, error) {
+			return c.runTurn(tCtx, tInv, events, onSession)
+		})
+	}
+	return c.runTurn(ctx, inv, events, nil)
+}
+
+func (c Codex) runTurn(ctx context.Context, inv Invocation, events chan<- Event, onSession func(string)) (Result, error) {
 	inv.Model = strings.TrimSpace(inv.Model)
 	cmd := exec.Command("codex", c.Args(inv)...)
 	cmd.Dir = inv.Dir
 	cmd.Env = baseEnv(inv.Env)
 	cmd.Stdin = strings.NewReader(inv.Prompt)
-	p := &codexParser{events: events}
+	p := &codexParser{events: events, onSession: onSession}
 	home := codexHome(inv.Env)
 	fallback, reason := inv.Model, ""
 	if fallback == "" {
@@ -209,6 +218,7 @@ func codexSessionModel(home, thread string, start, end time.Time) string {
 
 type codexParser struct {
 	events        chan<- Event
+	onSession     func(string)
 	res           Result
 	failed        bool
 	reportedModel bool
@@ -270,6 +280,9 @@ func (p *codexParser) line(raw string) {
 	switch l.Type {
 	case "thread.started":
 		p.res.SessionID = l.ThreadID
+		if p.onSession != nil && l.ThreadID != "" {
+			p.onSession(l.ThreadID)
+		}
 	case "item.started", "item.completed":
 		switch l.Item.Type {
 		case "agent_message":
