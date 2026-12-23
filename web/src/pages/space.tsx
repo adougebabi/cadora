@@ -235,12 +235,12 @@ function SpaceSlots({ space }: { space: Space }) {
     <div className="border-y px-(--ui-space-8) py-(--ui-space-4) text-(length:--ui-text-tab) tabular-nums">
       <Action variant="ghost" size="responsive" aria-expanded={expanded} aria-controls={detailsId}
         onClick={() => setExpanded(value => !value)}
-        className="flex w-full justify-between gap-(--ui-space-8) whitespace-normal border-0 px-0 text-start text-(length:--ui-text-tab)">
+        className="grid w-full grid-cols-[minmax(0,1fr)_auto] gap-(--ui-space-8) whitespace-normal border-0 px-0 text-start text-(length:--ui-text-tab)">
         <span className="flex min-w-0 items-center gap-(--ui-space-4)">
           <ChevronDown aria-hidden className={`size-(--ui-space-16) shrink-0 text-muted-foreground${expanded ? ' rotate-180' : ''}`} />
           <span>Bot 槽位与合并槽位</span>
         </span>
-        <span className="shrink-0 whitespace-nowrap text-muted-foreground">
+        <span className="whitespace-nowrap text-right text-muted-foreground">
           总占用 <strong className="font-medium text-foreground" title={usage == null ? '空间未上报 Bot 槽位占用或上限' : undefined}>{usage ?? '未知'}</strong>
         </span>
       </Action>

@@ -63,6 +63,7 @@ export function projectSlots(spaces: Space[] | undefined, bots: Bot[] | undefine
       : !entries.length ? own?.engines.find(e => e.name === bot.engine && (!e.limitBot || e.limitBot === bot.id)) : undefined
     const used = runs && !unattributed.has(bot.name) ? runs.filter(r => r.botId === bot.id).length : undefined
     const queued = mine?.entry.queued ?? own?.queuedByBot?.[bot.id]
+      ?? spaces?.find(s => s.queuedByBot?.[bot.id] != null)?.queuedByBot?.[bot.id]
     return { bot, used, slotLimit: bot.slotLimit ?? mine?.entry.slotLimit, space, engine, queued, limited: limit != null || engine?.state === 'limited', until: engine?.until ?? limit?.entry.until }
   })
   const queue = rows?.length && rows.every(r => r.queued != null) ? rows.reduce((n,r) => n + r.queued!, 0) : undefined

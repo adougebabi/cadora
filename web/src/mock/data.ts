@@ -531,6 +531,7 @@ export const runs: Run[] = [
   { id: 'R-91193-qa', taskId: 'T-91193', kind: 'verify', botId: 'cad-qa', spaceId: 'demo-node-amber', engine: 'Playwright', state: 'succeeded', startedAt: min(13), endedAt: min(9), minutes: 4, summary: '4 项检查全部通过' },
   { id: 'R-91193-merge', taskId: 'T-91193', kind: 'integrate', botId: 'cad-dev', spaceId: 'demo-node-amber', engine: 'Git', state: 'succeeded', startedAt: min(9), endedAt: min(8), minutes: 1, summary: '已将 cadora/T-91193 合并到 dev。指引页在 1280 和 1440 宽度下均通过验收。' },
   { id: 'R-91048-dev', taskId: 'T-91048', kind: 'dev', botId: 'cad-dev', spaceId: 'demo-node-amber', engine: 'Codex', state: 'running', startedAt: min(7), minutes: 7, summary: '已完成批次过滤，正在修复切换项目后批次选择未清空的问题。' },
+  { id: 'R-91017-dev', taskId: 'T-91017', kind: 'dev', botId: 'mist-tide-dev-1', spaceId: 'demo-node-amber', engine: 'Codex', state: 'running', startedAt: min(14), minutes: 14, summary: '正在实现摘录册空状态和回跳入口。' },
   { id: 'R-91090', taskId: 'T-91021', kind: 'dev', botId: 'mist-tide-dev-1', spaceId: 'demo-node-amber', engine: 'Codex', state: 'succeeded', startedAt: hr(3), endedAt: hr(2.6), summary: '改了 3 个文件：插图组件、展签页、占位逻辑', minutes: 24, usage: { input: 1_240_000, output: 18_400, cached: 1_050_000, cacheWrite: 0, model: 'gpt-5.3-codex', cost: 1.4, costSource: 'price', known: true } },
   { id: 'R-91091', taskId: 'T-91021', kind: 'verify', botId: 'mist-tide-verify-1', spaceId: 'demo-node-ivory', engine: '脚本 + Playwright', state: 'failed', startedAt: hr(2.5), endedAt: hr(2.4), summary: 'C3 失败：375px 下插图遮挡登记按钮', minutes: 6 },
   { id: 'R-91092', taskId: 'T-91021', kind: 'dev', botId: 'mist-tide-dev-1', spaceId: 'demo-node-amber', engine: 'Codex', state: 'succeeded', startedAt: hr(1.5), endedAt: hr(1.2), summary: '按失败报告调整插图尺寸', minutes: 11, usage: { input: 420_000, output: 6_100, cached: 380_000, cacheWrite: 0, model: 'gpt-5.3-codex', cost: 0.49, costSource: 'price', known: true } },
@@ -547,7 +548,7 @@ export const codexPause = {
 
 export const spaces: Space[] = [
   {
-    id: 'demo-node-amber', name: '琥珀演示节点', state: 'online', lastSeen: min(0), labels: ['linux', 'arm64'], slots: 3, slotsUsed: 1,
+    id: 'demo-node-amber', name: '琥珀演示节点', state: 'online', lastSeen: min(0), labels: ['linux', 'arm64'], slots: 3, slotsUsed: 2,
     diskFreeBytes: 706_740_224,
     resources: {
       memoryBytes: 9_200_000_000, diskBytes: 2_437_000_000, dependencyBytes: 155_000_000,

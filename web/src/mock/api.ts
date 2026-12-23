@@ -519,8 +519,21 @@ function setBot(id: string, patch: Partial<Bot>) {
 }
 
 function slotSnapshot() {
-  return spacesWithImpact().map(space => {
-    if (space.state !== 'online') return space
+  const spaces = spacesWithImpact()
+  const queuedRuns = new Set(db.runs.filter(r => r.state === 'queued').map(r => r.taskId))
+  const queuesBySpace = new Map<string, Record<string, number>>()
+  for (const bot of db.bots) {
+    // The control plane knows the queue even when a bot's space is offline or it has no pinned space.
+    const spaceId = bot.spaceId ?? spaces.find(space => space.projects.includes(bot.projectId))?.id
+    if (!spaceId) continue
+    const queues = queuesBySpace.get(spaceId) ?? {}
+    queues[bot.id] = db.tasks.filter(t => t.botId === bot.id && t.kind !== 'parent' && t.state === 'ready'
+      && (t.queueRank || queuedRuns.has(t.id)) && !t.queueWait).length
+    queuesBySpace.set(spaceId, queues)
+  }
+  return spaces.map(space => {
+    const queuedByBot = queuesBySpace.get(space.id)
+    if (space.state !== 'online') return { ...space, queuedByBot }
     const taskRuns = db.runs.flatMap(run => {
       if (run.spaceId !== space.id || run.state !== 'running' || run.endedAt) return []
       const task = db.tasks.find(t => t.id === run.taskId)
@@ -535,10 +548,6 @@ function slotSnapshot() {
       const count = running.filter(run => run.projectId === project.id).length
       return [project.id, count === 0 && unknownOwner ? null : count]
     }))
-    const queuedRuns = new Set(db.runs.filter(r => r.state === 'queued').map(r => r.taskId))
-    const queuedByBot = Object.fromEntries(db.bots.filter(b => b.spaceId === space.id).map(bot => [
-      bot.id, db.tasks.filter(t => t.botId === bot.id && t.kind !== 'parent' && t.state === 'ready' && (t.queueRank || queuedRuns.has(t.id)) && !t.queueWait).length,
-    ]))
     return { ...space, running, runningByProject, slotsUsed: running.filter(run => run.kind !== 'integrate').length, queuedByBot }
   })
 }

@@ -11,6 +11,10 @@ import { Action, ModalDialog } from '@/components/patterns'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 
+function slotSummary(running: number | null | undefined, queued: number | undefined) {
+  return running == null || queued == null ? '未知' : `运行中 ${running} · 排队 ${queued}`
+}
+
 export function BotSlots(props: BotSlotsProps) {
   return <SlotPanel key={props.pid} {...props} />
 }
@@ -33,12 +37,12 @@ function SlotPanel({ spaces, bots, pid, title, updatedAt, runningCount, board }:
               event.preventDefault()
               event.currentTarget.focus({ preventScroll: true })
             }}
-            render={<Action variant="ghost" className="flex h-(--ui-control-h-touch) w-full gap-(--ui-space-8) rounded-(--ui-radius-card) px-(--ui-space-12) text-start" />}>
+            render={<Action variant="ghost" className="flex h-(--ui-control-h-touch) w-full gap-(--ui-space-8) rounded-(--ui-radius-card) px-(--ui-space-12) text-start text-(length:--ui-text-tab)" />}>
             <span className="min-w-0 flex-1 truncate font-medium text-foreground">{title ?? 'Bot 槽位'}</span>
-            <span className="hidden shrink-0 text-muted-foreground @sm:inline">每 3 秒更新</span>
-            {limited && <span className="shrink-0 text-warning-ink">额度受限</span>}
-            <span className="min-w-0 truncate text-muted-foreground" title={unknownReason}>
-              {unknownReason ? '未知' : `运行中 ${runningCount} · 排队 ${queued}`}
+            {limited && <span className={cn('shrink-0 text-warning-ink', board && 'hidden @sm:inline')}>额度受限</span>}
+            <span className="flex shrink-0 items-center gap-(--ui-space-8) text-muted-foreground">
+              <span className={cn(!board && 'hidden @sm:inline')}>每 3 秒更新</span>
+              <span title={unknownReason}>{slotSummary(runningCount, queued)}</span>
             </span>
             <ChevronDown aria-hidden className={cn('size-(--ui-space-16) shrink-0 text-muted-foreground', expanded && 'rotate-180')} />
           </PopoverTrigger>
@@ -82,7 +86,7 @@ function BoardSlotDetails({ pid, spaces, cachedSpaces, mergeSpaceIds, runningCou
             <thead className="text-muted-foreground">
               <tr>
                 <th scope="col" className="text-start font-normal">空间</th>
-                <th scope="col" className="whitespace-nowrap pl-(--ui-space-8) text-right font-normal">占用 / 上限</th>
+                <th scope="col" className="whitespace-nowrap pl-(--ui-space-8) text-right font-normal">占用</th>
                 <th scope="col" className="whitespace-nowrap pl-(--ui-space-8) text-right font-normal">排队合并</th>
               </tr>
             </thead>
@@ -147,7 +151,7 @@ export function MobileBotSlots({ pid, title, spaces, bots, standardAction }: Omi
   const { rows, running, queued } = projectSlots(spaces, bots, pid)
   const [open, setOpen] = useExpansion(`cadora:bot-slots:sheet:${pid}`)
   const limited = rows?.some(row => row.limited)
-  const count = `运行中 ${running ?? '未知'} · 排队 ${queued ?? '未知'}`
+  const count = slotSummary(running, queued)
 
   return (
     <ModalDialog
