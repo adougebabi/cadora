@@ -630,13 +630,48 @@ func (s DBReader) engineImpact() (map[engineKey]map[string]bool, error) {
 
 // ---------- messages and conversations ----------
 
+// UnknownProject is the project of a record whose owner cannot be found (T-755): its project, task, bot or
+// space is gone or ambiguous. Such records are never put in a project's list. Project ids are lowercase
+// slugs (CreateProject), so this can never name a real project.
+const UnknownProject = "未知"
+
+// ConversationProject is the project a conversation belongs to: "" for the cross-project inbox chat,
+// UnknownProject when nothing owns it. It follows the same order as the messages_project trigger (v78).
+func (s *Store) ConversationProject(conversationID string) string {
+	return s.ReadDB(context.Background(), "conversation_project", conversationID).ConversationProject(conversationID)
+}
+
+func (s DBReader) ConversationProject(conversationID string) string {
+	if conversationID == "inbox" {
+		return ""
+	}
+	kind, rest, _ := strings.Cut(conversationID, ":")
+	var q string
+	switch kind {
+	case "pm", "group":
+		q = "SELECT id FROM projects WHERE id=?"
+	case "task":
+		q = "SELECT project_id FROM tasks WHERE id=?"
+	case "bot":
+		q = "SELECT project_id FROM bots WHERE id=?"
+	case "space":
+		q = "SELECT CASE WHEN count(*)=1 THEN min(project_id) END FROM space_assignments WHERE space_id=?"
+	}
+	var project sql.NullString
+	if q == "" || rest == "" || s.scan(q, []any{rest}, &project) != nil || !project.Valid || project.String == "" {
+		return UnknownProject
+	}
+	return project.String
+}
+
 // Messages returns a whole conversation, oldest first. The API reads pages (MessagesPage) instead.
 func (s *Store) Messages(conversationID string) ([]model.Message, error) {
 	return s.ReadDB(context.Background(), "messages", conversationID).Messages(conversationID)
 }
 
 func (s DBReader) Messages(conversationID string) ([]model.Message, error) {
-	rows, err := s.query("SELECT "+messageColumns+" FROM messages WHERE conversation_id=? ORDER BY at, seq", conversationID)
+	rows, err := s.query("SELECT "+messageColumns+" FROM messages WHERE conversation_id=? AND project_id=? ORDER BY at, seq",
+		conversationID, s.ConversationProject(conversationID))
 	if err != nil {
 		return nil, err
 	}
@@ -660,11 +695,14 @@ func (s DBReader) MessagesPage(conversationID string, limit int, before string) 
 		limit = DefaultMessagePage
 	}
 	limit = min(limit, MaxMessagePage)
-	q := "SELECT " + messageColumns + " FROM messages WHERE conversation_id=?"
-	args := []any{conversationID}
+	// Only the messages of the conversation's own project (T-755): one stored under another project, or
+	// whose owner is unknown, never shows here.
+	project := s.ConversationProject(conversationID)
+	q := "SELECT " + messageColumns + " FROM messages WHERE conversation_id=? AND project_id=?"
+	args := []any{conversationID, project}
 	if before != "" {
 		var at, seq int64
-		err := s.scan("SELECT at, seq FROM messages WHERE id=? AND conversation_id=?", []any{before, conversationID}, &at, &seq)
+		err := s.scan("SELECT at, seq FROM messages WHERE id=? AND conversation_id=? AND project_id=?", []any{before, conversationID, project}, &at, &seq)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, false, fail(400, "INVALID", "before: message %s is not in conversation %s", before, conversationID)
 		}
@@ -758,11 +796,11 @@ func (s DBReader) refreshAcceptanceMessage(m *model.Message) bool {
 	return true
 }
 
-func (s *Store) lastMessage(conversationID string) (*model.Message, int64, error) {
+func (s *Store) lastMessage(conversationID, projectID string) (*model.Message, int64, error) {
 	var m model.Message
 	var body string
 	var seq int64
-	err := s.db.QueryRow("SELECT seq,id,conversation_id,author,kind,at,body FROM messages WHERE conversation_id=? ORDER BY at DESC, seq DESC LIMIT 1", conversationID).Scan(&seq, &m.ID, &m.ConversationID, &m.Author, &m.Kind, &m.At, &body)
+	err := s.db.QueryRow("SELECT seq,id,conversation_id,author,kind,at,body FROM messages WHERE conversation_id=? AND project_id=? ORDER BY at DESC, seq DESC LIMIT 1", conversationID, projectID).Scan(&seq, &m.ID, &m.ConversationID, &m.Author, &m.Kind, &m.At, &body)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, 0, nil
 	}
@@ -774,10 +812,10 @@ func (s *Store) lastMessage(conversationID string) (*model.Message, int64, error
 	return &m, seq, nil
 }
 
-func (s *Store) unread(conversationID string) (int, error) {
+func (s *Store) unread(conversationID, projectID string) (int, error) {
 	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM messages WHERE conversation_id=? AND author<>'user' AND kind<>'event'
-		AND seq > COALESCE((SELECT last_seq FROM reads WHERE conversation_id=?), 0)`, conversationID, conversationID).Scan(&n)
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM messages WHERE conversation_id=? AND project_id=? AND author<>'user' AND kind<>'event'
+		AND seq > COALESCE((SELECT last_seq FROM reads WHERE conversation_id=?), 0)`, conversationID, projectID, conversationID).Scan(&n)
 	return n, err
 }
 
@@ -792,14 +830,29 @@ func (s *Store) Conversations() ([]model.Conversation, error) {
 // ConversationsN is the home list cut at limit entries (at most MaxConversations); later projects'
 // chats are not read at all.
 func (s *Store) ConversationsN(limit int) ([]model.Conversation, error) {
+	return s.conversations("", limit)
+}
+
+// ProjectConversations is the home list of one project (GET /conversations?project=): the inbox entry
+// counting only that project's items, then the project's PM chat and group. No other project's chat,
+// preview or count is read.
+func (s *Store) ProjectConversations(projectID string, limit int) ([]model.Conversation, error) {
+	if projectID == "" || projectID == UnknownProject {
+		return nil, fail(400, "INVALID", "project is required")
+	}
+	return s.conversations(projectID, limit)
+}
+
+// conversations builds the home list; project "" lists every project.
+func (s *Store) conversations(project string, limit int) ([]model.Conversation, error) {
 	if limit <= 0 || limit > MaxConversations {
 		limit = MaxConversations
 	}
-	inbox, err := s.Inbox()
+	inbox, err := s.ReadDB(context.Background(), "inbox", project).inbox(project)
 	if err != nil {
 		return nil, err
 	}
-	bots, err := s.BotsOnRecord("")
+	bots, err := s.BotsOnRecord(project)
 	if err != nil {
 		return nil, err
 	}
@@ -833,9 +886,12 @@ func (s *Store) ConversationsN(limit int) ([]model.Conversation, error) {
 	}
 
 	out := []model.Conversation{}
-	last, _, err := s.lastMessage("inbox")
-	if err != nil {
-		return nil, err
+	// The inbox chat speaks across projects; a project's list leaves its preview out.
+	var last *model.Message
+	if project == "" {
+		if last, _, err = s.lastMessage("inbox", ""); err != nil {
+			return nil, err
+		}
 	}
 	pendingInbox := 0
 	at := int64(0)
@@ -850,7 +906,15 @@ func (s *Store) ConversationsN(limit int) ([]model.Conversation, error) {
 	}
 	out = append(out, model.Conversation{ID: "inbox", Kind: "inbox", Title: "收件箱", Preview: preview(last, ""), At: at, Pending: pendingInbox})
 
-	projects, err := s.Projects()
+	var projects []model.Project
+	if project == "" {
+		projects, err = s.Projects()
+	} else {
+		var p *model.Project
+		if p, err = s.Project(project); err == nil {
+			projects = []model.Project{*p}
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -866,11 +930,11 @@ func (s *Store) ConversationsN(limit int) ([]model.Conversation, error) {
 		}
 		for _, kind := range []string{"pm", "group"} {
 			id := kind + ":" + p.ID
-			m, _, err := s.lastMessage(id)
+			m, _, err := s.lastMessage(id, p.ID)
 			if err != nil {
 				return nil, err
 			}
-			unread, err := s.unread(id)
+			unread, err := s.unread(id, p.ID)
 			if err != nil {
 				return nil, err
 			}
@@ -935,7 +999,30 @@ func (s *Store) Inbox() ([]model.InboxItem, error) {
 	return s.ReadDB(context.Background(), "inbox", "").Inbox()
 }
 
-func (s DBReader) Inbox() ([]model.InboxItem, error) {
+func (s DBReader) Inbox() ([]model.InboxItem, error) { return s.inbox("") }
+
+// InboxFor is the inbox of one project (GET /inbox?project=, T-755): every item comes from a query that
+// carries the project id, so another project's tasks, decisions, knowledge, budget and debts never show.
+// Space and quota items count when the space is assigned to the project.
+func (s *Store) InboxFor(projectID string) ([]model.InboxItem, error) {
+	return s.ReadDB(context.Background(), "inbox", projectID).InboxFor(projectID)
+}
+
+func (s DBReader) InboxFor(projectID string) ([]model.InboxItem, error) {
+	if projectID == "" || projectID == UnknownProject {
+		return nil, fail(400, "INVALID", "project is required")
+	}
+	return s.inbox(projectID)
+}
+
+// soleOwnedSpaces selects the spaces assigned to exactly one project, that project being the query's
+// argument (T-755). A space shared by several projects, or assigned to none, has no project it can be told
+// to belong to: its offline and quota alerts are 「未知」 and stay out of every project's inbox (they still
+// show in the all-projects inbox).
+const soleOwnedSpaces = `SELECT space_id FROM space_assignments GROUP BY space_id HAVING count(*)=1 AND min(project_id)=?`
+
+// inbox lists the inbox of one project, or of every project when project is "".
+func (s DBReader) inbox(project string) ([]model.InboxItem, error) {
 	dismissed := map[string]bool{}
 	rows, err := s.query("SELECT item_key FROM inbox_dismissed")
 	if err != nil {
@@ -955,7 +1042,8 @@ func (s DBReader) Inbox() ([]model.InboxItem, error) {
 		}
 	}
 
-	tr, err := s.query("SELECT " + taskReadCols + " FROM tasks WHERE state IN ('awaiting_approval','awaiting_merge') AND NOT " + gateHeld + " AND NOT " + heldForPM)
+	tr, err := s.query("SELECT "+taskReadCols+" FROM tasks WHERE state IN ('awaiting_approval','awaiting_merge') AND NOT "+gateHeld+" AND NOT "+heldForPM+
+		" AND (?='' OR project_id=?)", project, project)
 	if err != nil {
 		return nil, err
 	}
@@ -997,7 +1085,7 @@ func (s DBReader) Inbox() ([]model.InboxItem, error) {
 		}
 	}
 
-	decisions, err := s.Decisions("open")
+	decisions, err := s.DecisionsFor(project, "open")
 	if err != nil {
 		return nil, err
 	}
@@ -1039,13 +1127,14 @@ func (s DBReader) Inbox() ([]model.InboxItem, error) {
 		add(it)
 	}
 
-	blocked, err := s.blockedInbox(decisions, dismissed)
+	blocked, err := s.blockedInbox(decisions, dismissed, project)
 	if err != nil {
 		return nil, err
 	}
 	out = append(out, blocked...)
 
-	sr, err := s.query(`SELECT id, name, last_seen, (SELECT COUNT(*) FROM space_assignments a WHERE a.space_id=spaces.id) FROM spaces WHERE state='offline'`)
+	sr, err := s.query(`SELECT id, name, last_seen, (SELECT COUNT(*) FROM space_assignments a WHERE a.space_id=spaces.id) FROM spaces WHERE state='offline'
+		AND (?='' OR id IN (`+soleOwnedSpaces+`))`, project, project)
 	if err != nil {
 		return nil, err
 	}
@@ -1064,7 +1153,14 @@ func (s DBReader) Inbox() ([]model.InboxItem, error) {
 	sr.Close()
 
 	// Projects that used up today's budget: new agent work pauses until tomorrow or a higher budget.
-	if projects, err := s.Projects(); err == nil {
+	projects, err := s.Projects()
+	if project != "" {
+		var p *model.Project
+		if p, err = s.Project(project); err == nil {
+			projects = []model.Project{*p}
+		}
+	}
+	if err == nil {
 		day := s.day(s.now())
 		for _, p := range projects {
 			if p.Settings.DailyBudget <= 0 {
@@ -1084,7 +1180,7 @@ func (s DBReader) Inbox() ([]model.InboxItem, error) {
 		}
 	}
 
-	if props, err := s.Proposals("open"); err == nil {
+	if props, err := s.ProposalsFor(project, "open"); err == nil {
 		for _, p := range props {
 			who := map[string]string{"pm": "PM", "design": "设计 bot", "person": "你"}[p.Source]
 			add(model.InboxItem{ID: "knowledge:" + p.ID, Kind: "knowledge", ProjectID: p.ProjectID, ProposalID: p.ID,
@@ -1094,7 +1190,7 @@ func (s DBReader) Inbox() ([]model.InboxItem, error) {
 		}
 	}
 
-	debts, err := s.Debts("open")
+	debts, err := s.DebtsFor(project, "open")
 	if err != nil {
 		return nil, err
 	}
@@ -1119,6 +1215,9 @@ func (s DBReader) Inbox() ([]model.InboxItem, error) {
 	}
 	for i := range out {
 		out[i].Read = read[out[i].ID]
+		if project != "" && out[i].ProjectID == "" {
+			out[i].ProjectID = project // every query above carried the project: a space or quota item of a space only it owns
+		}
 	}
 
 	order := map[string]int{"prototype": 0, "merge": 1, "decision": 2, "failure": 2, "knowledge": 3, "budget": 4, "quota": 5, "space": 6, "debt": 7}
@@ -1171,8 +1270,15 @@ func (s *Store) Decisions(state string) ([]model.Decision, error) {
 	return s.ReadDB(context.Background(), "decisions", "").Decisions(state)
 }
 
-func (s DBReader) Decisions(state string) ([]model.Decision, error) {
-	rows, err := s.query("SELECT id,project_id,task_id,question,options,recommendation,choice,state,created,kind,auto_at FROM decisions WHERE state=? OR ?='' ORDER BY created", state, state)
+func (s DBReader) Decisions(state string) ([]model.Decision, error) { return s.DecisionsFor("", state) }
+
+// DecisionsFor is Decisions of one project ("" for every project), filtered in SQL.
+func (s *Store) DecisionsFor(projectID, state string) ([]model.Decision, error) {
+	return s.ReadDB(context.Background(), "decisions", projectID).DecisionsFor(projectID, state)
+}
+
+func (s DBReader) DecisionsFor(projectID, state string) ([]model.Decision, error) {
+	rows, err := s.query("SELECT id,project_id,task_id,question,options,recommendation,choice,state,created,kind,auto_at FROM decisions WHERE (state=? OR ?='') AND (?='' OR project_id=?) ORDER BY created", state, state, projectID, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -1194,8 +1300,11 @@ func (s *Store) Debts(state string) ([]model.Debt, error) {
 	return s.ReadDB(context.Background(), "debts", "").Debts(state)
 }
 
-func (s DBReader) Debts(state string) ([]model.Debt, error) {
-	rows, err := s.query("SELECT id,project_id,task_id,text,state,created FROM debts WHERE state=? OR ?='' ORDER BY created", state, state)
+func (s DBReader) Debts(state string) ([]model.Debt, error) { return s.DebtsFor("", state) }
+
+// DebtsFor is Debts of one project ("" for every project), filtered in SQL.
+func (s DBReader) DebtsFor(projectID, state string) ([]model.Debt, error) {
+	rows, err := s.query("SELECT id,project_id,task_id,text,state,created FROM debts WHERE (state=? OR ?='') AND (?='' OR project_id=?) ORDER BY created", state, state, projectID, projectID)
 	if err != nil {
 		return nil, err
 	}
