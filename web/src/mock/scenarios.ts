@@ -1,0 +1,94 @@
+import type { InboxItem, Message, Project, Space, Task } from '@/lib/types'
+
+interface ScenarioData {
+  inbox: InboxItem[]
+  messages: Message[]
+  projects: Project[]
+  spaces: Space[]
+  tasks: Task[]
+}
+
+const projectId = 'cadora'
+
+export const boardPinTaskId = 'T-75302'
+export const boardKeyboardTaskId = 'T-75303'
+export const planCardReply = '1. 每页 30 条。\n  2. 保留摘录并标注来源已删除。'
+
+function addBoardTasks(tasks: Task[], now: number) {
+  // Keep the first three cards together so pin and keyboard reorder start near the top of the lane.
+  const leadingCards = 3
+  let queueEnd = leadingCards
+  for (const task of tasks) {
+    if (task.projectId !== projectId || !task.queuePos) continue
+    task.queuePos += leadingCards
+    queueEnd = Math.max(queueEnd, task.queuePos)
+  }
+  tasks.push(...Array.from({ length: 12 }, (_, index): Task => ({
+    id: `T-${75301 + index}`,
+    title: `验收任务 ${index + 1}：复核交付批次`,
+    projectId, kind: 'dev', state: 'ready', botId: 'cad-dev',
+    priority: 'medium', queuePos: index < leadingCards ? index + 1 : queueEnd + index - leadingCards + 1,
+    criteria: [], deps: [], reworkCount: 0, updatedAt: now - index, flags: [],
+  })))
+}
+
+function addInboxRows(inbox: InboxItem[], now: number) {
+  inbox.push(...Array.from({ length: 14 }, (_, index): InboxItem => ({
+    id: `decision:D-753-${index + 1}`,
+    kind: 'decision', projectId,
+    title: `验收待办 ${index + 1}：确认交付批次`,
+    detail: '请复核交付说明和验收结果，确认后归档。',
+    at: now - index,
+    actions: [{ id: 'skip', label: '稍后处理' }, { id: 'approve', label: '确认归档', primary: true }],
+  })))
+}
+
+function addWorkflowSpaces(data: ScenarioData, now: number) {
+  const project = data.projects.find(project => project.id === projectId)
+  if (!project) return
+  const spaces = Array.from({ length: 60 }, (_, index): Space => ({
+    id: `t753-workflow-node-${index + 1}`,
+    name: `流程与策略验收 · 交付批次专用工作空间 ${String(index + 1).padStart(2, '0')}`,
+    state: 'online', lastSeen: now, labels: ['linux'], slots: 2, slotsUsed: 0,
+    cpu: '4 核', memory: '16 GB', workBytes: 0, repoBytes: 0,
+    engines: [{ name: 'Codex', state: 'ok' }], projects: [projectId],
+  }))
+  data.spaces.push(...spaces)
+  project.settings = { ...project.settings, devSpaces: spaces.map(space => space.id) }
+}
+
+function addPlanCard(messages: Message[], now: number) {
+  // Replace the demo card in place, keeping the conversation around it and the plan's open questions.
+  const demoCard = messages.findIndex(message => message.id === 'cad-plan-ready')
+  const card: Message = {
+    id: 't753-plan-card', conversationId: `group:${projectId}`, author: 'bot:cad-plan',
+    at: now, kind: 'result', taskId: 'T-60', phase: 'result', outcome: 'info', planVersion: 2,
+    headline: '技术方案已完成，待确认',
+  }
+  if (demoCard === -1) messages.push(card)
+  else messages.splice(demoCard, 1, card)
+}
+
+export function injectScenario(data: ScenarioData, now: number) {
+  // Keep the scene and tab in one query so hash history parses both values.
+  const location = globalThis.location
+  const route = location?.hash?.slice(1).split('#', 1)[0] ?? ''
+  const routeQuery = route.split('?', 2)[1]
+  const scenario = new URLSearchParams(routeQuery).get('mock-scenario')
+    ?? new URLSearchParams(location?.search).get('mock-scenario')
+  switch (scenario) {
+    case 'board':
+      addBoardTasks(data.tasks, now)
+      break
+    case 'inbox-list':
+      addInboxRows(data.inbox, now)
+      break
+    case 'workflow-scroll':
+      addWorkflowSpaces(data, now)
+      break
+    case 'plan-card-reply':
+      addPlanCard(data.messages, now)
+      break
+  }
+  return scenario
+}

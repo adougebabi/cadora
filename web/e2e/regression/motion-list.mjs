@@ -1,7 +1,8 @@
-// cadora: T-713 C10 C11 C12 C13
+// cadora: T-713 C10 C11 C12 C13, T-753 C2
 import assert from 'node:assert/strict'
 import { chromium, expect } from '@playwright/test'
 import { previewBase } from '../preview-base.mjs'
+import { mockScenarioUrl } from '../mock-scenarios.mjs'
 
 const preview = await previewBase()
 const { base } = preview
@@ -11,10 +12,10 @@ try {
   for (const width of [1280, 375]) {
     for (const reducedMotion of ['no-preference', 'reduce']) {
       const page = await browser.newPage({ viewport: { width, height: 850 }, reducedMotion, serviceWorkers: 'block' })
-      await page.goto(`${base}/?motion-list=slow#/inbox`)
+      await page.goto(mockScenarioUrl(base, 'inbox-list'))
       const content = page.locator('.inbox-content')
       const blocks = content.locator('[data-slot=skeleton]')
-      await expect(blocks.first()).toBeVisible()
+      await expect(blocks.first(), '收件箱 mock 场景 inbox-list 未显示加载骨架').toBeVisible()
       const styles = await blocks.evaluateAll(nodes => nodes.map(el => {
         const style = getComputedStyle(el)
         return { height: el.getBoundingClientRect().height, name: style.animationName, duration: style.animationDuration }
@@ -31,10 +32,14 @@ try {
 
       const old = page.locator('#inbox-group-decisions')
       const selected = page.locator('#inbox-group-exceptions')
+      await expect(content.getByText('验收待办 1：确认交付批次', { exact: true }),
+        '缺少 mock 场景 inbox-list：未渲染收件箱验收待办').toBeVisible()
       await expect(old).toBeVisible()
       await expect(blocks).toHaveCount(0)
       const cards = content.locator('.inbox-group li:visible')
       assert.ok(await cards.count() > 6, 'fixture must exercise the cap')
+      assert.ok(await page.locator('main').evaluate(main => main.scrollHeight > main.clientHeight),
+        'inbox-list 场景的收件箱列表应超过一屏')
       const animated = content.locator('[data-motion-stagger]')
       await expect(animated).toHaveCount(reducedMotion === 'reduce' ? 0 : 6)
       if (reducedMotion === 'reduce') {
