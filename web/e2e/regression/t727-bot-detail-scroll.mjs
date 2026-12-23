@@ -9,7 +9,7 @@ let browser
 before(async () => { browser = await chromium.launch() })
 after(async () => { await browser?.close() })
 
-for (const [width, height] of [[375, 812], [390, 844], [500, 900], [768, 1024]]) {
+for (const [width, height] of [[375, 667], [390, 667], [500, 667], [768, 667]]) {
   test(`C1/C2 手机端 Bot 详情弹窗内容区唯一纵向滚动且可滚到底 · ${width}`, async () => {
     const page = await browser.newPage({
       viewport: { width, height },
@@ -40,10 +40,14 @@ for (const [width, height] of [[375, 812], [390, 844], [500, 900], [768, 1024]])
       await expect(breakdownHeading).toBeAttached()
 
       const header = dialog.locator('[data-slot="tabs"] > header')
-      const scroller = dialog.locator(':scope > div').last()
+      const scroller = dialog.locator(':scope > div:has([data-slot="tabs"])')
 
       await expect(scroller).toHaveCSS('overflow-y', 'auto')
       await expect(scroller).toHaveCSS('overscroll-behavior-y', 'contain')
+      await expect.poll(
+        () => scroller.evaluate(el => el.scrollHeight - el.clientHeight),
+        { message: `${width}px 内容区应实际溢出至少 100px` },
+      ).toBeGreaterThan(100)
 
       const shellState = await dialog.evaluate((dlg) => {
         const s = getComputedStyle(dlg)
@@ -63,11 +67,13 @@ for (const [width, height] of [[375, 812], [390, 844], [500, 900], [768, 1024]])
       )
 
       const scrollContainers = await dialog.evaluate((dlg) => {
-        const contentScroller = dlg.querySelector(':scope > div:last-child')
+        const contentScroller = dlg.querySelector(':scope > div:has([data-slot="tabs"])')
         const vertical = Array.from(dlg.querySelectorAll('*'))
           .filter((el) => {
             const s = getComputedStyle(el)
-            return s.overflowY === 'auto' || s.overflowY === 'scroll'
+            const rect = el.getBoundingClientRect()
+            return (s.overflowY === 'auto' || s.overflowY === 'scroll') &&
+              el.checkVisibility() && rect.height > 0 && el.scrollHeight > el.clientHeight
           })
         return {
           count: vertical.length,
@@ -88,17 +94,12 @@ for (const [width, height] of [[375, 812], [390, 844], [500, 900], [768, 1024]])
         el.scrollTop = el.scrollHeight
         return { start, end: el.scrollTop, max, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight }
       })
-      if (scrollMetrics.scrollHeight > scrollMetrics.clientHeight) {
-        assert.ok(
-          scrollMetrics.end > scrollMetrics.start && Math.abs(scrollMetrics.max - scrollMetrics.end) <= 1,
-          `内容区应能滚到底 (${scrollMetrics.start} -> ${scrollMetrics.end} / ${scrollMetrics.max})`,
-        )
-      } else {
-        assert.ok(
-          scrollMetrics.end === 0 && scrollMetrics.scrollHeight <= scrollMetrics.clientHeight,
-          `内容区不溢出时应完整可见且不截断 (${scrollMetrics.scrollHeight} <= ${scrollMetrics.clientHeight})`,
-        )
-      }
+      assert.ok(scrollMetrics.scrollHeight - scrollMetrics.clientHeight > 100,
+        `内容区应溢出至少 100px (${scrollMetrics.scrollHeight} - ${scrollMetrics.clientHeight})`)
+      assert.ok(
+        scrollMetrics.end > scrollMetrics.start && Math.abs(scrollMetrics.max - scrollMetrics.end) <= 1,
+        `内容区应能滚到底 (${scrollMetrics.start} -> ${scrollMetrics.end} / ${scrollMetrics.max})`,
+      )
 
       // Wheel inside scroller should not scroll <main> or document.
       const scrollerBox = await scroller.boundingBox()
