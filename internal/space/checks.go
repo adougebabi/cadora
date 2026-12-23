@@ -103,7 +103,7 @@ func checkRepo(ctx context.Context, n *Node, w store.CheckWant) ([]store.CheckIt
 	out, err = gitBatch(pctx, cache, "push", "--dry-run", "origin", "refs/remotes/origin/"+w.Target+":refs/heads/cadora-access-check")
 	cancel()
 	if err != nil {
-		skeleton := store.CheckItem{Key: SkeletonCheckKey, Advisory: true, Detail: "没有推送权限，没创建 " + knowledge.Dir + " 骨架"}
+		skeleton := store.CheckItem{Key: SkeletonCheckKey, Advisory: true, Detail: "这台机器没有仓库的推送权限，没创建 " + knowledge.Dir + " 骨架（骨架本身不影响接入）；修好上面的推送权限后重新检查会自动补上"}
 		return append(items, store.CheckItem{Key: "push", Detail: onboard.LastLines(out, err)}, skeleton), branches, facts
 	}
 	// A repository without the knowledge skeleton gets one on the target branch (once; see initSkeleton).
