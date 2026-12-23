@@ -108,6 +108,28 @@ func TestSlotLimits(t *testing.T) {
 }
 
 // Slots are set from the app within the space's limits and reach the space with its next hello.
+// The Spaces page sets how many verifications a space builds at once; the space hears it at its next hello.
+func TestSetHeavyRuns(t *testing.T) {
+	s, _, sp, _ := spaceSetup(t) // 4 CPUs
+	s.SetSlots(sp, 3)
+	got, err := s.SetHeavyRuns(sp, 3)
+	if err != nil || got.HeavyRuns != 3 {
+		t.Fatalf("set 3: %+v %v", got, err)
+	}
+	reply, err := s.Hello(sp, "dev", store.Detected{OS: "linux", CPUs: 4, MemoryM: 8192, Engines: []string{"claude"}}, nil)
+	if err != nil || reply.HeavyRuns != 3 {
+		t.Fatalf("hello heavyRuns = %d %v", reply.HeavyRuns, err)
+	}
+	for _, bad := range []int{-1, 4} {
+		if _, err := s.SetHeavyRuns(sp, bad); err == nil {
+			t.Errorf("accepted %d", bad)
+		}
+	}
+	if got, err := s.SetHeavyRuns(sp, 0); err != nil || got.HeavyRuns != 0 {
+		t.Fatalf("back to default: %+v %v", got, err)
+	}
+}
+
 func TestSetSlots(t *testing.T) {
 	s, _, sp, _ := spaceSetup(t) // 4 CPUs, 8 GB
 	got, err := s.SetSlots(sp, 3)

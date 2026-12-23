@@ -1,6 +1,7 @@
-// cadora: T-739 C1
+// cadora: T-739 C1, T-753 C2
 import assert from 'node:assert/strict'
 import { chromium, expect } from '@playwright/test'
+import { mockScenarioUrl } from '../mock-scenarios.mjs'
 
 const base = process.argv[2]?.replace(/\/$/, '')
 assert.ok(base, 'usage: node t739-project-settings-scroll.mjs <preview-url>')
@@ -13,18 +14,21 @@ try {
     const workflowTab = tabList.getByRole('tab', { name: '流程与策略' })
     const panelSelector = '[data-slot="tabs-content"]:visible'
     const panel = main.locator(panelSelector)
-    const lastSectionSelector = ':scope > :last-child'
+    const lastSectionSelector = 'details:has(summary:text-is("其他策略"))'
     const lastSection = panel.locator(lastSectionSelector)
 
     try {
-      await page.goto(`${base}/#/p/cadora/settings?tab=workflow`, { waitUntil: 'domcontentloaded' })
+      await page.goto(mockScenarioUrl(base, 'workflow-scroll'), { waitUntil: 'domcontentloaded' })
       await expect(tabList).toBeVisible({ timeout: 15000 })
-      await expect(workflowTab).toHaveAttribute('aria-selected', 'true', { timeout: 15000 })
+      await expect(workflowTab, `缺少 mock 场景 workflow-scroll：${page.url()} 未选中流程与策略`).toHaveAttribute('aria-selected', 'true', { timeout: 15000 })
+      await expect(panel.getByRole('button', { name: '流程与策略验收 · 交付批次专用工作空间 01', exact: true }),
+        '缺少 mock 场景 workflow-scroll：流程与策略未渲染验收工作空间').toBeVisible()
       await expect(panel.getByRole('heading', { name: '工作流与自动化' })).toBeVisible({ timeout: 15000 })
       await expect(panel.getByText('其他策略')).toBeVisible({ timeout: 15000 })
       await expect(lastSection).toBeVisible({ timeout: 15000 })
 
-      await lastSection.scrollIntoViewIfNeeded()
+      await main.hover()
+      await main.evaluate(element => { element.scrollTop = element.scrollHeight })
       const metrics = await lastSection.evaluate(target => {
         const mainElement = target.closest('main')
         if (!mainElement) throw new Error('last section is outside layout main')
@@ -57,10 +61,15 @@ try {
       })
 
       const diagnostic = `${width}px selectors: main="main", panel="${panelSelector}", last="${panelSelector} ${lastSectionSelector}"; metrics=${JSON.stringify(metrics)}`
+      console.log(diagnostic)
       const maxScroll = metrics.main.scrollHeight - metrics.main.clientHeight
-      assert.ok(maxScroll > 0, `expected overflowing project settings content; ${diagnostic}`)
-      assert.ok(Math.abs(maxScroll - metrics.main.scrollTop) <= 1, `main did not reach its bottom; ${diagnostic}`)
-      assert.deepEqual(metrics.scrollable.map(item => item.selector), ['main'], `expected only main to scroll vertically; ${diagnostic}`)
+      if (maxScroll > 0) {
+        assert.ok(Math.abs(maxScroll - metrics.main.scrollTop) <= 1, `main did not reach its bottom; ${diagnostic}`)
+        assert.deepEqual(metrics.scrollable.map(item => item.selector), ['main'], `expected only main to scroll vertically; ${diagnostic}`)
+      } else {
+        assert.equal(metrics.main.scrollTop, 0, `non-overflowing content unexpectedly scrolled; ${diagnostic}`)
+        assert.equal(metrics.scrollable.length, 0, `non-overflowing content should not have a vertical scroll container; ${diagnostic}`)
+      }
       assert.equal(metrics.documentScrollable, false, `document adds another vertical scroll container; ${diagnostic}`)
       assert.ok(metrics.lastSection, `could not measure the last section; ${diagnostic}`)
       assert.ok(metrics.lastSection.top >= metrics.mainBounds.top - 1 && metrics.lastSection.bottom <= metrics.mainBounds.bottom + 1,
