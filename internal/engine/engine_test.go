@@ -149,7 +149,7 @@ prompt=$(cat)
 case "$prompt" in
 	"make prototype")
 		case " $* " in
-			*" --add-dir $PROTOTYPE_DIR "*) ;;
+			*' sandbox_mode="danger-full-access" '*) ;;
 			*) exit 3 ;;
 		esac
 		printf '<html></html>' > "$PROTOTYPE_DIR/index.html"
@@ -179,6 +179,27 @@ printf '%s\n' '{"type":"thread.started","thread_id":"dev-session"}' '{"type":"tu
 	got, err = (Codex{}).Run(context.Background(), inv, nil)
 	if err != nil || !got.OK || got.SessionID != inv.SessionID {
 		t.Fatalf("resumed session: %+v %v", got, err)
+	}
+}
+
+// cadora: T-754 C1 C2
+// A Codex run that changes the repository must be able to commit in its worktree (the git directory is
+// outside it) and start Chromium (Codex's network seccomp filter refuses shutdown), so it does not run in
+// workspace-write; an investigation still does, with the network on and its output directory writable.
+func TestCodexSandboxByRunKind(t *testing.T) {
+	dev := strings.Join((Codex{}).Args(Invocation{Kind: "dev", Dir: "/w", DependencyDir: "/deps"}), " ")
+	if !strings.Contains(dev, `sandbox_mode="danger-full-access"`) || strings.Contains(dev, "workspace-write") {
+		t.Fatalf("dev args = %s", dev)
+	}
+	inv := Invocation{Kind: "investigate", Dir: "/w", ReadOnly: true, OutDir: "/out", DependencyDir: "/deps"}
+	ro := strings.Join((Codex{}).Args(inv), " ")
+	for _, want := range []string{`sandbox_mode="workspace-write"`, "sandbox_workspace_write.network_access=true", "--add-dir /out", "--add-dir /deps"} {
+		if !strings.Contains(ro, want) {
+			t.Fatalf("investigate args miss %q: %s", want, ro)
+		}
+	}
+	if strings.Contains(ro, "danger-full-access") {
+		t.Fatalf("investigate args = %s", ro)
 	}
 }
 

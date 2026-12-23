@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"cadora/internal/model"
 )
 
 // PM's read-only diagnosis (T-170): when the queue does not move PM looks at the
@@ -175,6 +177,7 @@ type DiagSpace struct {
 }
 
 type DiagRunner struct {
+	Project   string `json:"project"` // the run's project ID, or model.UnknownProject (T-744)
 	Run       string `json:"run"`
 	Task      string `json:"task"`
 	Kind      string `json:"kind"`
@@ -300,7 +303,11 @@ func (s *Store) diagSpaces(projectID string, now int64) (*DiagSpaces, error) {
 			} else {
 				out.LostRunner++
 			}
-			ds.Running = append(ds.Running, DiagRunner{Run: r.RunID, Task: r.TaskID, Kind: r.Kind, Started: s.diagTime(r.StartedAt),
+			project := r.ProjectID
+			if !r.ProjectKnown {
+				project = model.UnknownProject
+			}
+			ds.Running = append(ds.Running, DiagRunner{Project: project, Run: r.RunID, Task: r.TaskID, Kind: r.Kind, Started: s.diagTime(r.StartedAt),
 				Heartbeat: s.diagTimeOr(beat, "没有心跳"), QuietMins: int((now - r.LastActivity) / 60_000), Alive: alive})
 		}
 		out.Items = append(out.Items, ds)

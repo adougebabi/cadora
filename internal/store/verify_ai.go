@@ -82,13 +82,19 @@ func renderVerifyBrief(taskID, title, brief, target, branch string, criteria []m
 - pass：你看到了直接证据，证明这条标准做到了。
 - fail：你看到了证据，证明没做到或做错了。reason 写清楚现象和复现步骤，开发 bot 会照着修。
 - unverified：拿不到足够证据下结论（服务没起来、要登录、要真实数据等）。不要猜，宁可 unverified。
+- fail 和 unverified 都要写 cause，说清是谁的事：
+  - "mock"：页面上缺验收要的场景或数据（找不到元素、mock 里没有对应的任务卡/列表/长文本等），要开发 bot 在 mock 里造出来；
+  - "env"：浏览器起不来、服务挂了、你自己的脚本跑不起来，和这次改动无关；
+  - 留空：场景和数据都在，是这次改动做错了或没做到。
+- 你觉得这个任务的验收标准和检查漏掉了重要的用例或场景（比如只测了一行、没测空数据和超长文本），写进 gaps，一条一句话；不影响这次的结论，PM 会决定要不要补。
 
 ## 交付
 最后写 %[2]s/%[3]s（UTF-8，严格 JSON）：
 {
   "criteria": [
-    {"id": "C1", "status": "pass | fail | unverified", "reason": "一两句话：看到了什么，依据是什么", "evidence": ["evidence/request.txt"]}
-  ]
+    {"id": "C1", "status": "pass | fail | unverified", "reason": "一两句话：看到了什么，依据是什么", "evidence": ["evidence/request.txt"], "cause": "mock | env | 留空"}
+  ],
+  "gaps": ["可选：漏掉的用例或场景，一条一句话"]
 }
 每条要你判断的标准都要有一项。evidence 是 %[2]s/ 下的相对路径，用于请求记录等。
 `, target, OutPlaceholder, VerdictFile, flow.RecipePath)
