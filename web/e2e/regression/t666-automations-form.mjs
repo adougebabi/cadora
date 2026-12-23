@@ -22,11 +22,14 @@ before(async () => {
 })
 after(async () => { await browser?.close() })
 
+const fieldControl = (dialog, label) => dialog.getByRole('combobox', { name: label, exact: true })
+const selectedValue = control => control.locator('[data-slot="select-value"]')
+
 async function selectField(dialog, label, option) {
-  const control = dialog.getByRole('combobox', { name: label, exact: true })
+  const control = fieldControl(dialog, label)
   await control.click()
   await dialog.page().getByRole('option', { name: option, exact: true }).click()
-  await expect(control).toHaveText(option)
+  await expect(selectedValue(control)).toHaveText(option)
 }
 
 async function checkDialog(page, dialog, filename) {
@@ -100,7 +103,7 @@ for (const width of [390, 1280]) {
       await page.reload()
       await expect(created.getByText('每周一 09:00', { exact: true })).toBeVisible()
       await created.getByRole('button', { name: '编辑' }).click()
-      await expect(editing.getByRole('combobox', { name: '发到', exact: true })).toHaveText('项目群聊')
+      await expect(selectedValue(fieldControl(editing, '发到'))).toHaveText('项目群聊')
       await editing.getByRole('button', { name: '取消' }).click()
       await created.getByRole('button', { name: '删除', exact: true }).click()
       const confirmation = page.getByRole('alertdialog', { name: '删除自动化' })
