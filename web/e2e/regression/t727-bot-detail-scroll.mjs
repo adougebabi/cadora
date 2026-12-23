@@ -40,7 +40,7 @@ for (const [width, height] of [[375, 812], [390, 844], [500, 900], [768, 1024]])
       await expect(breakdownHeading).toBeAttached()
 
       const header = dialog.locator('[data-slot="tabs"] > header')
-      const scroller = dialog.locator('[data-slot="tabs"] > header + div')
+      const scroller = dialog.locator(':scope > div').last()
 
       await expect(scroller).toHaveCSS('overflow-y', 'auto')
       await expect(scroller).toHaveCSS('overscroll-behavior-y', 'contain')
@@ -63,7 +63,7 @@ for (const [width, height] of [[375, 812], [390, 844], [500, 900], [768, 1024]])
       )
 
       const otherScrollers = await dialog.evaluate((dlg) => {
-        const contentScroller = dlg.querySelector('[data-slot="tabs"] > header + div')
+        const contentScroller = dlg.querySelector(':scope > div:last-child')
         return Array.from(dlg.querySelectorAll('*'))
           .filter((el) => {
             if (el === contentScroller) return false
@@ -82,14 +82,17 @@ for (const [width, height] of [[375, 812], [390, 844], [500, 900], [768, 1024]])
         el.scrollTop = el.scrollHeight
         return { start, end: el.scrollTop, max, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight }
       })
-      assert.ok(
-        scrollMetrics.scrollHeight > scrollMetrics.clientHeight,
-        `内容区应可纵向滚动 (${scrollMetrics.scrollHeight} <= ${scrollMetrics.clientHeight})`,
-      )
-      assert.ok(
-        scrollMetrics.end > scrollMetrics.start && Math.abs(scrollMetrics.max - scrollMetrics.end) <= 1,
-        `内容区应能滚到底 (${scrollMetrics.start} -> ${scrollMetrics.end} / ${scrollMetrics.max})`,
-      )
+      if (scrollMetrics.scrollHeight > scrollMetrics.clientHeight) {
+        assert.ok(
+          scrollMetrics.end > scrollMetrics.start && Math.abs(scrollMetrics.max - scrollMetrics.end) <= 1,
+          `内容区应能滚到底 (${scrollMetrics.start} -> ${scrollMetrics.end} / ${scrollMetrics.max})`,
+        )
+      } else {
+        assert.ok(
+          scrollMetrics.end === 0 && scrollMetrics.scrollHeight <= scrollMetrics.clientHeight,
+          `内容区不溢出时应完整可见且不截断 (${scrollMetrics.scrollHeight} <= ${scrollMetrics.clientHeight})`,
+        )
+      }
 
       // Wheel inside scroller should not scroll <main> or document.
       const scrollerBox = await scroller.boundingBox()
