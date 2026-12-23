@@ -299,10 +299,9 @@
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
-  animation: text-shimmer 1.8s linear infinite;
+  animation: ui-skeleton-shimmer var(--ui-motion-sweep) var(--ui-motion-sweep-easing) infinite;
 }
 @keyframes caret-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
-@keyframes text-shimmer { from { background-position: 100% 0; } to { background-position: 0% 0; } }
 @media (prefers-reduced-motion: reduce) {
   .shimmer-text {
     animation: none;
@@ -582,14 +581,14 @@
 }
 
 /* T-182 — mobile floating tab capsule (ui-spec.md §2). Keep the scroll viewport above the fixed capsule. */
-/* Settings scrolls inside main. */
-html:has(main > .settings-page) {
+/* Settings and spaces scroll inside main. */
+html:has(main > :is(.settings-page, .spaces-page)) {
   overflow: clip;
   @media (width < 64rem) {
     scrollbar-gutter: auto;
   }
 }
-main:has(> .settings-page) { overscroll-behavior-y: contain; }
+main:has(> :is(.settings-page, .spaces-page)) { overscroll-behavior-y: contain; }
 
 .tab-shell {
   --tab-bar-gap: 14px;

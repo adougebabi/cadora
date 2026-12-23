@@ -1,6 +1,6 @@
 import { ChipButton as Chip } from '@/components/ui/chip'
 import { useIsDesktop } from '@/lib/use-desktop'
-import { DesktopProjectBar, PROJECT_VIEWS } from '@/components/layout/group-bar'
+import { DesktopProjectBar, PROJECT_VIEWS, type ProjectView } from '@/components/layout/group-bar'
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { SubHeaderBar } from '@/components/layout/sub-header-bar'
 import { ScrollHeader } from '@/components/layout/scroll-header'
@@ -27,7 +27,8 @@ import { focusedMessageId } from '@/lib/message-focus'
 import { toast } from 'sonner'
 import { groupDispatches, messageTasks } from '@/components/chat/group-message'
 import KnowledgePanel from './knowledge'
-import { applyTheme, rememberGroupView, useUi, type GroupView } from '@/store/ui'
+import { AutomationList } from '@/components/automations/list'
+import { applyTheme, rememberGroupView, useUi } from '@/store/ui'
 import { toggleThemeWithCircle } from '@/lib/theme-transition'
 import { displayState } from '@/lib/queue'
 import type { BoardFilters, GroupChatFilters } from '@/router'
@@ -43,9 +44,14 @@ export function KnowledgePage() {
   return <GroupView pid={pid} tab="knowledge" />
 }
 
+export function AutomationsPage() {
+  const { pid } = useParams({ from: '/p/$pid/automations' })
+  return <GroupView pid={pid} tab="automations" />
+}
+
 function GroupView({ pid, tab, boardFilters, chatFilters }: {
   pid: string
-  tab: GroupView
+  tab: ProjectView
   boardFilters?: BoardFilters
   chatFilters?: GroupChatFilters
 }) {
@@ -55,8 +61,8 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
   const bots = useTeam(pid)
   const desktop = useIsDesktop('(min-width: 769px)')
   const wide = useIsDesktop()
-  const scrollInMain = tab === 'board' || (desktop && !wide && tab === 'knowledge')
-  const Header = tab === 'board' ? ScrollHeader : Fragment
+  const scrollInMain = tab === 'board' || tab === 'automations' || (desktop && !wide && tab === 'knowledge')
+  const Header = tab === 'board' || tab === 'automations' ? ScrollHeader : Fragment
   // useBots shares the team cache and polls only while live updates are disconnected.
   const onRecord = useBots(pid, desktop ? 30_000 : undefined)
   const tasks = useTasks(pid)
@@ -65,7 +71,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
   const setTab = (value: unknown) => {
     if (value === tab) return
     const focusedTab = document.activeElement?.closest('[data-project-subnav] [role="tab"]')
-    const changesRoute = (tab === 'knowledge') !== (value === 'knowledge')
+    const changesRoute = tab === 'knowledge' || value === 'knowledge' || tab === 'automations' || value === 'automations'
     if (focusedTab && changesRoute) {
       const unsubscribe = router.subscribe('onRendered', ({ pathChanged }) => {
         if (!pathChanged) return
@@ -79,6 +85,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
     setMobileFilterOpen(false)
     setFiltering(false)
     if (value === 'knowledge') return navigate({ to: '/p/$pid/knowledge', params: { pid }, search: {} })
+    if (value === 'automations') return navigate({ to: '/p/$pid/automations', params: { pid } })
     return navigate({
       to: '/p/$pid/group', params: { pid },
       search: { tab: value === 'board' ? 'board' : undefined },
@@ -125,7 +132,9 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
     setFiltering(open)
     if (!open && (thread || query)) void setChatFilters({ thread: undefined, message: undefined })
   }
-  useEffect(() => rememberGroupView(pid, tab), [pid, tab])
+  useEffect(() => {
+    if (tab !== 'automations') rememberGroupView(pid, tab)
+  }, [pid, tab])
   const team = bots.data ?? []
   const [toolbar, setToolbar] = useState<'search' | 'filter'>()
   const [knowledgeBar, setKnowledgeBar] = useState<HTMLDivElement | null>(null)
@@ -134,6 +143,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
   const renderBoard = (list: NonNullable<typeof tasks.data>) => (
     <TaskBoard
       projectId={pid}
+      mergeSpaceIds={project.data?.settings.devSpaces}
       tasks={list}
       toolbar={toolbar}
       filters={boardFilters}
@@ -193,7 +203,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
       : bots.isPending ? '正在读取在线状态…' : '在线数量未知（读取失败）'
   const onlineNames = onlineBots?.map(bot => bot.name.replace(/ Bot$/i, '')).join(', ')
   const boardCountLabel = boardTotal ?? (tasks.isPending ? '加载中…' : '未知')
-  const pageName = tab === 'chat' ? '项目组' : tab === 'knowledge' ? '项目知识' : `看板 (${boardCountLabel})`
+  const pageName = tab === 'chat' ? '项目组' : tab === 'board' ? `看板 (${boardCountLabel})` : PROJECT_VIEWS.find(view => view.value === tab)!.label
   const title = `${name.split(' · ')[0] || pid} · ${pageName}`
   const knowledgeStatus = knowledge.data ? '.cadora/ 实时规则库'
     : knowledge.isPending ? '正在读取项目知识…'
@@ -219,7 +229,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
         <TabsRoot key={pid} value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
           <Header>{desktop ? (
             <DesktopProjectBar online={onlineCount} name={name} view={tab} boardCount={boardTotal} knowledgeCount={knowledge.data?.docs.length} tabletStatus={tabletStatus}
-              actions={<>
+              actions={tab !== 'automations' && <>
                 <Action variant="ghost" iconOnly aria-label="搜索" onClick={async () => {
                   if (tab === 'chat') toggleFilter(true)
                   if (tab === 'knowledge') await navigate({
@@ -239,7 +249,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
             />
           ) : (
             <MobilePageHeader testId="group-bar"
-              title={title} subtitle={subtitle}
+              title={title} subtitle={tab === 'automations' ? undefined : subtitle}
               titleMenu={{
                 label: `${title}，切换视图`,
                 testId: 'group-view-switcher',
@@ -259,7 +269,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
                 ),
               }}
               back={tab === 'chat' ? 'home' : { label: '返回群聊', onClick: () => setTab('chat') }}
-              actions={<>
+              actions={tab !== 'automations' && <>
                 {tab === 'board' && <Action variant="ghost" iconOnly aria-label="搜索" aria-expanded={toolbar === 'search'} onClick={() => setToolbar(toolbar === 'search' ? undefined : 'search')}><Search /></Action>}
                 {tab === 'knowledge' && <div ref={setKnowledgeBar} className="contents" />}
                 <DropdownMenu>
@@ -359,6 +369,9 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
           <TabsContent value="knowledge" className="min-h-0">
             {tab === 'knowledge' && <KnowledgePanel pid={pid} toolbar={knowledgeBar} scrollInMain={scrollInMain} />}
           </TabsContent>
+          {tab === 'automations' && <TabsContent value="automations">
+            <AutomationList key={pid} projectId={pid} desktop={wide} />
+          </TabsContent>}
         </TabsRoot>
       </section>
     </div>

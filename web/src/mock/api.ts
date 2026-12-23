@@ -12,11 +12,12 @@ import { withHistoricalPlan } from './plan-fixture'
 import { withDraftOutcomes } from './draft-outcome-fixture'
 import { withPmStreamFixture } from './pm-stream-fixture'
 import * as mockQuota from './quota'
+import { mockAutomations } from './automations'
 import { toPlainText } from '@/lib/markdown'
 import { cleanLabel, distinctLabels, labelKey, MAX_LABEL_LENGTH, MAX_TASK_LABELS } from '@/lib/labels'
 import { actionLines, assignmentLine } from '@/store/action-echo'
 import { ApiError } from '@/lib/http'
-import { applyMoveToTasks, isOpenTask, normalizePriority, normalizeSize, sortByQueue } from '@/lib/queue'
+import { applyMoveToTasks, isOpenTask, laneOf, normalizePriority, normalizeSize, sortByQueue } from '@/lib/queue'
 import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, PrototypeInfo } from '@/lib/types'
 import { unavailable } from '@/lib/types'
 import type { Bot, BotPatch, ChatImage, CheckKey, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Memory, MentionCandidate, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TaskUsage, TextMessage } from '@/lib/types'
@@ -49,8 +50,15 @@ if (inboxMode() === 'investigation-proposal') {
   db.messages.push(investigationProposalMessage())
 }
 
+// Motion fixtures come from ?key=value, or from sessionStorage for hash routes that carry their own query.
 function motionFixture(key: string) {
-  return new URLSearchParams(globalThis.location?.search).get(key)
+  const fromUrl = new URLSearchParams(globalThis.location?.search).get(key)
+  if (fromUrl) return fromUrl
+  try {
+    return globalThis.sessionStorage?.getItem(key) ?? null
+  } catch {
+    return null
+  }
 }
 
 export function mockInboxSnapshot() {
@@ -532,6 +540,8 @@ function slotSnapshot() {
 export const api = {
   projects: () => respond(db.projects, []),
   project: (id: string) => respond(db.projects.find((p) => p.id === id) ?? null, null),
+  automations: mockAutomations.list,
+  setAutomationEnabled: mockAutomations.setEnabled,
   overview: (id: string) => respond({
     segments: {
       tasks: { data: db.tasks.filter((t) => t.projectId === id) },
@@ -599,8 +609,25 @@ export const api = {
   },
   queue: (projectId: string) => respond(projectQueue(projectId), []),
   async moveTask(taskId: string, input: { position?: number; top?: boolean }): Promise<QueueEntry[]> {
-    await wait(120)
+    // ?motion-order=slow|error|conflict holds the response long enough to see the optimistic order.
+    const fixture = motionFixture('motion-order')
+    await wait(fixture ? 900 : 120)
     const target = db.tasks.find((t) => t.id === taskId)
+    if (fixture === 'error') throw new ApiError(503, 'UNAVAILABLE', '暂时无法保存任务顺序')
+    if (fixture === 'conflict' && target) {
+      // Another session pinned the last queued card of the same lane before this request arrived.
+      const other = db.tasks
+        .filter(t => t.projectId === target.projectId && t.id !== taskId && isOpenTask(t) && !t.queueWait && t.queuePos
+          && laneOf(t) === laneOf(target))
+        .sort((a, b) => b.queuePos! - a.queuePos!)[0]
+      if (other) {
+        const updated = applyMoveToTasks(db.tasks.filter(t => t.projectId === target.projectId), other.id, { top: true })
+        const byId = new Map(updated.map(t => [t.id, t]))
+        db.tasks = db.tasks.map(t => byId.get(t.id) ?? t)
+        saveQueue()
+      }
+      throw new ApiError(409, 'CONFLICT', '任务顺序已在其他页面调整')
+    }
     if (!target) throw new ApiError(404, 'NOT_FOUND', `找不到任务 ${taskId}`)
     if (!isOpenTask(target)) throw new ApiError(409, 'STATE', `任务 ${taskId} 已结束，不在队列中`)
     if (!input.top && (!input.position || input.position < 1)) {

@@ -1,10 +1,10 @@
 // cadora: T-713 C10 C11 C12 C13
 import assert from 'node:assert/strict'
 import { chromium, expect } from '@playwright/test'
-import { motionServer } from './motion-server.mjs'
+import { previewBase } from '../preview-base.mjs'
 
-const server = await motionServer()
-const { base } = server
+const preview = await previewBase()
+const { base } = preview
 const browser = await chromium.launch()
 
 try {
@@ -63,5 +63,5 @@ try {
   console.log('ok motion-list')
 } finally {
   await browser.close()
-  await server.close()
+  preview.close()
 }

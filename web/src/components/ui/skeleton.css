@@ -12,15 +12,6 @@
     animation: ui-skeleton-shimmer var(--ui-motion-sweep) var(--ui-motion-sweep-easing) infinite;
   }
 
-  @keyframes ui-skeleton-shimmer {
-    from {
-      background-position-x: 100%;
-    }
-    to {
-      background-position-x: 0%;
-    }
-  }
-
   @media (prefers-reduced-motion: reduce) {
     [data-slot="skeleton"] {
       background-image: none;

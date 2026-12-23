@@ -2,7 +2,7 @@ import { PageTopBar } from '@/components/layout/page-top-bar'
 import { PageContainer } from '@/components/layout/page-container'
 import { CurrentProject } from '@/lib/overview'
 import { useIsDesktop } from '@/lib/use-desktop'
-import { BotSlots } from '@/components/space/bot-slots'
+import { BotSlots, MergeSlotRow } from '@/components/space/bot-slots'
 import { useSlotSnapshot } from '@/lib/slots'
 import { SpaceResources } from '@/components/space/resources'
 import { SpaceEngineBindings } from '@/components/space/engine-bindings'
@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { toast } from 'sonner'
 import { Link } from '@tanstack/react-router'
-import { Settings, Check, Copy, Cpu, Lightbulb, MemoryStick, Plus, Trash2 } from 'lucide-react'
+import { Bot as BotIcon, Settings, Check, Copy, Cpu, Lightbulb, MemoryStick, Plus, Trash2 } from 'lucide-react'
 import { CopyCommand, QueryView, useTimeAgo } from '@/components/common'
 import { Action, ActionRow, Badge, Card, ConfirmDialog, Control, EmptyState, Field, ListRow, ModalDialog, Text } from '@/components/patterns'
 import { ButtonPreview } from '@/components/patterns/button-preview'
@@ -47,7 +47,7 @@ export default function SpacesPage() {
     next?.focus({ preventScroll: true })
   }, [spaces.data])
   return (
-    <div className="min-h-full bg-[var(--ui-surface-1)]">
+    <div className="spaces-page min-h-full bg-[var(--ui-surface-1)]">
       <PageTopBar
         desktop={desktop}
         project="cadora"
@@ -169,14 +169,15 @@ function SpaceCard({ space, bots, botsError, buttonPreview }: { space: Space; bo
       meta={
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Badge tone={tone} dot>{t(`spaceState.${space.state}`)}</Badge>
-          <Text kind="meta" numeric>
-            {space.state === 'online' ? (space.slotsUsed != null ? t('spaces.slots', { used: space.slotsUsed, total: space.slots }) : `槽位上限 ${space.slots}`) : space.lastSeen > 0 ? t('spaces.lastSeen', { time: ago(space.lastSeen) }) : '暂无在线记录'}
-          </Text>
+          {space.state !== 'online' && <Text kind="meta" numeric>
+            {space.lastSeen > 0 ? t('spaces.lastSeen', { time: ago(space.lastSeen) }) : '暂无在线记录'}
+          </Text>}
           {space.cpu && <span className="inline-flex items-center gap-1"><Cpu className="size-3.5" />{space.cpu}</span>}
           {space.memory && <span className="inline-flex items-center gap-1"><MemoryStick className="size-3.5" />{space.memory}</span>}
         </span>
       }
     >
+      <SpaceSlots space={space} />
       {space.state === 'online' && <SlotList space={space} />}
       <div className="grid min-w-0 grid-cols-1 gap-5 border-t pt-4 min-[900px]:grid-cols-2">
         <SpaceEngineBindings space={space} bots={bots} botsError={botsError} />
@@ -212,6 +213,22 @@ function SpaceCard({ space, bots, botsError, buttonPreview }: { space: Space; bo
       <RemoveSpace space={space} />
       {buttonPreview && <ButtonPreview variants={['danger']} />}
     </Card>
+  )
+}
+
+function SpaceSlots({ space }: { space: Space }) {
+  const usage = space.state !== 'online' || space.slotsUsed == null || space.slots == null
+    ? '未知' : `${space.slotsUsed}/${space.slots}`
+  return (
+    <div className="border-y py-(--ui-space-4)">
+      <div className="flex flex-wrap items-center gap-x-(--ui-space-12) gap-y-(--ui-space-4) py-(--ui-space-8) text-(length:--ui-text-tab) tabular-nums">
+        <span className="inline-flex items-center gap-(--ui-space-4) font-medium">
+          <BotIcon aria-hidden className="size-(--ui-space-16) text-muted-foreground" />Bot 槽位
+        </span>
+        <span className="text-muted-foreground">占用 <strong className="font-medium text-foreground">{usage}</strong></span>
+      </div>
+      <MergeSlotRow merge={space.mergeSlots} alignQueue />
+    </div>
   )
 }
 

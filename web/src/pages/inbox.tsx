@@ -347,7 +347,7 @@ export default function InboxPage() {
                   <h2 id={`inbox-group-${group.id}`}>{group.title} <span>({group.items.length})</span></h2>
                   <ul>
                     {group.items.map((item, index) => (
-                      <li key={item.id} {...staggerItem(index + (groupIndex === 0 ? 0 : visibleGroups[0].items.length))}>
+                      <li key={item.id} {...staggerItem(index + visibleGroups.slice(0, groupIndex).reduce((count, previous) => count + previous.items.length, 0))}>
                         <InboxCard item={item} unread={!isRead(item)} desktop={desktop} alignActionsToEnd={desktopHeader} />
                       </li>
                     ))}

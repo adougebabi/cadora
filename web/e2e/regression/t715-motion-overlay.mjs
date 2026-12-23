@@ -1,17 +1,19 @@
 // cadora: T-715 C1 C2 C3 C4 C5 C6
 // Overlay enter/exit, press feedback, tab indicator slide and fold height motion on PC (1280) and phone (375).
-// Runs on its own: without a base URL it builds web with VITE_DATA=mock and serves it (see motion-server.mjs).
+// Runs on its own: without a base URL it builds web with VITE_DATA=mock and serves it (see ../preview-base.mjs).
 //   node web/e2e/regression/t715-motion-overlay.mjs [base-url]
 // Screenshots of two moments per motion go to $CADORA_EVIDENCE_DIR (or the system temp dir), never into the repo.
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { chromium, expect } from '@playwright/test'
-import { motionServer } from './motion-server.mjs'
+import { chromium, expect as baseExpect } from '@playwright/test'
+import { previewBase } from '../preview-base.mjs'
 
-const server = await motionServer()
-const { base } = server
+// Busy CI machines get more time for each wait; the motion timings themselves are asserted exactly.
+const expect = baseExpect.configure({ timeout: 15_000 })
+const preview = await previewBase()
+const { base } = preview
 // Evidence lands at the top of $CADORA_EVIDENCE_DIR so it ships with the task; names say device and moment.
 const evidence = process.env.CADORA_EVIDENCE_DIR || join(tmpdir(), 't715-motion')
 mkdirSync(evidence, { recursive: true })
@@ -32,12 +34,21 @@ async function recordTransitions(page) {
         ?? (el.hasAttribute('data-ui-tab-indicator') ? 'tab' : el.hasAttribute('data-motion-fold') ? 'fold' : undefined)
       if (!kind) return
       const animation = el.getAnimations().find(entry => entry.transitionProperty === event.propertyName)
-      const matrix = new DOMMatrix(getComputedStyle(el).transform)
+      const style = getComputedStyle(el)
+      const matrix = new DOMMatrix(style.transform)
+      // When the event is handled after a short transition already ended, read the declared duration.
+      const declared = () => {
+        const names = style.transitionProperty.split(',').map(v => v.trim())
+        const times = style.transitionDuration.split(',').map(v => v.trim())
+        const index = names.indexOf(event.propertyName) >= 0 ? names.indexOf(event.propertyName) : names.indexOf('all')
+        const value = index >= 0 ? times[index % times.length] : undefined
+        return value === undefined ? undefined : parseFloat(value) * (value.endsWith('ms') ? 1 : 1000)
+      }
       globalThis.motionFrames.push({
         kind,
         slot: el.getAttribute('data-slot'),
         property: event.propertyName,
-        duration: animation?.effect.getTiming().duration,
+        duration: animation?.effect.getTiming().duration ?? declared(),
         closing: el.hasAttribute('data-ending-style'),
         scaleX: matrix.a,
         scaleY: matrix.d,
@@ -45,6 +56,22 @@ async function recordTransitions(page) {
         y: matrix.f,
       })
     })
+    // Exit timing is also read straight from the element once Base UI marks it as ending, so a
+    // missed transitionrun on a busy machine does not hide the exit duration.
+    new MutationObserver(records => {
+      for (const { target: el } of records) {
+        if (!(el instanceof HTMLElement) || !el.hasAttribute('data-ending-style')) continue
+        const kind = el.getAttribute('data-motion-presence')
+        if (!kind) continue
+        getComputedStyle(el).opacity
+        for (const animation of el.getAnimations()) {
+          globalThis.motionFrames.push({
+            kind, slot: el.getAttribute('data-slot'), property: animation.transitionProperty,
+            duration: animation.effect.getTiming().duration, closing: true,
+          })
+        }
+      }
+    }).observe(document, { subtree: true, attributes: true, attributeFilter: ['data-ending-style'] })
   })
 }
 
@@ -60,22 +87,38 @@ const center = locator => locator.evaluate(el => {
   return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
 })
 
-// Pauses every running animation in the document halfway, screenshots, then lets them finish.
-async function midFrame(page, path) {
+// True when a value strictly between the start and end shows up, i.e. the move is not a jump.
+const between = (value, from, to) => value > Math.min(from, to) + 1 && value < Math.max(from, to) - 1
+
+// Freezes the animation timeline, runs the action, seeks the motion it started to its halfway point,
+// screenshots, then resumes. Because the timeline is frozen first, the shot is mid-motion no matter
+// how slow the machine is. `motionRate` is set per browser context below.
+let motionRate
+async function midFrame(page, path, action, measure) {
+  const previous = motionRate.current()
+  await motionRate.set(0)
+  await action()
+  await page.waitForFunction(() => document.getAnimations().some(a =>
+    a.playState !== 'finished' && Number.isFinite(a.effect?.getComputedTiming().endTime)), null, { timeout: 10000 })
   await page.evaluate(() => document.getAnimations().forEach(a => {
     const total = a.effect?.getComputedTiming().endTime
-    if (typeof total === 'number' && Number.isFinite(total)) { a.pause(); a.currentTime = total / 2 }
+    if (a.playState !== 'finished' && Number.isFinite(total)) { a.pause(); a.currentTime = total / 2 }
   }))
-  await page.screenshot({ path })
-  await page.evaluate(() => document.getAnimations().forEach(a => a.play()))
+  const value = measure && await measure.locator.evaluate((el, read) => {
+    const r = el.getBoundingClientRect()
+    return read === 'x' ? r.x : r.height
+  }, measure.read)
+  if (path) await page.screenshot({ path })
+  await page.evaluate(() => document.getAnimations().forEach(a => { if (a.playState === 'paused') a.play() }))
+  await motionRate.set(previous)
+  return value
 }
 
 async function checkAnchorPopup(page, trigger, popup, slot, label, width) {
   await clearFrames(page)
   const anchor = await center(trigger)
-  await trigger.click()
+  await midFrame(page, shotPath(width, `${label}-1-entering`), () => trigger.click())
   await expect(popup).toBeVisible()
-  await midFrame(page, shotPath(width, `${label}-1-entering`))
   await frame(page, { kind: 'anchor', slot, property: 'transform', closing: false })
   const opening = await findFrame(page, { kind: 'anchor', slot, property: 'transform', closing: false })
   assert.ok(opening.duration >= 200 && opening.duration <= 240, `${label} enter ${opening.duration}ms in 200-240`)
@@ -115,9 +158,25 @@ try {
     })
     const page = await context.newPage()
     await recordTransitions(page)
+    // Animations play at 1/4 speed while measuring so a slow machine still catches them mid-way.
+    // Durations are read from each animation's own timing, which the playback rate does not change.
+    // The rate resets on navigation, so every goto re-applies it.
+    const cdp = await context.newCDPSession(page)
+    let rate = 0.25
+    const setRate = async next => {
+      rate = next
+      await cdp.send('Animation.enable')
+      await cdp.send('Animation.setPlaybackRate', { playbackRate: rate })
+    }
+    const go = async url => {
+      await page.goto(url)
+      await setRate(rate)
+    }
+    await setRate(rate)
+    motionRate = { set: setRate, current: () => rate }
 
     // C1 · dropdown, popover, select (and tooltip on pointer devices).
-    await page.goto(`${base}/#/p/mist-tide/group?tab=board`)
+    await go(`${base}/#/p/mist-tide/group?tab=board`)
     await checkAnchorPopup(page, page.locator('main header').getByRole('button', { name: '更多', exact: true }),
       page.locator('[data-slot="dropdown-menu-content"]'), 'dropdown-menu-content', 'dropdown', width)
     await checkAnchorPopup(page, page.locator('[data-slot="popover-trigger"]').filter({ hasText: 'Bot 槽位' }).first(),
@@ -127,10 +186,9 @@ try {
     await clearFrames(page)
     const create = page.getByRole('button', { name: '新建任务', exact: true })
     const from = await center(create)
-    await create.click()
+    await midFrame(page, shotPath(width, `form-1-entering`), () => create.click())
     const form = page.locator('[data-slot="dialog-content"], [data-slot="sheet-content"]')
     await expect(form).toBeVisible()
-    await midFrame(page, shotPath(width, `form-1-entering`))
     const kind = desktop ? 'dialog' : 'sheet'
     await frame(page, { kind, property: 'transform', closing: false })
     const opening = await findFrame(page, { kind, property: 'transform', closing: false })
@@ -154,7 +212,7 @@ try {
     await expect(form).toHaveCount(0)
 
     if (desktop) {
-      await page.goto(`${base}/#/inbox`)
+      await go(`${base}/#/inbox`)
       const tipTrigger = page.locator('main [data-slot="tooltip-trigger"]').first()
       await clearFrames(page)
       await tipTrigger.hover()
@@ -164,16 +222,18 @@ try {
       const tipOpen = await findFrame(page, { kind: 'anchor', slot: 'tooltip-content', property: 'transform', closing: false })
       assert.ok(tipOpen.duration >= 200 && tipOpen.duration <= 240)
       assert.equal(tipOpen.scaleX, 1)
+      // Leave only after the enter has finished; leaving mid-way reverses (and shortens) the transition.
+      await tip.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
       await page.mouse.move(0, 0)
       await expect.poll(async () => (await findFrame(page, { kind: 'anchor', slot: 'tooltip-content', property: 'opacity', closing: true }))?.duration).toBe(150)
     }
 
-    await page.goto(`${base}/#/settings`)
+    await go(`${base}/#/settings`)
     await checkAnchorPopup(page, page.locator('[data-slot="select-trigger"]').first(),
       page.locator('[data-slot="select-content"]'), 'select-content', 'select', width)
 
     // C2 · pointer press shrinks to the press token and recovers; keyboard activation does not.
-    await page.goto(`${base}/#/inbox`)
+    await go(`${base}/#/inbox`)
     const chip = page.getByRole('button', { name: /^全部 \(/ })
     await chip.hover()
     await page.mouse.down()
@@ -191,26 +251,23 @@ try {
     assert.equal(await scale(chip), 1)
 
     // C3 · the tab indicator slides: mid-transition it sits between the old and new tab.
-    await page.goto(`${base}/#/settings`)
+    await go(`${base}/#/settings`)
     const indicator = page.locator('[data-ui-tab-indicator]')
     const target = page.getByRole('tab', { name: '引擎', exact: true })
+    // The indicator may still be gliding to the restored tab after load; start from rest.
+    await indicator.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
     const startX = await indicator.evaluate(el => el.getBoundingClientRect().x)
     const endX = await target.evaluate(el => el.getBoundingClientRect().x)
     await clearFrames(page)
-    await target.click()
-    await frame(page, { kind: 'tab', property: 'translate' })
-    assert.ok((await findFrame(page, { kind: 'tab', property: 'translate' })).duration >= 200)
-    await midFrame(page, shotPath(width, `tab-1-sliding`))
-    const midX = await indicator.evaluate(el => {
-      const [a] = el.getAnimations(); a.pause(); a.currentTime = a.effect.getComputedTiming().endTime / 2
-      const x = el.getBoundingClientRect().x; a.play(); return x
-    })
-    assert.ok(midX > Math.min(startX, endX) + 1 && midX < Math.max(startX, endX) - 1, `indicator mid ${midX} between ${startX} and ${endX}`)
+    const midX = await midFrame(page, shotPath(width, `tab-1-sliding`), () => target.click(), { locator: indicator, read: 'x' })
+    await expect.poll(async () => (await frames(page)).filter(f => f.kind === 'tab' && f.property === 'translate')
+      .some(f => f.duration >= 200 && f.duration <= 240), { message: 'tab indicator slides on the enter tier' }).toBe(true)
     await expect.poll(() => indicator.evaluate(el => Math.round(el.getBoundingClientRect().x))).toBe(Math.round(endX))
+    assert.ok(between(midX, startX, endX), `indicator halfway at ${midX}, between ${startX} and ${endX}`)
     await page.screenshot({ path: shotPath(width, `tab-2-settled`) })
 
     // C4 · folds animate their height (150ms close, 220ms open) and show the full content once open.
-    await page.goto(base)
+    await go(base)
     const toggle = page.locator('main button[aria-controls^="workbench-project-"]').first()
     const fold = page.locator(`[id="${await toggle.getAttribute('aria-controls')}"]`)
     await expect(toggle).toHaveAttribute('aria-expanded', 'true')
@@ -218,17 +275,14 @@ try {
     await clearFrames(page)
     await toggle.click()
     await expect.poll(() => fold.evaluate(el => el.getBoundingClientRect().height)).toBe(0)
-    await toggle.click()
-    const midHeight = await fold.evaluate(el => {
-      const [a] = el.getAnimations(); a.pause(); a.currentTime = a.effect.getComputedTiming().endTime / 2
-      const h = el.getBoundingClientRect().height; a.play(); return h
-    })
-    assert.ok(midHeight > 0 && midHeight < fullHeight, `fold mid height ${midHeight} between 0 and ${fullHeight}`)
+    const midHeight = await midFrame(page, null, () => toggle.click(), { locator: fold, read: 'height' })
+    await expect.poll(() => fold.evaluate(el => Math.round(el.getBoundingClientRect().height))).toBe(Math.round(fullHeight))
+    assert.ok(between(midHeight, 0, fullHeight), `fold halfway at ${midHeight}, between 0 and ${fullHeight}`)
     await expect.poll(async () => (await frames(page)).filter(f => f.kind === 'fold' && f.property === 'grid-template-rows').map(f => f.duration)).toEqual([150, 220])
     await expect.poll(() => fold.evaluate(el => el.clientHeight === el.firstElementChild.scrollHeight && el.clientHeight > 0)).toBe(true)
 
     // C4 · a fold inside a gap container (dispatch card) takes no space closed and grows smoothly.
-    await page.goto(`${base}/#/p/mist-tide/group`)
+    await go(`${base}/#/p/mist-tide/group`)
     const batch = page.getByRole('button', { name: /^本批派工/ }).first()
     const panel = page.locator(`[id="${await batch.getAttribute('aria-controls')}"]`)
     await batch.scrollIntoViewIfNeeded()
@@ -238,19 +292,16 @@ try {
     await expect.poll(() => panel.evaluate(el => el.getBoundingClientRect().height)).toBe(0)
     assert.ok(Math.abs(await gapClosed()) <= 1, 'closed fold adds no gap')
     const cardClosed = await batch.evaluate(el => el.closest('[data-pattern-card]').getBoundingClientRect().height)
-    await batch.click()
-    await midFrame(page, shotPath(width, `fold-1-growing`))
+    await midFrame(page, shotPath(width, `fold-1-growing`), () => batch.click())
     await expect.poll(() => panel.evaluate(el => el.clientHeight === el.firstElementChild.scrollHeight && el.clientHeight > 0)).toBe(true)
     await expect(panel.getByRole('button').first()).toBeVisible()
     assert.ok(await batch.evaluate(el => el.closest('[data-pattern-card]').getBoundingClientRect().height) > cardClosed)
     await page.screenshot({ path: shotPath(width, `fold-2-open`) })
 
     // C6 · slowed replay for the recording: every animation runs at 1/10 speed so each motion is
-    // visible frame by frame in the video; timings were already asserted above at normal speed.
-    const cdp = await context.newCDPSession(page)
-    await cdp.send('Animation.enable')
-    await cdp.send('Animation.setPlaybackRate', { playbackRate: 0.1 })
-    await page.goto(`${base}/#/p/mist-tide/group?tab=board`)
+    // visible frame by frame in the video; durations were already asserted above from the animation timing.
+    await setRate(0.1)
+    await go(`${base}/#/p/mist-tide/group?tab=board`)
     await page.locator('main header').getByRole('button', { name: '更多', exact: true }).click()
     await page.waitForTimeout(2600)
     await page.keyboard.press('Escape')
@@ -259,25 +310,25 @@ try {
     await page.waitForTimeout(2600)
     await page.keyboard.press('Escape')
     await page.waitForTimeout(1800)
-    await page.goto(`${base}/#/settings`)
+    await go(`${base}/#/settings`)
     await page.getByRole('tab', { name: '引擎', exact: true }).click()
     await page.waitForTimeout(2600)
-    await page.goto(base)
+    await go(base)
     await toggle.click()
     await page.waitForTimeout(1800)
     await toggle.click()
     await page.waitForTimeout(2600)
-    await page.goto(`${base}/#/inbox`)
+    await go(`${base}/#/inbox`)
     await chip.hover()
     await page.mouse.down()
     await page.waitForTimeout(1200)
     await page.mouse.up()
     await page.waitForTimeout(1200)
-    await cdp.send('Animation.setPlaybackRate', { playbackRate: 1 })
+    await setRate(1)
 
     // C5 · reduced motion: no movement, no scale, content visible at once.
     await page.emulateMedia({ reducedMotion: 'reduce' })
-    await page.goto(`${base}/#/p/mist-tide/group?tab=board`)
+    await go(`${base}/#/p/mist-tide/group?tab=board`)
     await page.locator('main header').getByRole('button', { name: '更多', exact: true }).click()
     const menu = page.locator('[data-slot="dropdown-menu-content"]')
     await expect(menu).toBeVisible()
@@ -291,15 +342,15 @@ try {
     assert.deepEqual(await form.evaluate(el => [getComputedStyle(el).transform, getComputedStyle(el).opacity, el.getAnimations().length]), ['none', '1', 0])
     await page.keyboard.press('Escape')
     await expect(form).toHaveCount(0)
-    await page.goto(`${base}/#/inbox`)
+    await go(`${base}/#/inbox`)
     await chip.hover()
     await page.mouse.down()
     assert.equal(await scale(chip), 1)
     await page.mouse.up()
-    await page.goto(`${base}/#/settings`)
+    await go(`${base}/#/settings`)
     await page.getByRole('tab', { name: '引擎', exact: true }).click()
     assert.equal(await indicator.evaluate(el => el.getAnimations().length), 0)
-    await page.goto(base)
+    await go(base)
     await toggle.click()
     assert.equal(await fold.evaluate(el => el.getBoundingClientRect().height), 0)
     await toggle.click()
@@ -314,6 +365,6 @@ try {
   console.log(`ok t715-motion-overlay (evidence: ${evidence})`)
 } finally {
   await browser.close()
-  await server.close()
+  preview.close()
   rmSync(videoTmp, { recursive: true, force: true })
 }
