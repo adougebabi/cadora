@@ -19,7 +19,7 @@ import (
 //
 // The task is parked with the flag pm_triage and reported to PM (key "triage:<rework count>"). In that turn
 // PM may fix the criteria (update_task_criteria: the task is verified again), or retry it with concrete
-// instructions (task_action retry). When PM does neither, or gives no answer within TriageStale, the
+// instructions (task_action back_to_dev). When PM does neither, or gives no answer within TriageStale, the
 // person gets the usual decision card. A task is triaged at most once per rework count.
 
 // TriageStale is how long a task may wait for PM's triage before the person is asked.
