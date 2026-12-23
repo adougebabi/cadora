@@ -1,0 +1,30 @@
+import { expect } from '@playwright/test'
+import { planCardReply } from '../src/mock/scenarios.ts'
+
+const routes = {
+  board: '/p/cadora/group?tab=board',
+  'inbox-list': '/inbox',
+  'workflow-scroll': '/p/cadora/settings?tab=workflow',
+  'plan-card-reply': '/p/cadora/group',
+}
+
+export function mockScenarioUrl(base, scenario) {
+  if (!Object.hasOwn(routes, scenario)) throw new Error(`未知 mock 场景：${scenario}`)
+  const route = new URL(routes[scenario], base)
+  route.searchParams.set('mock-scenario', scenario)
+  return `${base.replace(/\/$/, '')}/#${route.pathname}${route.search}`
+}
+
+// The plan reply is a controlled form field. Prepare it through the UI before returning the fixture.
+export async function openPlanCardReply(page, base) {
+  await page.goto(mockScenarioUrl(base, 'plan-card-reply'))
+  const card = page.locator('[data-message-id="t753-plan-card"] article')
+  const section = card.getByRole('region', { name: '待拍板问题', exact: true })
+  await expect(section, '缺少 mock 场景 plan-card-reply：未渲染带待拍板问题的方案卡').toBeVisible({ timeout: 15_000 })
+  await card.evaluate(element => element.scrollIntoView({ block: 'nearest', behavior: 'instant' }))
+  const input = section.getByRole('textbox', { name: '回答待拍板问题' })
+  await expect(input, 'plan-card-reply 场景缺少答复框').toBeVisible()
+  await input.fill(planCardReply)
+  await input.evaluate(element => element.blur())
+  return { card, input, answer: planCardReply }
+}
