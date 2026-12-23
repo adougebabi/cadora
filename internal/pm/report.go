@@ -215,7 +215,8 @@ func (a *Agent) lookTurn(ctx context.Context, projectID, conv, note string, allo
 		m := res.Message
 		m.Role = "assistant"
 		if len(m.ToolCalls) == 0 || req.NoToolCalls {
-			return strings.TrimSpace(m.Content), m.ReasoningContent, nil
+			// Reports, retros and automations name only this project's tasks (T-756).
+			return strings.TrimSpace(a.scrubber(projectID)(m.Content)), m.ReasoningContent, nil
 		}
 		msgs = append(msgs, m)
 		for _, tc := range m.ToolCalls {
@@ -242,7 +243,7 @@ func (a *Agent) reportNote(r *store.Report) (string, error) {
 	switch {
 	case strings.HasPrefix(r.Key, "decision:"):
 		q := ""
-		if ds, _ := a.Store.Decisions("open"); ds != nil {
+		if ds, _ := a.Store.DecisionsFor(t.ProjectID, "open"); ds != nil {
 			for _, d := range ds {
 				if d.ID == strings.TrimPrefix(r.Key, "decision:") {
 					q = d.Question

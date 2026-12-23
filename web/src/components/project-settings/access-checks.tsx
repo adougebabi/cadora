@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
-import { CheckCircle2, ChevronDown, CircleDashed, XCircle } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ChevronDown, CircleDashed, XCircle } from 'lucide-react'
 import { Action, Card } from '@/components/patterns'
 import { CopyCommand, Pill, StatusDot, TimeAgo } from '@/components/common'
 import { failedChecks, fixCommands } from '@/components/setup/check-repair'
@@ -55,7 +55,7 @@ export function AccessChecks({ project, checks, recheckButton }: { project: Proj
 function SpaceCheckCard({ check, repo }: { check: ProjectCheck; repo: string }) {
   const { t } = useTranslation()
   const failed = failedChecks(check)
-  const passed = check.pending ? [] : check.items.filter(item => item.ok)
+  const passed = check.pending ? [] : check.items.filter(item => item.ok || item.advisory)
   const time = check.at > 0 && (
     <span className="ml-auto shrink-0 text-xs text-muted-foreground"><TimeAgo at={check.at} />检查</span>
   )
@@ -136,8 +136,10 @@ function PassedItems({ items }: { items: ProjectCheck['items'] }) {
     <ul className="grid gap-x-4 gap-y-1 px-2.5 sm:grid-cols-2">
       {items.map(item => (
         <li key={item.key} className="flex min-w-0 items-start gap-2 py-1 text-sm">
-          <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success-ink" aria-hidden />
-          <span>{t(`onboard.check.${item.key}`)}{item.detail && <span className="block text-xs text-muted-foreground">{item.detail}</span>}</span>
+          {item.ok
+            ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success-ink" aria-hidden />
+            : <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning-ink" aria-label="提示，不影响接入" />}
+          <span>{t(`onboard.check.${item.key}`)}{item.detail && <span className="block text-xs whitespace-pre-wrap wrap-anywhere text-muted-foreground">{item.detail}</span>}</span>
         </li>
       ))}
     </ul>

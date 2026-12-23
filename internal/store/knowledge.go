@@ -442,8 +442,15 @@ func (s *Store) Proposals(state string) ([]Proposal, error) {
 	return s.ReadDB(context.Background(), "proposals", "").Proposals(state)
 }
 
-func (s DBReader) Proposals(state string) ([]Proposal, error) {
-	rows, err := s.query("SELECT "+proposalCols+" FROM knowledge_proposals WHERE state=? OR ?='' ORDER BY created", state, state)
+func (s DBReader) Proposals(state string) ([]Proposal, error) { return s.ProposalsFor("", state) }
+
+// ProposalsFor is Proposals of one project ("" for every project), filtered in SQL.
+func (s *Store) ProposalsFor(projectID, state string) ([]Proposal, error) {
+	return s.ReadDB(context.Background(), "proposals", projectID).ProposalsFor(projectID, state)
+}
+
+func (s DBReader) ProposalsFor(projectID, state string) ([]Proposal, error) {
+	rows, err := s.query("SELECT "+proposalCols+" FROM knowledge_proposals WHERE (state=? OR ?='') AND (?='' OR project_id=?) ORDER BY created", state, state, projectID, projectID)
 	if err != nil {
 		return nil, err
 	}

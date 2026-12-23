@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useSyncExternalStore } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { demoStorageKey } from '@/mock/config'
 import { api } from './backend'
 import { ApiError } from './http'
 import { useLive } from './live'
@@ -16,6 +17,12 @@ const REQUEST_TIMEOUT = 15_000
 const FIRST_LOAD_ATTEMPTS = 3
 
 export const CurrentProject = createContext<string | undefined>(undefined)
+export const recentProjectStorageKey = demoStorageKey('cadora.sidebar.project')
+
+export function readRecentProject() {
+  try { return sessionStorage.getItem(recentProjectStorageKey) ?? undefined } catch { return undefined }
+}
+
 export const OVERVIEW_KEY = 'overview'
 export const overviewKey = (projectId?: string) => [OVERVIEW_KEY, projectId] as const
 
