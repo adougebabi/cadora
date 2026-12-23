@@ -50,7 +50,8 @@ export function BotSheet() {
         onOpenChange={(open) => !open && close()}
         size="lg"
         title={bot ? bot.name : t('bot.title')}
-        className="p-0 [&_[data-slot=dialog-header]]:px-5 [&_[data-slot=dialog-header]]:pt-5 [&_[data-slot=dialog-header]]:pb-0"
+        className="grid-rows-[auto_minmax(0,1fr)] overflow-hidden p-0 lg:grid-rows-none lg:overflow-x-auto lg:overflow-y-auto [&_[data-slot=dialog-header]]:shrink-0 [&_[data-slot=dialog-header]]:px-5 [&_[data-slot=dialog-header]]:pt-5 [&_[data-slot=dialog-header]]:pb-0 lg:[&_[data-slot=dialog-header]]:shrink"
+        bodyClassName="min-h-0 overflow-y-auto overscroll-contain space-y-0 lg:min-h-auto lg:overflow-y-visible lg:overscroll-auto lg:space-y-3"
       >
         {bot ? <BotDetail key={bot.id} bot={bot} onClose={close}
           settingsTab={settingsBot ? settingsTab ?? 'basic' : undefined}
@@ -187,9 +188,12 @@ function BotDetail({ bot, onClose, onNavigate, onEditAvatar, settingsTab, onSett
     <TabsRoot value={tab} onValueChange={next => {
       if (onSettingsTab) onSettingsTab(next)
       else setLocalTab(next)
-      if (scroll.current) scroll.current.scrollTop = 0
+      if (scroll.current) {
+        scroll.current.scrollTop = 0
+        if (scroll.current.parentElement?.parentElement) scroll.current.parentElement.parentElement.scrollTop = 0
+      }
     }} className="min-h-0 gap-0 [&_[data-pattern-action]]:[--action-height:var(--ui-control-h-touch)]! [&_:is([data-pattern-control],[data-pattern-switch-field],[data-pattern-segmented])]:[--field-control-height:var(--ui-control-h-touch)]!">
-      <header className="shrink-0 px-3 pt-3 sm:px-6 sm:pt-4">
+      <header className="sticky top-0 z-10 shrink-0 bg-popover px-3 pt-3 sm:px-6 sm:pt-4 lg:static lg:top-auto lg:z-auto lg:bg-transparent">
         <div className="flex flex-col items-center text-center">
           <div className={bot.deleted ? undefined : 'hidden sm:block'}><MemberAvatar bot={bot} size={56} label={bot.name} /></div>
           {!bot.deleted && (
@@ -245,7 +249,7 @@ function BotDetail({ bot, onClose, onNavigate, onEditAvatar, settingsTab, onSett
         <TabsList label={t('bot.title')} items={detailTabs} value={tab} size="compact" className="mt-2" />
       </header>
 
-      <div ref={scroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pt-3 pb-[max(var(--ui-space-12),env(safe-area-inset-bottom))] [scrollbar-gutter:stable] sm:px-6">
+      <div ref={scroll} className="min-h-0 px-3 pt-3 pb-[max(var(--ui-space-12),env(safe-area-inset-bottom))] sm:px-6 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain lg:[scrollbar-gutter:stable]">
         <TabsContent value="basic" keepMounted className="space-y-3 inert:hidden">
           <EngineBinding bot={bot} update={update} onClose={onNavigate} />
           {!bot.deleted && <Button className="hidden sm:inline-flex" variant="ghost" size="md" onClick={onEditAvatar}><Palette />搭配头像</Button>}
