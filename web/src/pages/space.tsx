@@ -3,7 +3,7 @@ import { PageContainer } from '@/components/layout/page-container'
 import { CurrentProject } from '@/lib/overview'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { BotSlots, MergeSlotRow } from '@/components/space/bot-slots'
-import { useSlotSnapshot } from '@/lib/slots'
+import { runProjectLabel, useSlotSnapshot } from '@/lib/slots'
 import { SpaceResources } from '@/components/space/resources'
 import { SpaceEngineBindings } from '@/components/space/engine-bindings'
 import { EngineImpact, EngineLimit, EngineLog } from '@/components/engine-limit'
@@ -162,6 +162,7 @@ function SpaceCard({ space, bots, botsError, buttonPreview }: { space: Space; bo
   const projects = useProjects()
   const ago = useTimeAgo()
   const tone = spaceStateTone[space.state]
+  const projectName = (id: string) => projects.data?.find(p => p.id === id)?.name
   return (
     <Card
       width="wide"
@@ -177,8 +178,8 @@ function SpaceCard({ space, bots, botsError, buttonPreview }: { space: Space; bo
         </span>
       }
     >
-      <SpaceSlots space={space} />
-      {space.state === 'online' && <SlotList space={space} />}
+      <SpaceSlots space={space} projectName={projectName} />
+      {space.state === 'online' && <SlotList space={space} projectName={projectName} />}
       <div className="grid min-w-0 grid-cols-1 gap-5 border-t pt-4 min-[900px]:grid-cols-2">
         <SpaceEngineBindings space={space} bots={bots} botsError={botsError} />
         <div className="min-w-0 space-y-3 border-t pt-4 min-[900px]:border-t-0 min-[900px]:pt-0">
@@ -216,9 +217,21 @@ function SpaceCard({ space, bots, botsError, buttonPreview }: { space: Space; bo
   )
 }
 
-function SpaceSlots({ space }: { space: Space }) {
+type ProjectName = (id: string) => string | undefined
+
+/** Occupied worker slots per project on a shared space, never merged into one number (T-744). */
+function occupancyByProject(space: Space, projectName: ProjectName) {
+  if (!space.runningByProject) return space.slotsUsed > 0 ? '未知' : ''
+  const parts = Object.entries(space.runningByProject).filter(([, n]) => n > 0)
+    .map(([id, n]) => `${projectName(id) ?? id} ${n}`)
+  if (space.runningUnknown) parts.push(`未知 ${space.runningUnknown}`)
+  return parts.join(' · ')
+}
+
+function SpaceSlots({ space, projectName }: { space: Space; projectName: ProjectName }) {
   const usage = space.state !== 'online' || space.slotsUsed == null || space.slots == null
     ? '未知' : `${space.slotsUsed}/${space.slots}`
+  const byProject = space.state === 'online' ? occupancyByProject(space, projectName) : ''
   return (
     <div className="border-y py-(--ui-space-4)">
       <div className="flex flex-wrap items-center gap-x-(--ui-space-12) gap-y-(--ui-space-4) py-(--ui-space-8) text-(length:--ui-text-tab) tabular-nums">
@@ -226,6 +239,7 @@ function SpaceSlots({ space }: { space: Space }) {
           <BotIcon aria-hidden className="size-(--ui-space-16) text-muted-foreground" />Bot 槽位
         </span>
         <span className="text-muted-foreground">占用 <strong className="font-medium text-foreground">{usage}</strong></span>
+        {byProject && <span className="min-w-0 break-words text-muted-foreground">按项目 {byProject}</span>}
       </div>
       <MergeSlotRow merge={space.mergeSlots} alignQueue />
     </div>
@@ -233,7 +247,7 @@ function SpaceSlots({ space }: { space: Space }) {
 }
 
 /** Show running tasks individually and summarize remaining capacity. */
-function SlotList({ space }: { space: Space }) {
+function SlotList({ space, projectName }: { space: Space; projectName: ProjectName }) {
   const { t } = useTranslation()
   const ago = useTimeAgo()
   // Running includes merges, which have their own capacity.
@@ -245,10 +259,11 @@ function SlotList({ space }: { space: Space }) {
       {running.map((r) => (
         <li key={r.runId}>
           <ListRow
-            interactive
-            render={<Link to="/p/$pid/task/$tid" params={{ pid: r.projectId, tid: r.taskId }} />}
+            interactive={!!r.projectId}
+            render={r.projectId ? <Link to="/p/$pid/task/$tid" params={{ pid: r.projectId, tid: r.taskId }} /> : undefined}
             leading={<Text kind="meta" numeric>{r.taskId}</Text>}
             label={r.title}
+            meta={<Text kind="meta">项目 {runProjectLabel(r, projectName)}</Text>}
             actions={<Badge tone={r.stalled ? 'warning' : 'running'}>
               {r.stalled ? t('spaces.slotStalled', { time: ago(r.lastActivity) }) : t('spaces.slotActive', { time: ago(r.lastActivity) })}
             </Badge>}

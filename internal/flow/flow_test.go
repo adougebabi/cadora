@@ -246,3 +246,24 @@ func TestOverlapWaitIsBounded(t *testing.T) {
 		t.Fatal("the WIP cap still holds")
 	}
 }
+
+func TestFailureCause(t *testing.T) {
+	for _, c := range []struct {
+		r    CheckResult
+		want string
+	}{
+		{CheckResult{Status: "error", Summary: "context deadline exceeded"}, CauseEnv},
+		{CheckResult{Status: "fail", Output: "browserType.launch: Failed to launch chromium"}, CauseEnv},
+		{CheckResult{Status: "fail", Output: "locator('.lane-todo').waitFor: Timeout 5000ms exceeded"}, ""},
+		{CheckResult{Status: "fail", Cause: CauseMock}, CauseMock},
+		{CheckResult{Status: "fail", Output: "waiting for .lane-todo\n（超过 10m0s " + TimedOutMark + "）"}, CauseEnv},
+	} {
+		if got := FailureCause(c.r); got != c.want {
+			t.Errorf("%+v: %q, want %q", c.r, got, c.want)
+		}
+	}
+	v := Judge(nil, []CheckResult{{ID: "g", Status: StatusGap, Summary: "缺多行"}, {ID: "a", Status: "pass"}}, false)
+	if !v.Passed || len(v.Gaps) != 1 || len(v.Env) != 0 {
+		t.Fatalf("gap failed the task: %+v", v)
+	}
+}
