@@ -249,12 +249,12 @@ func (t *tools) defs() []provider.Tool {
 			"id":    map[string]any{"type": "string", "description": "任务编号，如 T-5"},
 			"lines": map[string]any{"type": "integer", "description": "要最后几行，默认 60，最多 300"},
 		}, "id")),
-		fn("task_action", "对已有任务操作：retry 让它重跑当前这一步（重做、重派、再来一次都用这个；原型等他确认、开发任务待合并时不能 retry，用 send_back），pause 暂停（不占槽位、不算待处理），resume 继续，wait 等 wait_for 那个任务（多半是你刚建的修复任务）完成后自动接着做这一步、已有的方案和原型都保留——任务被系统 bug、缺的功能挡住时用它，不要取消重建；cancel 取消（只在他明确要取消时用，已经有方案、原型或改动的任务要在 user_said 填他的原话）。note 写他补充的要求，会交给下一次运行的 bot", obj(map[string]any{
+		fn("task_action", "对已有任务操作：back_to_dev 交回开发 bot 改（验收没过、验收没跑起来、合并失败、待合并时都能用；note 必填，逐条写开发 bot 要改什么，交给开发 bot 而不是验收；这是流程上的交接，不用等他同意）；retry 重跑停下来的那一步——停在验收就再验收一次、停在合并就再合并一次，不会交给开发 bot，开发需要改东西时用 back_to_dev（原型等他确认时不能 retry，用 send_back），pause 暂停（不占槽位、不算待处理），resume 继续，wait 等 wait_for 那个任务（多半是你刚建的修复任务）完成后自动接着做这一步、已有的方案和原型都保留——任务被系统 bug、缺的功能挡住时用它，不要取消重建；cancel 取消（只在他明确要取消时用，已经有方案、原型或改动的任务要在 user_said 填他的原话）。note 写他补充的要求，会交给下一次运行的 bot", obj(map[string]any{
 			"id":         map[string]any{"type": "string"},
-			"action":     map[string]any{"type": "string", "enum": []string{"retry", "pause", "resume", "wait", "cancel"}},
+			"action":     map[string]any{"type": "string", "enum": []string{"back_to_dev", "retry", "pause", "resume", "wait", "cancel"}},
 			"wait_for":   map[string]any{"type": "string", "description": "wait 时填要等的任务编号"},
 			"user_said":  map[string]any{"type": "string", "description": "cancel 一个已有产出的任务时，填他要求取消的原话（系统会核对他最近说过）"},
-			"note":       map[string]any{"type": "string", "description": "cancel 时填写用户说明的取消原因，retry、resume、wait 时填写给下一次运行的补充要求"},
+			"note":       map[string]any{"type": "string", "description": "back_to_dev 时逐条写开发 bot 要改什么（必填）；cancel 时填写用户说明的取消原因；retry、resume、wait 时填写给下一次运行的补充要求（retry 的下一次运行是停下来的那一步，不是开发）"},
 			"hotspot_ok": map[string]any{"type": "string", "description": "这个任务在复盘后等他确认、工具拒绝了，而他在对话里已经明确说继续时，填他的原话"},
 		}, "id", "action")),
 		fn("view_evidence", "看一个开发任务最近一次验收的截图证据（图会直接给你看）和每条验收标准的结论。签字合并前先用它自己看", obj(map[string]any{
@@ -1034,6 +1034,13 @@ func (t *tools) run(name, args string) (string, string) {
 		}
 		if in.Action == "wait" {
 			return t.waitFor(task, strings.ToUpper(strings.TrimSpace(in.WaitFor)), in.Note)
+		}
+		if in.Action == "back_to_dev" {
+			got, err := t.st.HandBackToDev(task.ID, in.Note)
+			if err != nil {
+				return fail(err)
+			}
+			return jsonText(map[string]string{"id": got.ID, "state": got.State}), "交回开发 " + got.ID
 		}
 		if (in.Action == "retry" || in.Action == "resume") && strings.TrimSpace(in.HotspotOK) == "" {
 			if err := t.retroHold(nil, task.ID); err != nil {
