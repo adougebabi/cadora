@@ -456,7 +456,7 @@ func (s *Store) Spaces() ([]model.Space, error) {
 }
 
 func (s DBReader) Spaces() ([]model.Space, error) {
-	rows, err := s.query("SELECT id,name,state,last_seen,labels,slots,cpu,memory,detected,COALESCE(version,'') FROM spaces ORDER BY name")
+	rows, err := s.query("SELECT id,name,state,last_seen,labels,slots,heavy_runs,cpu,memory,detected,COALESCE(version,'') FROM spaces ORDER BY name")
 	if err != nil {
 		return nil, err
 	}
@@ -464,7 +464,7 @@ func (s DBReader) Spaces() ([]model.Space, error) {
 	for rows.Next() {
 		var sp model.Space
 		var labels, detected string
-		if err := rows.Scan(&sp.ID, &sp.Name, &sp.State, &sp.LastSeen, &labels, &sp.Slots, &sp.CPU, &sp.Memory, &detected, &sp.Version); err != nil {
+		if err := rows.Scan(&sp.ID, &sp.Name, &sp.State, &sp.LastSeen, &labels, &sp.Slots, &sp.HeavyRuns, &sp.CPU, &sp.Memory, &detected, &sp.Version); err != nil {
 			rows.Close()
 			return nil, err
 		}

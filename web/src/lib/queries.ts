@@ -530,6 +530,10 @@ export function useSetSlots() {
   const done = useInvalidateAll()
   return useMutation({ mutationFn: (v: { id: string; slots: number }) => api.setSlots(v.id, v.slots), onSuccess: done })
 }
+export function useSetHeavyRuns() {
+  const done = useInvalidateAll()
+  return useMutation({ mutationFn: (v: { id: string; heavyRuns: number }) => api.setHeavyRuns(v.id, v.heavyRuns), onSuccess: done })
+}
 export function useDeleteSpace() {
   const done = useInvalidateAll()
   return useMutation({ mutationFn: (id: string) => api.deleteSpace(id), onSuccess: done })

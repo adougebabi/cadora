@@ -1428,6 +1428,13 @@ export const api = {
     sp.slots = slots
     return structuredClone(sp)
   },
+  async setHeavyRuns(id: string, heavyRuns: number) {
+    await wait(200)
+    const sp = db.spaces.find((x) => x.id === id)!
+    if (heavyRuns < 0 || heavyRuns > Math.max(sp.slots, 1)) throw new ApiError(400, 'HEAVY_RUNS', `同时验收数可以是 1 到 ${Math.max(sp.slots, 1)}（不超过槽位数），0 表示用默认值`)
+    sp.heavyRuns = heavyRuns
+    return structuredClone(sp)
+  },
   async deleteSpace(id: string) {
     await wait(200)
     db.spaces = db.spaces.filter((sp) => sp.id !== id)
