@@ -1,3 +1,4 @@
+import { MotionFold } from '@/components/common/motion-fold'
 import { VerificationShots } from '@/components/task/verification-shots'
 import { unproven } from '@/lib/criteria'
 import { CriteriaGroups, DecisionBox, PMReviewCard, RejectDialog, RejectionHistory, ShotCompare, SteerDialog } from '@/components/task/decision'
@@ -651,7 +652,7 @@ function RunRow({ run: r, spaceName, latest }: { run: Run; spaceName?: string; l
         </span>
         <ChevronDown className={open ? 'size-4 rotate-180 text-muted-foreground transition-transform' : 'size-4 text-muted-foreground transition-transform'} />
       </ListRow>
-      {open && (
+      <MotionFold open={open}>
         <div className="min-w-0 space-y-2 pb-2 pl-5">
           {failedInv ? (
             <>
@@ -680,7 +681,7 @@ function RunRow({ run: r, spaceName, latest }: { run: Run; spaceName?: string; l
             </Action>
           )}
         </div>
-      )}
+      </MotionFold>
     </li>
   )
 }
