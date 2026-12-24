@@ -1,0 +1,81 @@
+import { expect as playwrightExpect } from '@playwright/test'
+import { fileURLToPath } from 'node:url'
+import { composerLongText, composerNumericLimits } from '../../src/mock/coverage-states.ts'
+
+const expect = playwrightExpect.configure({ timeout: 15_000 })
+const group = '/p/cadora/group'
+const mist = '/p/mist-tide/group'
+const pm = '/p/cadora/pm'
+const mistPm = '/p/mist-tide/pm'
+const message = (page, id) => page.locator(`[data-message-id="${id}"]`)
+const composer = page => page.locator('main textarea').last()
+const quota = page => message(page, 'g9')
+const contains = (route, id, text) => [route, page => expect(message(page, id)).toContainText(text)]
+
+const content = {
+  designProgressLongText: contains(mist, 'g-design-progress', /先核对切换工作区前.*再从归档索引/s),
+  designProgressUnknown: contains(mist, 'g-design-progress', '版本未知'),
+  groupPrototypeNumericLimits: contains(mist, 'g10', /第 ?1024 ?版/),
+  groupPrototypeUnknown: contains(mist, 'g10', /分支未知.*提交未知/s),
+  groupPlanNumericLimits: contains(group, 'cad-plan-ready', '确认后自动创建 2048 个开发任务'),
+  groupInvestigationError: contains(group, 'cad-filter-investigation', '调查结论已保存，但工作区关闭后无法派发复查任务。'),
+  groupInvestigationNumericLimits: contains(group, 'cad-filter-investigation', /已记录待办：1 项.*256/s),
+  groupQuotaEmpty: contains(mist, 'g9', '受影响挂起任务 (0)'),
+  groupQuotaLongText: contains(mist, 'g9', /先核对切换工作区前.*再从归档索引/s),
+  groupQuotaNumericLimits: contains(mist, 'g9', '剩余0 次 / 上限 120000 次'),
+  groupQuotaUnknown: contains(mist, 'g9', '剩余未知'),
+  retryCardNumericLimits: contains(group, 'cad-g5', '第 1024 次重试'),
+  pmDraftUnknown: contains(pm, 'cad-draft', '派发至 未知'),
+  pmPlanEmpty: contains(pm, 'cad-pm-plan-current', '确认后自动创建 0 个开发任务'),
+  pmPlanSuccess: contains(pm, 'cad-pm-plan-current', '已确认并创建任务'),
+  pmPlanNumericLimits: contains(pm, 'cad-pm-plan-current', '确认后自动创建 2048 个开发任务'),
+  pmPrototypeNumericLimits: contains(mistPm, 'm5', /第 ?1024 ?版/),
+  pmResultError: contains(mistPm, 'm6', '验收未通过：切换工作区后仍显示上一批交付记录'),
+  pmStreamError: contains(pm, 't769-stream-error', '备用空间断开，回复未能完成。'),
+}
+
+function busy(route, id, name) {
+  return [route, async page => {
+    const action = message(page, id).getByRole('button', { name, exact: true })
+    await expect(action).toBeEnabled()
+    await action.click()
+    await expect(action).toBeDisabled()
+  }]
+}
+
+export const extraChatCases = [
+  ...Object.entries(content).map(([name, [route, check]]) => [name, route, check]),
+  ['pmResultDisabled', ...busy(mistPm, 'm6', '合并')],
+  ['groupResultDisabled', ...busy(mist, 'g11', '合并')],
+  ['pmPrototypeDisabled', ...busy(mistPm, 'm5', '通过')],
+  ['groupPrototypeDisabled', mist, async page => {
+    const card = message(page, 'g10')
+    await card.getByRole('button', { name: /通过/ }).last().click()
+    await expect(card.getByRole('button', { name: '提修改意见', exact: true })).toBeDisabled()
+  }],
+  ['pmStreamDisabled', ...busy(pm, 't769-stream-error', '重试回复')],
+  ['groupQuotaDisabled', mist, page =>
+    expect(quota(page).getByRole('button', { name: '等待恢复中' })).toBeDisabled()],
+  ['groupQuotaError', mist, async page => {
+    await quota(page).getByRole('button', { name: '解除额度限制' }).click()
+    await expect(quota(page).getByRole('alert')).toContainText('节点尚未确认额度恢复')
+  }],
+  ['composerLongText', group, page => expect(composer(page)).toHaveValue(composerLongText)],
+  ['composerNumericLimits', group, async page => {
+    const input = page.locator('main input[type="file"]')
+    const file = fileURLToPath(new URL('../../public/icon-192.png', import.meta.url))
+    const attach = count => input.setInputFiles(Array.from({ length: count }, () => file))
+    await attach(1)
+    await expect(page.getByText(`1 / ${composerNumericLimits} 张`, { exact: true })).toBeVisible()
+    await attach(composerNumericLimits - 1)
+    await expect(page.getByText(`${composerNumericLimits} / ${composerNumericLimits} 张`, { exact: true })).toBeVisible()
+    await attach(1)
+    await expect(page.getByText(new RegExp(`最多 ${composerNumericLimits} 张`)).first()).toBeVisible()
+  }],
+  ...[['mentionLongText', /跨工作区切换复核/], ['mentionUnknown', /未知/]].map(([name, text]) =>
+    [name, group, async page => {
+      await composer(page).fill('@')
+      const option = page.getByRole('option').and(page.locator('[data-mention-option="cad-dev"]'))
+      await expect(option).toContainText(text)
+    }]),
+]

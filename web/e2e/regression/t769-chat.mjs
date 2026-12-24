@@ -1,6 +1,7 @@
 // cadora: T-769 C1 C2
 import { expect as playwrightExpect } from '@playwright/test'
 import { checkScenarios } from './mock-coverage-preview.mjs'
+import { extraChatCases } from './coverage-chat-cases.mjs'
 
 const expect = playwrightExpect.configure({ timeout: 15_000 })
 const group = '/p/cadora/group'
@@ -121,10 +122,12 @@ await checkScenarios([
     await card.getByRole('button', { name: /增加一次运行机会/ }).click()
     await visible(card.getByRole('alert'), '「增加一次运行机会」提交失败，请重试。')
   }],
-  ['groupPlanError', group, page =>
-    visible(message(page, 'cad-plan-ready'), '方案详情暂时无法读取。')],
-  ['pmPlanError', pm, page =>
-    visible(message(page, 'cad-pm-plan-current'), '方案详情暂时无法读取。')],
+  ...[[group, 'groupPlanError', 'cad-plan-ready'], [pm, 'pmPlanError', 'cad-pm-plan-current']]
+    .map(([route, scene, id]) => [scene, route, async page => {
+      const card = message(page, id)
+      await visible(card, 'v2')
+      await expect(card.locator('[data-plan-point="risk"]')).toContainText('方案详情暂时无法读取。')
+    }]),
   ['groupPlanUnknown', group, page => visible(message(page, 'cad-plan-ready'), '版本未知')],
   ['pmPlanUnknown', pm, page => visible(message(page, 'cad-pm-plan-current'), '版本未知')],
   ['pmDraftError', pm, async page => {
@@ -132,4 +135,5 @@ await checkScenarios([
     await card.getByRole('button', { name: /按这个建/ }).click()
     await visible(card.getByRole('alert'), '「按这个建」提交失败，请重试。')
   }],
+  ...extraChatCases,
 ])

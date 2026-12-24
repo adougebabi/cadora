@@ -1,6 +1,7 @@
 // cadora: T-769 C1 C2
 import { expect as playwrightExpect } from '@playwright/test'
 import { checkScenarios } from './mock-coverage-preview.mjs'
+import { extraPageCases } from './coverage-page-cases.mjs'
 
 const expect = playwrightExpect.configure({ timeout: 15_000 })
 const automations = '/p/cadora/automations'
@@ -30,8 +31,10 @@ const amberCard = page => page.locator('[data-pattern-card]').filter({
 })
 
 await checkScenarios([
-  ['boardFiltersError', '/p/cadora/group?tab=board', page =>
-    expect(main(page).getByRole('alert').getByText(/无法加载.*任务/).first()).toBeVisible()],
+  ['boardFiltersError', '/p/cadora/group?tab=board', async page => {
+    await expect(main(page).locator('[data-lane]').first()).toBeVisible()
+    await expect(main(page).getByRole('alert').getByText(/无法加载.*任务/).first()).toBeVisible()
+  }],
   ['taskDetailError', '/p/cadora/task/T-91048', genericError],
   ['taskRunLoading', task, async page => {
     const card = timeline(page)
@@ -139,6 +142,7 @@ await checkScenarios([
     await expect(exact(main(page), 'PM 起草好了，等你批准')).toBeVisible()
   }],
   ['workflowError', workflow, async page => {
+    await expect(page.getByRole('tab', { name: '流程与策略', selected: true })).toBeVisible()
     const mode = page.getByRole('group', { name: '推进方式' })
     await mode.getByRole('button', { name: /确认后合并|自动合并/, pressed: false }).click()
     await toast(page, '保存失败，请检查网络后重试')
@@ -158,4 +162,5 @@ await checkScenarios([
     await toast(page, '空间节点未确认槽位更新，请稍后重试')
     await expect(slots).toHaveValue('2')
   }],
+  ...extraPageCases,
 ])

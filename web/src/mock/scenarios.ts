@@ -1,5 +1,29 @@
+import { coverageFixtures, type CoverageData } from './coverage-states'
 import { chatCoverageScenarios } from './coverage-chat'
 import type { Bot, InboxItem, Message, Project, Run, Space, Task } from '@/lib/types'
+
+export {
+  accountLoading, apiEngineFormLongText, apiEnginesLongText, appErrorError,
+  appErrorLoading, appErrorSuccess, avatarEditorDisabled, badgesLongText,
+  boardCardNumericLimits, boardCardUnknown, boardFiltersLongText, boardFiltersUnknown,
+  boardSubtasksNumericLimits, botsError, botsLongText, botsNumericLimits,
+  commonListsError, composerLongText, composerNumericLimits, designProgressLongText,
+  designProgressUnknown, formFieldsNumericLimits, groupInvestigationError, groupInvestigationNumericLimits,
+  groupPlanNumericLimits, groupPrototypeDisabled, groupPrototypeNumericLimits, groupPrototypeUnknown,
+  groupQuotaDisabled, groupQuotaEmpty, groupQuotaError, groupQuotaLongText,
+  groupQuotaNumericLimits, groupQuotaUnknown, groupResultDisabled, inboxCardEmpty,
+  knowledgeDisabled, knowledgeEditDisabled, knowledgeEditNumericLimits, knowledgeNumericLimits,
+  mentionLongText, mentionUnknown, modelTiersLongText, navigationError,
+  navigationNumericLimits, navigationUnknown, newProjectLongText, newProjectNumericLimits,
+  overlaysError, pmDraftUnknown, pmPlanEmpty, pmPlanNumericLimits,
+  pmPlanSuccess, pmPrototypeDisabled, pmPrototypeNumericLimits, pmResultDisabled,
+  pmResultError, pmStreamDisabled, pmStreamError, prototypePreviewDisabled,
+  prototypePreviewNumericLimits, quotaDisabled, repositoryUnknown, retryCardNumericLimits,
+  selectControlsLongText, selectControlsUnknown, spacesLongText, switchControlsLongText,
+  tabsChipsLongText, tabsChipsUnknown, taskActionsError, taskActionsLongText,
+  taskDetailDisabled, taskDetailNumericLimits, taskDetailUnknown, taskEvidenceDisabled,
+  taskEvidenceNumericLimits, taskFormsLongText, taskRunDisabled, toastCopyLongText,
+} from './coverage-states'
 
 interface ScenarioData {
   bots: Bot[]
@@ -106,7 +130,7 @@ export function workflowDisabled(projects: Project[]) {
   if (project) project.settings.reworkCap = 10
 }
 
-export function injectScenario(data: ScenarioData, now: number) {
+export function injectScenario(data: ScenarioData & CoverageData, now: number) {
   // Keep the scene and tab in one query so hash history parses both values.
   const location = globalThis.location
   const route = location?.hash?.slice(1).split('#', 1)[0] ?? ''
@@ -115,6 +139,9 @@ export function injectScenario(data: ScenarioData, now: number) {
     ?? new URLSearchParams(location?.search).get('mock-scenario')
   if (scenario && Object.hasOwn(chatCoverageScenarios, scenario)) {
     chatCoverageScenarios[scenario as keyof typeof chatCoverageScenarios](data.messages, now)
+  }
+  if (scenario && Object.hasOwn(coverageFixtures, scenario)) {
+    coverageFixtures[scenario as keyof typeof coverageFixtures](data, now)
   }
   switch (scenario) {
     case 'pmTimelineUnknown':

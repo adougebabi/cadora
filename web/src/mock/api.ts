@@ -12,6 +12,7 @@ import { withHistoricalPlan } from './plan-fixture'
 import { withDraftOutcomes } from './draft-outcome-fixture'
 import { withPmStreamFixture } from './pm-stream-fixture'
 import { withT697Slots } from './t697-slots-fixture'
+import * as coverage from './coverage-states'
 import { injectScenario } from './scenarios'
 import {
   automationsLongText, automationsNumericLimits, coverageDelays, coverageEmpty, coverageErrors, switchControlsUnknown,
@@ -137,6 +138,13 @@ function startPreviewInvestigation(conversationId: string) {
 }
 
 const session = { user: isDemoEntry ? demoCredentials.user : '纸鲸演示员', csrf: '' }
+if (scenario === 'composerLongText') {
+  try {
+    sessionStorage.setItem(demoStorageKey('cadora:reload-drafts'), JSON.stringify({
+      user: session.user, drafts: { 'group:cadora': coverage.composerLongText }, images: {},
+    }))
+  } catch { /* storage is optional in the preview */ }
+}
 const demoSessionKey = 'cadora.demo.session'
 let demoSignedIn = false
 
@@ -256,6 +264,7 @@ async function respond<T>(value: T, _empty?: T): Promise<T> {
 }
 
 let customEngines: CustomEngine[] = []
+let coverageEngineReads = 0
 const labels: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' }
 const instance = (id: number, v: Omit<ApiInstance, 'id' | 'key' | 'ready' | 'hasKey' | 'keyMasked' | 'vision' | 'effort' | 'priceIn' | 'priceOut'> & Partial<Pick<ApiInstance, 'vision' | 'effort' | 'priceIn' | 'priceOut'>>): ApiInstance =>
   ({ vision: false, effort: 'off', priceIn: 0, priceOut: 0, ...v, id, key: 'api:' + id, hasKey: true, keyMasked: '••••' + (4200 + id), ready: true, updated: Date.now() })
@@ -265,6 +274,9 @@ const instances: ApiInstance[] = [
   instance(3, { name: '雪桥备用', baseUrl: 'https://inference.snow-bridge.example', model: 'claude-sonnet-4-5', protocol: 'anthropic', concurrency: 1, enabled: false }),
   instance(4, { name: '潮纹开发', baseUrl: 'https://inference.tide-mark.example/v4', model: 'glm-4.6', protocol: 'openai', concurrency: 2, enabled: true }),
 ]
+
+if (scenario === 'apiEnginesLongText') instances[0].name = coverage.apiEnginesLongText
+if (scenario === 'apiEngineFormLongText') instances[0].baseUrl = coverage.apiEngineFormLongText
 
 function choice(instance: ApiInstance): EngineChoice {
   const spaces = db.spaces.flatMap(s => s.engines.filter(e => e.instanceId === instance.key).map(e => ({ id: s.id, name: s.name, state: e.state })))
@@ -423,7 +435,7 @@ function resumeTasks(id: string, engine: string, manual: boolean) {
 
 if (typeof window !== 'undefined') window.setTimeout(() => {
   const codex = db.spaces.find(s => s.id === 'demo-node-amber')?.engines.find(e => e.name === 'Codex')
-  if (!codex?.localPause || codex.state !== 'limited') return
+  if (scenario === 'groupQuotaError' || scenario === 'quotaDisabled' || !codex?.localPause || codex.state !== 'limited') return
   codex.state = 'ok'
   codex.localPause = false
   mockQuota.markReset('demo-node-amber', codex.name)
@@ -560,6 +572,9 @@ function setBot(id: string, patch: Partial<Bot>) {
 }
 
 function slotSnapshot() {
+  if (scenario === 'navigationUnknown' || scenario === 'boardFiltersUnknown' || scenario === 'tabsChipsUnknown') {
+    return coverage[scenario]
+  }
   const spaces = spacesWithImpact()
   const queuedRuns = new Set(db.runs.filter(r => r.state === 'queued').map(r => r.taskId))
   const queuesBySpace = new Map<string, Record<string, number>>()
@@ -612,6 +627,9 @@ export const api = {
     if (scenario === 'automationsLoading') await wait(coverageDelays.automationsLoading)
     const result = await mockAutomations.list(projectId)
     if (projectId !== 'cadora') return result
+    if (scenario === 'switchControlsLongText') {
+      result.items = result.items.map(item => item.id === 'daily-report' ? { ...item, name: coverage.switchControlsLongText } : item)
+    }
     if (scenario === 'switchControlsUnknown') result.items.push(switchControlsUnknown)
     if (scenario === 'automationsLongText') {
       result.items = result.items.map(item => item.id === 'daily-report' ? { ...item, ...automationsLongText } : item)
@@ -638,10 +656,13 @@ export const api = {
     }
     return mockAutomations.patch(...args)
   },
-  deleteAutomation: mockAutomations.delete,
+  async deleteAutomation(...args: Parameters<typeof mockAutomations.delete>) {
+    if (scenario === 'overlaysError') throw new ApiError(400, 'INVALID', coverage.overlaysError)
+    return mockAutomations.delete(...args)
+  },
   overview: (id: string) => respond<Overview>({
     segments: {
-      tasks: id === 'cadora' && scenario === 'boardFiltersError'
+      tasks: id === 'cadora' && (scenario === 'boardFiltersError' || scenario === 'commonListsError')
         ? { data: null, error: { code: 'UNAVAILABLE' } }
         : { data: db.tasks.filter((t) => t.projectId === id) },
       spaces: { data: slotSnapshot() },
@@ -651,7 +672,10 @@ export const api = {
         : { data: db.inbox },
     },
   }),
-  bots: (projectId: string) => respond(db.bots.filter(b => b.projectId === projectId).map(withMockBinding), []),
+  async bots(projectId: string) {
+    if (projectId === 'cadora' && scenario === 'botsError') throw new ApiError(503, 'UNAVAILABLE', coverage.botsError)
+    return respond(db.bots.filter(b => b.projectId === projectId).map(withMockBinding), [])
+  },
   mentionCandidates(projectId: string): Promise<MentionCandidate[]> {
     if (!db.projects.some(p => p.id === projectId)) {
       throw new ApiError(404, 'NOT_FOUND', `找不到项目 ${projectId}`)
@@ -671,9 +695,9 @@ export const api = {
         role: b.role,
         isPM: b.role === 'pm',
         avatar: b.avatar,
-        busy: b.status !== 'idle',
-        ...(b.currentTaskId ? { taskId: b.currentTaskId } : {}),
-        ...(b.activity ? { activity: b.activity } : {}),
+        busy: scenario === 'mentionUnknown' && b.id === coverage.mentionUnknown ? true : b.status !== 'idle',
+        ...(b.currentTaskId && !(scenario === 'mentionUnknown' && b.id === coverage.mentionUnknown) ? { taskId: b.currentTaskId } : {}),
+        ...(b.activity && !(scenario === 'mentionUnknown' && b.id === coverage.mentionUnknown) ? { activity: b.activity } : {}),
       }))
       .sort((a, b) => (a.isPM === b.isPM ? 0 : a.isPM ? -1 : 1))
     return respond(candidates, [])
@@ -751,7 +775,25 @@ export const api = {
       checkCoverageError('groupPlanError')
       checkCoverageError('pmPlanError')
     }
-    const t = taskById(id)
+    const stored = taskById(id)
+    const customPlan = id === 'T-60' && (scenario === 'pmPlanEmpty' || scenario === 'pmPlanNumericLimits' ||
+      scenario === 'groupPlanNumericLimits' || scenario === 'pmPlanSuccess')
+    const t = customPlan ? structuredClone(stored) : stored
+    if (t?.plan && customPlan) {
+      if (scenario === 'pmPlanEmpty' || scenario === 'pmPlanNumericLimits' || scenario === 'groupPlanNumericLimits') {
+        const { plan } = t.plan
+        const size = scenario === 'pmPlanEmpty' ? 0
+          : scenario === 'pmPlanNumericLimits' ? coverage.pmPlanNumericLimits : coverage.groupPlanNumericLimits
+        const work = plan.tasks?.[0]
+        t.plan = {
+          ...t.plan,
+          plan: { ...plan, ...coverage.pmPlanEmpty, tasks: work ? Array.from({ length: size }, (_, i) => ({
+            ...work, title: `复核第 ${i + 1} 批交付归档：${work.title}`,
+          })) : [] },
+        }
+      }
+      if (scenario === 'pmPlanSuccess') t.plan.tasks = [coverage.pmPlanSuccess]
+    }
     if (t?.plan && t.state === 'awaiting_approval') t.plan.approval = mockPlanApproval(t.plan)
     return respond(t ? withGate(t) : null, null)
   },
@@ -800,15 +842,24 @@ export const api = {
     signal.throwIfAborted()
     return { messages, nextBefore: '' }
   },
-  conversations: () => respond(buildConversations(), []),
+  async conversations() {
+    if (scenario === 'navigationError') throw new ApiError(503, 'UNAVAILABLE', coverage.navigationError)
+    return respond(buildConversations(), [])
+  },
   async prototype(id: string) {
     if (id === 'P-9') checkCoverageError('prototypePreviewError')
     return respond<{ url?: string; html?: string }>(
       db.messages.some(m => m.kind === 'prototype' && m.prototypeId === id) ? { html: seed.prototypeHtml } : {},
     )
   },
-  me: async () => !isDemoEntry || hasDemoSession() ? session : null,
-  knowledge: (projectId: string) => respond(db.knowledge[projectId] ?? null),
+  async me() {
+    if (scenario === 'accountLoading') await wait(coverage.accountLoading)
+    return !isDemoEntry || hasDemoSession() ? session : null
+  },
+  async knowledge(projectId: string) {
+    if (scenario === 'knowledgeDisabled') await wait(coverage.knowledgeDisabled)
+    return respond(db.knowledge[projectId] ?? null)
+  },
   memories: (projectId: string) => respond(mockMemories[projectId] ?? []),
   async setMemory(projectId: string, id: string, state: 'active' | 'deleted') {
     await wait(150)
@@ -821,7 +872,10 @@ export const api = {
   },
   async reviewProposal(id: string, verdict: 'approve' | 'reject') {
     await wait(200)
-    if (id === 'KP-21') checkCoverageError('knowledgeEditError')
+    if (id === 'KP-21') {
+      checkCoverageError('knowledgeEditError')
+      if (scenario === 'knowledgeEditDisabled') await wait(coverage.knowledgeEditDisabled)
+    }
     for (const k of Object.values(db.knowledge)) {
       const p = k.proposals.find((x) => x.id === id)
       if (!p) continue
@@ -918,6 +972,7 @@ export const api = {
     return structuredClone(task)
   },
   async feedback(taskId: string, text: string, ids: string[] = [], plan?: import('@/lib/types').PlanRewriteFeedback) {
+    if (scenario === 'taskEvidenceDisabled') await wait(coverage.taskEvidenceDisabled)
     await wait(200)
     const task = taskById(taskId)
     if (!task) throw new ApiError(404, 'NOT_FOUND', `找不到任务 ${taskId}`)
@@ -1005,7 +1060,13 @@ export const api = {
     if (investigation) return { lines: investigation }
     return { lines: run ? [`${run.taskId} · ${run.engine}`, run.summary] : [] }
   },
-  cancelRun: async (_id: string) => {},
+  async cancelRun(id: string) {
+    if (scenario !== 'taskRunDisabled') return
+    await wait(coverage.taskRunDisabled)
+    const run = db.runs.find(entry => entry.id === id)
+    if (run) run.state = 'canceled'
+    notify()
+  },
   async login(user: string, password: string) {
     if (isDemoEntry) {
       if (user !== demoCredentials.user || password !== demoCredentials.password) {
@@ -1138,6 +1199,7 @@ export const api = {
   },
 
   async retryReply(conversationId: string, replyId: string) {
+    if (scenario === 'pmStreamDisabled') await wait(coverage.pmStreamDisabled)
     const reply = db.messages.find(m => m.id === replyId && m.conversationId === conversationId)
     const original = reply?.kind === 'text' && reply.author === 'pm' && db.messages.find(
       m => m.id === reply.retryOf && m.conversationId === conversationId && m.author === 'user',
@@ -1153,6 +1215,15 @@ export const api = {
 
   async act(taskId: string, action: string, reason?: string, acceptanceRun?: string, planVersion?: number, source = '详情菜单') {
     await wait(200)
+    if (action === 'approve' && taskId === 'T-91022' &&
+      (scenario === 'pmPrototypeDisabled' || scenario === 'prototypePreviewDisabled' || scenario === 'groupPrototypeDisabled')) {
+      await wait(coverage[scenario])
+    }
+    if (action === 'merge' && taskId === 'T-91021' &&
+      (scenario === 'pmResultDisabled' || scenario === 'groupResultDisabled' || scenario === 'taskDetailDisabled')) {
+      await wait(coverage[scenario])
+    }
+    if ((action === 'retry' || action === 'cancel') && taskId === 'T-91049' && scenario === 'taskActionsError') throw new ApiError(503, 'UNAVAILABLE', coverage.taskActionsError)
     if (taskId === 'T-91324' && action === 'merge') checkCoverageError('acceptanceDecisionError', 409, 'ACCEPTANCE_CHANGED')
     if (taskId === 'T-91417' && action === 'merge') checkCoverageError('mergeConfirmationError')
     if (taskId === 'T-91049' && action === 'retry' && scenario === 'developmentRunDisabled') {
@@ -1419,6 +1490,9 @@ export const api = {
   // Global model tiers persist in the browser, so a saved choice survives a reload of the mock preview.
   async modelTiers() {
     checkCoverageError('modelTiersError')
+    if (scenario === 'modelTiersLongText') {
+      return respond<GlobalTiers>({ codex: { large: { model: coverage.modelTiersLongText, effort: 'high' } } })
+    }
     return respond<GlobalTiers>(readMockTiers())
   },
   async saveModelTiers(tiers: GlobalTiers) {
@@ -1447,6 +1521,12 @@ export const api = {
   async apiEngines() {
     await wait(instanceMode === 'loading' ? 4000 : 250)
     checkCoverageError('queryErrorLongText')
+    if (scenario === 'appErrorLoading' && coverageEngineReads >= coverage.appErrorSuccess) await wait(coverage.appErrorLoading)
+    if (scenario === 'appErrorError' || (scenario === 'appErrorLoading' && coverageEngineReads < coverage.appErrorSuccess) ||
+      (scenario === 'appErrorSuccess' && coverageEngineReads < coverage.appErrorSuccess)) {
+      coverageEngineReads++
+      throw new ApiError(503, 'UNAVAILABLE', coverage.appErrorError)
+    }
     if (failList) {
       failList = false
       throw new ApiError(503, 'UNAVAILABLE', '控制面暂时不可用（HTTP 503）')
@@ -1500,7 +1580,8 @@ export const api = {
     customEngines = customEngines.filter((c) => c.key !== key)
   },
   async resetQuota(id: string, engine: string) {
-    await wait(250)
+    await wait(scenario === 'quotaDisabled' ? coverage.quotaDisabled : 250)
+    if (scenario === 'groupQuotaError') throw new ApiError(503, 'UNAVAILABLE', coverage.groupQuotaError)
     const e = db.spaces.find(s => s.id === id)?.engines.find(e => e.instanceId === engine || e.name === engine)
     if (!e) throw new Error('找不到对应的引擎')
     if (e.state !== 'limited') return
@@ -1550,6 +1631,7 @@ export const api = {
   async createProject(v: NewProject) {
     await wait(300)
     checkCoverageError('newProjectError')
+    if (scenario === 'toastCopyLongText') throw new ApiError(400, 'INVALID', coverage.toastCopyLongText)
     const base = db.projects[0]
     const targetBranch = v.targetBranch.trim()
     const p = { ...structuredClone(base), id: v.id, name: v.name || v.id, repo: v.repo, targetBranch, targetPrev: undefined, targetChanged: undefined }
@@ -1656,7 +1738,15 @@ export const api = {
   },
   async branches(projectId: string) {
     await wait(500)
-    if (projectId === 'cadora') checkCoverageError('selectControlsError')
+    if (projectId === 'cadora') {
+      checkCoverageError('selectControlsError')
+      if (scenario === 'repositoryUnknown' || scenario === 'selectControlsUnknown') {
+        return { target: 'dev', ...coverage.repositoryUnknown }
+      }
+      if (scenario === 'selectControlsLongText') {
+        return { target: 'dev', branches: ['dev', coverage.selectControlsLongText], known: true }
+      }
+    }
     const p = db.projects.find((x) => x.id === projectId)
     const listed = repositoryBranches.get(projectId)
     return { target: p?.targetBranch ?? '', branches: listed ?? [], known: listed !== undefined }
@@ -1677,7 +1767,7 @@ export const api = {
   },
 
   async updateBot(id: string, patch: BotPatch) {
-    await wait(150)
+    await wait(scenario === 'avatarEditorDisabled' ? coverage.avatarEditorDisabled : 150)
     const member = bot(id)
     if (!member) throw new ApiError(404, 'NOT_FOUND', '找不到这个智能体')
     // Same rule as the server: PM talks through an API engine instance only.

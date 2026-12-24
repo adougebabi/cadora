@@ -27,10 +27,18 @@ export async function checkScenarios(cases) {
         })
         try {
           const url = new URL(base)
-          // The app may normalize hash route parameters during navigation.
-          url.searchParams.set('mock-scenario', scenario)
-          url.hash = route
+          // TanStack hash history appends location.search to the fragment before parsing it.
+          // Keep mock-scenario alongside tab and the other route parameters in the same query.
+          const target = new URL(route, 'https://route.invalid')
+          target.searchParams.set('mock-scenario', scenario)
+          url.search = ''
+          url.hash = target.pathname + target.search + target.hash
           await page.goto(url.href, { timeout: 10_000 })
+          await page.waitForURL(current => {
+            const actual = new URL(current.hash.slice(1), 'https://route.invalid')
+            return actual.pathname === target.pathname &&
+              [...target.searchParams].every(([name, value]) => name === 'mock-scenario' || actual.searchParams.get(name) === value)
+          }, { timeout: 8_000 })
           await check(page)
           console.log(`通过 ${scenario} @ ${width}px`)
         } catch (error) {
