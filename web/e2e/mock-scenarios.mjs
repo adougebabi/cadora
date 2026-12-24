@@ -1,5 +1,7 @@
 import { expect } from '@playwright/test'
-import { planCardReply } from '../src/mock/scenarios.ts'
+import { planCardReply, workflowScrollSpaceCount } from '../src/mock/scenarios.ts'
+
+export { workflowScrollSpaceCount }
 
 const routes = {
   board: '/p/cadora/group?tab=board',
