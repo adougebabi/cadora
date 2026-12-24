@@ -42,10 +42,39 @@ export const newProjectNumericLimits = formFieldsNumericLimits
 export const newProjectLongText = 'https://git.example.com/release-engineering/cross-workspace-delivery-history-and-evidence-archive.git'
 export const apiEngineFormLongText = 'https://inference.example.com/teams/release-engineering/services/delivery-summary-and-evidence-review/v1'
 export const modelTiersLongText = 'release-evidence-review-with-cross-workspace-delivery-context'
-export const groupPlanNumericLimits = 2048
-export const pmPlanNumericLimits = 2048
-export const pmPlanEmpty = { tasks: [], risks: [], questions: [] }
-export const pmPlanSuccess = 'T-91247'
+export const pmPlanEmpty: Fixture = data => configurePlan(data, 0)
+export const groupPlanNumericLimits: Fixture = data => configurePlan(data, 2048)
+export const pmPlanNumericLimits = groupPlanNumericLimits
+const planEmptySummary = '本次技术评审确认现有摘录接口可满足归档需求，无需新增开发任务。\n交付时复核已发布的查询接口和保留规则。'
+const planNumericSummary = '按历史交付批次重建摘录索引，每个批次单独记录迁移与核对结果。\n导出后复查来源消息引用和验收证据，便于逐批重试。'
+export const pmPlanSuccess: Fixture = data => {
+  const entry = task(data, 'T-60')
+  if (!entry.plan) throw new Error('Missing T-60 plan version')
+  entry.state = 'done'
+  entry.plan.tasks = ['T-91247']
+}
+
+function configurePlan(data: CoverageData, count: number) {
+  const entry = task(data, 'T-60')
+  if (!entry.plan) throw new Error('Missing T-60 plan version')
+  const version = entry.plan
+  // These versions are ready for approval. The seed answers refer to questions
+  // from other versions and would prevent the card from rendering the count.
+  version.answers = []
+  version.plan = {
+    ...version.plan,
+    summary: count ? planNumericSummary : planEmptySummary,
+    questions: [],
+    answer_outcomes: [],
+    resolved_questions: [],
+    tasks: Array.from({ length: count }, (_, i) => ({
+      title: `复核第 ${i + 1} 批交付归档`,
+      brief: '重建该批摘录索引，并比对原始消息和归档预览。\n记录缺少的引用，运行恢复检查后写入交付证据。',
+      size: 'small',
+      criteria: ['批次索引可打开原始消息及归档预览。'],
+    })),
+  }
+}
 export const accountLoading = 2500
 export const knowledgeDisabled = 2000
 export const knowledgeEditDisabled = 2000
@@ -84,6 +113,8 @@ export const pmPrototypeNumericLimits: Fixture = data => {
 export const prototypePreviewNumericLimits: Fixture = (data, now) => {
   pmPrototypeNumericLimits(data, now)
   groupPrototypeNumericLimits(data, now)
+  message(data, 'g10', 'prototype').note =
+    '从第 1 版迭代至第 1024 版，已为手机和桌面统一摘录入口。\n这一版还补充了空列表返回入口，移除摘录时保留撤销操作。'
 }
 
 export const groupInvestigationError: Fixture = data => {
@@ -153,6 +184,10 @@ export const boardCardUnknown: Fixture = data => {
   // The compact non-running card exposes the missing branch in its assignee row.
   const entry = task(data, 'T-91050')
   delete entry.branch
+  // On desktop waiting tasks use TaskRow, which has its own API instance fallback.
+  const waiting = task(data, 'T-91092')
+  waiting.engineKey = 'api'
+  delete waiting.instanceName
 }
 export const taskDetailUnknown: Fixture = data => {
   const entry = task(data, 'T-91048')
@@ -274,6 +309,7 @@ export const groupPrototypeDisabled = 2200
 export const taskDetailDisabled = 2200
 
 export const coverageFixtures = {
+  groupPlanNumericLimits, pmPlanEmpty, pmPlanNumericLimits, pmPlanSuccess,
   designProgressLongText, designProgressUnknown, groupPrototypeUnknown, groupPrototypeNumericLimits,
   pmPrototypeNumericLimits, prototypePreviewNumericLimits, groupInvestigationError, groupInvestigationNumericLimits,
   groupQuotaEmpty, groupQuotaLongText, groupQuotaNumericLimits, groupQuotaUnknown, groupQuotaDisabled,

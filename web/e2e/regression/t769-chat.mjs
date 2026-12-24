@@ -126,6 +126,7 @@ await checkScenarios([
     .map(([route, scene, id]) => [scene, route, async page => {
       const card = message(page, id)
       await visible(card, 'v2')
+      await expect(card.getByRole('link', { name: '查看方案任务', exact: true })).toBeVisible()
       await expect(card.locator('[data-plan-point="risk"]')).toContainText('方案详情暂时无法读取。')
     }]),
   ['groupPlanUnknown', group, page => visible(message(page, 'cad-plan-ready'), '版本未知')],

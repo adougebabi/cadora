@@ -17,7 +17,6 @@ const content = {
   designProgressUnknown: contains(mist, 'g-design-progress', '版本未知'),
   groupPrototypeNumericLimits: contains(mist, 'g10', /第 ?1024 ?版/),
   groupPrototypeUnknown: contains(mist, 'g10', /分支未知.*提交未知/s),
-  groupPlanNumericLimits: contains(group, 'cad-plan-ready', '确认后自动创建 2048 个开发任务'),
   groupInvestigationError: contains(group, 'cad-filter-investigation', '调查结论已保存，但工作区关闭后无法派发复查任务。'),
   groupInvestigationNumericLimits: contains(group, 'cad-filter-investigation', /已记录待办：1 项.*256/s),
   groupQuotaEmpty: contains(mist, 'g9', '受影响挂起任务 (0)'),
@@ -26,9 +25,7 @@ const content = {
   groupQuotaUnknown: contains(mist, 'g9', '剩余未知'),
   retryCardNumericLimits: contains(group, 'cad-g5', '第 1024 次重试'),
   pmDraftUnknown: contains(pm, 'cad-draft', '派发至 未知'),
-  pmPlanEmpty: contains(pm, 'cad-pm-plan-current', '确认后自动创建 0 个开发任务'),
   pmPlanSuccess: contains(pm, 'cad-pm-plan-current', '已确认并创建任务'),
-  pmPlanNumericLimits: contains(pm, 'cad-pm-plan-current', '确认后自动创建 2048 个开发任务'),
   pmPrototypeNumericLimits: contains(mistPm, 'm5', /第 ?1024 ?版/),
   pmResultError: contains(mistPm, 'm6', '验收未通过：切换工作区后仍显示上一批交付记录'),
   pmStreamError: contains(pm, 't769-stream-error', '备用空间断开，回复未能完成。'),
@@ -43,7 +40,22 @@ function busy(route, id, name) {
   }]
 }
 
+function planCount(route, id, count) {
+  return [route, async page => {
+    const card = message(page, id)
+    await expect(card.getByText('待确认', { exact: true })).toBeVisible()
+    const summary = card.locator('[data-plan-point="change"]')
+    await expect(summary).toContainText(count ? '按历史交付批次重建摘录索引' : '无需新增开发任务')
+    await expect(card.getByRole('link', { name: '查看完整方案文档' })).toBeVisible()
+    await expect(card.getByRole('link', { name: '确认方案并开任务' })).toBeVisible()
+    await expect(card.getByText(`确认后自动创建 ${count} 个开发任务`, { exact: true })).toBeVisible()
+  }]
+}
+
 export const extraChatCases = [
+  ['groupPlanNumericLimits', ...planCount(group, 'cad-plan-ready', 2048)],
+  ['pmPlanEmpty', ...planCount(pm, 'cad-pm-plan-current', 0)],
+  ['pmPlanNumericLimits', ...planCount(pm, 'cad-pm-plan-current', 2048)],
   ...Object.entries(content).map(([name, [route, check]]) => [name, route, check]),
   ['pmResultDisabled', ...busy(mistPm, 'm6', '合并')],
   ['groupResultDisabled', ...busy(mist, 'g11', '合并')],

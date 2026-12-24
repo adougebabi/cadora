@@ -1,7 +1,7 @@
 // cadora: T-769 C1 C2
 import { expect as playwrightExpect } from '@playwright/test'
 import { checkScenarios } from './mock-coverage-preview.mjs'
-import { extraPageCases } from './coverage-page-cases.mjs'
+import { extraPageCases, openBranchPicker } from './coverage-page-cases.mjs'
 
 const expect = playwrightExpect.configure({ timeout: 15_000 })
 const automations = '/p/cadora/automations'
@@ -122,8 +122,9 @@ await checkScenarios([
     expect(await error.textContent()).toContain('\n请等待归档节点同步完成，再重试读取。')
   }],
   ['selectControlsError', '/p/cadora/settings?tab=repository', async page => {
-    await expect(exact(main(page), '分支列表加载失败，可以继续填写分支名')).toBeVisible()
-    await expect(main(page).getByRole('button', { name: '重试', exact: true })).toBeVisible()
+    const picker = await openBranchPicker(page)
+    await expect(exact(picker, '分支列表加载失败，可以继续填写分支名')).toBeVisible()
+    await expect(picker.getByRole('button', { name: '重试', exact: true })).toBeVisible()
   }],
   ['modelTiersError', '/settings?section=model-tiers', page =>
     expect(main(page).getByRole('alert')).toContainText('全局档位读取失败：模型档位暂时无法读取')],

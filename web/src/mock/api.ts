@@ -265,6 +265,7 @@ async function respond<T>(value: T, _empty?: T): Promise<T> {
 
 let customEngines: CustomEngine[] = []
 let coverageEngineReads = 0
+let coverageOverviewReads = 0
 const labels: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' }
 const instance = (id: number, v: Omit<ApiInstance, 'id' | 'key' | 'ready' | 'hasKey' | 'keyMasked' | 'vision' | 'effort' | 'priceIn' | 'priceOut'> & Partial<Pick<ApiInstance, 'vision' | 'effort' | 'priceIn' | 'priceOut'>>): ApiInstance =>
   ({ vision: false, effort: 'off', priceIn: 0, priceOut: 0, ...v, id, key: 'api:' + id, hasKey: true, keyMasked: '••••' + (4200 + id), ready: true, updated: Date.now() })
@@ -660,18 +661,23 @@ export const api = {
     if (scenario === 'overlaysError') throw new ApiError(400, 'INVALID', coverage.overlaysError)
     return mockAutomations.delete(...args)
   },
-  overview: (id: string) => respond<Overview>({
-    segments: {
-      tasks: id === 'cadora' && (scenario === 'boardFiltersError' || scenario === 'commonListsError')
-        ? { data: null, error: { code: 'UNAVAILABLE' } }
-        : { data: db.tasks.filter((t) => t.projectId === id) },
-      spaces: { data: slotSnapshot() },
-      spend: { data: mockSpend(id) },
-      inbox: scenario === 'inboxListError'
-        ? { data: null, error: { code: 'UNAVAILABLE' } }
-        : { data: db.inbox },
-    },
-  }),
+  async overview(id: string) {
+    const slowRecovery = scenario === 'appErrorLoading' && id === 'cadora'
+    const firstRead = slowRecovery && coverageOverviewReads++ === 0
+    if (slowRecovery && !firstRead) await wait(coverage.appErrorLoading)
+    return respond<Overview>({
+      segments: {
+        tasks: id === 'cadora' && (scenario === 'boardFiltersError' || scenario === 'commonListsError')
+          ? { data: null, error: { code: 'UNAVAILABLE' } }
+          : { data: db.tasks.filter((t) => t.projectId === id) },
+        spaces: { data: slotSnapshot() },
+        spend: firstRead ? { data: null, error: { code: 'UNAVAILABLE' } } : { data: mockSpend(id) },
+        inbox: scenario === 'inboxListError'
+          ? { data: null, error: { code: 'UNAVAILABLE' } }
+          : { data: db.inbox },
+      },
+    })
+  },
   async bots(projectId: string) {
     if (projectId === 'cadora' && scenario === 'botsError') throw new ApiError(503, 'UNAVAILABLE', coverage.botsError)
     return respond(db.bots.filter(b => b.projectId === projectId).map(withMockBinding), [])
@@ -772,28 +778,12 @@ export const api = {
   async task(id: string) {
     if (id === 'T-91048') checkCoverageError('taskDetailError')
     if (id === 'T-60') {
-      checkCoverageError('groupPlanError')
-      checkCoverageError('pmPlanError')
+      // Missing plan detail is an application error, not a control-plane outage.
+      // The latter is retried by both the query and the global degraded tracker.
+      checkCoverageError('groupPlanError', 404, 'NOT_FOUND')
+      checkCoverageError('pmPlanError', 404, 'NOT_FOUND')
     }
-    const stored = taskById(id)
-    const customPlan = id === 'T-60' && (scenario === 'pmPlanEmpty' || scenario === 'pmPlanNumericLimits' ||
-      scenario === 'groupPlanNumericLimits' || scenario === 'pmPlanSuccess')
-    const t = customPlan ? structuredClone(stored) : stored
-    if (t?.plan && customPlan) {
-      if (scenario === 'pmPlanEmpty' || scenario === 'pmPlanNumericLimits' || scenario === 'groupPlanNumericLimits') {
-        const { plan } = t.plan
-        const size = scenario === 'pmPlanEmpty' ? 0
-          : scenario === 'pmPlanNumericLimits' ? coverage.pmPlanNumericLimits : coverage.groupPlanNumericLimits
-        const work = plan.tasks?.[0]
-        t.plan = {
-          ...t.plan,
-          plan: { ...plan, ...coverage.pmPlanEmpty, tasks: work ? Array.from({ length: size }, (_, i) => ({
-            ...work, title: `复核第 ${i + 1} 批交付归档：${work.title}`,
-          })) : [] },
-        }
-      }
-      if (scenario === 'pmPlanSuccess') t.plan.tasks = [coverage.pmPlanSuccess]
-    }
+    const t = taskById(id)
     if (t?.plan && t.state === 'awaiting_approval') t.plan.approval = mockPlanApproval(t.plan)
     return respond(t ? withGate(t) : null, null)
   },
@@ -857,7 +847,7 @@ export const api = {
     return !isDemoEntry || hasDemoSession() ? session : null
   },
   async knowledge(projectId: string) {
-    if (scenario === 'knowledgeDisabled') await wait(coverage.knowledgeDisabled)
+    if (scenario === 'knowledgeDisabled' && projectId === 'cadora') await wait(coverage.knowledgeDisabled)
     return respond(db.knowledge[projectId] ?? null)
   },
   memories: (projectId: string) => respond(mockMemories[projectId] ?? []),
@@ -1521,9 +1511,7 @@ export const api = {
   async apiEngines() {
     await wait(instanceMode === 'loading' ? 4000 : 250)
     checkCoverageError('queryErrorLongText')
-    if (scenario === 'appErrorLoading' && coverageEngineReads >= coverage.appErrorSuccess) await wait(coverage.appErrorLoading)
-    if (scenario === 'appErrorError' || (scenario === 'appErrorLoading' && coverageEngineReads < coverage.appErrorSuccess) ||
-      (scenario === 'appErrorSuccess' && coverageEngineReads < coverage.appErrorSuccess)) {
+    if (scenario === 'appErrorError' || (scenario === 'appErrorSuccess' && coverageEngineReads < coverage.appErrorSuccess)) {
       coverageEngineReads++
       throw new ApiError(503, 'UNAVAILABLE', coverage.appErrorError)
     }
@@ -1739,7 +1727,7 @@ export const api = {
   async branches(projectId: string) {
     await wait(500)
     if (projectId === 'cadora') {
-      checkCoverageError('selectControlsError')
+      checkCoverageError('selectControlsError', 404, 'NOT_FOUND')
       if (scenario === 'repositoryUnknown' || scenario === 'selectControlsUnknown') {
         return { target: 'dev', ...coverage.repositoryUnknown }
       }

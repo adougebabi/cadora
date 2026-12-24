@@ -16,6 +16,7 @@ export async function checkScenarios(cases) {
           viewport: { width, height: 900 },
           hasTouch: width <= 768,
           reducedMotion: 'reduce',
+          serviceWorkers: 'block',
         })
         page.setDefaultTimeout(8_000)
         const started = Date.now()
@@ -43,9 +44,10 @@ export async function checkScenarios(cases) {
           console.log(`通过 ${scenario} @ ${width}px`)
         } catch (error) {
           const visible = await page.locator('body').innerText({ timeout: 1_000 }).catch(() => '无法读取页面')
+          const headings = visible.split('\n').filter(line => line.trim()).slice(0, 18).join(' / ')
           failures.push(new Error(
             `${scenario} @ ${width}px (${Date.now() - started}ms) ${page.url()}\n` +
-            `接口请求 ${JSON.stringify(apiRequests)}\n页面文字 ${visible.slice(-3000)}\n${error.message}`,
+            `接口请求 ${JSON.stringify(apiRequests)}\n页面开头 ${headings}\n页面末尾 ${visible.slice(-3000)}\n${error.message}`,
             { cause: error },
           ))
         } finally {

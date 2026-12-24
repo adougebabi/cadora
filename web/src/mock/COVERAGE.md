@@ -136,7 +136,7 @@
 | 群聊方案卡（PlanCard） | 成功 | `api.ts#api.feedback` · #/p/cadora/group?mock-scenario=plan-card-reply，回答至少一道问题后交给方案 bot。 | 已覆盖 |
 | 群聊方案卡（PlanCard） | 禁用 | `scenarios.ts#injectScenario` · #/p/cadora/group?mock-scenario=plan-card-reply，答复框为空时提交禁用。 | 已覆盖 |
 | 群聊方案卡（PlanCard） | 长文本/多行内容 | `data.ts#messages` · #/p/cadora/group，cad-plan-ready 的多段 Markdown 和子任务表。 | 已覆盖 |
-| 群聊方案卡（PlanCard） | 数值极值 | `scenarios.ts#groupPlanNumericLimits` · #/p/cadora/group?mock-scenario=groupPlanNumericLimits，T-60 当前方案显示确认后创建 2048 个开发任务。 | 已覆盖 |
+| 群聊方案卡（PlanCard） | 数值极值 | `scenarios.ts#groupPlanNumericLimits` · #/p/cadora/group?mock-scenario=groupPlanNumericLimits，T-60 无待拍板问题或待处理答复，卡片显示确认后创建 2048 个开发任务。 | 已覆盖 |
 | 群聊方案卡（PlanCard） | 无数据（未知） | `coverage-chat.ts#groupPlanUnknown` · #/p/cadora/group?mock-scenario=groupPlanUnknown，查看交付消息没记录版本号时显示版本未知。 | 已覆盖 |
 | 群聊决策卡（DecisionCard） | 默认 | `data.ts#messages` · #/p/cadora/group，cad-group-decision 两个选项、推荐项及上下文。 | 已覆盖 |
 | 群聊决策卡（DecisionCard） | 加载 | `api.ts#api.decide` · #/p/cadora/group，点击 cad-group-decision 的选项。 | 已覆盖 |
@@ -322,7 +322,7 @@
 | 看板任务卡（BoardCard、CardTaskChip、TaskLevels） | 禁用 | — · BoardCard 的打开交互没有禁用字段；不允许的排序操作由队列规则移除或由排序请求短时禁用。 | 不适用 |
 | 看板任务卡（BoardCard、CardTaskChip、TaskLevels） | 长文本/多行内容 | `data.ts#tasks` · #/p/cadora/group?tab=board，T-91049 的停放原因和提示；T-91048 的多行运行尾迹。 | 已覆盖 |
 | 看板任务卡（BoardCard、CardTaskChip、TaskLevels） | 数值极值 | `scenarios.ts#boardCardNumericLimits` · #/p/cadora/group?tab=board&mock-scenario=boardCardNumericLimits，T-91049 显示 8192 次重试上限。 | 已覆盖 |
-| 看板任务卡（BoardCard、CardTaskChip、TaskLevels） | 无数据（未知） | `scenarios.ts#boardCardUnknown` · #/p/cadora/group?tab=board&mock-scenario=boardCardUnknown，已完成栏的 T-91050 缺少任务分支，窄屏卡显示分支未知，宽屏隐藏分支区域。 | 已覆盖 |
+| 看板任务卡（BoardCard、CardTaskChip、TaskLevels） | 无数据（未知） | `scenarios.ts#boardCardUnknown` · #/p/cadora/group?tab=board&mock-scenario=boardCardUnknown，窄屏打开已完成列，T-91050 显示分支未知；宽屏的等待中任务 T-91092 显示未知实例。 | 已覆盖 |
 | 看板父任务和子任务展开（TaskRow、SubtaskFold、ParentStatus） | 默认 | `data.ts#tasks` · #/p/mist-tide/group?tab=board，T-91028 展开及跳转子任务。 | 已覆盖 |
 | 看板父任务和子任务展开（TaskRow、SubtaskFold、ParentStatus） | 加载 | — · 没有独立的等待分支，随承载组件展示。 | 不适用 |
 | 看板父任务和子任务展开（TaskRow、SubtaskFold、ParentStatus） | 空 | `data.ts#tasks` · #/p/mist-tide/group?tab=board，筛选至无子任务的普通卡。 | 已覆盖 |
@@ -402,7 +402,7 @@
 | 原型预览、版本、截图灯箱（ProtoPage、CodeDesignCard、ScreenshotLightbox） | 成功 | `data.ts#prototypeHtml` · #/proto/P-9，打开示例原型 HTML。 | 已覆盖 |
 | 原型预览、版本、截图灯箱（ProtoPage、CodeDesignCard、ScreenshotLightbox） | 禁用 | `scenarios.ts#prototypePreviewDisabled` · #/proto/P-9?mock-scenario=prototypePreviewDisabled，待确认原型点通过原型，等待期间按钮禁用。 | 已覆盖 |
 | 原型预览、版本、截图灯箱（ProtoPage、CodeDesignCard、ScreenshotLightbox） | 长文本/多行内容 | `data.ts#messages` · #/p/mist-tide/task/T-91022，查看版本说明和截图说明。 | 已覆盖 |
-| 原型预览、版本、截图灯箱（ProtoPage、CodeDesignCard、ScreenshotLightbox） | 数值极值 | `scenarios.ts#prototypePreviewNumericLimits` · #/proto/P-9?mock-scenario=prototypePreviewNumericLimits，打开预览，查看第 1024 版。 | 已覆盖 |
+| 原型预览、版本、截图灯箱（ProtoPage、CodeDesignCard、ScreenshotLightbox） | 数值极值 | `scenarios.ts#prototypePreviewNumericLimits` · #/proto/P-9?mock-scenario=prototypePreviewNumericLimits，打开设计说明，查看从第 1 版到第 1024 版的变更说明。 | 已覆盖 |
 | 原型预览、版本、截图灯箱（ProtoPage、CodeDesignCard、ScreenshotLightbox） | 无数据（未知） | — · ProtoPage 缺少原型时进入空态，缺少截图时不创建灯箱；版本字段直接插值。 | 不适用 |
 
 ## 共用反馈及控件
@@ -439,7 +439,7 @@
 | 请求错误态和重试（QueryView、ErrorState） | 数值极值 | — · ErrorState 不消费 HTTP 状态码或重试次数；这些值不会在通用错误视图渲染。 | 不适用 |
 | 请求错误态和重试（QueryView、ErrorState） | 无数据（未知） | — · ErrorState 不消费业务字段；没有详情时填入通用错误说明。 | 不适用 |
 | 页面错误边界及降级提示（ContentError、RouteError、DegradedNotice） | 默认 | — · ContentError 和 RouteError 只在出错时挂载，DegradedNotice 在正常状态下隐藏。 | 不适用 |
-| 页面错误边界及降级提示（ContentError、RouteError、DegradedNotice） | 加载 | `scenarios.ts#appErrorLoading` · #/settings?section=engines&mock-scenario=appErrorLoading，首次读取失败后重试等待，查看全局降级提示。 | 已覆盖 |
+| 页面错误边界及降级提示（ContentError、RouteError、DegradedNotice） | 加载 | `scenarios.ts#appErrorLoading` · #/p/cadora/group?tab=board&mock-scenario=appErrorLoading，首次读取项目概览时用量分段失败，点击全局降级提示中的重试，看到重试中，随后恢复。 | 已覆盖 |
 | 页面错误边界及降级提示（ContentError、RouteError、DegradedNotice） | 空 | — · 组件自身没有空态分支。 | 不适用 |
 | 页面错误边界及降级提示（ContentError、RouteError、DegradedNotice） | 错误 | `scenarios.ts#appErrorError` · #/settings?section=engines&mock-scenario=appErrorError，API 引擎目录持续读取失败，查看全局降级提示。 | 已覆盖 |
 | 页面错误边界及降级提示（ContentError、RouteError、DegradedNotice） | 成功 | `scenarios.ts#appErrorSuccess` · #/settings?section=engines&mock-scenario=appErrorSuccess，API 实例目录先失败再恢复，重试后查看真实条目。 | 已覆盖 |
@@ -601,7 +601,7 @@
 | 知识标签、搜索、知识卡和文档详情（KnowledgeCard、DocDetail） | 空 | `api.ts#api.knowledge` · #/p/empty-repository/knowledge，未索引项目；可在 cadora 使用不匹配的搜索词。 | 已覆盖 |
 | 知识标签、搜索、知识卡和文档详情（KnowledgeCard、DocDetail） | 错误 | `knowledge.ts#projectKnowledge` · #/p/cadora/knowledge，打开不可读取的样例文档。 | 已覆盖 |
 | 知识标签、搜索、知识卡和文档详情（KnowledgeCard、DocDetail） | 成功 | `knowledge.ts#projectKnowledge` · #/p/cadora/knowledge，打开有正文的样例文档。 | 已覆盖 |
-| 知识标签、搜索、知识卡和文档详情（KnowledgeCard、DocDetail） | 禁用 | `scenarios.ts#knowledgeDisabled` · #/p/cadora/knowledge?mock-scenario=knowledgeDisabled，进入后点击刷新知识，观察读取期间的刷新按钮禁用。 | 已覆盖 |
+| 知识标签、搜索、知识卡和文档详情（KnowledgeCard、DocDetail） | 禁用 | `scenarios.ts#knowledgeDisabled` · #/p/cadora/knowledge?mock-scenario=knowledgeDisabled，目录加载后点击刷新知识；窄的桌面内容区先收起项目导航。检查刷新期间按钮禁用，完成后恢复。 | 已覆盖 |
 | 知识标签、搜索、知识卡和文档详情（KnowledgeCard、DocDetail） | 长文本/多行内容 | `knowledge.ts#projectKnowledge` · #/p/cadora/knowledge，打开含多段正文、路径和命令的文档。 | 已覆盖 |
 | 知识标签、搜索、知识卡和文档详情（KnowledgeCard、DocDetail） | 数值极值 | `scenarios.ts#knowledgeNumericLimits` · #/p/cadora/knowledge?mock-scenario=knowledgeNumericLimits，查看目录筛选的 128 条规则与 0 条归档。 | 已覆盖 |
 | 知识标签、搜索、知识卡和文档详情（KnowledgeCard、DocDetail） | 无数据（未知） | — · KnowledgePanel 缺少同步时间时显示未返回同步时间；DocDetail 缺少正文时显示无法读取。 | 不适用 |
