@@ -1,9 +1,12 @@
-import type { InboxItem, Message, Project, Space, Task } from '@/lib/types'
+import { chatCoverageScenarios } from './coverage-chat'
+import type { Bot, InboxItem, Message, Project, Run, Space, Task } from '@/lib/types'
 
 interface ScenarioData {
+  bots: Bot[]
   inbox: InboxItem[]
   messages: Message[]
   projects: Project[]
+  runs: Run[]
   spaces: Space[]
   tasks: Task[]
 }
@@ -82,6 +85,27 @@ function addPlanCard(messages: Message[], now: number) {
   else messages.splice(demoCard, 1, card)
 }
 
+export function pmTimelineUnknown(bots: Bot[]) {
+  const pm = bots.find(bot => bot.id === 'cad-pm')
+  if (!pm) throw new Error('Missing mock PM cad-pm')
+  // The PM exists, but older node reports can omit these fields.
+  Reflect.deleteProperty(pm, 'status')
+  Reflect.deleteProperty(pm, 'costToday')
+}
+
+export function taskRunNumericLimits(runs: Run[]) {
+  for (const [id, input] of [['R-91193-dev', 0], ['R-91193-qa', 12_000_000]] as const) {
+    const run = runs.find(candidate => candidate.id === id)
+    if (!run) throw new Error(`Missing mock run ${id}`)
+    run.usage = { known: true, input, output: 0, cached: 0, cacheWrite: 0, cost: 0 }
+  }
+}
+
+export function workflowDisabled(projects: Project[]) {
+  const project = projects.find(candidate => candidate.id === projectId)
+  if (project) project.settings.reworkCap = 10
+}
+
 export function injectScenario(data: ScenarioData, now: number) {
   // Keep the scene and tab in one query so hash history parses both values.
   const location = globalThis.location
@@ -89,7 +113,19 @@ export function injectScenario(data: ScenarioData, now: number) {
   const routeQuery = route.split('?', 2)[1]
   const scenario = new URLSearchParams(routeQuery).get('mock-scenario')
     ?? new URLSearchParams(location?.search).get('mock-scenario')
+  if (scenario && Object.hasOwn(chatCoverageScenarios, scenario)) {
+    chatCoverageScenarios[scenario as keyof typeof chatCoverageScenarios](data.messages, now)
+  }
   switch (scenario) {
+    case 'pmTimelineUnknown':
+      pmTimelineUnknown(data.bots)
+      break
+    case 'taskRunNumericLimits':
+      taskRunNumericLimits(data.runs)
+      break
+    case 'workflowDisabled':
+      workflowDisabled(data.projects)
+      break
     case 'board':
       addBoardTasks(data.tasks, now)
       break
