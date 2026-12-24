@@ -53,8 +53,8 @@ main:has(> [data-group-chat-page]) {
 
   @media (width < 64rem) {
     .group-chat-scroll {
-      padding-block-end: var(--ui-space-24);
-      scroll-padding-block-end: var(--ui-space-24);
+      padding-block-end: calc(var(--chat-bottom-obstruction, 0px) + var(--ui-space-16));
+      scroll-padding-block-end: calc(var(--chat-bottom-obstruction, 0px) + var(--ui-space-16));
     }
   }
 

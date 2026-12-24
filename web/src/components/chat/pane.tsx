@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { Composer } from '@/components/chat'
 import { ChatDropZone } from '@/components/chat/images'
+import { useIsDesktop } from '@/lib/use-desktop'
 import { cn } from '@/lib/utils'
 
 const PM_COLUMN = 'mx-auto w-full max-lg:max-w-4xl lg:reading-width lg:[--reading-available:100cqi]'
@@ -25,6 +26,31 @@ export function ChatPane({
   children: ReactNode
 }) {
   const isGroup = layout === 'group'
+  const wide = useIsDesktop('(min-width: 64rem)')
+  const groupScroll = useRef<HTMLDivElement>(null)
+
+  useLayoutEffect(() => {
+    const scroll = groupScroll.current
+    if (!isGroup || !scroll || wide) return
+
+    const composer = scroll.parentElement?.querySelector('.group-chat-composer')
+    const nav = document.querySelector('[aria-label="主导航"]')
+    const update = () => {
+      const composerHeight = composer?.getBoundingClientRect().height ?? 0
+      const navHeight = nav?.checkVisibility() ? nav.getBoundingClientRect().height : 0
+      scroll.style.setProperty('--chat-bottom-obstruction', `${composerHeight + navHeight}px`)
+    }
+    const observer = new ResizeObserver(update)
+    if (composer) observer.observe(composer)
+    if (nav) observer.observe(nav)
+    window.addEventListener('resize', update)
+    update()
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', update)
+      scroll.style.removeProperty('--chat-bottom-obstruction')
+    }
+  }, [isGroup, wide])
 
   return (
     <ChatDropZone
@@ -33,7 +59,7 @@ export function ChatPane({
     >
       {isGroup && topSlot ? <div className="group-chat-chrome shrink-0 empty:hidden">{topSlot}</div> : topSlot}
       {isGroup ? (
-        <div id="group-chat-scroll" className="group-chat-scroll isolate min-h-0 flex-1 overflow-y-auto">
+        <div ref={groupScroll} id="group-chat-scroll" className="group-chat-scroll isolate min-h-0 flex-1 overflow-y-auto">
           {children}
         </div>
       ) : (
