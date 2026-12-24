@@ -199,15 +199,7 @@ function useFollowBottom(
   useEffect(() => {
     if (!enabled || !list.current || typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(() => {
-      const groupScroller = list.current?.closest<HTMLElement>('#group-chat-scroll')
-      const scroller = groupScroller ?? scrollParent(anchor.current)
-      const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 24
       if (following.current) toBottom('instant')
-      else if (atBottom) {
-        following.current = true
-        setAway(false)
-        setUnseen(0)
-      }
     })
     ro.observe(list.current)
     const groupScroller = list.current.closest('#group-chat-scroll')
@@ -303,7 +295,7 @@ export function MessageList({
   const jumpRef = useRef<HTMLDivElement>(null)
   const [jumpOverlapsMessage, setJumpOverlapsMessage] = useState(false)
   useLayoutEffect(() => {
-    if (!groupLayout || !follow.away) {
+    if (!groupLayout || !compact || !follow.away) {
       setJumpOverlapsMessage(false)
       return
     }
@@ -348,7 +340,7 @@ export function MessageList({
       scroller.removeEventListener('scroll', measure)
       window.removeEventListener('resize', measure)
     }
-  }, [follow.away, groupLayout, messages.length])
+  }, [compact, follow.away, groupLayout, messages.length])
   const { highlightedQuote, locateQuote, locateMessage } = useQuoteNavigation(listRef, releaseFollow, scrollParent)
   const selectQuote = useQuoteDrafts((s) => s.select)
   const sentExcerpts = useQuoteDrafts((s) => s.sentExcerpts)
