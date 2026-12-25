@@ -1,4 +1,5 @@
 import { PageTopBar } from '@/components/layout/page-top-bar'
+import { SettingsScopeSwitch } from '@/components/layout/settings-scope'
 import { PageContainer } from '@/components/layout/page-container'
 import { CurrentProject, readRecentProject } from '@/lib/overview'
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -56,7 +57,7 @@ export default function SpacesPage() {
         desktop={desktop}
         project="cadora"
         title={t('spaces.title')}
-        mobileTitle={`cadora · ${t('spaces.title')}`}
+        mobileTitle={t('spaces.title')}
         subtitle="智能体槽位与空间资源"
         mobileSubtitle={spaces.data ? `${spaces.data.length} 个空间` : spaces.isError ? '读取空间失败' : '正在读取空间…'}
         back="previous"
@@ -65,6 +66,7 @@ export default function SpacesPage() {
             <Settings />
           </Action>
         }
+        mobileAction={<SettingsScopeSwitch scope="spaces" />}
       />
       <PageContainer variant="wide" className="space-y-6">
         {spaces.data && <SpaceSummary spaces={spaces.data} />}

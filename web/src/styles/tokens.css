@@ -42,7 +42,9 @@
   --ui-control-h: 40px;
   --ui-control-h-touch: 44px;
   --ui-combobox-list-max-h: 240px; /* Keep actions close when a picker has many options. */
-  --ui-page-header-mobile-h: 48px;
+  --ui-page-header-mobile-h: 64px; /* Phone top bar: back, project avatar, two-line title. */
+  --ui-page-header-h: 88px; /* PC page header: title, status line and the project view tabs. */
+  --ui-tab-bar-h: 56px; /* Phone bottom navigation, without the safe area. */
   --btn-sm-height: 32px;
   --btn-sm-px: 12px;
   --btn-sm-radius: var(--ui-radius-control);
@@ -51,7 +53,7 @@
 
   --ui-text-1: 20px; /* Page heading: 600 weight, -0.025em tracking. */
   --ui-text-card: 16px; /* Card and section titles: 600 weight. */
-  --ui-text-page-header-mobile: 16px;
+  --ui-text-page-header-mobile: 17px;
   --ui-text-2: 14px; /* Body: 1.5 line height. */
   --ui-text-chat: 15px; /* Chat message body and touch fields. */
   --ui-text-tab: 13px;

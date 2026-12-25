@@ -4,7 +4,7 @@ import { DesktopProjectBar, PROJECT_VIEWS, type ProjectView } from '@/components
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { SubHeaderBar } from '@/components/layout/sub-header-bar'
 import { ScrollHeader } from '@/components/layout/scroll-header'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Popover, PopoverContent } from '@/components/ui/popover'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -12,7 +12,8 @@ import { Link, useLocation, useNavigate, useParams, useRouter, useSearch } from 
 import { SlidersHorizontal, Ellipsis, Moon, Search, Settings, Sun, UsersRound } from 'lucide-react'
 import { Action, Control, EmptyState } from '@/components/patterns'
 import { ListSkeleton, QueryView } from '@/components/common'
-import { TabsRoot, TabsContent } from '@/components/ui/tabs'
+import { TabsRoot, TabsContent, TabsList } from '@/components/ui/tabs'
+import { TeamAvatar } from '@/components/bot/avatar'
 import { groupTaskLabel } from '@/lib/status'
 import { isRunningTask } from '@/lib/queue'
 import { boardCardCount } from '@/lib/board-counts'
@@ -33,6 +34,8 @@ import { applyTheme, rememberGroupView, useUi } from '@/store/ui'
 import { toggleThemeWithCircle } from '@/lib/theme-transition'
 import { displayState } from '@/lib/queue'
 import type { BoardFilters, GroupChatFilters } from '@/router'
+
+const MOBILE_VIEW_LABELS: Record<ProjectView, string> = { chat: '群聊', board: '看板', knowledge: '知识', automations: '自动化' }
 
 export default function GroupPage() {
   const { pid } = useParams({ from: '/p/$pid/group' })
@@ -204,8 +207,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
       : bots.isPending ? '正在读取在线状态…' : '在线数量未知（读取失败）'
   const onlineNames = onlineBots?.map(bot => bot.name.replace(/ Bot$/i, '')).join(', ')
   const boardCountLabel = boardTotal ?? (tasks.isPending ? '加载中…' : '未知')
-  const pageName = tab === 'chat' ? '项目组' : tab === 'board' ? `看板 (${boardCountLabel})` : PROJECT_VIEWS.find(view => view.value === tab)!.label
-  const title = `${name.split(' · ')[0] || pid} · ${pageName}`
+  const projectName = name.split(' · ')[0] || pid
   const knowledgeStatus = knowledge.data ? '.cadora/ 实时规则库'
     : knowledge.isPending ? '正在读取项目知识…'
       : knowledge.isError ? '项目知识状态未知（读取失败）' : '没有可用的项目知识'
@@ -250,28 +252,11 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
                 </DropdownMenu>
               </>}
             />
-          ) : (
-            <MobilePageHeader testId="group-bar"
-              title={title} subtitle={tab === 'automations' ? undefined : subtitle}
-              titleMenu={{
-                label: `${title}，切换视图`,
-                testId: 'group-view-switcher',
-                items: (
-                  <DropdownMenuRadioGroup value={tab} onValueChange={setTab}>
-                    {PROJECT_VIEWS.map(({ value, label, icon: Icon }) => (
-                      <DropdownMenuRadioItem key={value} value={value} closeOnClick
-                        className="group/view-option min-h-(--ui-control-h-touch) gap-2.5 rounded-lg ps-2.5 data-checked:font-medium focus:bg-transparent focus:**:text-inherit focus-visible:outline-solid focus-visible:outline-(length:--ui-focus-width) focus-visible:-outline-offset-(--ui-focus-width) focus-visible:outline-ring"
-                      >
-                        <Icon className="text-muted-foreground" />
-                        <span className="group-hover/view-option:opacity-(--ui-press-opacity)">{label}</span>
-                        {value === 'board' && <span className="text-(length:--ui-text-3) text-muted-foreground tabular-nums">{boardCountLabel}</span>}
-                        {value === 'knowledge' && hasPendingKnowledge && <span className="text-(length:--ui-text-3) text-muted-foreground">待审</span>}
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                ),
-              }}
-              back={tab === 'chat' ? 'home' : { label: '返回群聊', onClick: () => setTab('chat') }}
+          ) : (<div className="sticky top-0 z-30 shrink-0 bg-background" data-mobile-project-head>
+            <MobilePageHeader testId="group-bar" className="static"
+              title={projectName} subtitle={subtitle}
+              leading={bots.data?.length ? <TeamAvatar team={bots.data} size={40} /> : undefined}
+              back="home"
               actions={newAutomation || <>
                 {tab === 'board' && <Action variant="ghost" iconOnly aria-label="搜索" aria-expanded={toolbar === 'search'} onClick={() => setToolbar(toolbar === 'search' ? undefined : 'search')}><Search /></Action>}
                 {tab === 'knowledge' && <div ref={setKnowledgeBar} className="contents" />}
@@ -293,7 +278,18 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
                 {tab === 'board' && createTask}
               </>}
             />
-          )}</Header>
+            <TabsList label="项目导航" value={tab} fill data-testid="group-view-tabs"
+              className="bg-background px-(--ui-space-8)"
+              items={PROJECT_VIEWS.map(({ value, label }) => ({
+                value,
+                label: MOBILE_VIEW_LABELS[value],
+                accessibleLabel: value === 'chat' ? '项目群聊' : value === 'board' ? `${label} ${boardCountLabel}` : value === 'knowledge' && hasPendingKnowledge ? `${label} 待审` : label,
+                suffix: value === 'board' ? <span className="text-(length:--ui-text-3) tabular-nums" aria-hidden>{boardTotal ?? ''}</span>
+                  : value === 'knowledge' ? <span className="text-(length:--ui-text-3) tabular-nums" aria-hidden>{hasPendingKnowledge ? '待审' : knowledge.data?.docs.length ?? ''}</span>
+                  : undefined,
+              }))}
+            />
+          </div>)}</Header>
           {!desktop && tab === 'chat' && (
             <Popover open={mobileFilterOpen} onOpenChange={setMobileFilterOpen}>
               <PopoverContent anchor={moreButton} finalFocus={moreButton} aria-label="筛选群聊" className="w-[min(24rem,calc(100vw-1.5rem))]">

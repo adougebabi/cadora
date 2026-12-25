@@ -24,13 +24,12 @@ const ROUTES = [
   { path: '/#/p/cadora/settings', ready: '[role="tabpanel"]' },
 ]
 
-const PRIMARY_ROUTES = ['/', '/#/inbox', '/#/settings']
+// Spaces and a project's settings are scopes of 设置, so they keep the bottom bar.
+const PRIMARY_ROUTES = ['/', '/#/inbox', '/#/settings', '/#/spaces', '/#/p/cadora/settings']
 const SECONDARY_ROUTES = [
   '/#/p/cadora/pm',
   '/#/p/cadora/group',
   '/#/p/cadora/automations',
-  '/#/spaces',
-  '/#/p/cadora/settings',
   '/#/p/mist-tide/task/T-91021',
 ]
 
