@@ -47,7 +47,7 @@
     --color-sidebar-primary: var(--ui-primary);
     --color-sidebar-foreground: var(--ui-ink-1);
     --color-toolbar: var(--ui-surface-2);
-    --color-sidebar: var(--ui-surface-1);
+    --color-sidebar: var(--ui-surface-sidebar);
     --color-chart-5: var(--ui-chart-5);
     --color-chart-4: var(--ui-chart-4);
     --color-chart-3: var(--ui-chart-3);
@@ -129,7 +129,7 @@
     --muted-foreground: var(--ui-ink-2);
     --border: var(--ui-border-card);
     --input: var(--ui-border-control);
-    --sidebar: var(--ui-surface-1);
+    --sidebar: var(--ui-surface-sidebar);
     --toolbar: var(--ui-surface-2);
     --sidebar-accent: var(--ui-surface-3);
     --thinking-shimmer-base: var(--ui-thinking-shimmer-base);

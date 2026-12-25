@@ -6,6 +6,7 @@
 - **编号**：U 基础规范、A 去 AI 味（这两类是底线）；C 控件选型、P 细节打磨（默认做法，偏离要在 PR 里写理由和编号）。缺号是已删除或已并入规则文件的条目，不复用。验收标准引用编号或规则文件名。
 - **视口**：标准视口只有 375、768、1024、1280、1440。手机 = <768，PC = ≥1024；768 走手机壳（`useIsDesktop` 以 1024 为界），按手机验收。
 - **尺寸**：本文只写约束和 token 名，具体数值只在 `web/src/styles/tokens.css`。效果图定结构，不定像素（见 web-token-numeric-values）。
+- **视觉来源**：当前视觉稿是 Figma「Cadora Iris」。色板、圆角、阴影、字阶已按它收档写进 tokens.css；稿里零散的取值（如 13.2px 字号、10.5px 圆角）就近归到已有档位，不另加 token。
 - 新增控件或交互前先在第 5 节找对应条目；找不到先补本文再写代码。
 
 ## 1. 技术栈与 token
@@ -16,14 +17,16 @@ token（值见 tokens.css，只按名字引用）：
 
 | 类别 | token | 用途 |
 |---|---|---|
-| 表面 | `--ui-surface-1..4`、`--ui-field-surface` | 画布 / 卡片 / 卡内嵌区 / 次深表面；暗色逐级变浅。字段在亮色用卡片表面，暗色用卡内嵌区表面。收件箱未选中的筛选胶囊在暗色下使用字段表面与控件边框。 |
+| 表面 | `--ui-surface-1..4`、`--ui-surface-sidebar`、`--ui-field-surface` | 画布 / 卡片 / 卡内嵌区 / 次深表面；侧栏单独一档；暗色逐级变浅。字段在亮色用卡片表面，暗色用卡内嵌区表面。收件箱未选中的筛选胶囊在暗色下使用字段表面与控件边框。 |
 | 文字 | `--ui-ink-1..3` | 主 / 次 / 辅助三级明度 |
 | 边框 | `--ui-border-card`、`--ui-border-control`、`--ui-seam`、`--ui-focus`、`--ui-focus-width` | 静态卡片细描边、控件边框、页栏与内容接缝、焦点环 |
-| 语义色 | `--ui-primary`、`--ui-running`、`--ui-success`、`--ui-warning`、`--ui-danger`（各带 `-ink` 文字色） | 每个语义一个色值；`--ui-running` 只表示运行中 / 在线 |
-| 圆角 | `--ui-radius-card`、`--ui-radius-control`、`--ui-radius-pill` | 卡片、按钮与方角标签、胶囊 |
+| 语义色 | `--ui-primary`、`--ui-running`、`--ui-success`、`--ui-warning`、`--ui-danger`（各带 `-ink` 文字色） | 每个语义一个色值；`--ui-running` 只表示运行中 / 在线，在线不用成功色 |
+| 角色色 | `--ui-role-{pm,design,dev,verify,inbox}`，带 `-ink` 文字色、`-soft` 浅底 | 成员身份标签和头像点缀；OKLCH 固定亮度和色度只换色相（P-11）。验收角色不用成功色相，避免把身份读成状态 |
+| 圆角 | `--ui-radius-card`、`--ui-radius-inset`、`--ui-radius-control`、`--ui-radius-tag`、`--ui-radius-pill` | 卡片、卡内嵌区、按钮与输入框、方角标签、胶囊 |
+| 阴影 | `--ui-shadow-card`、`--ui-shadow-pop` | 卡片、浮层；暗色取 `none`，靠细边框分层 |
 | 间距 | `--ui-space-4..24`、`--ui-space-card` | 4 / 8 / 12 / 16 / 20 / 24 六档，卡片内边距 |
 | 控件高 | `--ui-control-h-compact`、`--ui-control-h`、`--ui-control-h-touch` | 桌面紧凑、桌面普通、触屏 |
-| 字号 | `--ui-text-1..3`、`--ui-text-tab` | 标题 / 正文与按钮 / 元信息，页签 |
+| 字号 | `--ui-text-1`、`--ui-text-card`、`--ui-text-2`、`--ui-text-chat`、`--ui-text-3`、`--ui-text-tab` | 页面标题 / 卡片与分区标题 / 正文与按钮 / 聊天正文与触屏输入 / 元信息 / 页签 |
 | 卡片宽 | `--ui-card-w-compact`、`-standard`、`-report`、`-wide` | 卡片最大宽度；小于它时随可用宽度流式缩放；`-wide` 也是阅读容器宽 |
 | 动效时长 | `--ui-motion-enter`、`--ui-motion-exit`、`--ui-motion-press`、`--ui-motion-stagger`、`--ui-motion-sweep`、`--ui-motion-spin`、`--ui-motion-instant` | 展开（220ms，200–240 区间）、退场（150ms）、按压 / 微反馈、错峰步长、骨架扫光、加载旋转、零时长（减少动态效果、跟手拖动） |
 | 动效缓动 | `--ui-motion-standard`、`--ui-motion-emphasis`、`--ui-motion-ease-out`、`--ui-motion-sweep-easing` | 普通过渡、浮层展开、退场、匀速扫光 |
@@ -95,7 +98,7 @@ token（值见 tokens.css，只按名字引用）：
 - U-13 图片、视频、可切换区域预留 `aspect-ratio` 或最小高度，加载前后下方元素位移为 0。
 
 **排版**
-- U-14 文字明度三级（`--ui-ink-1..3`），同一卡片字号不超过三级；≤14px 不用 700 及以上字重。
+- U-14 文字明度三级（`--ui-ink-1..3`），同一卡片字号不超过三级；≤14px 不用 700 及以上字重。视觉稿里 ≤14px 的 Bold（成员名、计数、小标题）一律实现为 600。
 - U-15 动态数值、计数、时间、对齐的数字列用 `tabular-nums`。
 - U-16 flex 行内截断：文本 `min-w-0`，单行 `truncate` / 多行 `line-clamp`，右侧元素 `shrink-0`，无空格长串 `[overflow-wrap:anywhere]`。
 - U-18 文件名、哈希、分支名中间截断，保留尾缀，完整原文放 `title`。
