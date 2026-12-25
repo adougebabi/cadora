@@ -150,7 +150,7 @@ token（值见 tokens.css，只按名字引用）：
 
 ## 5. 控件选型（C）
 
-- C-01 按钮：统一 `Button`，变体 primary / secondary / ghost / danger，尺寸 md / sm；primary 每组至多一个（web-component-one-primary-button）；提交中按钮内原地转圈、`aria-busy`、宽度不塌；路由跳转用 `<Link>`。
+- C-01 按钮：统一 `Button`，变体 primary（实心主色）/ secondary（卡内嵌区表面 + 细边框）/ ghost / danger（实心危险色），尺寸 md / sm；primary 每组至多一个（web-component-one-primary-button）；提交中按钮内原地转圈、`aria-busy`、宽度不塌；路由跳转用 `<Link>`。
 - C-02 输入：`Label` + `Input` / `Textarea` / `Select`；字段错误用行内提示，不用 Toast。
 - 候选项多且允许手输的字段：以标签和当前值组成摘要（未填显示「未设置」），手机与桌面共用右侧文字入口和触控尺寸，箭头随浮层展开翻转。浮层复用 Combobox 的搜索框和候选列表。输入框与候选列表同宽，候选列表高度上限取 `--ui-combobox-list-max-h`，支持方向键浏览和 Enter 选中。点选后回填字段并收起候选列表，保留字段和保存操作。错误贴近字段，保留输入并允许继续编辑。空仓库与搜索无匹配分别显示提示，有候选时每行达到触控尺寸。
 - C-03 弹窗 / 抽屉：破坏性确认、短决策用 `Dialog`；详情、筛选、长表单手机用底部 `Sheet`、桌面用右侧 `Sheet`；Sheet 内的删除就地换成确认卡，不再弹 Dialog；不用 `window.confirm`；弹窗必须有标题。
@@ -163,7 +163,7 @@ token（值见 tokens.css，只按名字引用）：
 - Bot 槽位摘要行固定为 `--ui-control-h-touch` 高，详情在摘要行旁的 Popover 中查看，详情列表的数量变化只改变浮层内容。看板在 PC 和手机上都将「每 3 秒更新」与「运行中 N · 排队 N」放在摘要右侧，运行数或排队数缺失时，计数摘要统一显示「未知」。看板默认收起槽位详情，展开时浮层贴合摘要行，下方展开时两者在接缝处使用直角和单条分隔线。浮层内包含 Bot 槽位，以及按空间列出的合并槽位占用与上限和排队合并数。
 - 空间卡片的 Bot 槽位总占用显示在默认收起的槽位行，展开后在同一组内显示合并槽位占用与上限、排队合并数，数值共用右对齐列。PC 和手机共用该折叠区与运行明细。已知本项目运行数大于零时显示「本项目运行 N 项」，已知本项目没有运行且有其他项目运行时显示「被其他项目占用」。每条运行标明所属项目，归属缺失显示「未知」。
 - C-10 拨动即生效用 `Switch`（失败回滚并提示）；随表单保存的布尔项用 checkbox。
-- C-11 切视图用下划线 Tabs，选中线沿页签行滑到下一项。筛数据用 Chip（web-component-tabs-and-chips）。
+- C-11 切视图用下划线 Tabs，选中线沿页签行滑到下一项。筛数据用 Chip（web-component-tabs-and-chips）。随表单保存的 2–4 项互斥选择可用分段控件（同一规则的例外条款）。
 - C-12 标签四分：Badge 只读无悬停；Chip 可切换筛选（`aria-pressed`）；Pill 是高频胶囊动作；Tag 是可移除分类（带独立删除按钮）。
 - C-13 详情：需连续切换多条记录时 PC 双栏、手机进详情页；偶尔看单条用 Sheet；需要可分享网址用整页路由。
 - C-14 Markdown：聊天正文统一经 `components/chat/markdown.tsx`；只生成 React 元素，不用 `dangerouslySetInnerHTML`；代码块、表格在块内横向滚动。
