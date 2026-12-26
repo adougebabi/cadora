@@ -332,7 +332,7 @@ function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }
         setError('')
         save.mutate({ id: item?.id, input: { name: get('name'), baseUrl, model: get('model'), key: get('secret') || undefined,
           protocol, concurrency, vision, effort, priceIn, priceOut } }, {
-          onSuccess: v => { setOpen(false); toast.success(`${v.name} 已保存`) },
+          onSuccess: v => { setOpen(false); toast.success(`${v.name} 实例配置已更新`) },
           onError: e => setError(message(e)),
         })
       }}>

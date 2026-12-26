@@ -135,8 +135,7 @@ export function DeleteBotContent({
           ))}
         </div>
         <ActionRow
-          primary={{ autoFocus: true, onClick: onClose, children: t('botDelete.gotIt') }}
-          others={bot.enabled ? [{
+          primary={bot.enabled ? {
             busy: update.isPending,
             children: t('botDelete.disable'),
             onClick: () => update.mutate(
@@ -149,7 +148,8 @@ export function DeleteBotContent({
                 onError: (e) => toast.error(e.message),
               },
             ),
-          }] : undefined}
+          } : { autoFocus: true, onClick: onClose, children: t('botDelete.gotIt') }}
+          others={bot.enabled ? [{ autoFocus: true, onClick: onClose, children: t('botDelete.gotIt') }] : undefined}
         />
       </div>
     )
@@ -169,7 +169,7 @@ export function DeleteBotContent({
       <ActionRow
         align="start"
         others={[{ autoFocus: true, disabled: pending, onClick: onClose, children: t('botDelete.keep') }]}
-        danger={{ busy: pending, disabled: confirmDisabled, onClick: onConfirm, children: error ? t('botDelete.retry') : t('botDelete.delete') }}
+        danger={{ busy: pending, disabled: confirmDisabled, onClick: onConfirm, children: error ? t('botDelete.retry') : t('botDelete.confirm') }}
       />
     </div>
   )

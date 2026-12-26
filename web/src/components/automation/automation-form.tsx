@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type FormEvent, type ReactElement } from 'react'
 import { CircleAlert } from 'lucide-react'
+import { toast } from 'sonner'
 import { Action, Control, Field, FormOverlay, Segmented, SwitchField } from '@/components/patterns'
 import { Select, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
 import { ApiError } from '@/lib/http'
@@ -43,6 +44,17 @@ function toInput({ name, kind, at, weekdays, minutes, prompt, target, enabled }:
   const schedule: AutomationSchedule = kind === 'interval' ? { kind, minutes: Number(minutes) }
     : kind === 'weekly' ? { kind, at, weekdays } : { kind, at }
   return { name: name.trim(), schedule, prompt, target, enabled }
+}
+
+/** Cadora Iris B 26 计划已保存: say when it first runs. */
+function savedNotice(draft: Draft, editing: boolean) {
+  if (!draft.enabled) return editing ? '配置已更新，自动化已停用' : '已保存，自动化未启用'
+  if (draft.kind === 'interval') return `已保存，每隔 ${draft.minutes} 分钟运行`
+  if (draft.kind === 'weekly') return `已保存，每周${draft.weekdays.map(d => days[d - 1]?.slice(1)).join('、')} ${draft.at} 运行`
+  const [h, m] = draft.at.split(':').map(Number)
+  const now = new Date()
+  const today = h * 60 + m > now.getHours() * 60 + now.getMinutes()
+  return `已保存，${today ? '今天' : '明天'} ${draft.at} 开始运行`
 }
 
 function ErrorMessage({ children }: { children: string }) {
@@ -90,7 +102,7 @@ export function AutomationForm({ projectId, item, trigger }: { projectId: string
       document.getElementById(`${formId}-${firstError}`)?.focus()
       return
     }
-    save.mutate(toInput(draft), { onSuccess: () => setOpen(false) })
+    save.mutate(toInput(draft), { onSuccess: () => { setOpen(false); toast.success(savedNotice(draft, !!item)) } })
   }
 
   return <FormOverlay

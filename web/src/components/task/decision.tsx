@@ -220,7 +220,7 @@ export function RejectDialog({ task, open, onOpenChange, prototype }: { task: Ta
     }))
     reject.mutate({ taskId: task.id, notes: payload }, {
       onSuccess: () => {
-        toast.success(`${task.id} 已打回（${payload.length} 条意见）`)
+        toast.success(`已交回${owner ? ` ${owner} ` : '负责人'}修改（${payload.length} 条意见）`)
         setNotes([{ category: 'visual', text: '', criterion: '' }])
         onOpenChange(false)
       },
