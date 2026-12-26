@@ -58,7 +58,7 @@
 @media (hover: hover) and (pointer: fine) {
   .rail-sidebar :is(a, button):hover { background: color-mix(in oklab, var(--ui-ink-1) 5%, transparent); }
 }
-.rail-sidebar :is(.rail-inbox, .rail-icon-btn)[aria-current],
+.rail-sidebar .rail-icon-btn[aria-current],
 .rail-sidebar .rail-nav-row[data-selected=true],
 .rail-sidebar .rail-nav-row[aria-current]:not([data-selected]) {
   background: var(--ui-surface-2);
@@ -81,3 +81,5 @@
   .rail-brand { padding-top: env(safe-area-inset-top); }
   .rail-user { padding-bottom: env(safe-area-inset-bottom); }
 }
+
+.rail-sidebar .rail-inbox[aria-current] { background: var(--ui-user-bubble); }

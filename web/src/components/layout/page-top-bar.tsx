@@ -39,7 +39,7 @@ export function PageTopBar({
   /** Phone only: optional second line under the mobile title. */
   mobileSubtitle?: ReactNode
   /** Phone only: secondary pages get the arrow back button; omit it on the workbench. */
-  back?: 'home' | 'previous' | { label: string; onClick: () => void }
+  back?: false | 'home' | 'previous' | { label: string; onClick: () => void }
   /** At most one compact action, normally a PageTopBarAction. */
   action?: ReactNode
   /** Phone only: overrides `action` when mobile needs different header actions (pass `null` to omit). */

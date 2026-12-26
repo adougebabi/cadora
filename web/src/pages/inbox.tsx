@@ -2,7 +2,8 @@ import { MotionFold } from '@/components/common/motion-fold'
 import { ApiError } from '@/lib/http'
 import { staggerItem } from '@/lib/motion'
 import { Tabs } from '@/components/ui/tabs'
-import { PageTopBar, PageTopBarAction } from '@/components/layout/page-top-bar'
+import { PageTopBar } from '@/components/layout/page-top-bar'
+import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { Action, ListRow, Text } from '@/components/patterns'
 import { Markdown } from '@/components/chat/markdown'
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -11,9 +12,9 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { Bell, Check, CheckCheck, ChevronDown, ChevronRight, CircleAlert, ClipboardCheck, GitMerge } from 'lucide-react'
+import { Bell, Check, CheckCheck, ChevronDown, ChevronRight, CircleAlert, ClipboardCheck, GitMerge, Zap } from 'lucide-react'
 import { EmptyState, ListSkeleton, QueryView, TimeAgo } from '@/components/common'
-import { decisionStepSkipError, useBots, useDecide, useInbox, useTask, useMarkInboxRead, useMessages, useProjects, useResolveInbox, useReviewProposal, useTaskAction } from '@/lib/queries'
+import { decisionStepSkipError, useAllBots, useBots, useDecide, useInbox, useTask, useMarkInboxRead, useMessages, useProjects, useResolveInbox, useReviewProposal, useTaskAction } from '@/lib/queries'
 import { replaceUtcWithBeijing } from '@/lib/wait-reason'
 import type { InboxItem, InboxKind, Message } from '@/lib/types'
 import { inboxHistoryStorageKey } from '@/mock/config'
@@ -204,7 +205,7 @@ export default function InboxPage() {
   const exceptions = items.filter(item => inboxGroup(item) === 'exceptions').sort(newestFirst)
   const notices = items.filter(item => !inboxGroup(item)).sort(newestFirst)
   const groups = [
-    { id: 'decisions', title: '需你拍板 / 确认', items: decisions },
+    { id: 'decisions', title: '等你拍板', items: decisions },
     { id: 'exceptions', title: '异常与卡住', items: exceptions },
   ] as const
   // Three tabs as in Cadora Iris: 待处理 (every group still waiting), 已处理, 全部. A single-group link
@@ -228,10 +229,8 @@ export default function InboxPage() {
     : filterCount === 0
   const countsReady = inbox.data !== undefined
   const listed = [...visibleGroups.flatMap(group => group.items), ...(showNotices && (filter === 'notices' || noticesOpen) ? notices : [])]
-  const selected = split ? listed.find(item => item.id === selectedId) ?? listed[0] : undefined
-  const cardProps = (item: InboxItem) => split
-    ? { mode: 'list' as const, selected: item.id === selected?.id, onSelect: () => setSelectedId(item.id) }
-    : {}
+  const selected = split ? listed.find(item => item.id === selectedId) ?? listed[0] : listed.find(item => item.id === selectedId)
+  const cardProps = (item: InboxItem) => ({ mode: 'list' as const, selected: split && item.id === selected?.id, onSelect: () => setSelectedId(item.id) })
   const isRead = (item: InboxItem) => !!item.read || marked.has(item.id)
   const unread = items.filter(item => !isRead(item))
 
@@ -277,9 +276,10 @@ export default function InboxPage() {
   }
 
   const markReadAction = (
-    <PageTopBarAction disabled={!unread.length || marked.size > 0} aria-busy={marked.size > 0} onClick={markAllRead}>
-      <CheckCheck aria-hidden />全部已读
-    </PageTopBarAction>
+    <button type="button" className="inline-flex h-[34px] items-center gap-2 rounded-[9px] px-1 text-[14px] text-(--ui-ink-2) disabled:opacity-50 max-lg:w-[34px] max-lg:justify-center [&_svg]:size-[19px] max-lg:[&_svg]:size-[22px]"
+      aria-label="全部已读" disabled={!unread.length || marked.size > 0} aria-busy={marked.size > 0} onClick={markAllRead}>
+      <CheckCheck aria-hidden strokeWidth={1.75} /><span className="max-lg:sr-only">全部已读</span>
+    </button>
   )
   const selectedTab: 'pending' | 'handled' | 'all' = selectedFilter === 'all' || selectedFilter === 'handled' ? selectedFilter : 'pending'
 
@@ -300,7 +300,7 @@ export default function InboxPage() {
           testId="inbox-bar"
           title="收件箱"
           subtitle={countsReady ? `${items.length} 项待处理 · ${history.length} 项已处理` : '跨项目待你决策、验收与处理的事项'}
-          back="home"
+          back={desktopHeader ? 'home' : false}
           action={markReadAction}
         />
         {!split && <div ref={filterRail} className="inbox-filter-rail">
@@ -359,6 +359,12 @@ export default function InboxPage() {
         </QueryView>
       </div>
       </div>
+      {!split && selected && (
+        <div className="inbox-sheet" role="dialog" aria-label="验收详情">
+          <MobilePageHeader title="验收详情" back={{ label: '返回收件箱', onClick: () => setSelectedId(undefined) }} />
+          <InboxCard key={selected.id} item={selected} unread={false} alignActionsToEnd mode="detail" />
+        </div>
+      )}
       {split && (
         <aside className="inbox-pane" aria-label="事项详情" data-reading-surface>
           {selected
@@ -504,6 +510,8 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
   const detail = item.detail?.trim() ? replaceUtcWithBeijing(item.detail).trim() : ''
   const summary = detail.split(/\r?\n/).find(line => line.trim())?.trim() || draftInfo?.summary
   const Icon = { danger: CircleAlert, success: GitMerge, warning: ClipboardCheck, neutral: Bell }[tone]
+  const allBots = useAllBots().data
+  const owner = allBots?.find(bot => !!item.taskId && bot.currentTaskId === item.taskId) ?? allBots?.find(bot => bot.projectId === projectId && bot.role === 'pm')
 
   const options = item.actions ?? []
   const operations = options.filter(action => action.id !== 'view')
@@ -589,26 +597,39 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
     }
   }
 
-  if (mode === 'list') return (
-    <article className="inbox-card" data-tone={tone} data-read={!unread} data-mode="list" aria-current={selected || undefined}>
-      <span className="inbox-card-icon" aria-hidden><Icon /></span>
-      <div className="inbox-card-meta">
-        {source && <span className="inbox-project" title={source}>{source}</span>}
-        <div className="inbox-card-time">{validTime(item.at) && <TimeAgo at={item.at} />}</div>
-      </div>
-      <div className="inbox-card-title-row">
-        <h3 className="inbox-card-title" title={title}>
-          <button type="button" className="inbox-card-select" aria-pressed={selected} onClick={onSelect}>{title || '有一项需要查看的事项'}</button>
+  if (mode === 'list') {
+    const heading = item.taskId && displayTitle?.startsWith(item.taskId) ? displayTitle.slice(item.taskId.length).trim() : displayTitle
+    const meta = [source, item.taskId ?? (item.kind === 'knowledge' ? '提案' : undefined)].filter(Boolean).join('   ·   ')
+    if (issue) return (
+      <article className="inbox-row" data-tone={tone} data-read={!unread} aria-current={selected || undefined}>
+        <Zap aria-hidden className="inbox-row-icon" />
+        <h3 className="inbox-row-title" title={heading}>
+          <button type="button" className="inbox-card-select" aria-pressed={selected} onClick={onSelect}>{heading || '有一项需要查看的事项'}</button>
         </h3>
-        {unread && <span className="inbox-unread">未读</span>}
-      </div>
-      {summary && <p className="inbox-card-summary" title={summary}>{summary}</p>}
-      <div className="inbox-card-end">
-        {status && <span className="inbox-status">{status}</span>}
-        <ChevronRight aria-hidden className="inbox-card-chevron" />
-      </div>
-    </article>
-  )
+        <p className="inbox-row-meta">{[source, summary].filter(Boolean).join('  ·  ')}</p>
+      </article>
+    )
+    return (
+      <article className="inbox-card" data-tone={tone} data-read={!unread} data-mode="list" aria-current={selected || undefined}>
+        <span className="inbox-card-avatar" aria-hidden>{owner ? <MemberAvatar bot={owner} size={36} still /> : <Icon />}</span>
+        <div className="inbox-card-meta">
+          <span className="inbox-project" title={meta}>{meta}</span>
+          <div className="inbox-card-time">{validTime(item.at) && <TimeAgo at={item.at} />}</div>
+        </div>
+        <div className="inbox-card-title-row">
+          <h3 className="inbox-card-title" title={heading}>
+            <button type="button" className="inbox-card-select" aria-pressed={selected} onClick={onSelect}>{heading || '有一项需要查看的事项'}</button>
+          </h3>
+          {unread && <span className="inbox-unread-dot" aria-label="未读" />}
+        </div>
+        {summary && <p className="inbox-card-summary" title={summary}>{summary}</p>}
+        <div className="inbox-card-end">
+          {status && <span className="inbox-status">{status}</span>}
+          <ChevronRight aria-hidden className="inbox-card-chevron" />
+        </div>
+      </article>
+    )
+  }
 
   if (mode === 'detail') {
     const allActions = [
