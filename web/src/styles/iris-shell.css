@@ -125,3 +125,4 @@
 [data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] [data-pattern-action-layout] { flex-direction: row; align-items: stretch; }
 [data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] [data-pattern-action-group] { flex-wrap: nowrap; align-self: stretch; max-inline-size: none; }
 [data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] [data-pattern-action-group] > [data-pattern-action=primary] { order: 1; }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-description] { margin-block-start: var(--ui-space-8); font-size: var(--ui-text-3); color: var(--iris-muted); }

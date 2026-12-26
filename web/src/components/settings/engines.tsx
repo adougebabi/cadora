@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
 import { Pill, QueryView } from '@/components/common'
 import { EngineLimit } from '@/components/engine-limit'
-import { Action, ActionRow, Card, ConfirmDialog, Control, DirectoryRow, Field, FormOverlay, PanelSection, SideSheet, SwitchField } from '@/components/patterns'
+import { Action, ActionRow, Card, ConfirmDialog, Control, DirectoryRow, Field, FormOverlay, ModalDialog, PanelSection, SideSheet, SwitchField } from '@/components/patterns'
 import { Select, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
 import { useAllBots, useApiEngineEfforts, useApiEngines, useDeleteApiEngine, useDeleteEngine, useEngines, useSaveApiEngine, useSaveEngine, useSetApiEngineEnabled, useSpaces, useTestApiEngine } from '@/lib/queries'
 import { apiInstanceLabel, effortLabel, instanceStatus, type ApiInstance, type CustomEngine, type EngineChoice, type Space } from '@/lib/types'
@@ -208,10 +208,22 @@ function InstanceRow({ item, edit, reports, status, spaceNames }: {
           </dl>
         )}
         {test.isPending ? <p role="status" className="text-muted-foreground">正在测试连通…</p>
-          : test.isError ? <p role="alert" className="text-destructive">测试没有完成：{message(test.error)}</p>
-          : test.data && <p role="status" className={test.data.ok ? 'text-muted-foreground' : 'text-destructive'}>
-            {test.data.ok ? `连接成功 · ${test.data.latencyMs} ms` : `连接失败：${test.data.summary}`}
-          </p>}
+          : test.data?.ok && <p role="status" className="text-muted-foreground">{`连接成功 · ${test.data.latencyMs} ms`}</p>}
+        {/* Cadora Iris B 23 测试连通性: a failed test asks what to do next in a centered dialog. */}
+        <ModalDialog role="alertdialog" size="sm" showCloseButton={false} title="测试连通性"
+          open={test.isError || test.data?.ok === false} onOpenChange={next => { if (!next) test.reset() }}
+          footer={<>
+            <Action variant="secondary" size="responsive" onClick={() => { test.reset(); edit(item) }}>修改密钥</Action>
+            <Action variant="primary" size="responsive" onClick={() => test.mutate(item.id)}>重新测试</Action>
+          </>}>
+          <div className="grid gap-(--ui-space-16)">
+            <div role="alert" className="iris-callout" data-tone="danger">
+              <p className="font-bold">{test.isError ? '测试没有完成' : '连接失败'}</p>
+              <p>{test.isError ? message(test.error) : test.data?.summary}</p>
+            </div>
+            <p className="text-(length:--ui-text-3) text-(--iris-muted)">已保留填写的内容，修改后可以再次测试。</p>
+          </div>
+        </ModalDialog>
         <div className="mt-1 border-t pt-(--ui-space-8)">
           <ConfirmDialog open={confirm} onOpenChange={setConfirm} title="删除引擎"
             description={`删除「${item.name}」后将移除实例和密钥。`}
