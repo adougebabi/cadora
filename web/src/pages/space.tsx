@@ -1,4 +1,5 @@
 import { PageTopBar } from '@/components/layout/page-top-bar'
+import { TabsList, TabsRoot } from '@/components/ui/tabs'
 import { SettingsScopeSwitch } from '@/components/layout/settings-scope'
 import { PageContainer } from '@/components/layout/page-container'
 import { AdminShell } from '@/components/layout/admin-shell'
@@ -72,10 +73,19 @@ export default function SpacesPage() {
         title={t('spaces.title')}
         mobileTitle={t('spaces.title')}
         subtitle={spaces.data ? `全部项目 · ${spaces.data.length} 个空间` : '全部项目'}
-        mobileSubtitle={spaces.data ? `${spaces.data.length} 个空间` : spaces.isError ? '读取空间失败' : '正在读取空间…'}
+        mobileSubtitle={spaces.data ? `全部项目 · ${spaces.data.length} 个空间` : spaces.isError ? '读取空间失败' : '正在读取空间…'}
         back="previous"
         mobileAction={<SettingsScopeSwitch scope="spaces" />}
       />
+      {!wide && (
+        <TabsRoot value={join ? 'join' : 'overview'} onValueChange={value => {
+          if (value === 'join') setJoinOpen(true)
+          else if (value === 'runs') { const online = spaces.data?.find(space => space.state === 'online'); if (online) setSheet({ kind: 'runs', id: online.id }) }
+        }} className="gap-0">
+          <TabsList label="空间" value={join ? 'join' : 'overview'} fill className="iris-admin-tabs iris-admin-tabs-even"
+            items={[{ value: 'overview', label: '空间概况' }, { value: 'runs', label: '运行明细' }, { value: 'join', label: '接入空间' }]} />
+        </TabsRoot>
+      )}
       <AdminShell wide={wide} place={{ scope: 'spaces', item: join ? 'join' : 'overview' }}>
       <PageContainer variant={wide ? 'fluid' : 'wide'} padded={!wide} className={wide ? 'px-0 @4xl:px-0' : undefined}>
         <ContentPanel aria-label="空间概况" data-spaces-panel className={wide ? 'max-w-none border-0 p-0 shadow-none' : undefined}>
@@ -98,7 +108,7 @@ export default function SpacesPage() {
                         {s.state === 'online' && <RunInset space={s} onDetails={() => setSheet({ kind: 'runs', id: s.id })} />}
                       </li>
                     ))}
-                    <li className={wide ? 'hidden' : undefined}>
+                    <li className="hidden">
                       <DirectoryRow id="join-space" icon={<Plus />} title={t('spaces.join')} detail="在服务器上运行一条命令接入" aria-haspopup="dialog" onClick={() => setJoinOpen(true)} />
                     </li>
                   </ul>

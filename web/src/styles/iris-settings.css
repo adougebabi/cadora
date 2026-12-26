@@ -23,3 +23,9 @@
 
 :root { --iris-bar-total: #c9c5f7; }
 .dark { --iris-bar-total: #4a4475; }
+@media (width < 769px) {
+  .iris-admin-tabs-even [role=tablist] { justify-content: stretch; padding-inline: 0; }
+  .iris-admin-tabs-even [role=tab] { flex: 1 1 0 !important; justify-content: center; }
+  .iris-admin-tabs-even [data-ui-tab-indicator] { width: 56px !important; translate: calc(var(--active-tab-left) + var(--active-tab-width) / 2 - 28px) 0 !important; }
+  .spaces-page [data-content-panel] { padding-inline: 4px; padding-block-start: 12px; }
+}
