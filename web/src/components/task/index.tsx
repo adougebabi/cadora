@@ -132,7 +132,8 @@ const BOARD_ROW_BY_COUNT: Record<number, string> = {
   6: `${BOARD_ROW_BASE} @min-[56rem]:grid-cols-[repeat(6,minmax(12rem,1fr))]`,
 }
 const BOARD_ROW = BOARD_ROW_BY_COUNT[defaultLanes.length]
-const BOARD_LANE = 'flex w-full min-w-0 shrink-0 snap-start snap-always flex-col gap-1.5 rounded-lg border bg-muted/50 p-2 dark:bg-background'
+// Cadora Iris: lanes are inset surfaces without a frame; cards sit on them.
+const BOARD_LANE = 'flex w-full min-w-0 shrink-0 snap-start snap-always flex-col gap-(--ui-space-8) rounded-(--ui-radius-card) bg-(--ui-surface-3) p-(--ui-space-12)'
 const BOARD_WRAP = '@container flex min-h-full w-full flex-col pb-safe'
 
 const TOUCH_HOLD_MS = 350
@@ -853,16 +854,16 @@ function LaneHeader({
   const title = t(`board.${laneKey}`)
   return (
     <header className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-1 pt-0.5 pb-1.5">
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-(--ui-space-8)">
         <Icon className={cn('size-4 shrink-0', meta.iconClass)} aria-hidden />
-        <h3 id={`lane-${laneKey}`} className="text-[15px] leading-[1.3] font-semibold text-balance">
+        <h3 id={`lane-${laneKey}`} className="text-(length:--ui-text-card) leading-snug font-semibold text-balance">
           {title}
         </h3>
         {count !== undefined && (
           <span
             data-testid={`lane-count-${laneKey}`}
             aria-label={t('board.laneCount', { count })}
-            className="inline-grid h-5 min-w-5 place-items-center rounded-full border bg-muted px-1.5 text-xs text-muted-foreground tabular-nums"
+            className="text-(length:--ui-text-card) font-semibold text-(--ui-ink-3) tabular-nums"
           >
             {count}
           </span>
