@@ -55,7 +55,7 @@
   --ui-control-h: 40px;
   --ui-control-h-touch: 44px;
   --ui-combobox-list-max-h: 240px; /* Keep actions close when a picker has many options. */
-  --ui-page-header-mobile-h: 64px; /* Phone top bar: back, project avatar, two-line title. */
+  --ui-page-header-mobile-h: 72px; /* Phone top bar: back, project avatar, two-line title. */
   --ui-page-header-h: 88px; /* PC page header: title, status line and the project view tabs. */
   --ui-tab-bar-h: 56px; /* Phone bottom navigation, without the safe area. */
   --btn-sm-height: 32px;
@@ -81,6 +81,41 @@
   --ui-space-16: 16px;
   --ui-space-20: 20px;
   --ui-space-24: 24px;
+  /* Cadora Iris scale: the design's in-between steps, so layouts map onto tokens instead of literal px. */
+  --ui-space-2: 2px;
+  --ui-space-6: 6px;
+  --ui-space-10: 10px;
+  --ui-space-14: 14px;
+  --ui-space-28: 28px;
+  --ui-space-32: 32px;
+  --ui-space-36: 36px;
+  --ui-space-40: 40px;
+  --ui-space-48: 48px;
+  --ui-space-56: 56px;
+  --ui-space-64: 64px;
+  --ui-text-display: 26px; /* Task title in the task document. */
+  --ui-radius-bar: 3px;
+  --ui-radius-bubble: 14px;
+  --ui-radius-card-lg: 18px;
+  --ui-radius-dialog: 22px;
+  --ui-control-h-icon: 34px; /* Icon buttons in page headers and rows. */
+  --ui-control-h-field: 46px; /* Text fields and selects. */
+  --ui-icon-sm: 16px;
+  --ui-icon-md: 18px;
+  --ui-icon-lg: 22px;
+  --ui-dot: 7px;
+  --ui-indicator: 3px; /* Selected-tab underline. */
+  --ui-row-h: 54px; /* Setting / directory rows. */
+  --ui-row-h-lg: 72px; /* Conversation and list rows with two lines. */
+  --ui-row-h-xl: 84px; /* Member rows. */
+  --ui-notice-h: 104px;
+  --ui-chart-h: 74px;
+  /* Layout widths: capped columns that shrink with the viewport (max-width), never fixed widths. */
+  --ui-layout-auth: 420px;
+  --ui-layout-reading: 640px;
+  --ui-layout-form: 782px;
+  --ui-layout-chat: 936px;
+  --ui-layout-max: 1136px;
 
   --ui-white: #ffffff;
   --ui-transparent: transparent;

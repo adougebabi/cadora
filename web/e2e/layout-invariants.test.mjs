@@ -257,12 +257,10 @@ test('web-component-one-primary-button keeps investigation proposal actions on o
       // Measure the resting layout. The list's animated translation can round a 44px rect below 44.
       await page.emulateMedia({ reducedMotion: 'reduce' })
       await gotoReady(page, { path: '/?inbox=investigation-proposal#/inbox', ready: '.inbox-card' })
-      let card = page.locator('.inbox-card').filter({ hasText: 'T-91015 建议调整展签批量套用流程' })
-      if (width >= 1280) {
-        // Split view (Cadora Iris): select the item; its actions sit in the detail pane.
-        await card.locator('.inbox-card-select').click()
-        card = page.locator('.inbox-detail-actions')
-      }
+      let card = page.locator('.inbox-card').filter({ hasText: '建议调整展签批量套用流程' })
+      // Cadora Iris: select the item; its actions sit in the detail (PC pane, phone 验收详情).
+      await card.locator('.inbox-card-select').click()
+      card = page.locator('.inbox-detail-actions')
       const actions = card.getByRole('button')
       await expect(actions).toHaveCount(3)
       await expect(card.locator('[data-button-variant="primary"]')).toHaveText('先不做')
@@ -287,7 +285,7 @@ test('web-component-one-primary-button keeps investigation proposal actions on o
           `${width}px: ${button.label} overlaps another action or the viewport edge`)
       }
       assert.deepEqual(buttons.map(button => button.label),
-        width <= 768 ? ['先不做', '查看详情', '建任务'] : ['查看详情', '建任务', '先不做'],
+        ['查看详情', '建任务', '先不做'],
         `${width}px: action priority order`)
     } finally {
       await page.close()

@@ -85,7 +85,7 @@ export default function NewProjectPage() {
       </ScrollHeader>
       <PageContainer
         variant="form"
-        className="isolate mx-auto! w-full max-w-[782px]! pt-[50px]! [&>*]:max-w-none!"
+        className="isolate mx-auto! w-full max-w-(--ui-layout-form)! pt-(--ui-space-48)! [&>*]:max-w-none!"
         data-scroll-header-content=""
         render={<form noValidate onSubmit={(e) => {
           e.preventDefault()
@@ -104,11 +104,11 @@ export default function NewProjectPage() {
         }} />}
       >
         <p className="sr-only">{t('onboard.newHint')}</p>
-        <div className="grid gap-[29px]">
+        <div className="grid gap-(--ui-space-28)">
           <Field id="np-repo" label="仓库地址" error={fieldError('repo', repoError)}>
             <Control kind="input" required autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder="git@github.com:you/app.git" value={repo} onChange={(e) => setRepo(e.target.value)} onBlur={() => touch('repo')} />
           </Field>
-          <div className="grid gap-[14px] sm:grid-cols-2">
+          <div className="grid gap-(--ui-space-14) sm:grid-cols-2">
             <Field id="np-name" label="项目名称">
               <Control kind="input" maxLength={40} placeholder={autoName} value={name} onChange={(e) => setName(e.target.value)} />
             </Field>
@@ -121,24 +121,24 @@ export default function NewProjectPage() {
           </Field>
         </div>
 
-        <section aria-labelledby="np-spaces" className="mt-[42px] grid">
-          <h2 id="np-spaces" className="text-[16px] leading-6 font-bold text-(--ui-ink-1)">选择在线空间</h2>
+        <section aria-labelledby="np-spaces" className="mt-(--ui-space-40) grid">
+          <h2 id="np-spaces" className="text-(length:--ui-text-card) leading-6 font-bold text-(--ui-ink-1)">选择在线空间</h2>
           {list.length === 0 ? (
             <EmptyState scope="section" reason="new" title={t('onboard.spacesNone')}
               action={{ render: <Link to="/spaces" />, nativeButton: false, role: 'link', variant: 'secondary', children: t('onboard.goSpaces') }}
             />
           ) : (
-            <ul className="mt-[18px]">
+            <ul className="mt-(--ui-space-16)">
               {list.filter(sp => sp.state === 'online').map((sp) => {
                 const on = chosen.includes(sp.id)
                 return (
                   <li key={sp.id}>
                     <button type="button" role="checkbox" aria-checked={on} onClick={() => setPicked(on ? chosen.filter((x) => x !== sp.id) : [...chosen, sp.id])}
                       className="flex w-full items-center gap-3.5 text-start">
-                      <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-(--ui-surface-3) text-(--ui-ink-2)">{on ? <Check aria-hidden className="size-[18px] text-(--ui-primary-ink)" /> : <Server aria-hidden className="size-[18px]" />}</span>
-                      <span className="flex min-h-[54px] min-w-0 flex-1 items-center gap-3 border-b border-(--iris-row-seam)">
-                        <span className="min-w-0 flex-1 truncate text-[15px] text-(--ui-ink-1)">{sp.name}</span>
-                        <span className={on ? 'text-[13px] text-(--ui-primary-ink)' : 'text-[13px] text-(--ui-ink-2)'}>{on ? '已选' : '可选'}</span>
+                      <span className="grid size-9 shrink-0 place-items-center rounded-(--ui-radius-control) bg-(--ui-surface-3) text-(--ui-ink-2)">{on ? <Check aria-hidden className="size-(--ui-icon-md) text-(--ui-primary-ink)" /> : <Server aria-hidden className="size-(--ui-icon-md)" />}</span>
+                      <span className="flex min-h-(--ui-row-h) min-w-0 flex-1 items-center gap-3 border-b border-(--iris-row-seam)">
+                        <span className="min-w-0 flex-1 truncate text-(length:--ui-text-chat) text-(--ui-ink-1)">{sp.name}</span>
+                        <span className={on ? 'text-(length:--ui-text-detail) text-(--ui-primary-ink)' : 'text-(length:--ui-text-detail) text-(--ui-ink-2)'}>{on ? '已选' : '可选'}</span>
                       </span>
                     </button>
                   </li>
@@ -148,10 +148,10 @@ export default function NewProjectPage() {
           )}
         </section>
 
-        <div role="radiogroup" aria-label={t('onboard.merge')} aria-describedby="np-merge-hint" className="mt-[33px] grid h-11 grid-cols-2 gap-1 rounded-xl bg-(--ui-surface-3) p-1">
+        <div role="radiogroup" aria-label={t('onboard.merge')} aria-describedby="np-merge-hint" className="mt-(--ui-space-32) grid h-11 grid-cols-2 gap-1 rounded-xl bg-(--ui-surface-3) p-1">
           {(['pr', 'direct'] as const).map(value => (
             <button key={value} type="button" role="radio" aria-checked={mergeMode === value} onClick={() => setMergeMode(value)}
-              className="rounded-[9px] text-[14px] text-(--ui-ink-2) aria-checked:bg-(--ui-surface-2) aria-checked:font-bold aria-checked:text-(--ui-primary-ink) aria-checked:shadow-[0_0_0_1px_var(--ui-border-card)]">{value === 'pr' ? t('onboard.mergePr') : t('onboard.mergeDirect')}</button>
+              className="rounded-(--ui-radius-control) text-(length:--ui-text-2) text-(--ui-ink-2) aria-checked:bg-(--ui-surface-2) aria-checked:font-bold aria-checked:text-(--ui-primary-ink) aria-checked:shadow-[0_0_0_1px_var(--ui-border-card)]">{value === 'pr' ? t('onboard.mergePr') : t('onboard.mergeDirect')}</button>
           ))}
         </div>
         <p id="np-merge-hint" className="sr-only">{mergeMode === 'pr' ? t('onboard.mergePrHint') : t('onboard.mergeDirectHint')}</p>
@@ -163,7 +163,7 @@ export default function NewProjectPage() {
               <span>{disabledReason}。</span>
             </p>
           )}
-          <Action type="submit" variant="primary" className="h-11! w-44 rounded-[10px]! text-[14px]! [&:not(:disabled)]:bg-(--ui-preview-accent)!" disabled={!!disabledReason} busy={create.isPending}
+          <Action type="submit" variant="primary" className="h-11! w-44 rounded-(--ui-radius-control)! text-(length:--ui-text-2)! [&:not(:disabled)]:bg-(--ui-preview-accent)!" disabled={!!disabledReason} busy={create.isPending}
             aria-describedby={disabledReason ? 'np-submit-hint' : undefined}>
             建好，去检查
           </Action>

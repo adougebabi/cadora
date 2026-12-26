@@ -117,7 +117,7 @@ function ThemeTiles({ value, onChange }: { value: Theme; onChange: (next: Theme)
               if (event.key === 'ArrowRight' || event.key === 'ArrowDown') { event.preventDefault(); move(index + 1) }
               if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') { event.preventDefault(); move(index - 1) }
             }}
-            className="group grid min-w-0 gap-[13px] text-center outline-none">
+            className="group grid min-w-0 gap-(--ui-space-12) text-center outline-none">
             <span className="@container relative block aspect-[212/114] rounded-xl border border-(--ui-border-card) p-0 transition-colors group-hover:border-(--ui-border-primary) group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-(--ui-focus) group-aria-checked:border-(--ui-primary)">
               <ThemePreview theme={option.value} />
               {checked && (
@@ -126,7 +126,7 @@ function ThemeTiles({ value, onChange }: { value: Theme; onChange: (next: Theme)
                 </span>
               )}
             </span>
-            <span className="text-[14px] leading-[21px] font-medium text-(--ui-ink-2) group-aria-checked:text-(--ui-primary-ink)">{option.label}</span>
+            <span className="text-(length:--ui-text-2) leading-[21px] font-medium text-(--ui-ink-2) group-aria-checked:text-(--ui-primary-ink)">{option.label}</span>
           </button>
         )
       })}
@@ -158,24 +158,24 @@ export function GeneralSettings() {
   const phone = !useIsDesktop('(min-width: 769px)')
   const { data: bots } = useAllBots()
   const sample = (bots ?? []).filter(bot => !bot.deleted).slice(0, 4)
-  const rowTitle = 'text-[15px] leading-[23px] font-medium text-(--ui-ink-1)'
+  const rowTitle = 'text-(length:--ui-text-chat) leading-[23px] font-medium text-(--ui-ink-1)'
   return (
-    <div className="grid gap-[58px] max-[768px]:gap-11 [&_[data-panel-section-header]_h2]:text-[16px] [&_[data-panel-section-header]_h2]:leading-6 [&_[data-panel-section-header]_h2]:font-bold">
+    <div className="grid gap-(--ui-space-56) max-md:gap-11 [&_[data-panel-section-header]_h2]:text-(length:--ui-text-card) [&_[data-panel-section-header]_h2]:leading-6 [&_[data-panel-section-header]_h2]:font-bold">
       {phone ? (
-        <PanelSection title="外观" className="grid gap-[23px]">
-          <div ref={themeOrigin} className="rounded-2xl bg-(--ui-surface-3) px-4 pt-[18px] pb-4">
-            <p className="text-[15px] leading-[23px] font-medium text-(--ui-ink-1)">界面主题</p>
-            <p className="mt-1 text-[13px] leading-5 text-(--iris-muted)">切换后立即应用到整个 Cadora</p>
+        <PanelSection title="外观" className="grid gap-(--ui-space-24)">
+          <div ref={themeOrigin} className="rounded-2xl bg-(--ui-surface-3) px-4 pt-(--ui-space-16) pb-4">
+            <p className="text-(length:--ui-text-chat) leading-[23px] font-medium text-(--ui-ink-1)">界面主题</p>
+            <p className="mt-1 text-(length:--ui-text-detail) leading-5 text-(--iris-muted)">切换后立即应用到整个 Cadora</p>
             <div role="radiogroup" aria-label="界面主题" className="mt-3.5 grid grid-cols-3 gap-1">
               {themes.map(option => (
                 <button key={option.value} type="button" role="radio" aria-checked={option.value === theme} onClick={() => changeTheme(option.value)}
-                  className="h-9 rounded-[10px] text-[14px] text-(--ui-ink-2) aria-checked:bg-(--ui-surface-2) aria-checked:font-bold aria-checked:text-(--ui-primary-ink) aria-checked:shadow-[0_0_0_1px_var(--ui-border-card)]">{option.label}</button>
+                  className="h-9 rounded-(--ui-radius-control) text-(length:--ui-text-2) text-(--ui-ink-2) aria-checked:bg-(--ui-surface-2) aria-checked:font-bold aria-checked:text-(--ui-primary-ink) aria-checked:shadow-[0_0_0_1px_var(--ui-border-card)]">{option.label}</button>
               ))}
             </div>
           </div>
         </PanelSection>
       ) : (
-        <PanelSection title="界面主题" className="grid gap-[23px]">
+        <PanelSection title="界面主题" className="grid gap-(--ui-space-24)">
           <div ref={themeOrigin}>
             <ThemeTiles value={theme} onChange={changeTheme} />
           </div>
@@ -183,29 +183,29 @@ export function GeneralSettings() {
       )}
 
       <PanelSection title="角色头像" className="grid gap-4">
-        <div className="flex min-h-[68px] items-center gap-4 border-b border-(--iris-row-seam) pb-px">
-          <label htmlFor="reduce-avatar-motion" className="grid min-w-0 flex-1 gap-[3px]">
+        <div className="flex min-h-(--ui-row-h-lg) items-center gap-4 border-b border-(--iris-row-seam) pb-px">
+          <label htmlFor="reduce-avatar-motion" className="grid min-w-0 flex-1 gap-(--ui-space-2)">
             <span className={rowTitle}>减少动态效果</span>
-            <span className="text-[13px] leading-5 text-(--iris-muted)">{system ? '已跟随系统设置' : '开启后，所有头像保留表情，停止动作'}</span>
+            <span data-pattern-field-hint className="text-(length:--ui-text-detail) leading-5 text-(--iris-muted)">{system ? '已跟随系统设置' : '开启后，所有头像保留表情，停止动作'}</span>
           </label>
           <Switch id="reduce-avatar-motion" checked={reduced || system} disabled={system} onCheckedChange={setReduced} />
         </div>
-        <div className="flex min-h-[54px] items-center gap-[7px]">
+        <div className="flex min-h-(--ui-row-h) items-center gap-(--ui-space-6)">
           {sample.map(bot => <MemberAvatar key={bot.id} bot={bot} size={34} still />)}
           <button type="button" aria-expanded={preview} onClick={() => setPreview(open => !open)}
-            className="ms-auto inline-flex items-center gap-2 text-[14px] text-(--ui-ink-2)">
+            className="ms-auto inline-flex items-center gap-2 text-(length:--ui-text-2) text-(--ui-ink-2)">
             预览 8 种状态{preview ? <ChevronDown aria-hidden className="size-4" /> : <ChevronRight aria-hidden className="size-4" />}
           </button>
         </div>
         {preview && <div className="rounded-xl bg-(--ui-surface-3)"><AvatarPreferences /></div>}
       </PanelSection>
 
-      <PanelSection title="语言与地区" className="grid gap-[23px]">
-        <div className="flex min-h-[52px] items-center gap-3 border-b border-(--iris-row-seam)">
+      <PanelSection title="语言与地区" className="grid gap-(--ui-space-24)">
+        <div className="flex min-h-(--ui-row-h) items-center gap-3 border-b border-(--iris-row-seam)">
           <label htmlFor="settings-language" className={rowTitle}>界面语言</label>
           <Select value="zh-CN">
-            <SelectTrigger id="settings-language" className="ms-auto h-auto! w-auto! justify-end gap-2 border-0! bg-transparent! px-0! text-[13px]! font-medium text-(--ui-ink-2)! [&>svg:last-child]:hidden">
-              <SelectValue>简体中文</SelectValue><ChevronRight aria-hidden className="size-[17px]!" />
+            <SelectTrigger id="settings-language" className="ms-auto h-auto! w-auto! justify-end gap-2 border-0! bg-transparent! px-0! text-(length:--ui-text-detail)! font-medium text-(--ui-ink-2)! [&>svg:last-child]:hidden">
+              <SelectValue>简体中文</SelectValue><ChevronRight aria-hidden className="size-(--ui-icon-md)!" />
             </SelectTrigger>
             <SelectContent align="end">
               <SelectItem value="zh-CN">简体中文</SelectItem>

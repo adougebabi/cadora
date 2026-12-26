@@ -9,23 +9,23 @@
 
 /* Phone admin tabs (管理页头 · 手机): 48px row under the 72px header, 14px labels, label-wide 3px indicator. */
 @media (width < 769px) {
-  .iris-admin-tabs[data-ui-tabs] { height: 48px; background: var(--iris-header-bg); border-bottom: 1px solid var(--ui-border-card); }
-  .iris-admin-tabs [role=tablist] { height: 100%; justify-content: space-between; padding-inline: 14px 34px; }
-  .iris-admin-tabs [role=tab] { flex: none !important; height: 100% !important; min-width: 0 !important; padding: 0; align-items: center; font-size: 14px; font-weight: 400; color: var(--ui-ink-2); }
+  .iris-admin-tabs[data-ui-tabs] { height: var(--ui-space-48); background: var(--iris-header-bg); border-bottom: 1px solid var(--ui-border-card); }
+  .iris-admin-tabs [role=tablist] { height: 100%; justify-content: space-between; padding-inline: var(--ui-space-14) var(--ui-space-32); }
+  .iris-admin-tabs [role=tab] { flex: none; height: 100%; min-width: 0; padding: 0; align-items: center; font-size: var(--ui-text-2); font-weight: 400; color: var(--ui-ink-2); }
   .iris-admin-tabs [role=tab][data-active] { font-weight: 700; color: var(--ui-primary-ink); }
-  .iris-admin-tabs [data-ui-tab-indicator] { height: 3px; border-radius: 1.5px; background: var(--ui-primary); }
+  .iris-admin-tabs [data-ui-tab-indicator] { height: var(--ui-indicator); border-radius: var(--ui-radius-bar); background: var(--ui-primary); }
 }
-.iris-tier-form label, .iris-tier-form [data-field-label] { font-size: 13px; color: var(--ui-ink-2); font-weight: 400; }
-.iris-tier-form :is([data-slot=select-trigger], [role=combobox], input) { height: 46px; border-radius: 10px; border-color: var(--ui-border-card); font-size: 14px; }
-.iris-tier-form fieldset { row-gap: 10px; column-gap: 14px; }
-.iris-recheck [data-slot=button], .iris-recheck button { height: auto; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; font-size: 13px; font-weight: 500; color: var(--ui-primary-ink); }
+.iris-tier-form label, .iris-tier-form [data-field-label] { font-size: var(--ui-text-detail); color: var(--ui-ink-2); font-weight: 400; }
+.iris-tier-form :is([data-slot=select-trigger], [role=combobox], input) { height: var(--ui-control-h-field); border-radius: var(--ui-radius-control); border-color: var(--ui-border-card); font-size: var(--ui-text-2); }
+.iris-tier-form fieldset { row-gap: var(--ui-space-10); column-gap: var(--ui-space-14); }
+.iris-recheck [data-slot=button], .iris-recheck button { height: auto; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; font-size: var(--ui-text-detail); font-weight: 500; color: var(--ui-primary-ink); }
 .iris-recheck svg { display: none; }
 
 :root { --iris-bar-total: #c9c5f7; }
 .dark { --iris-bar-total: #4a4475; }
 @media (width < 769px) {
   .iris-admin-tabs-even [role=tablist] { justify-content: stretch; padding-inline: 0; }
-  .iris-admin-tabs-even [role=tab] { flex: 1 1 0 !important; justify-content: center; }
-  .iris-admin-tabs-even [data-ui-tab-indicator] { width: 56px !important; translate: calc(var(--active-tab-left) + var(--active-tab-width) / 2 - 28px) 0 !important; }
-  .spaces-page [data-content-panel] { padding-inline: 4px; padding-block-start: 12px; }
+  .iris-admin-tabs-even [role=tab] { flex: 1 1 0; justify-content: center; }
+  .iris-admin-tabs-even [data-ui-tab-indicator] { --indicator-w: var(--ui-space-56); width: var(--indicator-w); translate: calc(var(--active-tab-left) + (var(--active-tab-width) - var(--indicator-w)) / 2) 0; }
+  .spaces-page [data-content-panel] { padding-inline: var(--ui-space-4); padding-block-start: var(--ui-space-12); }
 }

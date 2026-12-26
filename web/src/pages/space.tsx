@@ -672,7 +672,7 @@ function JoinCommand({ empty = false }: { empty?: boolean }) {
         !empty && <Action {...generate} />
       ) : (
         <>
-          <p className="text-[13px] text-muted-foreground">{t('spaces.joinHint')}</p>
+          <p className="text-(length:--ui-text-detail) text-muted-foreground">{t('spaces.joinHint')}</p>
           <div className="flex items-stretch gap-2">
             <code className="min-w-0 flex-1 overflow-x-auto rounded-md bg-muted px-3 py-2.5 font-mono text-xs whitespace-nowrap select-text">{cmd}</code>
             <Action
@@ -695,7 +695,7 @@ function JoinCommand({ empty = false }: { empty?: boolean }) {
           <p className="text-xs text-muted-foreground">{t('spaces.inviteHint')}</p>
           {invite.data?.manual && (
             <>
-              <p className="text-[13px] text-muted-foreground">{t('spaces.thenRun')}</p>
+              <p className="text-(length:--ui-text-detail) text-muted-foreground">{t('spaces.thenRun')}</p>
               <code className="block overflow-x-auto rounded-md bg-muted px-3 py-2.5 font-mono text-xs whitespace-nowrap select-text">{invite.data.manual}</code>
             </>
           )}

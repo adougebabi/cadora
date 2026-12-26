@@ -262,7 +262,7 @@ function ParentLevels({ summary }: { summary: ParentSummary }) {
   const { t } = useTranslation()
   const { highest, counts } = summary
   return (
-    <span data-parent-levels className="flex flex-wrap gap-x-2 gap-y-1 text-[13px] text-muted-foreground tabular-nums">
+    <span data-parent-levels className="flex flex-wrap gap-x-2 gap-y-1 text-(length:--ui-text-detail) text-muted-foreground tabular-nums">
       {highest ? (
         <>
           <span>{t('parentSummary.priority', { level: t(`parentSummary.level.${highest}`) })}</span>
@@ -307,7 +307,7 @@ function BlockedSubtasks({ subtasks, bots, className }: { subtasks: Task[]; bots
   const blocked = subtasks.filter(isBlockedSubtask)
   if (!blocked.length) return null
   return (
-    <div data-blocked-subtasks className={cn('min-w-0 text-[13px] font-medium text-warning-ink tabular-nums', className)}>
+    <div data-blocked-subtasks className={cn('min-w-0 text-(length:--ui-text-detail) font-medium text-warning-ink tabular-nums', className)}>
       {blocked.map((task, index) => {
         const bot = bots.find(b => b.id === task.botId)
         const reason = blockedReason(task) || t(`taskState.${displayState(task)}`)
@@ -411,13 +411,13 @@ export function TaskRow({
         )}
       </div>
       {task.parkedReason && !task.queueWait && (
-        <p className="flex items-start gap-1.5 text-[13px] text-warning-ink">
+        <p className="flex items-start gap-1.5 text-(length:--ui-text-detail) text-warning-ink">
           <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
           <span className="line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere]">{blockedReason(task)}</span>
         </p>
       )}
       {(task.queueRank || task.queueWait || task.waiting) && (
-        <p className="flex items-start gap-1.5 text-[13px] text-muted-foreground tabular-nums">
+        <p className="flex items-start gap-1.5 text-(length:--ui-text-detail) text-muted-foreground tabular-nums">
           <Clock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
           <span className="line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere]">{cardQueueText(task)}</span>
         </p>
@@ -459,14 +459,14 @@ export function SubtaskProgressLine({ subtasks, className }: { subtasks: readonl
   const p = subtaskProgress(subtasks)
   const allDone = p.allDone
   if (allDone && !p.done) {
-    return <span className="flex items-center gap-1.5 text-[13px] text-muted-foreground"><ListTree className="size-4" aria-hidden />{subtasks.length} 个子任务均已取消</span>
+    return <span className="flex items-center gap-1.5 text-(length:--ui-text-detail) text-muted-foreground"><ListTree className="size-4" aria-hidden />{subtasks.length} 个子任务均已取消</span>
   }
   const Icon = allDone ? CircleCheck : ListTree
   return (
     <span
       data-subtask-progress={`${p.done}/${p.total}`}
       data-all-done={allDone ? 'true' : undefined}
-      className={cn('flex min-w-0 items-center gap-1.5 text-[13px] tabular-nums', allDone ? 'text-success-ink' : 'text-muted-foreground', className)}
+      className={cn('flex min-w-0 items-center gap-1.5 text-(length:--ui-text-detail) tabular-nums', allDone ? 'text-success-ink' : 'text-muted-foreground', className)}
     >
       <Icon className="size-4 shrink-0" aria-hidden />
       <span className="sr-only">{t('subtask.progressAria', { done: p.done, total: p.total })}</span>
@@ -573,7 +573,7 @@ function SubtaskFold({
                     className="board-btn flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-1.5 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
                   >
                     <span className="flex min-w-0 flex-1 items-center gap-1">
-                      <span className={cn('min-w-0 truncate text-[13px]', sub.state === 'done' || sub.state === 'canceled' ? 'text-muted-foreground' : 'text-foreground')}>
+                      <span className={cn('min-w-0 truncate text-(length:--ui-text-detail)', sub.state === 'done' || sub.state === 'canceled' ? 'text-muted-foreground' : 'text-foreground')}>
                         {sub.title}
                       </span>
                       {sub.queueWait === 'dependency_error' ? <Badge tone="warning">依赖异常</Badge> : reason && (
@@ -691,7 +691,7 @@ function BoardHeader({
         </div>
         <label className="board-iris-search">
           <Search aria-hidden />
-          <input id="board-search" aria-label="筛选任务、负责人或标签" type="search" placeholder="搜索任务" value={query} disabled={!onQuery} onChange={e => onQuery?.(e.target.value)} />
+          <Control kind="input" id="board-search" aria-label="筛选任务、负责人或标签" type="search" placeholder="搜索任务" value={query} disabled={!onQuery} onChange={e => onQuery?.(e.target.value)} />
         </label>
         <span className="board-iris-filter">{labelFilter ?? <span className="inline-flex items-center gap-2.5"><ListFilter aria-hidden />筛选</span>}</span>
         {headerAction && <div className="board-iris-action">{headerAction}</div>}
@@ -828,7 +828,7 @@ function LaneHeader({
           <span data-testid={`lane-count-${laneKey}`} aria-label={t('board.laneCount', { count })} className="tabular-nums">{count}</span>
         )}
       </h3>
-      {sortable && laneKey === 'todo' && <ArrowUpDown aria-label={t('board.sortable')} className="size-[17px] text-(--ui-ink-2)" />}
+      {sortable && laneKey === 'todo' && <ArrowUpDown aria-label={t('board.sortable')} className="size-(--ui-icon-md) text-(--ui-ink-2)" />}
     </header>
   )
 }
@@ -892,10 +892,10 @@ export function TaskBoardError({ desktop, onRetry, headerAction }: { desktop: bo
                 <span className="grid size-8 place-items-center text-destructive" aria-hidden>
                   <AlertTriangle className="size-5" />
                 </span>
-                <h4 className="text-[15px] leading-[1.3] font-semibold text-balance">
+                <h4 className="text-(length:--ui-text-chat) leading-[1.3] font-semibold text-balance">
                   {t('board.errorTitle', { lane: laneTitle })}
                 </h4>
-                <p className="text-[13px] text-muted-foreground text-pretty">{t('board.errorDetail')}</p>
+                <p className="text-(length:--ui-text-detail) text-muted-foreground text-pretty">{t('board.errorDetail')}</p>
                 <Action variant="secondary" size="responsive" onClick={onRetry}>
                   {t('board.retry')}
                 </Action>
@@ -1660,6 +1660,7 @@ export function TaskBoard({
               searchQuery={trimmedQuery}
               searchMatched={searchState.active && searchState.directCardIds.has(task.id)}
               matchedSubtaskIds={searchState.matchedSubtasksByParent.get(task.id)}
+              unfold={!!label && !!allChildren.get(task.id)?.some(child => child.labels?.includes(label))}
               laneKey={desktop ? lane.key : laneOf(task) ?? lane.key}
               pinned={task.queuePos === 1 && (activePinId ? task.id === activePinId : task.pinned)}
               sortable={(desktop || toolbar === 'filter') && !task.queueWait && lane.sortable && (desktop || laneOf(task) === lane.key) && task.kind !== 'parent' && items.length > 1 && filter === 'all' && !query}
@@ -1732,7 +1733,7 @@ export function TaskBoard({
                           aria-hidden="true"
                           style={{ minHeight: `${activeDragHere.slotHeight}px` }}
                           className={cn(
-                            'flex items-center justify-start gap-1.5 rounded-[var(--radius)] border border-dashed px-3 text-[13px] font-semibold',
+                            'flex items-center justify-start gap-1.5 rounded-[var(--radius)] border border-dashed px-3 text-(length:--ui-text-detail) font-semibold',
                             activeDragHere.valid
                               ? 'board-tint border-primary-border text-primary-ink'
                               : 'border-muted-foreground bg-transparent text-muted-foreground',
@@ -1816,7 +1817,10 @@ function BoardCard({
   bot,
   bots,
   subtasks,
+  searchQuery,
   searchMatched,
+  matchedSubtaskIds,
+  unfold,
   laneKey,
   sortable,
   pinned,
@@ -1835,6 +1839,8 @@ function BoardCard({
   searchQuery?: string
   searchMatched?: boolean
   matchedSubtaskIds?: ReadonlySet<string>
+  /** A label filter matched one of its sub-tasks. */
+  unfold?: boolean
   laneKey: BoardLaneKey
   sortable: boolean
   pinned?: boolean
@@ -1845,6 +1851,7 @@ function BoardCard({
   onPin: (buttonEl: HTMLButtonElement) => void
 }) {
   const { t } = useTranslation()
+  const visibleChildren = subtasks?.filter(child => child.state !== 'canceled')
   const summary = parentSummary(task, subtasks)
   const intervention = !summary && needsIntervention(task)
   const running = !summary && !intervention && isRunningTask(task)
@@ -1909,7 +1916,7 @@ function BoardCard({
         </div>
         <Link to="/p/$pid/task/$tid" ref={taskLink} params={{pid: task.projectId, tid: task.id}}
           className="line-clamp-2 min-w-0 font-semibold hover:underline" title={task.title}>{task.title}</Link>
-        {task.parkedReason?.trim() && <p className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{blockedReason(task)}</p>}
+        {task.parkedReason?.trim() && <p className="text-(length:--ui-text-detail) text-muted-foreground [overflow-wrap:anywhere]">{blockedReason(task)}</p>}
         <ParentTaskLink task={task} />
       </> : <>
       {/* Cadora Iris card: id pill + one status word, the title, then who works on it and one line of context.
@@ -1960,6 +1967,18 @@ function BoardCard({
         )}
       </div>
       <ParentTaskLink task={task} />
+      {/* Cadora Iris cards show progress only; the sub-tasks unfold when a search or label filter matched one of
+          them, so the match stays visible. */}
+      {(!!matchedSubtaskIds?.size || unfold) && !!visibleChildren?.length && (
+        <SubtaskFold
+          parent={task}
+          progressTasks={subtasks}
+          subtasks={visibleChildren}
+          bots={bots}
+          searchQuery={searchQuery}
+          matchedSubtaskIds={matchedSubtaskIds}
+        />
+      )}
       </>}
     </Card>
   )
@@ -1973,7 +1992,7 @@ export function CriteriaList({ criteria }: { criteria: Criterion[] }) {
         <li key={c.id} className="grid grid-cols-[28px_minmax(0,1fr)_auto] items-baseline gap-x-2">
           <span className="font-mono text-xs text-muted-foreground">{c.id}</span>
           <div className="min-w-0">
-            <p className="text-[15px] text-pretty">{c.text}</p>
+            <p className="text-(length:--ui-text-chat) text-pretty">{c.text}</p>
             {c.autoGenerated && <p className="mt-0.5 text-xs text-muted-foreground">{t('task.autoGenerated')}</p>}
           </div>
           {c.status === 'pass' ? (

@@ -44,7 +44,7 @@ test('three underline tabs (Cadora Iris): 待处理, 已处理, 全部, each wit
 test('pending groups use the same arrays as their counts and handled items follow them', () => {
   assert.match(page, /decisions = items\.filter\(item => inboxGroup\(item\) === 'decisions'\)/)
   assert.match(page, /exceptions = items\.filter\(item => inboxGroup\(item\) === 'exceptions'\)/)
-  assert.match(page, /title: '需你拍板 \/ 确认', items: decisions/)
+  assert.match(page, /title: '等你拍板', items: decisions/)
   assert.match(page, /title: '异常与卡住', items: exceptions/)
   assert.match(page, /\{group\.title\} <span>\{group\.items\.length\}<\/span>/)
   assert.match(page, /visibleGroups\.map[\s\S]*group\.items\.map[\s\S]*\(filter === 'all' \|\| filter === 'handled'\) && <HandledSection/)
@@ -135,7 +135,7 @@ test('the inbox tabs show exactly their counted entries on phone and PC', { skip
       const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: phone })
       await page.goto(new URL('/#/inbox', preview).href)
       const groups = page.locator('.inbox-content .inbox-group')
-      const decisions = groups.filter({ has: page.getByRole('heading', { name: /需你拍板 \/ 确认/ }) })
+      const decisions = groups.filter({ has: page.getByRole('heading', { name: /^等你拍板/ }) })
       const entries = groups.locator('li').filter({ has: page.locator('.inbox-card-title, [data-pattern-row-label]') })
       await expect(decisions.locator('.inbox-card').first()).toBeVisible()
       await expect(decisions.locator('[data-read="true"]').first()).toBeVisible()

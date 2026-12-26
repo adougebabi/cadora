@@ -99,22 +99,17 @@ export function registerInboxAndBoardRules(openPage) {
         for (const card of await page.locator('.inbox-card:has(.inbox-card-actions)').all()) {
           await checkActionPriority(card.locator('.inbox-card-actions'))
         }
+        // Cadora Iris: inbox items are rows; the selected item's actions live in the detail (PC pane, phone 验收详情).
         const notice = page.locator('.inbox-card').filter({ hasText: '灰岩演示节点已离线两天' })
-        if (width >= 1280) {
-          // Split view (Cadora Iris): the selected item's actions live in the detail pane.
-          await notice.locator('.inbox-card-select').click()
-          const pane = page.locator('.inbox-detail-actions')
-          await expect(pane.getByRole('button', { name: '知道了' })).toHaveAttribute('data-button-variant', 'secondary')
-          await checkActionPriority(pane)
-        } else {
-          await expect(notice.getByRole('button', { name: '知道了' })).toHaveAttribute('data-button-variant', 'secondary')
-          await expect(notice.getByRole('button', { name: '查看详情' })).toHaveAttribute('data-button-variant', 'ghost')
-        }
+        await notice.locator('.inbox-card-select').click()
+        const pane = page.locator('.inbox-detail-actions')
+        await expect(pane.getByRole('button', { name: '知道了' })).toHaveAttribute('data-button-variant', 'secondary')
+        await checkActionPriority(pane)
 
         await page.goto('/#/p/mist-tide/group?tab=board')
         if (width <= 768) {
-          await page.getByRole('button', { name: '更多', exact: true }).dispatchEvent('click')
-          await page.getByRole('menuitem', { name: '筛选任务' }).dispatchEvent('click')
+          // Cadora Iris 看板 (phone): the filter icon sits in the lane row.
+          await page.locator('[data-lane-switcher]').getByRole('button', { name: '筛选任务' }).dispatchEvent('click')
         }
         const toolbar = page.getByTestId(width <= 768 ? 'mobile-filter-toolbar' : 'board-toolbar')
         const intervention = toolbar.locator('[data-status-filter="intervention"]')
@@ -138,7 +133,8 @@ export function registerInboxAndBoardRules(openPage) {
         const unread = page.locator('.inbox-card[data-read="false"]')
         await expect(unread.first()).toBeVisible()
         for (const card of await unread.all()) {
-          await expect(card.getByText('未读', { exact: true })).toBeVisible()
+          // Cadora Iris: unread is a dot with the label 未读, not a word.
+          await expect(card.getByLabel('未读', { exact: true })).toBeVisible()
           const title = card.getByRole('heading', { level: 3 })
           await expect(title).toBeEnabled()
           const isReadable = await title.evaluate(el => {
@@ -152,7 +148,7 @@ export function registerInboxAndBoardRules(openPage) {
           })
           assert.ok(isReadable, `Unread title uses subdued styling: ${await title.innerText()}`)
         }
-        await expect(page.locator('.inbox-card[data-read="true"] .inbox-unread')).toHaveCount(0)
+        await expect(page.locator('.inbox-card[data-read="true"] :is(.inbox-unread, .inbox-unread-dot)')).toHaveCount(0)
       } finally {
         await page.close()
       }

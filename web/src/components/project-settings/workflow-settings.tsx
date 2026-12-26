@@ -28,17 +28,17 @@ export function WorkflowSettings({ project }: { project: Project }) {
     return names.length ? names.join('、') : '未选择'
   }
   return (
-    <div className="grid gap-[58px] max-[768px]:gap-11">
+    <div className="grid gap-(--ui-space-56) max-md:gap-11">
       <section className="grid">
-        <h2 className="text-[16px] leading-6 font-bold text-(--ui-ink-1)">推进方式</h2>
-        <div role="radiogroup" aria-label="推进方式" className="mt-[23px] grid h-11 grid-cols-2 gap-1 rounded-xl bg-(--ui-surface-3) p-1">
+        <h2 className="text-(length:--ui-text-card) leading-6 font-bold text-(--ui-ink-1)">推进方式</h2>
+        <div role="radiogroup" aria-label="推进方式" className="mt-(--ui-space-24) grid h-11 grid-cols-2 gap-1 rounded-xl bg-(--ui-surface-3) p-1">
           {([['approval', '确认后合并'], ['auto', '自动合并']] as const).map(([value, label]) => (
             <button key={value} type="button" role="radio" aria-checked={(s.autoMerge ? 'auto' : 'approval') === value} onClick={() => set({ autoMerge: value === 'auto' })}
-              className="rounded-[9px] text-[14px] text-(--ui-ink-2) aria-checked:bg-(--ui-surface-2) aria-checked:font-bold aria-checked:text-(--ui-primary-ink) aria-checked:shadow-[0_0_0_1px_var(--ui-border-card)]">{label}</button>
+              className="rounded-(--ui-radius-control) text-(length:--ui-text-2) text-(--ui-ink-2) aria-checked:bg-(--ui-surface-2) aria-checked:font-bold aria-checked:text-(--ui-primary-ink) aria-checked:shadow-[0_0_0_1px_var(--ui-border-card)]">{label}</button>
           ))}
         </div>
-        <p className="mt-4 text-[13px] leading-5 text-(--iris-muted)">{s.autoMerge ? '验收通过后自动合并。' : '验收后由你决定是否合并。'}</p>
-        <ul className="mt-[22px]">
+        <p className="mt-4 text-(length:--ui-text-detail) leading-5 text-(--iris-muted)">{s.autoMerge ? '验收通过后自动合并。' : '验收后由你决定是否合并。'}</p>
+        <ul className="mt-(--ui-space-20)">
           <SettingRow label={t('settings.mergeMode')} value={s.mergeMode === 'pr' ? '开 PR' : t('settings.mergeDirect')}>
             <ChipGroup label={t('settings.mergeMode')} value={s.mergeMode}
               onChange={value => set({ mergeMode: value })}
@@ -49,8 +49,8 @@ export function WorkflowSettings({ project }: { project: Project }) {
       </section>
 
       <section className="grid">
-        <h2 className="text-[16px] leading-6 font-bold text-(--ui-ink-1)">限额与阈值</h2>
-        <ul className="mt-[22px]">
+        <h2 className="text-(length:--ui-text-card) leading-6 font-bold text-(--ui-ink-1)">限额与阈值</h2>
+        <ul className="mt-(--ui-space-20)">
           <SettingRow label={t('settings.reworkCap')} value={`${s.reworkCap} 次`}>
             <Stepper label={t('settings.reworkCap')} value={s.reworkCap} onChange={v => set({ reworkCap: v })} />
           </SettingRow>
@@ -97,10 +97,10 @@ export function SettingRow({ label, value, children }: { label: string; value?: 
   return (
     <li>
       <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}
-        className="flex min-h-[54px] w-full items-center gap-3 border-b border-(--iris-row-seam) text-start outline-offset-[-2px] focus-visible:outline-2 focus-visible:outline-(--ui-focus)">
-        <span className="min-w-0 flex-1 truncate text-[15px] leading-[23px] text-(--ui-ink-1)">{label}</span>
-        {value != null && <span className="shrink-0 text-[13px] text-(--ui-ink-2) tabular-nums">{value}</span>}
-        <ChevronRight aria-hidden className="size-[17px] shrink-0 text-(--ui-ink-2)" />
+        className="flex min-h-(--ui-row-h) w-full items-center gap-3 border-b border-(--iris-row-seam) text-start outline-offset-[-2px] focus-visible:outline-2 focus-visible:outline-(--ui-focus)">
+        <span className="min-w-0 flex-1 truncate text-(length:--ui-text-chat) leading-[23px] text-(--ui-ink-1)">{label}</span>
+        {value != null && <span className="shrink-0 text-(length:--ui-text-detail) text-(--ui-ink-2) tabular-nums">{value}</span>}
+        <ChevronRight aria-hidden className="size-(--ui-icon-md) shrink-0 text-(--ui-ink-2)" />
       </button>
       <ModalDialog open={open} onOpenChange={setOpen} title={label}>{children}</ModalDialog>
     </li>
@@ -206,7 +206,7 @@ function DesignModeField({ projectId, value, onChange }: { projectId: string; va
         }))}
       />
       {needPreview && (
-        <div role="status" aria-live="polite" className="flex items-start gap-2 rounded-md bg-muted px-3 py-2.5 text-[13px]">
+        <div role="status" aria-live="polite" className="flex items-start gap-2 rounded-md bg-muted px-3 py-2.5 text-(length:--ui-text-detail)">
           <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning-ink" aria-hidden />
           <span className="min-w-0 text-pretty">
             {t('settings.designModeNeedPreview')}

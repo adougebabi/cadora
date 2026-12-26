@@ -78,22 +78,22 @@ export function CriteriaGroups({ criteria, verification, folded }: { criteria: C
   return (
     <section aria-label="验收标准" className="grid">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-[16px] leading-6 font-bold text-(--ui-ink-1)">验收标准</h2>
-        <span className="text-[13px] text-(--ui-primary-ink)">共 {sorted.length} 条</span>
+        <h2 className="text-(length:--ui-text-card) leading-6 font-bold text-(--ui-ink-1)">验收标准</h2>
+        <span className="text-(length:--ui-text-detail) text-(--ui-primary-ink)">共 {sorted.length} 条</span>
       </div>
-      <ul className="mt-4 grid gap-[22px]">
+      <ul className="mt-4 grid gap-(--ui-space-20)">
         {sorted.map(c => {
           const p = criterionProof(c)
           const shot = shotsFor(c.id, verification)[0]
           const note = c.source === 'rejection' ? '上次打回时新增' : c.keep ? (p === 'check' ? '已留回归测试' : '需要留回归测试') : undefined
           return (
             <li key={c.id} data-criterion={c.id} data-proof={p} className="grid grid-cols-[17px_minmax(0,1fr)_auto] gap-x-2.5 gap-y-1.5">
-              <span className={cn('mt-[3px] flex', p === 'check' ? 'text-(--ui-success-ink)' : p === 'fail' ? 'text-(--ui-danger-ink)' : 'text-(--ui-warning-ink)')}>
-                {p === 'check' ? <Check aria-hidden className="size-[17px]" /> : <Circle aria-hidden className="size-[17px]" strokeWidth={1.75} />}
+              <span className={cn('mt-(--ui-space-2) flex', p === 'check' ? 'text-(--ui-success-ink)' : p === 'fail' ? 'text-(--ui-danger-ink)' : 'text-(--ui-warning-ink)')}>
+                {p === 'check' ? <Check aria-hidden className="size-(--ui-icon-md)" /> : <Circle aria-hidden className="size-(--ui-icon-md)" strokeWidth={1.75} />}
               </span>
-              <span className="col-span-2 min-w-0 text-[15px] leading-[23px] text-(--ui-ink-1)"><InlineMarkdown text={c.source === 'rejection' ? c.text.replace(/^（第 \d+ 次打回·[^）]*）/, '') : c.text} /></span>
-              <span className="col-start-2 text-[12px] leading-[18px] whitespace-pre text-(--iris-muted)">{c.id}{note && `  ·  ${note}`}{shot && <> · <a href={api.artifactUrl(shot.artifactId!)} target="_blank" rel="noreferrer" className="text-primary-ink">看图</a></>}</span>
-              <span className={cn('text-[13px] leading-[18px]', p === 'check' ? 'text-(--ui-success-ink)' : p === 'fail' ? 'text-(--ui-danger-ink)' : 'text-(--ui-warning-ink)')}>
+              <span className="col-span-2 min-w-0 text-(length:--ui-text-chat) leading-[23px] text-(--ui-ink-1)"><InlineMarkdown text={c.source === 'rejection' ? c.text.replace(/^（第 \d+ 次打回·[^）]*）/, '') : c.text} /></span>
+              <span className="col-start-2 text-(length:--ui-text-3) leading-[18px] whitespace-pre text-(--iris-muted)">{c.id}{note && `  ·  ${note}`}{shot && <> · <a href={api.artifactUrl(shot.artifactId!)} target="_blank" rel="noreferrer" className="text-primary-ink">看图</a></>}</span>
+              <span className={cn('text-(length:--ui-text-detail) leading-[18px]', p === 'check' ? 'text-(--ui-success-ink)' : p === 'fail' ? 'text-(--ui-danger-ink)' : 'text-(--ui-warning-ink)')}>
                 {p === 'check' ? '已通过' : p === 'fail' ? '没通过' : p === 'ai' ? '仅 AI 判断' : '未验证'}
               </span>
             </li>
@@ -131,7 +131,7 @@ export function ShotCompare({ verification }: { verification: Verification }) {
   if (!shots.length) return null
   const img = (s: Shot, label: string) => (
     <a href={api.artifactUrl(s.artifactId!)} target="_blank" rel="noreferrer" className="block min-w-0 space-y-1">
-      <span className="block pb-2 text-[13px] text-(--iris-muted)">{label}</span>
+      <span className="block pb-2 text-(length:--ui-text-detail) text-(--iris-muted)">{label}</span>
       <img src={api.artifactUrl(s.artifactId!)} alt={`${s.name} · ${s.viewport}px`} loading="lazy"
         className={cn('w-full rounded-lg border bg-muted object-cover object-top', s.viewport > 600 ? 'aspect-video object-left-top' : 'aspect-[9/16]')} />
     </a>
@@ -139,12 +139,12 @@ export function ShotCompare({ verification }: { verification: Verification }) {
   return (
     <section aria-label="改动对比" className="grid gap-4">
       <div className="flex items-center gap-2">
-        <h2 className="flex-1 text-[16px] leading-6 font-bold text-(--ui-ink-1)">改动对比</h2>
+        <h2 className="flex-1 text-(length:--ui-text-card) leading-6 font-bold text-(--ui-ink-1)">改动对比</h2>
         {widths.length > 1 && (
           <div role="radiogroup" aria-label="截图宽度" className="flex items-center gap-3">
             {widths.map(w => (
               <button key={w} type="button" role="radio" aria-checked={current === w} onClick={() => setWidth(String(w))}
-                className="h-[23px] rounded-[7px] px-2 text-[13px] text-(--iris-muted) tabular-nums aria-checked:bg-(--ui-user-bubble) aria-checked:text-[12px] aria-checked:font-medium aria-checked:text-(--ui-primary-ink)">{w}</button>
+                className="h-(--ui-space-24) rounded-(--ui-radius-tag) px-2 text-(length:--ui-text-detail) text-(--iris-muted) tabular-nums aria-checked:bg-(--ui-user-bubble) aria-checked:text-(length:--ui-text-3) aria-checked:font-medium aria-checked:text-(--ui-primary-ink)">{w}</button>
             ))}
           </div>
         )}
@@ -152,7 +152,7 @@ export function ShotCompare({ verification }: { verification: Verification }) {
       <div className="space-y-3">
         {pairs.map(([name, g]) => (
           <div key={name} className="space-y-1.5">
-            {pairs.length > 1 && <p className="text-[13px] font-medium">{name}</p>}
+            {pairs.length > 1 && <p className="text-(length:--ui-text-detail) font-medium">{name}</p>}
             {g.before && g.after
               ? <div className="grid grid-cols-2 gap-4">{img(g.before, '改动前')}{img(g.after, '改动后')}</div>
               : img((g.after ?? g.before ?? g.single)!, g.after ? '改动后' : g.before ? '改动前' : `${current}px`)}
@@ -176,10 +176,10 @@ export function RejectionHistory({ task }: { task: Task }) {
   }
   return (
     <section aria-label="打回记录" className="grid gap-4">
-      <h2 className="text-[16px] leading-6 font-bold text-(--ui-ink-1)">打回记录</h2>
+      <h2 className="text-(length:--ui-text-card) leading-6 font-bold text-(--ui-ink-1)">打回记录</h2>
       <ol className="grid gap-4">
         {rounds.slice().reverse().map(r => (
-          <li key={r.round} className="grid gap-2.5 text-[14px] leading-[21px] text-(--ui-ink-2)">
+          <li key={r.round} className="grid gap-2.5 text-(length:--ui-text-2) leading-[21px] text-(--ui-ink-2)">
             <p className="whitespace-pre text-(--ui-ink-1)">第 {r.round} 次  ·  {r.by === 'pm' ? '由 PM 打回' : '由你打回'}  ·  <TimeAgo at={r.at} /></p>
             <ul className="space-y-1">
               {r.notes.map(n => (
@@ -325,7 +325,7 @@ export function PMReviewCard({ task, review }: { task: Task; review: NonNullable
       <p><span className="font-semibold">PM 的看法：</span>{review.summary}</p>
       <div className="flex flex-wrap items-center gap-2">
         {back && (
-          <button type="button" onClick={() => setOpen(o => !o)} className="inline-flex items-center gap-1 text-[13px] text-primary-ink">
+          <button type="button" onClick={() => setOpen(o => !o)} className="inline-flex items-center gap-1 text-(length:--ui-text-detail) text-primary-ink">
             <ChevronDown className={cn('size-4 transition-transform', !open && '-rotate-90')} />{open ? '收起' : '展开'} {review.notes!.length} 条意见
           </button>
         )}
@@ -338,7 +338,7 @@ export function PMReviewCard({ task, review }: { task: Task; review: NonNullable
         )}
       </div>
       {open && back && (
-        <ol className="list-decimal space-y-1 pl-5 text-[13px]">
+        <ol className="list-decimal space-y-1 pl-5 text-(length:--ui-text-detail)">
           {review.notes!.map((n, i) => <li key={i}><span className="text-muted-foreground">【{categoryName[n.category] ?? '其他'}】</span>{n.text}</li>)}
         </ol>
       )}

@@ -129,7 +129,7 @@ function Assignee({ task, pid, onAssigned }: { task: Task; pid: string; onAssign
   const value = task.botPinned === false ? 'auto' : task.botId ?? 'auto'
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <label htmlFor={`assignee-${task.id}`} className="text-[13px] text-muted-foreground">{t('task.assignee')}</label>
+      <label htmlFor={`assignee-${task.id}`} className="text-(length:--ui-text-detail) text-muted-foreground">{t('task.assignee')}</label>
       <Combobox
         id={`assignee-${task.id}`}
         value={task.instanceId ? 'instance' : value}
@@ -178,7 +178,7 @@ export function TaskHeading({ task, parent, summary, bot, botName, attempt }: {
     <div className="min-w-0">
       {task.parentId && (
         <Link to="/p/$pid/task/$tid" params={{ pid: task.projectId, tid: task.parentId }} data-parent-link
-          className="inline-flex min-h-11 max-w-full items-center rounded-full text-[13px] text-primary-ink hover:text-foreground focus-visible:ring-2 pointer-fine:min-h-6">
+          className="inline-flex min-h-11 max-w-full items-center rounded-full text-(length:--ui-text-detail) text-primary-ink hover:text-foreground focus-visible:ring-2 pointer-fine:min-h-6">
           <span className="flex min-w-0 items-center gap-1 rounded-full bg-primary/10 px-2 py-1">
             <CornerDownRight className="size-3.5 shrink-0" />
             <span className="truncate">父任务 · {task.parentId} {parent?.title}</span>
@@ -186,17 +186,17 @@ export function TaskHeading({ task, parent, summary, bot, botName, attempt }: {
         </Link>
       )}
       <div className="flex min-w-0 items-center gap-9">
-        <span data-task-id className="shrink-0 text-[13px] text-(--ui-ink-2) tabular-nums">{task.id}</span>
+        <span data-task-id className="shrink-0 text-(length:--ui-text-detail) text-(--ui-ink-2) tabular-nums">{task.id}</span>
         {summary ? <ParentStatus summary={summary} /> : <span data-task-state className="iris-state-pill" data-tone={['awaiting_merge', 'awaiting_approval', 'parked', 'paused'].includes(task.state) ? 'warning' : task.state === 'done' ? 'success' : 'neutral'}><TaskStateBadge state={displayState(task)} /></span>}
       </div>
-      <h1 className="mt-3 truncate text-[26px] leading-[39px] font-bold text-(--ui-ink-1)" title={task.title}>{task.title}</h1>
-      <div className="mt-3 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[14px] text-(--ui-ink-2)">
+      <h1 className="mt-3 truncate text-(length:--ui-text-display) leading-[39px] font-bold text-(--ui-ink-1)" title={task.title}>{task.title}</h1>
+      <div className="mt-3 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-(length:--ui-text-2) text-(--ui-ink-2)">
         <span className="flex max-w-full min-w-0 items-center gap-2.5 whitespace-pre">
           {bot ? <MemberAvatar bot={bot} completed={task.state === 'done'} size={26} /> : <Bot className="size-4 shrink-0 text-primary-ink" aria-hidden />}
           <span className="truncate" title={botName}>{hasValue(botName) ? botName : '未指派'}</span>
           <TaskLevels task={task} plain />
         </span>
-        <span className="ms-auto shrink-0 text-[13px] text-(--iris-muted) tabular-nums" title={attempt > 0 ? `第 ${attempt} 次运行` : undefined}>
+        <span className="ms-auto shrink-0 text-(length:--ui-text-detail) text-(--iris-muted) tabular-nums" title={attempt > 0 ? `第 ${attempt} 次运行` : undefined}>
           {!!task.updatedAt && <TimeAgo at={task.updatedAt} className="text-inherit" />}
         </span>
       </div>

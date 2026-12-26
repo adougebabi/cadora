@@ -3,7 +3,7 @@ import { Composer } from '@/components/chat'
 import { ChatDropZone } from '@/components/chat/images'
 import { cn } from '@/lib/utils'
 
-const PM_COLUMN = 'mx-auto w-full max-lg:max-w-4xl lg:max-w-[936px] lg:px-4'
+const PM_COLUMN = 'mx-auto w-full max-lg:max-w-4xl lg:max-w-(--ui-layout-chat) lg:px-4'
 
 export function ChatPane({
   layout,
@@ -40,14 +40,14 @@ export function ChatPane({
           {children}
         </div>
       ) : (
-        <div className="contents lg:block lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:[scrollbar-width:thin]">
+        <div className="contents lg:block lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:[scrollbar-width:thin] lg:[scrollbar-gutter:stable_both-edges]">
           <div className={cn(PM_COLUMN, 'chat-column-scroll flex-1 max-lg:min-h-0 max-lg:overflow-y-auto')}>
             {children}
           </div>
         </div>
       )}
       {isGroup && aboveComposer && <div className="group-chat-above-composer shrink-0 px-(--ui-space-16) pb-(--ui-space-8) lg:reading-width lg:px-0">{aboveComposer}</div>}
-      <div className={isGroup ? 'shrink-0' : 'contents lg:block lg:shrink-0'}>
+      <div className={isGroup ? 'shrink-0' : 'contents lg:block lg:shrink-0 lg:overflow-y-hidden lg:[scrollbar-width:thin] lg:[scrollbar-gutter:stable_both-edges]'}>
         <div className={isGroup ? undefined : cn(PM_COLUMN, 'chat-column-composer sticky bottom-0 z-10 max-lg:shrink-0 lg:[&>div]:bg-transparent')}>
           <Composer conversationId={conversationId} placeholder={placeholder} onSent={onSent} />
         </div>
