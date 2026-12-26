@@ -86,7 +86,7 @@ function ApiRecovery({ task }: { task: Task }) {
   const instance = engines.data?.find(e => e.key === task.instanceId)?.instance
   const ready = instance?.enabled && apiReady(instance)
   return (
-    <div className="space-y-2 text-[13px]">
+    <div className="space-y-2 text-(length:--ui-text-detail)">
       {space && limit && limit.state === 'limited' && <dl><EngineLimit spaceId={space.id} instanceName={instance?.name ?? task.instanceName} spaceName={space.name} engine={limit} standardAction /></dl>}
       {(!task.quotaTarget || limit?.state === 'ok') && <p className="flex items-start gap-2 rounded-lg bg-muted p-3">
         <CircleAlert className="mt-0.5 size-4 shrink-0 text-warning-ink" />
@@ -369,20 +369,20 @@ function RelatedTaskRow({ task, pid, bots }: { task: Task; pid: string; bots?: T
         className="group/related"
       >
         <span className="min-w-0 flex-1 space-y-1">
-          <span className="block text-[15px] leading-5">
+          <span className="block text-(length:--ui-text-chat) leading-5">
             <span className="font-mono text-xs text-muted-foreground tabular-nums">{task.id}</span>{' '}
             {task.title}
           </span>
           {bots && task.state === 'canceled' && task.parkedReason?.trim() && (
-            <span className="block text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{blockedReason(task)}</span>
+            <span className="block text-(length:--ui-text-detail) text-muted-foreground [overflow-wrap:anywhere]">{blockedReason(task)}</span>
           )}
           {blocked && (
-            <span className="block text-[13px] font-medium text-warning-ink [overflow-wrap:anywhere]">
+            <span className="block text-(length:--ui-text-detail) font-medium text-warning-ink [overflow-wrap:anywhere]">
               {blockedReason(task) || t(`taskState.${displayState(task)}`)}
             </span>
           )}
           {bots && (
-            <span className="flex flex-wrap gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
+            <span className="flex flex-wrap gap-x-3 gap-y-1 text-(length:--ui-text-detail) text-muted-foreground">
               <TaskLevels task={task} />
               <span data-icon-hint className="inline-flex min-w-0 items-center gap-1 [overflow-wrap:anywhere]">
                 {bot ? <MemberAvatar bot={bot} completed={task.state === 'done'} size={16} /> : <Bot className="size-4 shrink-0" aria-label="执行 bot" />}
@@ -448,17 +448,17 @@ function DesignSection({ task, pid, deciding }: { task: DetailTask; pid: string;
     <DetailCard title="设计方案 & 判断依据" width="wide">
       {reason && <p className="leading-relaxed"><InlineMarkdown text={reason} /></p>}
       {hasValue(summary) && summary !== reason && <p><InlineMarkdown text={summary} /></p>}
-      {(components || areas) && <div className="flex flex-wrap gap-x-5 gap-y-1 text-[13px] text-muted-foreground">
+      {(components || areas) && <div className="flex flex-wrap gap-x-5 gap-y-1 text-(length:--ui-text-detail) text-muted-foreground">
         {components && <span>涉及组件　{components}</span>}
         {areas && <span>修改范围　{areas}</span>}
       </div>}
       {(other || skip || gate) && <div className="space-y-4">
-        <dl className="grid grid-cols-[minmax(88px,104px)_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2 text-[15px]">
+        <dl className="grid grid-cols-[minmax(88px,104px)_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2 text-(length:--ui-text-chat)">
           {other && (
             <>
-              <dt className="text-[13px] text-muted-foreground">{task.kind === 'design' ? t('task.design.devTask') : t('task.design.designTask')}</dt>
+              <dt className="text-(length:--ui-text-detail) text-muted-foreground">{task.kind === 'design' ? t('task.design.devTask') : t('task.design.designTask')}</dt>
               <dd className="m-0 min-w-0">
-                <Link to="/p/$pid/task/$tid" params={{ pid, tid: other }} className="font-mono text-[13px] underline-offset-4 hover:underline">
+                <Link to="/p/$pid/task/$tid" params={{ pid, tid: other }} className="font-mono text-(length:--ui-text-detail) underline-offset-4 hover:underline">
                   {other}
                 </Link>
               </dd>
@@ -466,11 +466,11 @@ function DesignSection({ task, pid, deciding }: { task: DetailTask; pid: string;
           )}
           {skip && (
             <>
-              <dt className="text-[13px] text-muted-foreground">{t('task.design.skipped')}</dt>
+              <dt className="text-(length:--ui-text-detail) text-muted-foreground">{t('task.design.skipped')}</dt>
               <dd className="m-0 min-w-0">
                 {t('task.design.skippedBy', { who: skip.by === 'person' ? t('task.design.you') : skip.by })}
                 <span className="text-muted-foreground"> · </span>
-                <time dateTime={new Date(skip.at).toISOString()} className="text-[13px] text-muted-foreground tabular-nums">
+                <time dateTime={new Date(skip.at).toISOString()} className="text-(length:--ui-text-detail) text-muted-foreground tabular-nums">
                   {formatBeijingDateTime(skip.at)}
                 </time>
               </dd>
@@ -482,7 +482,7 @@ function DesignSection({ task, pid, deciding }: { task: DetailTask; pid: string;
             <Action disabled={!gate.allowed || act.isPending} aria-describedby={reasonId} onClick={() => setConfirming(true)}>
               {t('task.design.skip')}
             </Action>
-            <p id={reasonId} className="min-w-0 text-[13px] text-muted-foreground">
+            <p id={reasonId} className="min-w-0 text-(length:--ui-text-detail) text-muted-foreground">
               {gate.allowed ? t('task.design.skipHint') : gate.reason}
             </p>
           </div>
@@ -540,7 +540,7 @@ function ParkedReasonBox({ task }: { task: Task }) {
   })
   const expandable = Boolean(brief && brief !== full)
   return (
-    <div className="flex items-start gap-1.5 rounded-lg bg-warning/10 p-3 text-[13px] text-warning-ink">
+    <div className="flex items-start gap-1.5 rounded-lg bg-warning/10 p-3 text-(length:--ui-text-detail) text-warning-ink">
       <CircleAlert className="mt-0.5 size-4 shrink-0" />
       <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
         <p className={expandable ? 'font-medium' : undefined}>{expandable ? brief : full}</p>
@@ -570,7 +570,7 @@ function WaitingReasonBox({ task, reason, pid }: { task: Task; reason: string; p
   })
   const expandable = Boolean(brief && brief !== full && isRawDiagnosticReason(reason))
   return (
-    <div role="status" className="flex items-start gap-2 rounded-lg border bg-muted px-3 py-2.5 text-[13px] leading-relaxed">
+    <div role="status" className="flex items-start gap-2 rounded-lg border bg-muted px-3 py-2.5 text-(length:--ui-text-detail) leading-relaxed">
       <Clock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
       <div className="min-w-0 flex-1 space-y-0.5">
         <div className="font-medium text-foreground">
@@ -604,7 +604,7 @@ function checkCommand(check: TaskCheck) {
 
 function CriteriaChangeRecord({ record }: { record: CriteriaChange }) {
   return (
-    <details className="border-b py-2 text-[13px]">
+    <details className="border-b py-2 text-(length:--ui-text-detail)">
       <summary className="cursor-pointer">
         {record.by === 'pm' ? 'PM' : record.by} 修改了验收标准 · {formatBeijingFullDateTime(record.at)}
       </summary>
@@ -631,7 +631,7 @@ function CriteriaChangeRecord({ record }: { record: CriteriaChange }) {
 function SkipRecord({ record }: { record: StepSkip }) {
   const date = new Date(record.at)
   return (
-    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2 text-[13px] [overflow-wrap:anywhere]">
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2 text-(length:--ui-text-detail) [overflow-wrap:anywhere]">
       <span>已跳过{record.step}，{record.next}</span>
       <span className="text-muted-foreground">{record.by} · {record.source}</span>
       <time className="tabular-nums text-muted-foreground" dateTime={date.toISOString()}>{formatBeijingFullDateTime(record.at)}</time>
@@ -665,7 +665,7 @@ function RunRow({ run: r, spaceName, latest }: { run: Run; spaceName?: string; l
         className="w-full text-left"
       >
         <StatusDot tone={r.state !== 'succeeded' ? runTone[r.state] : r.kind === 'dev' ? 'primary' : r.kind === 'integrate' ? 'neutral' : 'success'} pulse={r.state === 'running'} />
-        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-(length:--ui-text-detail) text-muted-foreground">
           <strong className="text-sm font-semibold text-foreground">{r.kind === 'dev' ? '执行' : t(`runKind.${r.kind}`)}</strong>
           {!!r.startedAt && <TimeAgo at={r.startedAt} />}
           {r.state !== 'succeeded' && <Badge tone={r.state === 'running' ? 'running' : runTone[r.state]}>{r.state === 'running' ? '进行中' : t(`run.${r.state}`)}</Badge>}
@@ -723,7 +723,7 @@ function AcceptanceProgress({ result }: { result: AcceptanceResult }) {
   const pct = result.total ? Math.round((Math.max(0, (result.current ?? 1) - 1) / result.total) * 100) : undefined
   return (
     <DetailCard title="验收进度">
-      <div role="status" className="space-y-2 text-[13px] tabular-nums">
+      <div role="status" className="space-y-2 text-(length:--ui-text-detail) tabular-nums">
         <p className="flex items-baseline justify-between gap-2">
           <span className="text-foreground">{step ? `正在跑${step}` : '正在准备验收环境'}</span>
           <span className="text-muted-foreground">已运行 {formatElapsed(result.elapsedSec) ?? '未知'}</span>
@@ -757,8 +757,8 @@ function CheckRow({ check: c, configured }: { check: CheckResult; configured?: T
       </div>
       {configured && <code className="mt-1 block whitespace-pre-wrap text-xs text-muted-foreground">{checkCommand(configured)}</code>}
       {c.status === 'baseline_fail' && <p className="mt-1 text-xs text-muted-foreground">{t('task.baselineHint')}</p>}
-      {failed && hasValue(c.summary) && <p className="mt-1 text-[13px] text-destructive">{c.summary}</p>}
-      {unverified && hasValue(c.summary) && <p className="mt-1 text-[13px] text-muted-foreground">{c.summary}</p>}
+      {failed && hasValue(c.summary) && <p className="mt-1 text-(length:--ui-text-detail) text-destructive">{c.summary}</p>}
+      {unverified && hasValue(c.summary) && <p className="mt-1 text-(length:--ui-text-detail) text-muted-foreground">{c.summary}</p>}
       {failed && hasValue(c.output) && (
         <>
           <Action variant="ghost" size="compact" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
@@ -790,7 +790,7 @@ function TaskInfo({ task, bot, botName }: { task: DetailTask; bot?: TaskBot; bot
   ]
   return (
     <DetailCard title="任务信息">
-      <dl className="grid gap-[18px] text-[14px]">
+      <dl className="grid gap-(--ui-space-16) text-(length:--ui-text-2)">
         {rows.filter(([, value]) => value != null && value !== '').map(([label, value]) => (
           <div key={label} className="flex items-baseline justify-between gap-4">
             <dt className="text-(--iris-muted)">{label}</dt>
@@ -811,10 +811,10 @@ function TimelineRow({ run: r, bot }: { run: Run; bot?: TaskBot }) {
     <li className="iris-timeline-row" data-tone={tone}>
       <span className="iris-timeline-dot" aria-hidden />
       <div className="min-w-0 flex-1">
-        <p className="text-[14px] leading-[21px] whitespace-pre text-(--ui-ink-1)">{bot?.name ?? r.botId ?? '系统'}  ·  {what}</p>
-        {r.summary && <p className="mt-1 truncate text-[12px] leading-[18px] text-(--iris-muted)">{r.summary}</p>}
+        <p className="text-(length:--ui-text-2) leading-[21px] whitespace-pre text-(--ui-ink-1)">{bot?.name ?? r.botId ?? '系统'}  ·  {what}</p>
+        {r.summary && <p className="mt-1 truncate text-(length:--ui-text-3) leading-[18px] text-(--iris-muted)">{r.summary}</p>}
       </div>
-      {r.startedAt ? <TimeAgo at={r.startedAt} className="shrink-0 text-[12px] text-(--iris-muted)" /> : null}
+      {r.startedAt ? <TimeAgo at={r.startedAt} className="shrink-0 text-(length:--ui-text-3) text-(--iris-muted)" /> : null}
     </li>
   )
 }
@@ -822,7 +822,7 @@ function TimelineRow({ run: r, bot }: { run: Run; bot?: TaskBot }) {
 function TaskTotals({ task }: { task: DetailTask }) {
   const usage = useTaskUsage(task.id)
   return (
-    <dl className="grid gap-[18px] text-[14px]">
+    <dl className="grid gap-(--ui-space-16) text-(length:--ui-text-2)">
       <div className="flex justify-between gap-4"><dt className="text-(--iris-muted)">已记录费用</dt><dd className="text-(--ui-ink-1) tabular-nums">{usage.data && usage.data.cost > 0 ? `$${usage.data.cost.toFixed(2)}` : '—'}</dd></div>
       <div className="flex justify-between gap-4"><dt className="text-(--iris-muted)">打回次数</dt><dd className="text-(--ui-ink-1) tabular-nums">{task.reworkCount ?? 0} 次</dd></div>
     </dl>

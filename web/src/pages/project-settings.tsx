@@ -172,10 +172,10 @@ function Members({ team, tasks, addButton }: {
     <div className="grid gap-(--ui-space-12)">
       <div className="grid gap-(--ui-space-4)">
         <div className="flex items-center justify-between gap-(--ui-space-12)">
-          <h2 className="text-[16px] leading-6 font-bold text-(--ui-ink-1)">成员与 Bot</h2>
+          <h2 className="text-(length:--ui-text-card) leading-6 font-bold text-(--ui-ink-1)">成员与 Bot</h2>
           {addButton}
         </div>
-        <p className="mt-[11px] text-[13px] leading-5 text-(--iris-muted) tabular-nums" aria-live="polite">
+        <p className="mt-(--ui-space-10) text-(length:--ui-text-detail) leading-5 text-(--iris-muted) tabular-nums" aria-live="polite">
           {team.data && `${active.length} 个已启用，${running} 个正在运行`}
         </p>
       </div>
@@ -186,16 +186,16 @@ function Members({ team, tasks, addButton }: {
       >
         {() => (
           <>
-            {active.length > 0 && <ul aria-label="已启用的 Bot" className="mt-[18px]">{active.map(renderRow)}</ul>}
-            <details className="group/disabled mt-[34px]">
-              <summary id="disabled-bots" className="flex min-h-[54px] cursor-pointer list-none items-center gap-3 border-b border-(--iris-row-seam) [&::-webkit-details-marker]:hidden">
-                <span className="min-w-0 flex-1 text-[15px] leading-[23px] text-(--ui-ink-1)">已停用的成员</span>
-                <span className="text-[13px] text-(--ui-ink-2) tabular-nums">{disabled.length}</span>
-                <ChevronRight className="size-[17px] shrink-0 text-(--ui-ink-2) group-open/disabled:rotate-90" aria-hidden />
+            {active.length > 0 && <ul aria-label="已启用的 Bot" className="mt-(--ui-space-16)">{active.map(renderRow)}</ul>}
+            <details className="group/disabled mt-(--ui-space-32)">
+              <summary id="disabled-bots" className="flex min-h-(--ui-row-h) cursor-pointer list-none items-center gap-3 border-b border-(--iris-row-seam) [&::-webkit-details-marker]:hidden">
+                <span className="min-w-0 flex-1 text-(length:--ui-text-chat) leading-[23px] text-(--ui-ink-1)">已停用的成员</span>
+                <span className="text-(length:--ui-text-detail) text-(--ui-ink-2) tabular-nums">{disabled.length}</span>
+                <ChevronRight className="size-(--ui-icon-md) shrink-0 text-(--ui-ink-2) group-open/disabled:rotate-90" aria-hidden />
               </summary>
               {disabled.length > 0 && <ul aria-label="已停用的 Bot">{disabled.map(renderRow)}</ul>}
             </details>
-            <p className="mt-4 text-[13px] leading-5 text-(--iris-muted)">停用后暂停分配新任务，运行记录保留。</p>
+            <p className="mt-4 text-(length:--ui-text-detail) leading-5 text-(--iris-muted)">停用后暂停分配新任务，运行记录保留。</p>
           </>
         )}
       </QueryView>
@@ -236,17 +236,17 @@ function BotRow({ bot, spaceName, runningTaskId, updating, onEnabledChange }: {
       <button type="button" aria-label={`配置 ${bot.name}`} aria-describedby={statusId} onClick={configure} className="shrink-0 rounded-full focus-visible:ring-3 focus-visible:ring-ring/50">
         <MemberAvatar bot={bot} size={36} />
       </button>
-      <div className="flex min-h-[84px] min-w-0 flex-1 items-center gap-3 border-b border-(--iris-row-seam)">
-        <button type="button" tabIndex={-1} aria-hidden onClick={configure} className="grid min-w-0 flex-1 gap-[5px] text-start">
-          <span className="flex min-w-0 items-center gap-[22px]">
-            <span className="truncate text-[15px] leading-[23px] text-(--ui-ink-1)" title={bot.name}>{bot.name}</span>
-            {abnormal && <span className="shrink-0 rounded-md bg-(--ui-pill-warning-bg) px-2 text-[12px] leading-[22px] text-(--ui-warning-ink)">{abnormal}</span>}
+      <div className="flex min-h-(--ui-row-h-xl) min-w-0 flex-1 items-center gap-3 border-b border-(--iris-row-seam)">
+        <button type="button" tabIndex={-1} aria-hidden onClick={configure} className="grid min-w-0 flex-1 gap-(--ui-space-4) text-start">
+          <span className="flex min-w-0 items-center gap-(--ui-space-20)">
+            <span className="truncate text-(length:--ui-text-chat) leading-[23px] text-(--ui-ink-1)" title={bot.name}>{bot.name}</span>
+            {abnormal && <span className="shrink-0 rounded-md bg-(--ui-pill-warning-bg) px-2 text-(length:--ui-text-3) leading-[22px] text-(--ui-warning-ink)">{abnormal}</span>}
           </span>
-          <span className="truncate text-[13px] leading-5 text-(--iris-muted)" title={currentBinding}>{bot.role === 'pm' ? '需求统筹' : t(`role.${bot.role}`)}  ·  {engineBinding?.engineName ?? binding.engineLabel ?? currentBinding}</span>
+          <span className="truncate text-(length:--ui-text-detail) leading-5 text-(--iris-muted)" title={currentBinding}>{bot.role === 'pm' ? '需求统筹' : t(`role.${bot.role}`)}  ·  {engineBinding?.engineName ?? binding.engineLabel ?? currentBinding}</span>
         </button>
         <span id={statusId} className="sr-only">{statusLabel}</span>
         {bot.role === 'pm'
-          ? <button type="button" aria-label={`配置 ${bot.name}`} onClick={configure} className="grid size-8 place-items-center text-(--ui-ink-2)"><ChevronRight aria-hidden className="size-[17px]" /></button>
+          ? <button type="button" aria-label={`配置 ${bot.name}`} onClick={configure} className="grid size-8 place-items-center text-(--ui-ink-2)"><ChevronRight aria-hidden className="size-(--ui-icon-md)" /></button>
           : <SwitchField
               id={`project-bot-enabled-${bot.id}`}
               label={<span className="sr-only">{t('botList.enable', { name: bot.name })}</span>}
@@ -259,20 +259,20 @@ function BotRow({ bot, spaceName, runningTaskId, updating, onEnabledChange }: {
           <MoreHorizontal />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-auto min-w-56">
-          <DropdownMenuItem className="min-h-11 text-[15px]" onClick={configure}>配置 Bot</DropdownMenuItem>
+          <DropdownMenuItem className="min-h-11 text-(length:--ui-text-chat)" onClick={configure}>配置 Bot</DropdownMenuItem>
           <DropdownMenuSeparator />
           {bot.role === 'pm' ? (
-            <DropdownMenuItem className="min-h-11 flex-col items-start justify-center gap-0 text-[15px]" disabled>
+            <DropdownMenuItem className="min-h-11 flex-col items-start justify-center gap-0 text-(length:--ui-text-chat)" disabled>
               {t('botDelete.delete')}
               <span className="text-xs text-muted-foreground">{t('botDelete.pmKept')}</span>
             </DropdownMenuItem>
           ) : active.length ? (
-            <DropdownMenuItem className="min-h-11 flex-col items-start justify-center gap-0 text-[15px] text-muted-foreground" aria-disabled="true" onClick={flow.open}>
+            <DropdownMenuItem className="min-h-11 flex-col items-start justify-center gap-0 text-(length:--ui-text-chat) text-muted-foreground" aria-disabled="true" onClick={flow.open}>
               {t('botDelete.delete')}
               <span className="text-xs">{t('botDelete.busyCount', { count: active.length })}</span>
             </DropdownMenuItem>
           ) : (
-            <DropdownMenuItem className="min-h-11 text-[15px]" variant="destructive" onClick={flow.open}>{t('botDelete.delete')}</DropdownMenuItem>
+            <DropdownMenuItem className="min-h-11 text-(length:--ui-text-chat)" variant="destructive" onClick={flow.open}>{t('botDelete.delete')}</DropdownMenuItem>
           )}
         </DropdownMenuContent>
       </DropdownMenu>

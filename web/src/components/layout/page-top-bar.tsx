@@ -56,8 +56,8 @@ export function PageTopBar({
   if (desktop && wide) {
     // Cadora Iris 管理页头: secondary pages start with a back chevron and show the title alone.
     const backButton = back === 'previous' && !leading && (
-      <button type="button" aria-label="返回" className="iris-icon-btn -ms-1.5 me-[9px] size-[34px]!" onClick={() => router.history.canGoBack() ? router.history.back() : void router.navigate({ to: '/' })}>
-        <ChevronLeft aria-hidden className="size-[22px]!" />
+      <button type="button" aria-label="返回" className="iris-icon-btn -ms-1.5 me-(--ui-space-8) size-(--ui-control-h-icon)!" onClick={() => router.history.canGoBack() ? router.history.back() : void router.navigate({ to: '/' })}>
+        <ChevronLeft aria-hidden className="size-(--ui-icon-lg)!" />
       </button>
     )
     return <DesktopPageHeader className={cn('sticky top-0 z-20', className)} testId={testId} title={title} project={backButton ? undefined : project} subtitle={subtitle} actions={action} leading={leading ?? backButton} heading={heading} />
@@ -89,7 +89,7 @@ export function PageTopBarAction({ children, className, ...props }: Omit<Compone
   return (
     <Button {...props} unstyled type="button"
       className={cn('group/top-action inline-flex h-11 bg-transparent! active:bg-transparent! min-w-11 shrink-0 items-center justify-center outline-none disabled:opacity-50', className)}>
-      <span className="inline-flex h-8 items-center gap-1 rounded-(--btn-sm-radius) border border-(--border-default) px-3 text-[13px] font-medium whitespace-nowrap group-hover/top-action:bg-(--press-bg-subtle) group-focus-visible/top-action:ring-3 group-focus-visible/top-action:ring-ring/50 group-active/top-action:bg-(--press-bg-subtle) [&_svg]:size-3.5 [&_svg]:shrink-0">
+      <span className="inline-flex h-8 items-center gap-1 rounded-(--btn-sm-radius) border border-(--border-default) px-3 text-(length:--ui-text-detail) font-medium whitespace-nowrap group-hover/top-action:bg-(--press-bg-subtle) group-focus-visible/top-action:ring-3 group-focus-visible/top-action:ring-ring/50 group-active/top-action:bg-(--press-bg-subtle) [&_svg]:size-3.5 [&_svg]:shrink-0">
         {children}
       </span>
     </Button>

@@ -7,7 +7,7 @@ import { BookOpen, Boxes, ChevronDown, ChevronRight, Columns3, Inbox, MessageCir
 import { NavigationProvider } from './menu'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
-import { Action, EmptyState } from '@/components/patterns'
+import { Action, Control, EmptyState } from '@/components/patterns'
 import { ListSkeleton } from '@/components/common'
 import { BotSheet, MemberSheet } from '@/components/bot'
 import { DegradedNotice } from './degraded-notice'
@@ -244,7 +244,7 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
           </div>
           <label className="rail-search">
             <Search aria-hidden />
-            <input id="project-search" type="search" aria-label="搜索项目、消息或成员" placeholder="搜索项目、消息或成员" value={query} onChange={event => setQuery(event.target.value)} />
+            <Control kind="input" id="project-search" type="search" aria-label="搜索项目、消息或成员" placeholder="搜索项目、消息或成员" value={query} onChange={event => setQuery(event.target.value)} />
             {!mobile && !query && <kbd>⌘ K</kbd>}
           </label>
         </>}
@@ -263,7 +263,7 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
           {conversations.isPending && (compact ? <Skeleton className="mx-auto w-(--ui-space-16)" /> : <ListSkeleton rows={4} />)}
           {coldError && (compact
             ? <Action variant="ghost" iconOnly aria-label="重新加载项目" busy={conversations.isFetching} onClick={() => conversations.refetch()}><RotateCw /></Action>
-            : <p className="px-2 py-4 text-[13px] text-muted-foreground">{t('state.sidebarUnavailable')}</p>)}
+            : <p className="px-2 py-4 text-(length:--ui-text-detail) text-muted-foreground">{t('state.sidebarUnavailable')}</p>)}
           {!conversations.isPending && !coldError && !projects.length && !compact &&
             <EmptyState scope="rail" reason={term ? 'filtered' : 'new'} title="没有匹配的项目"
               action={term ? { size: 'compact', children: '清除搜索', onClick: () => setQuery('') } : undefined}

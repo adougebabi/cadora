@@ -13,14 +13,14 @@ export function MembersPill({ team, onClick }: { team: Bot[]; onClick: () => voi
   const label = working.length ? `${working.length} 位成员正在工作` : `${members.length} 位成员，暂无人工作`
   return (
     <button type="button" data-members-activity onClick={onClick} aria-label={`查看成员与动态 · ${label}`}
-      className="inline-flex h-[35px] items-center gap-[11px] rounded-full ps-2.5 pe-2 text-[12px] leading-[18px] text-(--iris-muted) outline-offset-2 hover:text-(--ui-ink-1) focus-visible:outline-2 focus-visible:outline-(--ui-focus)">
+      className="inline-flex h-(--ui-control-h-icon) items-center gap-(--ui-space-10) rounded-full ps-2.5 pe-2 text-(length:--ui-text-3) leading-[18px] text-(--iris-muted) outline-offset-2 hover:text-(--ui-ink-1) focus-visible:outline-2 focus-visible:outline-(--ui-focus)">
       {shown.length > 0 && (
         <span aria-hidden className="flex -space-x-[5px] [&>*]:rounded-full">
           {shown.map(bot => <MemberAvatar key={bot.id} bot={bot} size={21} still />)}
         </span>
       )}
       <span>{label}</span>
-      <ChevronRight aria-hidden className="-ms-[3px] size-[15px]" />
+      <ChevronRight aria-hidden className="-ms-[3px] size-(--ui-icon-sm)" />
     </button>
   )
 }

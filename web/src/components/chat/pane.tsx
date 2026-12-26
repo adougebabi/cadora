@@ -3,7 +3,7 @@ import { Composer } from '@/components/chat'
 import { ChatDropZone } from '@/components/chat/images'
 import { cn } from '@/lib/utils'
 
-const PM_COLUMN = 'mx-auto w-full max-lg:max-w-4xl lg:max-w-[936px] lg:px-4'
+const PM_COLUMN = 'mx-auto w-full max-lg:max-w-4xl lg:max-w-(--ui-layout-chat) lg:px-4'
 
 export function ChatPane({
   layout,
