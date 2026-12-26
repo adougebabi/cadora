@@ -3,7 +3,6 @@ import { ApiError } from '@/lib/http'
 import { staggerItem } from '@/lib/motion'
 import { Tabs } from '@/components/ui/tabs'
 import { PageTopBar } from '@/components/layout/page-top-bar'
-import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { Action, ListRow, Text } from '@/components/patterns'
 import { Markdown } from '@/components/chat/markdown'
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -276,7 +275,7 @@ export default function InboxPage() {
   }
 
   const markReadAction = (
-    <button type="button" className="inline-flex h-[34px] items-center gap-2 rounded-[9px] px-1 text-[14px] text-(--ui-ink-2) disabled:opacity-50 max-lg:w-[34px] max-lg:justify-center [&_svg]:size-[19px] max-lg:[&_svg]:size-[22px]"
+    <button type="button" className="inline-flex h-(--ui-control-h-icon) items-center gap-2 rounded-(--ui-radius-control) px-1 text-(length:--ui-text-2) text-(--ui-ink-2) disabled:opacity-50 max-lg:w-(--ui-control-h-icon) max-lg:justify-center [&_svg]:size-(--ui-icon-md) max-lg:[&_svg]:size-(--ui-icon-lg)"
       aria-label="全部已读" disabled={!unread.length || marked.size > 0} aria-busy={marked.size > 0} onClick={markAllRead}>
       <CheckCheck aria-hidden strokeWidth={1.75} /><span className="max-lg:sr-only">全部已读</span>
     </button>
@@ -361,7 +360,7 @@ export default function InboxPage() {
       </div>
       {!split && selected && (
         <div className="inbox-sheet" role="dialog" aria-label="验收详情">
-          <MobilePageHeader title="验收详情" back={{ label: '返回收件箱', onClick: () => setSelectedId(undefined) }} />
+          <PageTopBar desktop={false} title="验收详情" back={{ label: '返回收件箱', onClick: () => setSelectedId(undefined) }} />
           <InboxCard key={selected.id} item={selected} unread={false} alignActionsToEnd mode="detail" />
         </div>
       )}

@@ -66,14 +66,14 @@ function PmBar({ name, pm, loading, error }: { name: string; pm?: Bot; loading: 
   const online = pm?.enabled !== false && !!pm?.status && pm.status !== 'offline'
   const desktop = useIsDesktop('(min-width: 769px)')
   const presence = pm ? (online ? '在线' : pm.status ? '离线' : '状态未知') : error ? '读取 PM 状态失败' : loading ? '正在读取…' : '暂无 PM'
-  const status = <div data-testid="pm-bar-status" className="iris-project-sub mt-[5px]" data-idle={online ? undefined : ''}>{presence} · {name || pid}</div>
+  const status = <div data-testid="pm-bar-status" className="iris-project-sub mt-(--ui-space-4)" data-idle={online ? undefined : ''}>{presence} · {name || pid}</div>
   const avatar = pm && <span className="relative flex shrink-0"><MemberAvatar bot={pm} size={44} /><span aria-hidden data-status-dot={pm.status} className="iris-status-dot" /></span>
   const title = <h1 className="truncate" title={pm?.name}>{pm?.name ?? 'PM'}<span className="sr-only"> / PM 直连</span></h1>
   const settings = <button type="button" className="iris-icon-btn" aria-label="项目设置" onClick={() => navigate({ to: '/p/$pid/settings', params: { pid } })}><Settings aria-hidden /></button>
   if (desktop) return (
-    <header data-testid="pm-bar" data-page-header="desktop" data-page-top-bar="desktop" className="iris-project-header flex h-[88px] shrink-0 items-center gap-3.5 px-8">
+    <header data-testid="pm-bar" data-page-header="desktop" data-page-top-bar="desktop" className="iris-project-header flex h-(--ui-page-header-h) shrink-0 items-center gap-3.5 px-8">
       {avatar}
-      <div className="min-w-0 flex-1 [&_h1]:text-[19px]!">{title}{status}</div>
+      <div className="min-w-0 flex-1 [&_h1]:text-(length:--ui-text-1)!">{title}{status}</div>
       <div className="flex items-center gap-4">
         <button type="button" className="iris-members-btn" data-members-pill onClick={() => openMembers(pid)}><UsersRound aria-hidden />成员与动态</button>
         {settings}
@@ -81,11 +81,11 @@ function PmBar({ name, pm, loading, error }: { name: string; pm?: Bot; loading: 
     </header>
   )
   return (
-    <header data-testid="pm-bar" data-page-top-bar="mobile" data-mobile-page-header className="iris-project-header pt-safe flex h-[72px] shrink-0 items-center ps-[11px] pe-[10px]">
-      <button type="button" className="iris-icon-btn" aria-label="返回工作台" onClick={() => void navigate({ to: '/' })}><ChevronLeft aria-hidden className="size-[22px]!" /></button>
+    <header data-testid="pm-bar" data-page-top-bar="mobile" data-mobile-page-header className="iris-project-header pt-safe flex h-(--ui-page-header-mobile-h) shrink-0 items-center ps-(--ui-space-10) pe-(--ui-space-10)">
+      <button type="button" className="iris-icon-btn" aria-label="返回工作台" onClick={() => void navigate({ to: '/' })}><ChevronLeft aria-hidden className="size-(--ui-icon-lg)!" /></button>
       <span className="ms-1.5 flex">{avatar}</span>
-      <div className="ms-2.5 min-w-0 flex-1 [&_h1]:text-[17px]! [&_h1]:leading-6!" data-mobile-header-titles>{title}{status}</div>
-      <div className="flex items-center gap-[3px]">
+      <div className="ms-2.5 min-w-0 flex-1 [&_h1]:text-(length:--ui-text-page-header-mobile)! [&_h1]:leading-6!" data-mobile-header-titles>{title}{status}</div>
+      <div className="flex items-center gap-(--ui-space-2)">
         <button type="button" className="iris-icon-btn" aria-label="成员与动态" data-members-pill onClick={() => openMembers(pid)}><UsersRound aria-hidden /></button>
         {settings}
       </div>

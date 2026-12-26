@@ -27,11 +27,11 @@ export function RepositorySettings({ project }: { project: Project }) {
   return (
     <section className="grid" aria-label={t('repo.title')}>
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-[16px] leading-6 font-bold text-(--ui-ink-1)">代码仓库</h2>
-        <Link to="/p/$pid/setup" params={{ pid: project.id }} className="text-[13px] font-medium text-(--ui-primary-ink)">编辑</Link>
+        <h2 className="text-(length:--ui-text-card) leading-6 font-bold text-(--ui-ink-1)">代码仓库</h2>
+        <Link to="/p/$pid/setup" params={{ pid: project.id }} className="text-(length:--ui-text-detail) font-medium text-(--ui-primary-ink)">编辑</Link>
       </div>
-      <p className="mt-[15px] text-[14px] leading-[21px] wrap-anywhere text-(--ui-ink-2)">{project.repo || '尚未填写'}</p>
-      <ul className="mt-[18px]">
+      <p className="mt-(--ui-space-14) text-(length:--ui-text-2) leading-[21px] wrap-anywhere text-(--ui-ink-2)">{project.repo || '尚未填写'}</p>
+      <ul className="mt-(--ui-space-16)">
         <li>
           <DirectoryRow icon={<GitBranch />} title={t('repo.target')} detail="更改后只影响新任务" end={savedBranch || t('repo.unset')}
             aria-haspopup="dialog" onClick={() => setOpen(true)} />

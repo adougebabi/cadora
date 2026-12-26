@@ -32,7 +32,7 @@ const tabs = [
   { value: 'projects', label: '项目', Content: ProjectsSettings },
 ] as const
 
-const settingsWidth = 'mx-auto w-full min-w-0 max-lg:px-5 max-lg:sm:px-(--ui-space-24) min-[769px]:max-lg:w-4/5 min-[769px]:max-lg:px-0 lg:reading-width'
+const settingsWidth = 'mx-auto w-full min-w-0 max-lg:px-5 max-lg:sm:px-(--ui-space-24) md:max-lg:w-4/5 md:max-lg:px-0 lg:reading-width'
 
 export default function SettingsPage() {
   const desktop = useIsDesktop('(min-width: 769px)')

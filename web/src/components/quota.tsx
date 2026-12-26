@@ -246,13 +246,13 @@ export function ProjectQuotaSection({ projectId }: { projectId: string }) {
   return (
     <section aria-label="引擎实例用量" aria-busy={q.isFetching || undefined} className="grid">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-[16px] leading-6 font-bold text-(--ui-ink-1)">额度与用量</h2>
-        {accounts && <span className="text-[13px] text-(--ui-primary-ink)">{accounts.length} 个实例</span>}
+        <h2 className="text-(length:--ui-text-card) leading-6 font-bold text-(--ui-ink-1)">额度与用量</h2>
+        {accounts && <span className="text-(length:--ui-text-detail) text-(--ui-primary-ink)">{accounts.length} 个实例</span>}
       </div>
-      <div role="radiogroup" aria-label="时间窗" className="mt-[23px] grid h-11 grid-cols-3 gap-1 rounded-xl bg-(--ui-surface-3) p-1">
+      <div role="radiogroup" aria-label="时间窗" className="mt-(--ui-space-24) grid h-11 grid-cols-3 gap-1 rounded-xl bg-(--ui-surface-3) p-1">
         {([['5h', '5 小时'], ['24h', '24 小时'], ['7d', '7 天']] as const).map(([value, label]) => (
           <button key={value} type="button" role="radio" aria-checked={win === value} onClick={() => setWin(value)}
-            className="rounded-[9px] text-[14px] text-(--ui-ink-2) aria-checked:bg-(--ui-surface-2) aria-checked:font-bold aria-checked:text-(--ui-primary-ink) aria-checked:shadow-[0_0_0_1px_var(--ui-border-card)]">{label}</button>
+            className="rounded-(--ui-radius-control) text-(length:--ui-text-2) text-(--ui-ink-2) aria-checked:bg-(--ui-surface-2) aria-checked:font-bold aria-checked:text-(--ui-primary-ink) aria-checked:shadow-[0_0_0_1px_var(--ui-border-card)]">{label}</button>
         ))}
       </div>
       <p className="sr-only">近 24h 无运行 {daily.isError ? '读取失败' : dailyCount == null ? '正在统计' : hasUnmatched ? `${dailyCount}（部分未覆盖）` : dailyCount}</p>
@@ -266,25 +266,25 @@ export function ProjectQuotaSection({ projectId }: { projectId: string }) {
           return (
             <>
               {q.isError && <QuotaError error={q.error} onRetry={() => q.refetch()} />}
-              <div className="mt-[30px] rounded-2xl bg-(--ui-surface-3) px-[18px] pt-3.5 pb-4" aria-label={`Token 用量 ${at(data.window.start)} – ${at(data.window.end)}`}>
-                <p className="text-[13px] leading-5 text-(--ui-ink-2)">Token 总用量</p>
+              <div className="mt-(--ui-space-28) rounded-2xl bg-(--ui-surface-3) px-(--ui-space-16) pt-3.5 pb-4" aria-label={`Token 用量 ${at(data.window.start)} – ${at(data.window.end)}`}>
+                <p className="text-(length:--ui-text-detail) leading-5 text-(--ui-ink-2)">Token 总用量</p>
                 <div className="mt-1.5 flex items-baseline justify-between gap-3">
-                  <strong className="text-[26px] leading-9 font-bold text-(--ui-ink-1) tabular-nums"><Tokens n={sumTokens} /></strong>
-                  <span className="text-[13px] text-(--ui-ink-2) tabular-nums">缓存命中 {sumTokens ? Math.round(sumCached / sumTokens * 100) : 0}%</span>
+                  <strong className="text-(length:--ui-text-display) leading-9 font-bold text-(--ui-ink-1) tabular-nums"><Tokens n={sumTokens} /></strong>
+                  <span className="text-(length:--ui-text-detail) text-(--ui-ink-2) tabular-nums">缓存命中 {sumTokens ? Math.round(sumCached / sumTokens * 100) : 0}%</span>
                 </div>
-                <div aria-hidden className="mt-2 flex h-[74px] items-end gap-[9px]">
+                <div aria-hidden className="mt-2 flex h-(--ui-chart-h) items-end gap-(--ui-space-8)">
                   {usagePoints.map((point, index) => (
-                    <span key={index} className="relative flex-1 rounded-t-[3px] bg-(--iris-bar-total)" style={{ height: `${Math.max(6, point.total / peak * 100)}%` }}>
-                      <span className="absolute inset-x-0 bottom-0 rounded-t-[3px] bg-(--ui-preview-accent)" style={{ height: `${point.total ? point.cached / point.total * 100 : 0}%` }} />
+                    <span key={index} className="relative flex-1 rounded-t-(--ui-radius-bar) bg-(--iris-bar-total)" style={{ height: `${Math.max(6, point.total / peak * 100)}%` }}>
+                      <span className="absolute inset-x-0 bottom-0 rounded-t-(--ui-radius-bar) bg-(--ui-preview-accent)" style={{ height: `${point.total ? point.cached / point.total * 100 : 0}%` }} />
                     </span>
                   ))}
                 </div>
-                <div className="mt-3 flex justify-between text-[12px] text-(--iris-muted) tabular-nums">
+                <div className="mt-3 flex justify-between text-(length:--ui-text-3) text-(--iris-muted) tabular-nums">
                   <span>{usagePoints[0]?.label}</span><span>{usagePoints[usagePoints.length - 1]?.label}</span>
                 </div>
               </div>
-              <div className="mt-[34px] flex items-center justify-between gap-3">
-                <h2 className="text-[16px] leading-6 font-bold text-(--ui-ink-1)">引擎实例</h2>
+              <div className="mt-(--ui-space-32) flex items-center justify-between gap-3">
+                <h2 className="text-(length:--ui-text-card) leading-6 font-bold text-(--ui-ink-1)">引擎实例</h2>
               </div>
               {!visible.length && <p className="mt-3 text-sm text-muted-foreground">这个项目在所选时间窗没有引擎实例记录</p>}
               <ul className="mt-2" data-quota-grid>

@@ -34,9 +34,9 @@ export function AccessChecks({ project, checks, recheckButton }: { project: Proj
   const broken = sorted.filter(check => failedChecks(check).length > 0)
   const rest = sorted.filter(check => failedChecks(check).length === 0)
   return (
-    <section aria-label={t('onboard.setupTitle')} className="mt-[52px] grid">
+    <section aria-label={t('onboard.setupTitle')} className="mt-(--ui-space-48) grid">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-[16px] leading-6 font-bold text-(--ui-ink-1)">接入检查</h2>
+        <h2 className="text-(length:--ui-text-card) leading-6 font-bold text-(--ui-ink-1)">接入检查</h2>
         <span className="iris-recheck">{recheckButton}</span>
       </div>
       <p className="sr-only" aria-live="polite">
@@ -45,10 +45,10 @@ export function AccessChecks({ project, checks, recheckButton }: { project: Proj
       {broken.map(check => {
         const failed = failedChecks(check)
         return (
-          <div key={check.spaceId} className="mt-[22px] grid">
-            <div className="rounded-[14px] bg-(--ui-pill-warning-bg) px-4 pt-3.5 pb-4">
-              <p className="flex items-center gap-2 text-[16px] leading-6 font-bold text-(--ui-warning-ink)"><Circle aria-hidden className="size-[17px]" strokeWidth={1.75} />{check.spaceName}{failed.length === 1 ? `缺少${t(`onboard.check.${failed[0].key}`)}` : ` ${failed.length} 项异常`}</p>
-              <p className="mt-2 text-[13px] leading-5 text-(--ui-ink-2)">{failed[0]?.detail?.split('\n')[0] || t(`onboard.fix.${failed[0]?.key}`)}</p>
+          <div key={check.spaceId} className="mt-(--ui-space-20) grid">
+            <div className="rounded-(--ui-radius-bubble) bg-(--ui-pill-warning-bg) px-4 pt-3.5 pb-4">
+              <p className="flex items-center gap-2 text-(length:--ui-text-card) leading-6 font-bold text-(--ui-warning-ink)"><Circle aria-hidden className="size-(--ui-icon-md)" strokeWidth={1.75} />{check.spaceName}{failed.length === 1 ? `缺少${t(`onboard.check.${failed[0].key}`)}` : ` ${failed.length} 项异常`}</p>
+              <p className="mt-2 text-(length:--ui-text-detail) leading-5 text-(--ui-ink-2)">{failed[0]?.detail?.split('\n')[0] || t(`onboard.fix.${failed[0]?.key}`)}</p>
             </div>
             <ul className="mt-3">
               {check.items.map(item => {
@@ -78,13 +78,13 @@ export function AccessChecks({ project, checks, recheckButton }: { project: Proj
 function CheckRow({ label, ok, fix }: { label: string; ok: boolean; fix?: ReactNode }) {
   const [open, setOpen] = useState(false)
   const body = <>
-    <span className={`grid size-9 shrink-0 place-items-center rounded-[10px] bg-(--ui-surface-3) ${ok ? 'text-(--ui-success-ink)' : 'text-(--ui-warning-ink)'}`}>
-      {ok ? <Check aria-hidden className="size-[18px]" /> : <AlertTriangle aria-hidden className="size-[18px]" />}
+    <span className={`grid size-9 shrink-0 place-items-center rounded-(--ui-radius-control) bg-(--ui-surface-3) ${ok ? 'text-(--ui-success-ink)' : 'text-(--ui-warning-ink)'}`}>
+      {ok ? <Check aria-hidden className="size-(--ui-icon-md)" /> : <AlertTriangle aria-hidden className="size-(--ui-icon-md)" />}
     </span>
-    <span className="flex min-h-[52px] min-w-0 flex-1 items-center gap-3 border-b border-(--iris-row-seam)">
-      <span className="min-w-0 flex-1 truncate text-[15px] leading-[23px] text-(--ui-ink-1)">{label}</span>
-      {ok ? <span className="text-[13px] font-medium text-(--ui-success-ink)">通过</span>
-        : <span className="inline-flex items-center gap-2 text-[13px] font-medium text-(--ui-warning-ink)">查看修复步骤<ChevronRight aria-hidden className="size-[17px] text-(--ui-ink-2)" /></span>}
+    <span className="flex min-h-(--ui-row-h) min-w-0 flex-1 items-center gap-3 border-b border-(--iris-row-seam)">
+      <span className="min-w-0 flex-1 truncate text-(length:--ui-text-chat) leading-[23px] text-(--ui-ink-1)">{label}</span>
+      {ok ? <span className="text-(length:--ui-text-detail) font-medium text-(--ui-success-ink)">通过</span>
+        : <span className="inline-flex items-center gap-2 text-(length:--ui-text-detail) font-medium text-(--ui-warning-ink)">查看修复步骤<ChevronRight aria-hidden className="size-(--ui-icon-md) text-(--ui-ink-2)" /></span>}
     </span>
   </>
   if (!fix) return <div className="flex items-center gap-3.5">{body}</div>
