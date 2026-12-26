@@ -7,7 +7,7 @@ import { Popover, PopoverContent } from '@/components/ui/popover'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router'
-import { SlidersHorizontal, Settings, UsersRound } from 'lucide-react'
+import { Settings, UsersRound } from 'lucide-react'
 import { Action, Control, EmptyState } from '@/components/patterns'
 import { ListSkeleton, QueryView } from '@/components/common'
 import { TabsRoot, TabsContent } from '@/components/ui/tabs'
@@ -145,6 +145,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
       mergeSpaceIds={project.data?.settings.devSpaces}
       tasks={list}
       toolbar={toolbar}
+      onToolbarChange={setToolbar}
       filters={boardFilters}
       onFiltersChange={setBoardFilters}
       bots={onRecord.data}
@@ -200,17 +201,13 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
               active: working > 0,
               counts: { board: boardTotal, knowledge: knowledge.data?.docs.length },
             }
-            const filter = tab === 'board' && <button type="button" className="iris-icon-btn" aria-label="筛选任务" aria-expanded={toolbar === 'filter'}
-              onClick={() => setToolbar(toolbar === 'filter' ? undefined : 'filter')}><SlidersHorizontal aria-hidden /></button>
             const settings = <button type="button" className="iris-icon-btn" aria-label="项目设置" onClick={() => navigate({ to: '/p/$pid/settings', params: { pid } })}><Settings aria-hidden /></button>
             return desktop
               ? <DesktopProjectBar {...header} actions={<>
-                  {filter}
                   <button type="button" className="iris-members-btn" data-members-pill onClick={() => openMembers(pid)}><UsersRound aria-hidden />成员与动态</button>
                   {settings}
                 </>} />
               : <MobileProjectBar {...header} actions={<>
-                  {filter}
                   <button type="button" ref={moreButton} className="iris-icon-btn" aria-label="成员与动态" data-members-pill onClick={() => openMembers(pid)}><UsersRound aria-hidden /></button>
                   {settings}
                 </>} />
@@ -279,7 +276,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
             </ChatPane>
           </TabsContent>}
           {tab === 'board' && <TabsContent value="board" className="min-h-0">
-            <div className="min-w-0 lg:px-6">
+            <div className="min-w-0">
               {tasks.data && <ButtonPreview className="px-3 lg:px-0" variants={['primary']} />}
               <QueryView
                 query={tasks}
