@@ -12,6 +12,7 @@ export function ChatPane({
   placeholder,
   onSent,
   extra,
+  aboveComposer,
   className,
   children,
 }: {
@@ -21,6 +22,8 @@ export function ChatPane({
   placeholder: string
   onSent?: () => void
   extra?: ReactNode
+  /** Group chat: a line between the log and the composer (Cadora Iris 查看成员与动态). */
+  aboveComposer?: ReactNode
   className?: string
   children: ReactNode
 }) {
@@ -43,6 +46,7 @@ export function ChatPane({
           </div>
         </div>
       )}
+      {isGroup && aboveComposer && <div className="group-chat-above-composer shrink-0 px-(--ui-space-16) pb-(--ui-space-8) lg:reading-width lg:px-0">{aboveComposer}</div>}
       <div className={isGroup ? 'shrink-0 border-t border-(--ui-seam) bg-card' : 'contents lg:block lg:shrink-0 lg:border-t lg:border-(--border-default) lg:bg-(--bg-surface)'}>
         <div className={isGroup ? undefined : cn(PM_COLUMN, 'chat-column-composer sticky bottom-0 z-10 max-lg:shrink-0 lg:[&>div]:bg-transparent')}>
           <Composer conversationId={conversationId} placeholder={placeholder} onSent={onSent} />

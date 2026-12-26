@@ -10,6 +10,8 @@ import { Action, Control, EmptyState, ListRow, Text } from '@/components/pattern
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { BotAvatar, MemberAvatar, PmUnreadDot, TeamAvatar } from '@/components/bot/avatar'
 import { useAllBots, useConversations, useInbox, useProjects } from '@/lib/queries'
+import { useUi } from '@/store/ui'
+import { MembersPill } from '@/components/bot/members-pill'
 import { inboxGroup } from '@/lib/inbox-groups'
 import { cn } from '@/lib/utils'
 import { MobileBotSlots } from '@/components/space/bot-slots'
@@ -32,6 +34,12 @@ export default function HomePage() {
 function TodayDesk() {
   const inbox = useInbox()
   const projects = useProjects()
+  const bots = useAllBots().data?.filter(bot => !bot.deleted)
+  const openMembers = useUi(s => s.openMembers)
+  // The members panel is per project: open the one where most bots are working.
+  const working = new Map<string, number>()
+  for (const bot of bots ?? []) if (bot.status === 'working' && bot.projectId) working.set(bot.projectId, (working.get(bot.projectId) ?? 0) + 1)
+  const busiest = [...working].sort((a, b) => b[1] - a[1])[0]?.[0]
   const items = inbox.data ?? []
   const decisions = items.filter(item => inboxGroup(item) === 'decisions').sort((a, b) => b.at - a.at)
   const exceptions = items.filter(item => inboxGroup(item) === 'exceptions').length
@@ -60,6 +68,12 @@ function TodayDesk() {
               )
             })}
           </ul>
+        </section>
+      )}
+      {bots && bots.length > 0 && (
+        <section aria-labelledby="today-team" className="grid justify-items-start gap-(--ui-space-12)">
+          <h2 id="today-team" className="text-(length:--ui-text-card) font-semibold">团队动态</h2>
+          <MembersPill team={bots} onClick={() => openMembers(busiest || bots[0]?.projectId || '')} />
         </section>
       )}
     </aside>

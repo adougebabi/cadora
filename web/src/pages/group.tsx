@@ -29,6 +29,7 @@ import { toast } from 'sonner'
 import { groupDispatches, messageTasks } from '@/components/chat/group-message'
 import KnowledgePanel from './knowledge'
 import { AutomationList } from '@/components/automations/list'
+import { MembersPill } from '@/components/bot/members-pill'
 import { AutomationForm } from '@/components/automation/automation-form'
 import { applyTheme, rememberGroupView, useUi } from '@/store/ui'
 import { toggleThemeWithCircle } from '@/lib/theme-transition'
@@ -330,6 +331,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
               placeholder={t('group.placeholder')}
               onSent={() => { toggleFilter(false); setMobileFilterOpen(false) }}
               extra={bots.data && <NewTaskButton projectId={pid} bots={team} headless />}
+              aboveComposer={bots.data?.length ? <MembersPill team={bots.data} onClick={() => openMembers(pid)} /> : undefined}
               topSlot={
                 <>
                   {desktop && (filtering || current || dispatched.length > 0) && <SubHeaderBar pinned={false} id="group-chat-filter" className="flex min-w-0 shrink-0 items-center gap-2 no-scrollbar overflow-x-auto px-3 py-2 sm:px-5 lg:reading-width lg:px-0" role="group" aria-label="筛选群聊">
