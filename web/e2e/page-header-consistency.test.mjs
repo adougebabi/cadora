@@ -147,7 +147,7 @@ for (const width of [375, 390, 500, 768, 1024, 1280, 1440]) {
       for (const header of others) assert.deepEqual(header, reference)
 
       const firstCard = page.getByRole('tabpanel').locator('section').filter({
-        has: page.getByRole('heading', { name: '外观主题' }),
+        has: page.getByRole('heading', { name: '界面主题' }),
       })
       await expect(firstCard).toBeVisible()
       if (width >= 1280) {

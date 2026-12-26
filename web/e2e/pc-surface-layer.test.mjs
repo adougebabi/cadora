@@ -6,7 +6,7 @@ const base = (process.env.BASE_URL_PREVIEW || process.argv[2] || 'http://127.0.0
 const routes = [
   ['/', '.workbench > div:last-child', '[data-testid="workbench-row"]'],
   ['/inbox', '.inbox-content', '.inbox-group h2'],
-  ['/settings', '.settings-page [role="tabpanel"]', '[data-pattern-card]'],
+  ['/settings', '.settings-page [role="tabpanel"]', '[data-panel-section]'],
   ['/p/cadora/group?tab=board', '[data-testid="kanban-board"]', '[data-lane-list] li'],
   ['/p/cadora/group', '.group-chat-scroll [role="log"]', '.group-chat-scroll [data-message-id]'],
   ['/p/cadora/pm', '.chat-column-scroll', '.chat-column-scroll [data-message-id]'],

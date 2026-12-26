@@ -35,6 +35,17 @@
   --ui-shadow-pop: 0 4px 16px rgb(48 40 113 / 9%);
   --ui-card-w-compact: 360px;
   --ui-admin-nav-w: 272px; /* Admin directory card beside settings, project settings and spaces (xl and up). */
+  /* Theme picker previews (Cadora Iris 通用与外观): each tile shows its own theme whatever the current one is. */
+  --ui-preview-light-bg: #ffffff;
+  --ui-preview-light-rail: #eeeff6;
+  --ui-preview-light-bar: #e6e8ef;
+  --ui-preview-dark-bg: #171920;
+  --ui-preview-dark-rail: #252831;
+  --ui-preview-dark-bar: #393e49;
+  --ui-preview-dot-1: #eeecff;
+  --ui-preview-dot-2: #e3f6ef;
+  --ui-preview-dot-3: #fff5e8;
+  --ui-preview-accent: #6456dc;
   --ui-inbox-list-w: 428px; /* PC inbox split view: the list column (Cadora Iris A 04). */
   --ui-card-w-standard: 560px;
   --ui-card-w-report: 640px;

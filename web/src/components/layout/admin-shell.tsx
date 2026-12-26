@@ -49,7 +49,7 @@ export function AdminDirectory({ place }: { place: AdminPlace }) {
       <Group title="个人与全局">
         {global.map(({ item, label, icon: Icon }) => (
           <li key={item}>
-            <Link to="/settings" search={{ section: item === 'general' ? undefined : item }} aria-current={at('global', item)} className={row}><Icon aria-hidden />{label}</Link>
+            <Link to="/settings" search={{ section: item === 'general' ? undefined : item }} activeOptions={{ exact: true }} aria-current={at('global', item)} className={row}><Icon aria-hidden />{label}</Link>
           </li>
         ))}
       </Group>
@@ -57,14 +57,14 @@ export function AdminDirectory({ place }: { place: AdminPlace }) {
         <Group title={<>项目设置 · <span title={projectName}>{projectName}</span></>}>
           {project.map(({ item, label, icon: Icon }) => (
             <li key={item}>
-              <Link to="/p/$pid/settings" params={{ pid }} search={{ tab: item === 'members' ? undefined : item }} aria-current={at('project', item)} className={row}><Icon aria-hidden />{label}</Link>
+              <Link to="/p/$pid/settings" params={{ pid }} search={{ tab: item === 'members' ? undefined : item }} activeOptions={{ exact: true }} aria-current={at('project', item)} className={row}><Icon aria-hidden />{label}</Link>
             </li>
           ))}
         </Group>
       )}
       <Group title="空间">
-        <li><Link to="/spaces" search={{}} aria-current={at('spaces', 'overview')} className={row}><Server aria-hidden />空间概况</Link></li>
-        <li><Link to="/spaces" search={{ join: true }} aria-current={at('spaces', 'join')} className={row}><Plus aria-hidden />接入空间</Link></li>
+        <li><Link to="/spaces" search={{}} activeOptions={{ exact: true }} aria-current={at('spaces', 'overview')} className={row}><Server aria-hidden />空间概况</Link></li>
+        <li><Link to="/spaces" search={{ join: true }} activeOptions={{ exact: true }} aria-current={at('spaces', 'join')} className={row}><Plus aria-hidden />接入空间</Link></li>
       </Group>
     </nav>
   )

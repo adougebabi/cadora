@@ -9,7 +9,7 @@ import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { ChevronDown, Loader2, MessageSquare, Bot as BotIcon, MoreHorizontal, Plus, RotateCw } from 'lucide-react'
+import { ChevronDown, Loader2, MessageSquare, Bot as BotIcon, MoreHorizontal, RotateCw } from 'lucide-react'
 import { Action, ListRow, SwitchField } from '@/components/patterns'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -68,8 +68,9 @@ export default function ProjectSettingsPage() {
     </Action>
   )
   const addButton = (
-    <Action id="add-bot" variant="secondary" size="compact" disabled={!project.data} onClick={() => setAdding(true)}>
-      <Plus />添加 Bot
+    <Action id="add-bot" variant="ghost" disabled={!project.data} onClick={() => setAdding(true)}
+      className="-my-(--ui-space-12) min-h-(--ui-control-h-touch) px-0 text-(length:--ui-text-detail) font-medium text-(--ui-primary-ink) [--button-background:var(--ui-transparent)] [--button-hover:var(--ui-transparent)] hover:underline">
+      添加成员
     </Action>
   )
   return (
@@ -175,12 +176,15 @@ function Members({ team, tasks, addButton }: {
   )
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <p className="text-sm text-muted-foreground tabular-nums" aria-live="polite">
+    <div className="grid gap-(--ui-space-12)">
+      <div className="grid gap-(--ui-space-4)">
+        <div className="flex items-center justify-between gap-(--ui-space-12)">
+          <h2 className="text-(length:--ui-text-card) font-bold text-(--ui-ink-1)">成员与 Bot</h2>
+          {addButton}
+        </div>
+        <p className="text-(length:--ui-text-detail) text-(--ui-ink-3) tabular-nums" aria-live="polite">
           {team.data && `共 ${team.data.length} 个 Bot · ${active.length} 个已启用 · ${running} 个运行中`}
         </p>
-        {addButton}
       </div>
       <QueryView
         query={team}
@@ -189,11 +193,11 @@ function Members({ team, tasks, addButton }: {
       >
         {() => (
           <>
-            {active.length > 0 && <ul aria-label="已启用的 Bot" className="rounded-(--ui-radius-card) border bg-card p-1">{active.map(renderRow)}</ul>}
+            {active.length > 0 && <ul aria-label="已启用的 Bot" className="divide-y divide-(--ui-seam)">{active.map(renderRow)}</ul>}
             {disabled.length > 0 && (
-              <details className="group/disabled rounded-(--ui-radius-card) border bg-card p-1">
-                <summary id="disabled-bots" className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-(--ui-radius-control) px-3 [&::-webkit-details-marker]:hidden">
-                  <span className="shrink-0 font-medium">已停用 {disabled.length} 个 Bot</span>
+              <details className="group/disabled border-t border-(--ui-seam)">
+                <summary id="disabled-bots" className="flex min-h-(--ui-control-h-touch) cursor-pointer list-none items-center gap-2 rounded-(--ui-radius-control) py-(--ui-space-8) [&::-webkit-details-marker]:hidden">
+                  <span className="shrink-0 text-(length:--ui-text-chat) font-medium text-(--ui-ink-1)">已停用的成员 <span className="ms-(--ui-space-4) tabular-nums text-(--ui-ink-2)">{disabled.length}</span></span>
                   <span className="hidden min-w-0 truncate text-muted-foreground min-[769px]:inline" title={disabled.map(bot => bot.name).join(' · ')}>
                     （{disabled.map(bot => bot.name).join(' · ')}）
                   </span>

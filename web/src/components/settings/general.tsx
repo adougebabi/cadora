@@ -1,11 +1,10 @@
-import { Chip } from '@/components/ui/chip'
 import { useRef, useState } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { Check, ChevronDown } from 'lucide-react'
 import { useSystemReducedMotion } from '@/components/bot/use-portrait-motion'
 import { Portrait } from '@/components/bot/avatar'
 import { memberAvatarMood, moods, presets, roleIndex, useBotLook, type AvatarMood } from '@/components/bot/avatar-presets'
 import { Button } from '@/components/ui/button'
-import { Card, Control, SwitchField } from '@/components/patterns'
+import { Control, PanelSection, SwitchField } from '@/components/patterns'
 import { Select, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
 import { useAllBots } from '@/lib/queries'
 import { applyTheme, useUi, type Theme } from '@/store/ui'
@@ -72,6 +71,67 @@ function AvatarPreferences() {
   )
 }
 
+const themes = [
+  { value: 'system', label: '跟随系统' },
+  { value: 'light', label: '浅色' },
+  { value: 'dark', label: '深色' },
+] as const satisfies ReadonlyArray<{ value: Theme; label: string }>
+
+/** A small picture of the app in that theme: rail, three rows with a status dot, the first row highlighted. */
+function ThemePreview({ theme }: { theme: Theme }) {
+  const kind = theme === 'dark' ? 'dark' : 'light'
+  const bar = `var(--ui-preview-${kind}-bar)`
+  return (
+    <span aria-hidden className="grid h-full grid-cols-[1fr_3fr] overflow-hidden rounded-(--ui-radius-inset)"
+      style={{ background: theme === 'system' ? 'linear-gradient(135deg, var(--ui-preview-light-bg) 55%, var(--ui-preview-dark-bg) 55%)' : `var(--ui-preview-${kind}-bg)` }}>
+      <span style={{ background: `var(--ui-preview-${kind}-rail)` }} />
+      <span className="grid content-evenly px-[12%]">
+        {[1, 2, 3].map(row => (
+          <span key={row} className="flex items-center gap-(--ui-space-4) @[12rem]:gap-(--ui-space-8)">
+            <span className="size-(--ui-space-12) shrink-0 rounded-(--ui-radius-pill) @[12rem]:size-(--ui-space-16)" style={{ background: `var(--ui-preview-dot-${row})` }} />
+            <span className="h-(--ui-space-8) flex-1 rounded-(--ui-radius-pill)" style={{ background: row === 1 && theme === 'system' ? 'var(--ui-preview-accent)' : bar }} />
+          </span>
+        ))}
+      </span>
+    </span>
+  )
+}
+
+function ThemeTiles({ value, onChange }: { value: Theme; onChange: (next: Theme) => void }) {
+  const refs = useRef<Array<HTMLButtonElement | null>>([])
+  const move = (index: number) => {
+    const next = themes[(index + themes.length) % themes.length]
+    onChange(next.value)
+    refs.current[(index + themes.length) % themes.length]?.focus()
+  }
+  return (
+    <div role="radiogroup" aria-label="界面主题" className="grid grid-cols-3 gap-(--ui-space-16)">
+      {themes.map((option, index) => {
+        const checked = option.value === value
+        return (
+          <button key={option.value} ref={element => { refs.current[index] = element }} type="button" role="radio" aria-checked={checked}
+            tabIndex={checked ? 0 : -1} onClick={() => onChange(option.value)}
+            onKeyDown={event => {
+              if (event.key === 'ArrowRight' || event.key === 'ArrowDown') { event.preventDefault(); move(index + 1) }
+              if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') { event.preventDefault(); move(index - 1) }
+            }}
+            className="group grid min-w-0 gap-(--ui-space-12) text-center outline-none">
+            <span className="@container relative block aspect-[212/114] rounded-(--ui-radius-inset) border border-(--ui-border-card) p-0 transition-colors group-hover:border-(--ui-border-primary) group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-(--ui-focus) group-aria-checked:border-2 group-aria-checked:border-(--ui-primary)">
+              <ThemePreview theme={option.value} />
+              {checked && (
+                <span className="absolute end-(--ui-space-8) bottom-(--ui-space-8) grid size-(--ui-space-24) place-items-center rounded-(--ui-radius-pill) bg-(--ui-preview-accent) text-(--ui-white)">
+                  <Check aria-hidden className="size-(--ui-space-16)" />
+                </span>
+              )}
+            </span>
+            <span className="text-(length:--ui-text-2) font-medium text-(--ui-ink-2) group-aria-checked:text-(--ui-primary-ink)">{option.label}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 export function GeneralSettings() {
   const theme = useUi(s => s.theme)
   const setTheme = useUi(s => s.setTheme)
@@ -93,31 +153,15 @@ export function GeneralSettings() {
   const system = useSystemReducedMotion()
 
   return (
-    <div className="space-y-(--ui-space-16)">
-      <Card as="section" width="full">
-        <h2 className="border-b pb-(--ui-space-12) font-semibold text-foreground">外观主题</h2>
-        <div className="flex flex-wrap items-center justify-between gap-(--ui-space-12)">
-          <div>
-            <p className="font-medium text-foreground">界面主题</p>
-            <p className="text-xs text-muted-foreground">即时应用到整个 Cadora</p>
-          </div>
-          <div ref={themeOrigin}>
-            <Chip<Theme>
-              label="界面主题"
-              value={theme}
-              onChange={changeTheme}
-              items={[
-                { value: 'system', label: '跟随系统' },
-                { value: 'light', label: '浅色' },
-                { value: 'dark', label: '深色' },
-              ]}
-            />
-          </div>
+    <div className="grid gap-(--ui-space-24)">
+      <PanelSection title="界面主题">
+        <p className="-mt-(--ui-space-4) text-(length:--ui-text-detail) text-(--ui-ink-3)">即时应用到整个 Cadora</p>
+        <div ref={themeOrigin}>
+          <ThemeTiles value={theme} onChange={changeTheme} />
         </div>
-      </Card>
+      </PanelSection>
 
-      <Card as="section" width="full">
-        <h2 className="border-b pb-(--ui-space-12) font-semibold text-foreground">头像动效效果</h2>
+      <PanelSection title="角色头像">
         <SwitchField
           id="reduce-avatar-motion"
           label="减少动态效果"
@@ -138,10 +182,9 @@ export function GeneralSettings() {
           <p className="border-t pt-(--ui-space-12) text-xs text-muted-foreground">适用于群聊、成员列表和其他使用 Bot 头像的位置</p>
           <AvatarPreferences />
         </details>
-      </Card>
+      </PanelSection>
 
-      <Card as="section" width="full">
-        <h2 className="border-b pb-(--ui-space-12) font-semibold text-foreground">多语言与地区</h2>
+      <PanelSection title="多语言与地区">
         <div className="flex flex-wrap items-center justify-between gap-(--ui-space-12)">
           <label htmlFor="settings-language" className="font-medium text-foreground">界面语言</label>
           <Select value="zh-CN">
@@ -153,7 +196,7 @@ export function GeneralSettings() {
             </SelectContent>
           </Select>
         </div>
-      </Card>
+      </PanelSection>
     </div>
   )
 }
