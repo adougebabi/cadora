@@ -21,8 +21,14 @@ export function PageTopBar({
   search,
   testId,
   className,
+  leading,
+  heading,
 }: {
   desktop: boolean
+  /** PC (≥1024) only: avatar before the title block (Cadora Iris identity header). */
+  leading?: ReactNode
+  /** PC (≥1024) only: visible heading in place of `project / title`; the h1 still ends with `title`. */
+  heading?: ReactNode
   title: string
   /** Phone only: overrides the title if the mobile bar uses a shorter or prefixed title. */
   mobileTitle?: string
@@ -45,7 +51,7 @@ export function PageTopBar({
 }) {
   const wide = useIsDesktop()
   if (desktop && wide) {
-    return <DesktopPageHeader className={cn('sticky top-0 z-20', className)} testId={testId} title={title} project={project} subtitle={subtitle} actions={action} />
+    return <DesktopPageHeader className={cn('sticky top-0 z-20', className)} testId={testId} title={title} project={project} subtitle={subtitle} actions={action} leading={leading} heading={heading} />
   }
 
   if (desktop) {
