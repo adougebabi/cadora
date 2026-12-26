@@ -1,13 +1,11 @@
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ChevronDown, Minus, Plus, TriangleAlert } from 'lucide-react'
+import { ChevronRight, Minus, Plus, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
-import { Action, Card, Chip, Control, Field, SelectionCardGroup, SwitchField } from '@/components/patterns'
+import { Action, Chip, Control, Field, ModalDialog, SelectionCardGroup, SwitchField } from '@/components/patterns'
 import { Chip as ChipGroup } from '@/components/ui/chip'
 import { useDocsCheck, useSaveSettings, useSpaces, useSpend } from '@/lib/queries'
 import type { DesignMode, Project, ProjectSettings, Space } from '@/lib/types'
-
-const summaryClass = 'flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-(--ui-radius-control) px-3 font-medium [&::-webkit-details-marker]:hidden'
 
 export function WorkflowSettings({ project }: { project: Project }) {
   const { t } = useTranslation()
@@ -25,71 +23,87 @@ export function WorkflowSettings({ project }: { project: Project }) {
       onChange={ids => set({ [key]: ids })} />
   )
 
+  const spaceNames = (ids: string[]) => {
+    const names = ids.map(id => spaces.data?.find(space => space.id === id)?.name?.replace(/演示节点$/, '') ?? id)
+    return names.length ? names.join('、') : '未选择'
+  }
   return (
-    <div className="grid gap-4">
-      <Card width="full" heading={<h2>工作流与自动化</h2>}>
-        <div className="grid gap-3">
-          <PolicyRow label="推进方式">
-            <ChipGroup label="推进方式" value={s.autoMerge ? 'auto' : 'approval'}
-              onChange={value => set({ autoMerge: value === 'auto' })}
-              items={[
-                { value: 'approval', label: '确认后合并' },
-                { value: 'auto', label: '自动合并' },
-                { value: 'manual', label: '仅人工', disabled: true },
-              ]}
-            />
-          </PolicyRow>
-          <PolicyRow label={t('settings.mergeMode')}>
+    <div className="grid gap-[58px] max-[768px]:gap-11">
+      <section className="grid">
+        <h2 className="text-[16px] leading-6 font-bold text-(--ui-ink-1)">推进方式</h2>
+        <div role="radiogroup" aria-label="推进方式" className="mt-[23px] grid h-11 grid-cols-2 gap-1 rounded-xl bg-(--ui-surface-3) p-1">
+          {([['approval', '确认后合并'], ['auto', '自动合并']] as const).map(([value, label]) => (
+            <button key={value} type="button" role="radio" aria-checked={(s.autoMerge ? 'auto' : 'approval') === value} onClick={() => set({ autoMerge: value === 'auto' })}
+              className="rounded-[9px] text-[14px] text-(--ui-ink-2) aria-checked:bg-(--ui-surface-2) aria-checked:font-bold aria-checked:text-(--ui-primary-ink) aria-checked:shadow-[0_0_0_1px_var(--ui-border-card)]">{label}</button>
+          ))}
+        </div>
+        <p className="mt-4 text-[13px] leading-5 text-(--iris-muted)">{s.autoMerge ? '验收通过后自动合并。' : '验收后由你决定是否合并。'}</p>
+        <ul className="mt-[22px]">
+          <SettingRow label={t('settings.mergeMode')} value={s.mergeMode === 'pr' ? '开 PR' : t('settings.mergeDirect')}>
             <ChipGroup label={t('settings.mergeMode')} value={s.mergeMode}
               onChange={value => set({ mergeMode: value })}
               items={[{ value: 'pr', label: t('settings.mergePr') }, { value: 'direct', label: t('settings.mergeDirect') }]} />
-          </PolicyRow>
-          <SwitchField id="auto-dispatch" label="自动派工" hint="暂不可单独设置"
-            checked={false} disabled onCheckedChange={() => {}} />
-          <PolicyRow label="允许的空间">{spacePicker('devSpaces')}</PolicyRow>
-        </div>
-      </Card>
+          </SettingRow>
+          <SettingRow label="允许的空间" value={spaceNames(s.devSpaces)}>{spacePicker('devSpaces')}</SettingRow>
+        </ul>
+      </section>
 
-      <Card width="full" heading={<h2>限额与阈值</h2>}>
-        <div className="grid gap-x-8 gap-y-3 lg:grid-cols-2">
-          <PolicyRow label={t('settings.reworkCap')}>
+      <section className="grid">
+        <h2 className="text-[16px] leading-6 font-bold text-(--ui-ink-1)">限额与阈值</h2>
+        <ul className="mt-[22px]">
+          <SettingRow label={t('settings.reworkCap')} value={`${s.reworkCap} 次`}>
             <Stepper label={t('settings.reworkCap')} value={s.reworkCap} onChange={v => set({ reworkCap: v })} />
-          </PolicyRow>
-          <PolicyRow label={t('settings.humanWip')} className="lg:row-start-2">
-            <Stepper label={t('settings.humanWip')} value={s.humanWipCap} onChange={v => set({ humanWipCap: v })} />
-          </PolicyRow>
-          <PolicyRow label={t('settings.botWip')}>
+          </SettingRow>
+          <SettingRow label="每个 Bot 并行数" value={`${s.botWipCap ?? 0} 项`}>
             <Stepper label={t('settings.botWip')} min={0} value={s.botWipCap ?? 0} onChange={v => set({ botWipCap: v })} />
-          </PolicyRow>
-          <BudgetField project={project} onSave={set} />
-        </div>
-      </Card>
-
-      <details className="group/more rounded-(--ui-radius-card) border bg-card p-1">
-        <summary className={summaryClass}>
-          其他策略 <ChevronDown className="size-4 text-muted-foreground group-open/more:rotate-180" aria-hidden />
-        </summary>
-        <div className="grid gap-4 px-3 pb-3 pt-2">
-          <PolicyRow label={t('settings.verifySpaces')} hint={!s.verifySpaces.length ? t('settings.sameAsDev') : undefined}>
-            {spacePicker('verifySpaces')}
-          </PolicyRow>
-          <DesignModeField projectId={project.id} value={s.designMode} onChange={designMode => set({ designMode })} />
-          <PolicyRow label={t('settings.approvalTimeout')}>
-            <ChipGroup label={t('settings.approvalTimeout')} value={s.approvalTimeout}
-              onChange={value => set({ approvalTimeout: value })}
-              items={[
-                { value: 'wait', label: t('settings.timeoutWait') },
-                { value: 'recommended', label: t('settings.timeoutRecommended') },
-                { value: 'cancel', label: t('settings.timeoutCancel') },
-              ]}
-            />
-          </PolicyRow>
-          <PolicyRow label={t('settings.taskMaxRuns')} hint={t('settings.taskMaxRunsHint')}>
-            <Stepper label={t('settings.taskMaxRuns')} value={s.taskMaxRuns || 8} max={20} onChange={v => set({ taskMaxRuns: v })} />
-          </PolicyRow>
-        </div>
-      </details>
+          </SettingRow>
+          <SettingRow label={t('settings.budget')} value={s.dailyBudget > 0 ? `$${s.dailyBudget.toFixed(2)}` : t('settings.noLimit')}>
+            <BudgetField project={project} onSave={set} />
+          </SettingRow>
+          <SettingRow label="其他策略">
+            <div className="grid gap-4">
+              <PolicyRow label={t('settings.humanWip')}>
+                <Stepper label={t('settings.humanWip')} value={s.humanWipCap} onChange={v => set({ humanWipCap: v })} />
+              </PolicyRow>
+              <SwitchField id="auto-dispatch" label="自动派工" hint="暂不可单独设置" checked={false} disabled onCheckedChange={() => {}} />
+              <PolicyRow label={t('settings.verifySpaces')} hint={!s.verifySpaces.length ? t('settings.sameAsDev') : undefined}>
+                {spacePicker('verifySpaces')}
+              </PolicyRow>
+              <DesignModeField projectId={project.id} value={s.designMode} onChange={designMode => set({ designMode })} />
+              <PolicyRow label={t('settings.approvalTimeout')}>
+                <ChipGroup label={t('settings.approvalTimeout')} value={s.approvalTimeout}
+                  onChange={value => set({ approvalTimeout: value })}
+                  items={[
+                    { value: 'wait', label: t('settings.timeoutWait') },
+                    { value: 'recommended', label: t('settings.timeoutRecommended') },
+                    { value: 'cancel', label: t('settings.timeoutCancel') },
+                  ]}
+                />
+              </PolicyRow>
+              <PolicyRow label={t('settings.taskMaxRuns')} hint={t('settings.taskMaxRunsHint')}>
+                <Stepper label={t('settings.taskMaxRuns')} value={s.taskMaxRuns || 8} max={20} onChange={v => set({ taskMaxRuns: v })} />
+              </PolicyRow>
+            </div>
+          </SettingRow>
+        </ul>
+      </section>
     </div>
+  )
+}
+
+/** Cadora Iris setting row: label, current value and a chevron; the control opens in a dialog. Saves as before. */
+export function SettingRow({ label, value, children }: { label: string; value?: ReactNode; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <li>
+      <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}
+        className="flex min-h-[54px] w-full items-center gap-3 border-b border-(--iris-row-seam) text-start outline-offset-[-2px] focus-visible:outline-2 focus-visible:outline-(--ui-focus)">
+        <span className="min-w-0 flex-1 truncate text-[15px] leading-[23px] text-(--ui-ink-1)">{label}</span>
+        {value != null && <span className="shrink-0 text-[13px] text-(--ui-ink-2) tabular-nums">{value}</span>}
+        <ChevronRight aria-hidden className="size-[17px] shrink-0 text-(--ui-ink-2)" />
+      </button>
+      <ModalDialog open={open} onOpenChange={setOpen} title={label}>{children}</ModalDialog>
+    </li>
   )
 }
 

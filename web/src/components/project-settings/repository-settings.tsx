@@ -1,11 +1,11 @@
 import { useId, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AlertCircle, Box, ChevronDown, GitBranch, Info } from 'lucide-react'
+import { AlertCircle, GitBranch, Info } from 'lucide-react'
+import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { Note } from '@/components/bot/delete-bot'
-import { Action, ActionRow, Card, Field } from '@/components/patterns'
+import { Action, ActionRow, DirectoryRow, Field, ModalDialog } from '@/components/patterns'
 import { ComboboxSearch } from '@/components/ui/combobox'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useBranches, useRecheck, useSetTargetBranch, useTasks } from '@/lib/queries'
 import type { Project } from '@/lib/types'
 
@@ -20,56 +20,27 @@ const iconClass = 'size-(--ui-space-16) shrink-0'
 export function RepositorySettings({ project }: { project: Project }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
-  const anchor = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const savedBranch = project.targetBranch ?? ''
   const save = useSetTargetBranch(project.id)
 
   return (
-    <Card width="full">
-      <div className="flex min-w-0 items-start gap-(--ui-space-8) text-(length:--ui-text-2)">
-        <Box className={iconClass + ' text-muted-foreground'} aria-hidden />
-        <div className="grid min-w-0 gap-(--ui-space-4)">
-          <h2 className="font-medium">{t('repo.title')}</h2>
-          <p className="wrap-anywhere text-muted-foreground">{project.repo || '尚未填写'}</p>
-        </div>
+    <section className="grid" aria-label={t('repo.title')}>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-[16px] leading-6 font-bold text-(--ui-ink-1)">代码仓库</h2>
+        <Link to="/p/$pid/setup" params={{ pid: project.id }} className="text-[13px] font-medium text-(--ui-primary-ink)">编辑</Link>
       </div>
-      <Popover open={open} onOpenChange={next => { if (!save.isPending) setOpen(next) }}>
-        <div ref={anchor} className="flex min-w-0 items-center justify-between gap-(--ui-space-12)">
-          <div className="flex min-w-0 items-start gap-(--ui-space-8) text-(length:--ui-text-2)">
-            <GitBranch className={iconClass + ' text-muted-foreground'} aria-hidden />
-            <div className="grid min-w-0 gap-(--ui-space-4)">
-              <h2 className="font-medium">{t('repo.target')}</h2>
-              <p className="truncate text-muted-foreground" title={savedBranch || undefined}>
-                {savedBranch || t('repo.unset')}
-              </p>
-            </div>
-          </div>
-          <PopoverTrigger
-            render={<Action variant="link" />}
-            className="min-h-(--ui-control-h-touch) min-w-(--ui-control-h-touch) gap-(--ui-space-4) rounded-(--ui-radius-control) px-(--ui-space-4) text-(length:--ui-text-2) focus-visible:outline-solid focus-visible:outline-(length:--ui-focus-width) focus-visible:outline-ring"
-          >
-            {open ? t('repo.collapse') : t('repo.choose')}
-            <ChevronDown className={iconClass + (open ? ' rotate-180' : '')} aria-hidden />
-          </PopoverTrigger>
-        </div>
-        <PopoverContent
-          anchor={anchor}
-          align="end"
-          aria-label={t('repo.target')}
-          initialFocus={openType => openType === 'touch' ? true : input.current}
-          className="w-(--anchor-width) max-w-[min(var(--available-width),var(--ui-card-w-standard))] rounded-(--ui-radius-control) border-(--ui-border-control) p-(--ui-space-12)"
-        >
-          <BranchForm
-            project={project}
-            save={save}
-            savedBranch={savedBranch}
-            input={input}
-            closeEditor={() => setOpen(false)}
-          />
-        </PopoverContent>
-      </Popover>
-    </Card>
+      <p className="mt-[15px] text-[14px] leading-[21px] wrap-anywhere text-(--ui-ink-2)">{project.repo || '尚未填写'}</p>
+      <ul className="mt-[18px]">
+        <li>
+          <DirectoryRow icon={<GitBranch />} title={t('repo.target')} detail="更改后只影响新任务" end={savedBranch || t('repo.unset')}
+            aria-haspopup="dialog" onClick={() => setOpen(true)} />
+        </li>
+      </ul>
+      <ModalDialog open={open} onOpenChange={(next: boolean) => { if (!save.isPending) setOpen(next) }} title={t('repo.target')}>
+        <BranchForm project={project} save={save} savedBranch={savedBranch} input={input} closeEditor={() => setOpen(false)} />
+      </ModalDialog>
+    </section>
   )
 }
 
