@@ -225,10 +225,19 @@ function scrollMatchIntoViewIfNeeded(el: HTMLElement, boardEl: HTMLElement | nul
   }
 }
 
-export function TaskLevels({ task }: { task: Task }) {
+export function TaskLevels({ task, plain }: { task: Task; plain?: boolean }) {
   const { t } = useTranslation()
   const priority = normalizePriority(task.priority)
   const size = normalizeSize(task.size)
+  // In a sentence of facts (the task heading) the levels read as text; high priority keeps its warning ink.
+  if (plain) return (
+    <span className="contents" aria-label={t('board.tagsAria')}>
+      <span aria-hidden>·</span>
+      <span data-tag="priority" data-priority={priority} className={priority === 'high' ? 'text-warning-ink' : undefined}>{t(`board.priority.${priority}`)}</span>
+      <span aria-hidden>·</span>
+      <span data-tag="difficulty" data-size={size}>{t(`board.difficulty.${size}`)}</span>
+    </span>
+  )
   return (
     <span className="flex flex-wrap items-center gap-1" aria-label={t('board.tagsAria')}>
       <Pill data-tag="priority" data-priority={priority} tone={priority === 'high' ? 'warning' : 'neutral'} icon={ChevronUp}>
