@@ -88,7 +88,18 @@ test('T-634 C1/C2: 769-1023px 窄 PC/平板任务详情页头标题可见且操�
 
         assert.ok(metrics.scrollWidth <= metrics.clientWidth, `${label}: no horizontal overflow`)
         assert.ok(metrics.h1Width > 0 && metrics.h1Height > 0, `${label}: header title has positive size`)
-        assert.ok(metrics.buttons.length >= 4, `${label}: all task actions are rendered`)
+        // Cadora Iris: the header keeps only the "更多操作" menu; the decision lives in the 任务操作 group.
+        assert.ok(metrics.buttons.length >= 1, `${label}: the task menu is rendered`)
+        const decision = await page.locator('[role="group"][aria-label="任务操作"] button').evaluateAll(list => list.map(btn => {
+          const r = btn.getBoundingClientRect()
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+          return { text: btn.textContent?.trim() ?? '', right: r.right, bottom: r.bottom, clickable: Boolean(hit && (hit === btn || btn.contains(hit))) }
+        }))
+        assert.equal(decision.length, 2, `${label}: both decision actions are rendered`)
+        for (const btn of decision) {
+          assert.ok(btn.right <= metrics.viewportWidth && btn.bottom <= 900, `${label}: decision "${btn.text}" is on screen`)
+          assert.ok(btn.clickable, `${label}: decision "${btn.text}" is reachable/clickable`)
+        }
         for (const btn of metrics.buttons) {
           assert.ok(btn.width > 0 && btn.height > 0, `${label}: button "${btn.text}" is visible`)
           assert.ok(btn.left >= metrics.headerLeft + metrics.padLeft - 1, `${label}: button "${btn.text}" within left padding`)
@@ -118,9 +129,9 @@ test('T-634 C4: 手机宽度与常规 PC 宽度页头与操作区关键几何不
           actionGroupBottom: group?.getBoundingClientRect().bottom ?? null,
         }
       })
-      assert.equal(geo.headerHeight, 48, `${width}px: mobile header height remains 48px`)
+      assert.equal(geo.headerHeight, 64, `${width}px: mobile header height is --ui-page-header-mobile-h`)
       assert.ok(geo.h1Width > 0, `${width}px: mobile title visible`)
-      assert.equal(geo.h1Font, '16px', `${width}px: mobile title font size remains 16px`)
+      assert.equal(geo.h1Font, '17px', `${width}px: mobile title font size is --ui-text-page-header-mobile`)
       assert.equal(geo.actionGroupBottom, 900, `${width}px: mobile action bar stays docked at bottom`)
     } finally {
       await page.close()
@@ -146,11 +157,11 @@ test('T-634 C4: 手机宽度与常规 PC 宽度页头与操作区关键几何不
           maxButtonRight: Math.max(...buttons.map(b => b.right)),
         }
       })
-      assert.equal(geo.headerHeight, 56, `${width}px: desktop header height remains 56px`)
+      assert.equal(geo.headerHeight, 88, `${width}px: desktop header height is --ui-page-header-h`)
       assert.equal(geo.paddingLeft, '24px', `${width}px: desktop header left padding remains 24px`)
       assert.equal(geo.paddingRight, '24px', `${width}px: desktop header right padding remains 24px`)
       assert.ok(geo.h1Width > 0, `${width}px: desktop title visible`)
-      assert.equal(geo.h1Font, '14px', `${width}px: desktop title font size remains 14px`)
+      assert.equal(geo.h1Font, '20px', `${width}px: desktop title font size is --ui-text-1`)
       assert.ok(geo.maxButtonRight <= geo.headerRight - 24 + 1, `${width}px: desktop actions stay within right padding`)
     } finally {
       await page.close()

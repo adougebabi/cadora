@@ -1,0 +1,32 @@
+/* Cadora Iris 项目页头 (desktop 88px; phone 72px identity row + 48px view tabs). */
+.iris-project-header { background: var(--iris-header-bg); box-shadow: inset 0 -1px 0 var(--ui-border-card); }
+.iris-project-header h1 { font-size: 18.6px; font-weight: 700; line-height: 26px; color: var(--ui-ink-1); }
+.iris-project-sub { display: flex; align-items: center; gap: 7px; font-size: 12px; line-height: 18px; color: var(--iris-muted); white-space: nowrap; }
+.iris-project-sub::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--iris-live); flex: none; }
+.iris-project-sub[data-idle]::before { background: var(--iris-muted); }
+.iris-members-btn { display: inline-flex; align-items: center; gap: 8px; height: 41px; padding-inline: 15px 14px; border-radius: 11px; background: var(--ui-surface-2); box-shadow: inset 0 0 0 1px var(--ui-border-card); font-size: 14px; font-weight: 500; color: var(--ui-ink-2); white-space: nowrap; }
+.iris-members-btn > svg { width: 18px; height: 18px; stroke-width: 1.75; }
+.iris-tab-count { display: inline-grid; place-items: center; min-width: 19px; height: 18px; padding-inline: 6px; border-radius: 6px; background: var(--ui-surface-3); font-size: 11px; font-weight: 500; line-height: 18px; color: var(--ui-ink-2); }
+
+/* Desktop tabs: full-height, 15px labels, a 30px indicator under the centre of the tab. */
+.iris-project-tabs[data-ui-tabs] { border: 0; height: 100%; overflow: visible; }
+.iris-project-tabs [role=tablist] { height: 100%; gap: 39px; }
+.iris-project-tabs [role=tab] { height: 100%; align-items: center; padding: 0; font-size: 15px; font-weight: 500; color: var(--ui-ink-2); }
+.iris-project-tabs [role=tab][data-active] { color: var(--ui-primary-ink); font-weight: 700; }
+.iris-project-tabs [role=tab] > span { gap: 6px; }
+.iris-project-tabs [data-ui-tab-indicator] {
+  width: 30px !important; height: 3px; border-radius: 1.5px; background: var(--ui-primary);
+  translate: calc(var(--active-tab-left) + var(--active-tab-width) / 2 - 15px) 0 !important;
+}
+
+/* Phone tabs: four equal columns, 14px labels, a 49px indicator. */
+.iris-project-tabs-m[data-ui-tabs] { border-top: 1px solid var(--iris-seam-soft); border-bottom: 0; height: 48px; }
+.iris-project-tabs-m [role=tablist] { height: 100%; }
+.iris-project-tabs-m [role=tab] { height: 100%; align-items: center; padding: 0; font-size: 14px; font-weight: 500; color: var(--ui-ink-2); }
+.iris-project-tabs-m [role=tab][data-active] { color: var(--ui-primary-ink); font-weight: 700; }
+.iris-project-tabs-m [role=tab] > span { gap: 4px; }
+.iris-project-tabs-m .iris-tab-count { background: none; padding: 0; min-width: 0; font-size: 12px; font-weight: 400; }
+.iris-project-tabs-m [data-ui-tab-indicator] {
+  width: 49px !important; height: 3px; border-radius: 1.5px; background: var(--ui-primary);
+  translate: calc(var(--active-tab-left) + var(--active-tab-width) / 2 - 24.5px) 0 !important;
+}

@@ -2,26 +2,24 @@ import { PageTopBar } from '@/components/layout/page-top-bar'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { InstanceOptions } from '@/components/api-engines'
 import { MemberAvatar } from '@/components/bot/avatar'
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Bot, CornerDownRight } from 'lucide-react'
+import { Ban, Bot, CornerDownRight, Ellipsis, Pause, Play, RotateCcw, RotateCw, ScrollText, SkipForward, UserRoundCog } from 'lucide-react'
 import { Action, Control, Field, FormOverlay, Inset } from '@/components/patterns'
 import { Combobox } from '@/components/ui/combobox'
-import { DrawerClose } from '@/components/ui/drawer'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { TaskStateBadge, TimeAgo } from '@/components/common'
 import { useBots, useReassignTask, useRunLog, useTaskAction } from '@/lib/queries'
 import type { Bot as Agent, Run, Task } from '@/lib/types'
 import { ParentStatus, TaskLevels } from './index'
-import { TaskDrawer } from './drawer'
 import { TraceOverlay } from './trace'
-import { TaskLabels } from './labels'
 import { isRunningTask, type parentSummary } from '@/lib/queue'
 import { hasValue } from '@/lib/task-detail'
 import { displayState } from '@/lib/queue'
 
-export function TaskToolbar({ projectName, task, pid, latest, decide }: { projectName: string; task: Task; pid: string; latest?: Run; decide?: ReactNode }) {
+export function TaskToolbar({ projectName, task, pid, latest }: { projectName: string; task: Task; pid: string; latest?: Run }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const act = useTaskAction()
@@ -36,13 +34,7 @@ export function TaskToolbar({ projectName, task, pid, latest, decide }: { projec
   const running = isRunningTask(task)
     && (!latest || latest.state === 'running') && task.kind !== 'parent'
   const assignable = ['dev', 'design'].includes(task.kind) && !['done', 'canceled'].includes(task.state)
-  const items: ('retry' | 'skip' | 'cancel' | 'pause' | 'resume')[] = []
-  if (running) items.push('pause')
-  if (paused) items.push('resume')
-  if (!paused) items.push('retry')
-  if (task.canSkip) items.push('skip')
-  if (task.state !== 'canceled') items.push('cancel')
-  const action = (name: typeof items[number] | 'reopen') =>
+  const action = (name: 'retry' | 'skip' | 'cancel' | 'pause' | 'resume' | 'reopen') =>
     act.mutate({ taskId: task.id, action: name, reason: name === 'cancel' ? reason.trim() : undefined }, {
       onSuccess: () => {
         if (name === 'cancel') setDialog(null)
@@ -51,18 +43,50 @@ export function TaskToolbar({ projectName, task, pid, latest, decide }: { projec
       onError: (e) => { if (name !== 'skip') toast.error(e.message) },
     })
   const desktop = useIsDesktop('(min-width: 769px)')
-  const actions = (
-    <div role="group" aria-label="任务操作" className={desktop
-      ? 'flex min-w-0 flex-wrap items-center gap-2 py-1'
-      : 'fixed inset-x-0 bottom-0 z-20 flex flex-wrap items-center gap-2 border-t border-border/50 bg-card px-3 pt-2 pb-[calc(.75rem+env(safe-area-inset-bottom))]'}>
-      {reopenable && <Action size="responsive" busy={act.isPending} onClick={() => action('reopen')}>重新打开</Action>}
-      {assignable && (desktop || !decide) && <Action size="responsive" onClick={() => setDialog('assign')}>重新指派</Action>}
-      {desktop && (running || paused) && <Action busy={act.isPending} onClick={() => action(paused ? 'resume' : 'pause')}>
-        {paused ? '恢复运行' : '暂停运行'}
-      </Action>}
+  // What the task needs now sits at the foot of the work record (TaskBody); everything else lives in this
+  // menu, with the destructive item last and set apart (A-01, design Cadora Iris D 01).
+  const menu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<Action variant="ghost" iconOnly aria-label="更多操作" />}><Ellipsis /></DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-44 rounded-xl p-1.5 [&_[data-slot=dropdown-menu-item]]:min-h-11 [&_[data-slot=dropdown-menu-item]]:gap-2.5 [&_[data-slot=dropdown-menu-item]]:px-2.5">
+        {reopenable && <DropdownMenuItem disabled={act.isPending} onClick={() => action('reopen')}><RotateCcw />重新打开</DropdownMenuItem>}
+        {assignable && <DropdownMenuItem onClick={() => setDialog('assign')}><UserRoundCog />重新指派</DropdownMenuItem>}
+        {(running || paused) && <DropdownMenuItem disabled={act.isPending} onClick={() => action(paused ? 'resume' : 'pause')}>
+          {paused ? <><Play />恢复运行</> : <><Pause />暂停运行</>}
+        </DropdownMenuItem>}
+        {!done && !paused && <DropdownMenuItem disabled={act.isPending} onClick={() => action('retry')}><RotateCw />{t('task.actions.retry')}</DropdownMenuItem>}
+        {!done && task.canSkip && <DropdownMenuItem disabled={act.isPending} onClick={() => action('skip')}><SkipForward />{t('task.actions.skip')}</DropdownMenuItem>}
+        <DropdownMenuItem onClick={() => setDialog('trace')}><ScrollText />查看 Trace 日志</DropdownMenuItem>
+        {!done && task.state !== 'canceled' && <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem variant="destructive" onClick={() => setDialog('cancel')}><Ban />取消任务</DropdownMenuItem>
+        </>}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+  return (
+    <>
+      <PageTopBar
+        desktop={desktop}
+        title="任务详情"
+        mobileTitle="任务详情"
+        subtitle={
+          <nav aria-label="任务导航" className="flex items-center gap-2">
+            <Link to="/p/$pid/group" params={{ pid }} search={{}} className="hover:underline">{projectName.split(' · ')[0]}</Link>
+            <span>/</span>
+            <Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }} className="hover:underline">任务看板</Link>
+            <span>/</span>
+            <Link to="/p/$pid/task/$tid" params={{ pid, tid: task.id }} aria-current="page" className="hover:underline">{task.id}</Link>
+          </nav>
+        }
+        mobileSubtitle={undefined}
+        back={{ label: '返回任务看板', onClick: () => navigate({ to: '/p/$pid/group', params: { pid }, search: { tab: 'board' } }) }}
+        action={menu}
+        mobileAction={menu}
+      />
       <TraceOverlay
         title={`${task.id} · Trace 日志`}
-        trigger={desktop || !decide ? <Action variant="ghost" size="responsive">查看 Trace 日志</Action> : <span hidden />}
+        trigger={<span hidden />}
         open={dialog === 'trace'}
         onOpenChange={open => setDialog(open ? 'trace' : null)}
       >
@@ -70,48 +94,6 @@ export function TaskToolbar({ projectName, task, pid, latest, decide }: { projec
           {trace || (log.isError ? '日志加载失败，请重新打开重试' : latest && log.isPending ? '正在加载日志…' : log.data?.lines?.join('\n') || t('run.noLog'))}
         </Inset>
       </TraceOverlay>
-      {decide}
-      {desktop && !done && task.state !== 'canceled' && (
-        <Action variant="destructive" className="ms-3" onClick={() => setDialog('cancel')}>取消任务</Action>
-      )}
-      {!desktop && !done && (
-        <TaskDrawer trigger={<Action size="responsive">更多</Action>} title="更多操作">
-          <div className="flex flex-col gap-2 overflow-y-auto overscroll-contain p-1">
-            {items.map((a) => (
-              <DrawerClose
-                key={a}
-                disabled={act.isPending}
-                onClick={() => a === 'cancel' ? setDialog('cancel') : action(a)}
-                render={<Action variant={a === 'cancel' ? 'destructive' : 'ghost'} size="responsive" className={a === 'cancel' ? 'self-end' : 'self-start'} />}
-              >
-                {a === 'pause' ? '暂停运行' : a === 'resume' ? '恢复运行' : t(`task.actions.${a}`)}
-              </DrawerClose>
-            ))}
-          </div>
-        </TaskDrawer>
-      )}
-    </div>
-  )
-  return (
-    <>
-      <PageTopBar
-        desktop={desktop}
-        project={<Link to="/p/$pid/group" params={{ pid }} search={{}}>{projectName}</Link>}
-        title="任务详情"
-        mobileTitle={`${projectName.split(' · ')[0]} · 任务详情`}
-        subtitle={
-          <nav aria-label="任务导航" className="flex items-center gap-1.5">
-            <Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }} className="hover:underline">任务看板</Link>
-            <span>/</span>
-            <Link to="/p/$pid/task/$tid" params={{ pid, tid: task.id }} aria-current="page" className="hover:underline">{task.id}</Link>
-          </nav>
-        }
-        mobileSubtitle={`${task.id} · ${task.title}`}
-        back={{ label: '返回任务看板', onClick: () => navigate({ to: '/p/$pid/group', params: { pid }, search: { tab: 'board' } }) }}
-        action={actions}
-        mobileAction={null}
-      />
-      {!desktop && actions}
       <FormOverlay
         open={dialog === 'cancel'}
         onOpenChange={open => !open && setDialog(null)}
@@ -193,7 +175,7 @@ export function TaskHeading({ task, parent, summary, bot, botName, attempt }: {
   attempt: number
 }) {
   return (
-    <div className="min-w-0 space-y-2">
+    <div className="min-w-0">
       {task.parentId && (
         <Link to="/p/$pid/task/$tid" params={{ pid: task.projectId, tid: task.parentId }} data-parent-link
           className="inline-flex min-h-11 max-w-full items-center rounded-full text-[13px] text-primary-ink hover:text-foreground focus-visible:ring-2 pointer-fine:min-h-6">
@@ -203,19 +185,20 @@ export function TaskHeading({ task, parent, summary, bot, botName, attempt }: {
           </span>
         </Link>
       )}
-      <h1 className="truncate text-xl leading-snug font-semibold @4xl:text-[22px]" title={task.title}>{task.title}</h1>
-      <div className="flex items-center gap-1 whitespace-nowrap @2xl:gap-2 [&_[data-pill]]:h-6 [&_[data-pill]]:px-1.5 @2xl:[&_[data-pill]]:px-2 [&_[data-tag]]:border [&_[data-tag][data-pill=neutral]]:bg-transparent [&>[aria-label]]:flex-nowrap">
-        {summary ? <ParentStatus summary={summary} /> : <TaskStateBadge state={displayState(task)} />}
-        <TaskLevels task={task} />
-        <span className="inline-flex h-6 min-w-0 items-center gap-1 rounded-full border px-1.5 text-xs @2xl:px-2">
-          {bot ? <MemberAvatar bot={bot} completed={task.state === 'done'} size={16} /> : <Bot className="size-3.5 shrink-0 text-primary-ink" />}<span className="truncate" title={botName}>{hasValue(botName) ? botName : '未指派'}</span>
-        </span>
+      <div className="flex min-w-0 items-center gap-9">
+        <span data-task-id className="shrink-0 text-[13px] text-(--ui-ink-2) tabular-nums">{task.id}</span>
+        {summary ? <ParentStatus summary={summary} /> : <span data-task-state className="iris-state-pill" data-tone={['awaiting_merge', 'awaiting_approval', 'parked', 'paused'].includes(task.state) ? 'warning' : task.state === 'done' ? 'success' : 'neutral'}><TaskStateBadge state={displayState(task)} /></span>}
       </div>
-      <TaskLabels taskId={task.id} projectId={task.projectId} labels={task.labels ?? []} />
-      <div className="flex items-center gap-1 whitespace-nowrap text-xs text-muted-foreground tabular-nums @2xl:text-[13px]">
-        {!!task.updatedAt && <span><TimeAgo at={task.updatedAt} className="text-inherit" />更新</span>}
-        {attempt > 0 && <span>{task.updatedAt ? '· ' : ''}第 {attempt} 次运行</span>}
-        {hasValue(task.branch) && <span className="truncate" title={task.branch}>{task.updatedAt || attempt ? '· ' : ''}分支：{task.branch}</span>}
+      <h1 className="mt-3 truncate text-[26px] leading-[39px] font-bold text-(--ui-ink-1)" title={task.title}>{task.title}</h1>
+      <div className="mt-3 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[14px] text-(--ui-ink-2)">
+        <span className="flex max-w-full min-w-0 items-center gap-2.5 whitespace-pre">
+          {bot ? <MemberAvatar bot={bot} completed={task.state === 'done'} size={26} /> : <Bot className="size-4 shrink-0 text-primary-ink" aria-hidden />}
+          <span className="truncate" title={botName}>{hasValue(botName) ? botName : '未指派'}</span>
+          <TaskLevels task={task} plain />
+        </span>
+        <span className="ms-auto shrink-0 text-[13px] text-(--iris-muted) tabular-nums" title={attempt > 0 ? `第 ${attempt} 次运行` : undefined}>
+          {!!task.updatedAt && <TimeAgo at={task.updatedAt} className="text-inherit" />}
+        </span>
       </div>
     </div>
   )

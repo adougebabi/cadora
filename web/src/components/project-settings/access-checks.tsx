@@ -1,8 +1,8 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
-import { AlertTriangle, CheckCircle2, ChevronDown, CircleDashed, XCircle } from 'lucide-react'
-import { Action, Card } from '@/components/patterns'
+import { AlertTriangle, Check, CheckCircle2, ChevronDown, ChevronRight, Circle, CircleDashed, Server, XCircle } from 'lucide-react'
+import { Action, Card, DirectoryRow, ModalDialog } from '@/components/patterns'
 import { CopyCommand, Pill, StatusDot, TimeAgo } from '@/components/common'
 import { failedChecks, fixCommands } from '@/components/setup/check-repair'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -31,25 +31,77 @@ export function AccessChecks({ project, checks, recheckButton }: { project: Proj
 
   const sorted = [...checks.data].sort((a, b) => failedChecks(b).length - failedChecks(a).length
     || Number(b.pending || !b.items.length) - Number(a.pending || !a.items.length))
+  const broken = sorted.filter(check => failedChecks(check).length > 0)
+  const rest = sorted.filter(check => failedChecks(check).length === 0)
   return (
-    <section aria-label={t('onboard.setupTitle')} className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="min-w-0 flex-1 text-sm text-muted-foreground" aria-live="polite">
-          共检查 {sorted.length} 台空间
-          {sorted.map(check => {
-            const failed = failedChecks(check).length
-            const status = failed ? `${failed} 项异常` : check.pending ? '检查中' : check.items.length ? '全部通过' : '等待检查'
-            return <span key={check.spaceId}> · {check.spaceName} {status}</span>
-          })}
-        </p>
-        {recheckButton}
+    <section aria-label={t('onboard.setupTitle')} className="mt-[52px] grid">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-[16px] leading-6 font-bold text-(--ui-ink-1)">接入检查</h2>
+        <span className="iris-recheck">{recheckButton}</span>
       </div>
-      <ul className="space-y-3">
-        {sorted.map(check => <li key={check.spaceId}><SpaceCheckCard check={check} repo={project.repo} /></li>)}
+      <p className="sr-only" aria-live="polite">
+        共检查 {sorted.length} 台空间{sorted.map(check => ` · ${check.spaceName} ${failedChecks(check).length ? `${failedChecks(check).length} 项异常` : '全部通过'}`)}
+      </p>
+      {broken.map(check => {
+        const failed = failedChecks(check)
+        return (
+          <div key={check.spaceId} className="mt-[22px] grid">
+            <div className="rounded-[14px] bg-(--ui-pill-warning-bg) px-4 pt-3.5 pb-4">
+              <p className="flex items-center gap-2 text-[16px] leading-6 font-bold text-(--ui-warning-ink)"><Circle aria-hidden className="size-[17px]" strokeWidth={1.75} />{check.spaceName}{failed.length === 1 ? `缺少${t(`onboard.check.${failed[0].key}`)}` : ` ${failed.length} 项异常`}</p>
+              <p className="mt-2 text-[13px] leading-5 text-(--ui-ink-2)">{failed[0]?.detail?.split('\n')[0] || t(`onboard.fix.${failed[0]?.key}`)}</p>
+            </div>
+            <ul className="mt-3">
+              {check.items.map(item => {
+                const bad = !item.ok && !item.advisory
+                return (
+                  <li key={item.key}>
+                    <CheckRow label={t(`onboard.check.${item.key}`)} ok={!bad}
+                      fix={bad ? <SpaceCheckCard check={{ ...check, items: [item] }} repo={project.repo} /> : undefined} />
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        )
+      })}
+      <ul className="mt-6">
+        {rest.map(check => (
+          <li key={check.spaceId}>
+            <SpaceRow check={check} repo={project.repo} />
+          </li>
+        ))}
       </ul>
-      <div className="flex justify-end">{setupLink}</div>
     </section>
   )
+}
+
+function CheckRow({ label, ok, fix }: { label: string; ok: boolean; fix?: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const body = <>
+    <span className={`grid size-9 shrink-0 place-items-center rounded-[10px] bg-(--ui-surface-3) ${ok ? 'text-(--ui-success-ink)' : 'text-(--ui-warning-ink)'}`}>
+      {ok ? <Check aria-hidden className="size-[18px]" /> : <AlertTriangle aria-hidden className="size-[18px]" />}
+    </span>
+    <span className="flex min-h-[52px] min-w-0 flex-1 items-center gap-3 border-b border-(--iris-row-seam)">
+      <span className="min-w-0 flex-1 truncate text-[15px] leading-[23px] text-(--ui-ink-1)">{label}</span>
+      {ok ? <span className="text-[13px] font-medium text-(--ui-success-ink)">通过</span>
+        : <span className="inline-flex items-center gap-2 text-[13px] font-medium text-(--ui-warning-ink)">查看修复步骤<ChevronRight aria-hidden className="size-[17px] text-(--ui-ink-2)" /></span>}
+    </span>
+  </>
+  if (!fix) return <div className="flex items-center gap-3.5">{body}</div>
+  return <>
+    <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)} className="flex w-full items-center gap-3.5 text-start">{body}</button>
+    <ModalDialog open={open} onOpenChange={setOpen} title={label}>{fix}</ModalDialog>
+  </>
+}
+
+function SpaceRow({ check, repo }: { check: ProjectCheck; repo: string }) {
+  const [open, setOpen] = useState(false)
+  const passed = check.items.filter(item => item.ok || item.advisory).length
+  const detail = check.pending ? '检查中' : check.items.length ? `${passed} 项检查全部通过` : '等待检查'
+  return <>
+    <DirectoryRow icon={<Server />} title={check.spaceName} detail={detail} aria-haspopup="dialog" onClick={() => setOpen(true)} />
+    <ModalDialog open={open} onOpenChange={setOpen} title={check.spaceName}><SpaceCheckCard check={check} repo={repo} /></ModalDialog>
+  </>
 }
 
 function SpaceCheckCard({ check, repo }: { check: ProjectCheck; repo: string }) {

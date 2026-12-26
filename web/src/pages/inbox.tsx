@@ -1,8 +1,9 @@
 import { MotionFold } from '@/components/common/motion-fold'
 import { ApiError } from '@/lib/http'
 import { staggerItem } from '@/lib/motion'
-import { Chip } from '@/components/ui/chip'
-import { PageTopBar, PageTopBarAction } from '@/components/layout/page-top-bar'
+import { Tabs } from '@/components/ui/tabs'
+import { PageTopBar } from '@/components/layout/page-top-bar'
+import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { Action, ListRow, Text } from '@/components/patterns'
 import { Markdown } from '@/components/chat/markdown'
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -10,37 +11,23 @@ import { useQuotaResetAction } from '@/lib/use-quota-reset-action'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { Bell, Check, CheckCheck, ChevronDown, ChevronRight, CircleAlert, ClipboardCheck, GitMerge } from 'lucide-react'
+import { useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { Bell, Check, CheckCheck, ChevronDown, ChevronRight, CircleAlert, ClipboardCheck, GitMerge, Zap } from 'lucide-react'
 import { EmptyState, ListSkeleton, QueryView, TimeAgo } from '@/components/common'
-import { decisionStepSkipError, useDecide, useInbox, useMarkInboxRead, useMessages, useProjects, useResolveInbox, useReviewProposal, useTaskAction } from '@/lib/queries'
+import { decisionStepSkipError, useAllBots, useBots, useDecide, useInbox, useTask, useMarkInboxRead, useMessages, useProjects, useResolveInbox, useReviewProposal, useTaskAction } from '@/lib/queries'
 import { replaceUtcWithBeijing } from '@/lib/wait-reason'
 import type { InboxItem, InboxKind, Message } from '@/lib/types'
 import { inboxHistoryStorageKey } from '@/mock/config'
 import { inboxMessageTarget, messageHash } from '@/lib/message-focus'
 import { demoInboxHistory } from '@/lib/backend'
 import type { InboxFilter } from '@/router'
+import { exceptionStatus, inboxGroup } from '@/lib/inbox-groups'
+import { MemberAvatar } from '@/components/bot/avatar'
+import { CriteriaList } from '@/components/task'
 import './inbox.css'
 
 // 需你拍板 = 待审提案、决策卡、待确认的原型/合并；异常与卡住 = 失败（重试上限、已回退、卡住）、额度受限、
 // 被打回或卡住的决策。节点离线、预算用完、欠账不属于这两组，收在下方「其他通知」，不混进分组卡片。
-const decisionKinds = new Set<InboxKind>(['prototype', 'merge', 'decision', 'knowledge'])
-const exceptionKinds = new Set<InboxKind>(['failure', 'quota'])
-
-function exceptionStatus(item: InboxItem) {
-  const copy = [item.title, item.detail].join(' ')
-  if (/重试上限|[跑已]满\s*\d+\s*次|再给\s*\d+\s*次机会/.test(copy)) return '重试上限'
-  if (/回退/.test(copy)) return '已回退'
-  const rework = copy.match(/打回\s*(\d+)\s*次/)
-  if (rework) return `已打回 ${rework[1]} 次`
-  if (/卡住|阻塞|挂起|停在|暂停/.test(copy)) return '任务卡住'
-}
-
-function inboxGroup(item: InboxItem) {
-  if (exceptionKinds.has(item.kind) || (item.kind === 'decision' && exceptionStatus(item))) return 'exceptions'
-  if (decisionKinds.has(item.kind)) return 'decisions'
-}
-
 const statusLabels: Record<InboxKind, string> = {
   prototype: '原型待确认',
   merge: '待合并',
@@ -188,9 +175,12 @@ export default function InboxPage() {
   // The tablet frame at 768px uses the mobile header with the original inbox list.
   const desktop = useIsDesktop('(min-width: 768px)')
   const desktopHeader = useIsDesktop('(min-width: 769px)')
+  // Cadora Iris PC inbox: list on the left, the selected item's detail on the right.
+  const split = useIsDesktop('(min-width: 1280px)')
+  const [selectedId, setSelectedId] = useState<string>()
   const inbox = useInbox()
   const storedHistory = useHandled()
-  const { filter = 'all' } = useSearch({ from: '/inbox' })
+  const { filter = 'pending' } = useSearch({ from: '/inbox' })
   const navigate = useNavigate({ from: '/inbox' })
   // The chip switches at once; the URL filter follows only after fresh data arrives.
   const [requestedFilter, setRequestedFilter] = useState<InboxFilter>()
@@ -203,7 +193,6 @@ export default function InboxPage() {
   const [historyOpen, setHistoryOpen] = useState(true)
   const [noticesExpanded, setNoticesExpanded] = useState<boolean>()
   const filterRail = useRef<HTMLDivElement>(null)
-  const [moreFilters, setMoreFilters] = useState(false)
   const markRead = useMarkInboxRead()
   // Show the read mark immediately and remove it if the server rejects the write.
   const [marked, setMarked] = useState<ReadonlySet<string>>(() => new Set())
@@ -216,45 +205,34 @@ export default function InboxPage() {
   const exceptions = items.filter(item => inboxGroup(item) === 'exceptions').sort(newestFirst)
   const notices = items.filter(item => !inboxGroup(item)).sort(newestFirst)
   const groups = [
-    { id: 'decisions', title: '需你拍板 / 确认', items: decisions },
+    { id: 'decisions', title: '等你拍板', items: decisions },
     { id: 'exceptions', title: '异常与卡住', items: exceptions },
   ] as const
-  // PC and phone share one filter set, so every group has an entry on both ends.
+  // Three tabs as in Cadora Iris: 待处理 (every group still waiting), 已处理, 全部. A single-group link
+  // (?filter=decisions …) still narrows the list and keeps 待处理 selected.
   const filters = [
-    { id: 'all', label: '全部', count: items.length + history.length },
-    { id: 'decisions', label: '需你拍板', count: decisions.length },
-    { id: 'exceptions', label: '异常与卡住', count: exceptions.length },
-    { id: 'notices', label: '其他通知', count: notices.length },
+    { id: 'pending', label: '待处理', count: items.length },
     { id: 'handled', label: '已处理', count: history.length },
+    { id: 'all', label: '全部', count: items.length + history.length },
   ] as const
-  const visibleGroups = groups.filter(group => (filter === 'all' || filter === group.id) && group.items.length > 0)
+  const tab: 'pending' | 'handled' | 'all' = filter === 'all' || filter === 'handled' ? filter : 'pending'
+  const broad = filter === 'all' || filter === 'pending'
+  const visibleGroups = groups.filter(group => (broad || filter === group.id) && group.items.length > 0)
   const noticesOpen = noticesExpanded ?? !desktop
-  const visibleNotices = (filter === 'notices' || (filter === 'all' && noticesOpen)) ? notices.length : 0
+  const showNotices = broad || filter === 'notices'
+  const visibleNotices = (filter === 'notices' || (broad && noticesOpen)) ? notices.length : 0
   const noticeOffset = visibleGroups.reduce((count, group) => count + group.items.length, 0)
-  const filterCount = filters.find(item => item.id === filter)?.count ?? 0
-  const showEmptyGroup = desktop && filter === 'all'
-    ? !visibleGroups.length && !history.length && !notices.length
+  const filterCount = filter === 'decisions' ? decisions.length : filter === 'exceptions' ? exceptions.length
+    : filter === 'notices' ? notices.length : filters.find(item => item.id === filter)?.count ?? 0
+  const showEmptyGroup = broad
+    ? !visibleGroups.length && !notices.length && (filter === 'pending' || !history.length)
     : filterCount === 0
-  const allCountDetail = `全部条目包含 ${history.length} 条已处理事项`
   const countsReady = inbox.data !== undefined
-  const countKey = filters.map(({ count }) => count).join()
+  const listed = [...visibleGroups.flatMap(group => group.items), ...(showNotices && (filter === 'notices' || noticesOpen) ? notices : [])]
+  const selected = split ? listed.find(item => item.id === selectedId) ?? listed[0] : listed.find(item => item.id === selectedId)
+  const cardProps = (item: InboxItem) => ({ mode: 'list' as const, selected: split && item.id === selected?.id, onSelect: () => setSelectedId(item.id) })
   const isRead = (item: InboxItem) => !!item.read || marked.has(item.id)
   const unread = items.filter(item => !isRead(item))
-
-  useEffect(() => {
-    const rail = filterRail.current
-    const scroller = rail?.querySelector('[data-ui-chips]')
-    if (!scroller) return
-    const measure = () => setMoreFilters(scroller.scrollWidth - scroller.clientWidth - scroller.scrollLeft > 1)
-    const observer = new ResizeObserver(measure)
-    observer.observe(scroller)
-    scroller.addEventListener('scroll', measure, { passive: true })
-    measure()
-    return () => {
-      observer.disconnect()
-      scroller.removeEventListener('scroll', measure)
-    }
-  }, [countKey, countsReady])
 
   async function markAllRead() {
     const ids = unread.map(item => item.id)
@@ -279,7 +257,7 @@ export default function InboxPage() {
   }
 
   async function selectFilter(next: InboxFilter) {
-    if (selectedFilter === next) return
+    if (selectedFilter === next || (next === 'pending' && tab === 'pending' && !requestedFilter)) return
     const request = ++filterRequest.current
     if (next === filter) {
       setRequestedFilter(undefined)
@@ -293,45 +271,47 @@ export default function InboxPage() {
       toast.error('无法获取筛选结果，请稍后再试')
       return
     }
-    void navigate({ search: { filter: next === 'all' ? undefined : next }, replace: true })
+    void navigate({ search: { filter: next === 'pending' ? undefined : next }, replace: true })
     filterRail.current?.closest('main')?.scrollTo({ top: 0 })
   }
 
   const markReadAction = (
-    <PageTopBarAction disabled={!unread.length || marked.size > 0} aria-busy={marked.size > 0} onClick={markAllRead}>
-      {desktopHeader ? '全部标为已读' : <><CheckCheck aria-hidden />全部已读</>}
-    </PageTopBarAction>
+    <button type="button" className="inline-flex h-[34px] items-center gap-2 rounded-[9px] px-1 text-[14px] text-(--ui-ink-2) disabled:opacity-50 max-lg:w-[34px] max-lg:justify-center [&_svg]:size-[19px] max-lg:[&_svg]:size-[22px]"
+      aria-label="全部已读" disabled={!unread.length || marked.size > 0} aria-busy={marked.size > 0} onClick={markAllRead}>
+      <CheckCheck aria-hidden strokeWidth={1.75} /><span className="max-lg:sr-only">全部已读</span>
+    </button>
   )
+  const selectedTab: 'pending' | 'handled' | 'all' = selectedFilter === 'all' || selectedFilter === 'handled' ? selectedFilter : 'pending'
 
-  const filterChips = (
-    <Chip fill className="inbox-filters lg:reading-width" label="筛选收件箱" value={selectedFilter} onChange={selectFilter}
+  const filterTabs = (
+    <Tabs className={split ? 'inbox-filters' : 'inbox-filters lg:reading-width'} label="筛选收件箱" value={selectedTab} onChange={selectFilter}
       items={filters.map(({ id, label, count }) => ({
         value: id,
-        label: <>{label}{countsReady && ` (${count})`}{id === 'all' && !desktop && countsReady && <span className="inbox-count-note">含已处理</span>}</>,
-        title: id === 'all' && countsReady ? allCountDetail : undefined,
-        'aria-description': id === 'all' && countsReady ? allCountDetail : undefined,
+        label: <>{label}{countsReady && <span className="inbox-tab-count">{count}</span>}</>,
+        accessibleLabel: countsReady ? `${label} ${count}` : label,
       }))} />
   )
 
   return (
-    <div className="inbox-page">
+    <div className="inbox-page" data-split={split || undefined}>
       <div className="inbox-top">
         <PageTopBar
           desktop={desktopHeader}
           testId="inbox-bar"
-          title="公共收件箱"
-          subtitle="跨项目待你决策、验收与处理的事项"
-          back="home"
+          title="收件箱"
+          subtitle={countsReady ? `${items.length} 项待处理 · ${history.length} 项已处理` : '跨项目待你决策、验收与处理的事项'}
+          back={desktopHeader ? 'home' : false}
           action={markReadAction}
         />
-        <div ref={filterRail} className="inbox-filter-rail" data-more-filters={moreFilters}>
-          {filterChips}
-          {/* Cue that more filters sit past the right edge; it goes away once the row is scrolled to its end. */}
-          {moreFilters && <span className="inbox-filter-more" data-scroll-hint="right" aria-hidden><ChevronRight /></span>}
-        </div>
+        {!split && <div ref={filterRail} className="inbox-filter-rail">
+          {filterTabs}
+        </div>}
       </div>
 
-      <div className="inbox-content lg:reading-width" aria-busy={filterPending}>
+      <div className="inbox-split">
+      <div className="inbox-list" data-reading-surface={split || undefined}>
+      {split && <div ref={filterRail} className="inbox-filter-rail">{filterTabs}</div>}
+      <div className={split ? 'inbox-content' : 'inbox-content lg:reading-width'} aria-busy={filterPending}>
         <QueryView
           query={{ ...inbox, data: inbox.data && { items, history } }}
           isEmpty={data => !data.items.length && !data.history.length}
@@ -344,11 +324,11 @@ export default function InboxPage() {
             <>
               {visibleGroups.map((group, groupIndex) => (
                 <section key={group.id} aria-labelledby={`inbox-group-${group.id}`} className="inbox-group">
-                  <h2 id={`inbox-group-${group.id}`}>{group.title} <span>({group.items.length})</span></h2>
+                  <h2 id={`inbox-group-${group.id}`}>{group.title} <span>{group.items.length}</span></h2>
                   <ul>
                     {group.items.map((item, index) => (
                       <li key={item.id} {...staggerItem(index + visibleGroups.slice(0, groupIndex).reduce((count, previous) => count + previous.items.length, 0))}>
-                        <InboxCard item={item} unread={!isRead(item)} desktop={desktop} alignActionsToEnd={desktopHeader} />
+                        <InboxCard item={item} unread={!isRead(item)} alignActionsToEnd={desktopHeader} {...cardProps(item)} />
                       </li>
                     ))}
                   </ul>
@@ -357,15 +337,15 @@ export default function InboxPage() {
               {showEmptyGroup && (
                 <EmptyState icon={<CheckCheck />} title="这组没有待处理事项" />
               )}
-              {(filter === 'all' || filter === 'notices') && notices.length > 0 && (
+              {showNotices && notices.length > 0 && (
                 <section aria-label="其他通知" className="inbox-group" data-testid="inbox-notices">
                   <InboxSectionTitle title="其他通知" count={notices.length} open={noticesOpen}
-                    onToggle={filter === 'all' ? () => setNoticesExpanded(!noticesOpen) : undefined} />
+                    onToggle={broad ? () => setNoticesExpanded(!noticesOpen) : undefined} />
                   <MotionFold open={filter === 'notices' || noticesOpen}>
                     <ul>
                       {notices.map((item, index) => (
                         <li key={item.id} {...staggerItem(visibleNotices ? noticeOffset + index : Infinity)}>
-                          <InboxCard item={item} unread={!isRead(item)} desktop={desktop} alignActionsToEnd={desktopHeader} />
+                          <InboxCard item={item} unread={!isRead(item)} alignActionsToEnd={desktopHeader} {...cardProps(item)} />
                         </li>
                       ))}
                     </ul>
@@ -378,17 +358,32 @@ export default function InboxPage() {
           )}
         </QueryView>
       </div>
+      </div>
+      {!split && selected && (
+        <div className="inbox-sheet" role="dialog" aria-label="验收详情">
+          <MobilePageHeader title="验收详情" back={{ label: '返回收件箱', onClick: () => setSelectedId(undefined) }} />
+          <InboxCard key={selected.id} item={selected} unread={false} alignActionsToEnd mode="detail" />
+        </div>
+      )}
+      {split && (
+        <aside className="inbox-pane" aria-label="事项详情" data-reading-surface>
+          {selected
+            ? <InboxCard key={selected.id} item={selected} unread={false} alignActionsToEnd mode="detail" />
+            : inbox.data && <EmptyState icon={<CheckCheck />} title="选择左侧的事项查看详情" />}
+        </aside>
+      )}
+      </div>
     </div>
   )
 }
 
 function InboxSectionTitle({ title, count, open, onToggle }: { title: string; count: number; open: boolean; onToggle?: () => void }) {
-  if (!onToggle) return <h2>{title} <span>({count})</span></h2>
+  if (!onToggle) return <h2>{title} <span>{count}</span></h2>
   return (
     <h2>
       <button type="button" aria-expanded={open} onClick={onToggle} className="inbox-history-toggle">
         <span>{title}</span>
-        <span className="tabular-nums">({count})</span>
+        <span className="tabular-nums">{count}</span>
         <ChevronDown aria-hidden className="inbox-history-chevron" />
       </button>
     </h2>
@@ -473,7 +468,15 @@ function MobileCardHeading({ title, project, summary, status, at, unread, icon }
   )
 }
 
-function InboxCard({ item, unread, desktop, alignActionsToEnd }: { item: InboxItem; unread: boolean; desktop: boolean; alignActionsToEnd: boolean }) {
+function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, onSelect }: {
+  item: InboxItem
+  unread: boolean
+  alignActionsToEnd: boolean
+  /** card: everything on the card; list: a selectable row of the split view; detail: the split view's pane. */
+  mode?: 'card' | 'list' | 'detail'
+  selected?: boolean
+  onSelect?: () => void
+}) {
   const { t } = useTranslation()
   const projects = useProjects()
   const navigate = useNavigate()
@@ -507,6 +510,8 @@ function InboxCard({ item, unread, desktop, alignActionsToEnd }: { item: InboxIt
   const detail = item.detail?.trim() ? replaceUtcWithBeijing(item.detail).trim() : ''
   const summary = detail.split(/\r?\n/).find(line => line.trim())?.trim() || draftInfo?.summary
   const Icon = { danger: CircleAlert, success: GitMerge, warning: ClipboardCheck, neutral: Bell }[tone]
+  const allBots = useAllBots().data
+  const owner = allBots?.find(bot => !!item.taskId && bot.currentTaskId === item.taskId) ?? allBots?.find(bot => bot.projectId === projectId && bot.role === 'pm')
 
   const options = item.actions ?? []
   const operations = options.filter(action => action.id !== 'view')
@@ -592,25 +597,110 @@ function InboxCard({ item, unread, desktop, alignActionsToEnd }: { item: InboxIt
     }
   }
 
+  if (mode === 'list') {
+    const heading = item.taskId && displayTitle?.startsWith(item.taskId) ? displayTitle.slice(item.taskId.length).trim() : displayTitle
+    const meta = [source, item.taskId ?? (item.kind === 'knowledge' ? '提案' : undefined)].filter(Boolean).join('   ·   ')
+    if (issue) return (
+      <article className="inbox-row" data-tone={tone} data-read={!unread} aria-current={selected || undefined}>
+        <Zap aria-hidden className="inbox-row-icon" />
+        <h3 className="inbox-row-title" title={heading}>
+          <button type="button" className="inbox-card-select" aria-pressed={selected} onClick={onSelect}>{heading || '有一项需要查看的事项'}</button>
+        </h3>
+        <p className="inbox-row-meta">{[source, summary].filter(Boolean).join('  ·  ')}</p>
+      </article>
+    )
+    return (
+      <article className="inbox-card" data-tone={tone} data-read={!unread} data-mode="list" aria-current={selected || undefined}>
+        <span className="inbox-card-avatar" aria-hidden>{owner ? <MemberAvatar bot={owner} size={36} still /> : <Icon />}</span>
+        <div className="inbox-card-meta">
+          <span className="inbox-project" title={meta}>{meta}</span>
+          <div className="inbox-card-time">{validTime(item.at) && <TimeAgo at={item.at} />}</div>
+        </div>
+        <div className="inbox-card-title-row">
+          <h3 className="inbox-card-title" title={heading}>
+            <button type="button" className="inbox-card-select" aria-pressed={selected} onClick={onSelect}>{heading || '有一项需要查看的事项'}</button>
+          </h3>
+          {unread && <span className="inbox-unread-dot" aria-label="未读" />}
+        </div>
+        {summary && <p className="inbox-card-summary" title={summary}>{summary}</p>}
+        <div className="inbox-card-end">
+          {status && <span className="inbox-status">{status}</span>}
+          <ChevronRight aria-hidden className="inbox-card-chevron" />
+        </div>
+      </article>
+    )
+  }
+
+  if (mode === 'detail') {
+    const allActions = [
+      ...(canView && !inlineView ? [{ id: 'view', label: hasTaskLink && !messageTarget && item.kind !== 'prototype' ? '打开任务详情' : viewLabel, variant: 'ghost' as const }] : []),
+      ...secondary.filter(action => action.id !== 'view').map(action => ({ id: action.id, label: action.label, variant: action.id === 'cancel' || action.id === 'disable' ? 'destructive' as const : 'secondary' as const })),
+    ]
+    const heading = item.taskId && displayTitle?.startsWith(item.taskId) ? displayTitle.slice(item.taskId.length).trim() : displayTitle
+    return (
+      <article className="inbox-detail" data-tone={tone} aria-busy={busy || reset.busy || undefined}>
+        <header className="inbox-detail-head">
+          <p className="inbox-detail-source">{[source, item.taskId].filter(Boolean).join('  /  ')}{validTime(item.at) && <> · <TimeAgo at={item.at} /></>}</p>
+          <h2>{heading || '有一项需要查看的事项'}</h2>
+          {item.taskId && <InboxTaskMeta taskId={item.taskId} projectId={item.projectId} />}
+        </header>
+        <div className="inbox-detail-callout">
+          <p className="inbox-detail-status">{status || '需要查看'}</p>
+          {summary && <p>{summary}</p>}
+        </div>
+        {((draftInfo?.summary || detail) && (draftInfo?.summary || detail) !== summary || draftInfo?.tasks.length || affected.length > 0) && (
+          <div className="inbox-card-details">
+            {(draftInfo?.summary || detail) && (draftInfo?.summary || detail) !== summary && <Markdown text={draftInfo?.summary || detail} />}
+            {!!draftInfo?.tasks.length && (
+              <ol className="list-decimal ps-(--ui-space-20)">
+                {draftInfo.tasks.map((task, index) => (
+                  <li key={index}>
+                    {task.side && !task.title.startsWith(task.side) ? `${task.side}：` : ''}{task.title}
+                    {task.assignee && ` · ${task.assignee}`}
+                  </li>
+                ))}
+              </ol>
+            )}
+            {draftInfo && !draftInfo.tasks.length && draftInfo.detail && <Markdown text={replaceUtcWithBeijing(draftInfo.detail)} />}
+            {draftInfo && item.projectId && (
+              <Link to="/p/$pid/pm" params={{ pid: item.projectId }} hash={draftInfo.decisionId}>在 PM 私聊查看原草案</Link>
+            )}
+            {affected.map(task => (
+              <Link key={task.id} to="/p/$pid/task/$tid" params={{ pid: task.projectId, tid: task.id }}>{task.id} {task.title}</Link>
+            ))}
+          </div>
+        )}
+        {item.taskId && <InboxTaskCriteria taskId={item.taskId} />}
+        <footer className="inbox-detail-actions">
+          {allActions.map(action => (
+            <Action key={action.id} variant={action.variant} disabled={action.id !== 'view' && busy} onClick={() => run(action.id)}>{action.label}</Action>
+          ))}
+          {item.quotaTarget ? (
+            <Action variant="primary" busy={reset.busy} disabled={busy} onClick={reset.onClick}>{reset.children}</Action>
+          ) : showPrimary && primary && (
+            <Action variant={primary.id === 'cancel' || primary.id === 'disable' ? 'destructive' : group || investigationProposal ? 'primary' : 'secondary'}
+              busy={busy} onClick={() => run(primary.id)}>{primaryLabel}</Action>
+          )}
+        </footer>
+      </article>
+    )
+  }
+
   return (
     <article className="inbox-card" data-tone={tone} data-read={!unread} aria-busy={busy || reset.busy || undefined}>
-      {desktop ? (
-        <>
-          <div className="inbox-card-meta">
-            {projectName && <span className="inbox-project" title={projectName}>{projectName}</span>}
-            {status && <span className="inbox-status"><Icon aria-hidden />{status}</span>}
-            <div className="inbox-card-time">
-              {validTime(item.at) && <TimeAgo at={item.at} />}
-            </div>
-          </div>
-          <InboxCardTitle title={title || '有一项需要查看的事项'} unread={unread} />
-        </>
-      ) : (
-        <MobileCardHeading title={title || '有一项需要查看的事项'} project={source}
-          summary={summary} status={status} at={item.at} unread={unread} icon={<Icon />} />
-      )}
+      {/* Cadora Iris card: kind icon in a square, then source · time, title, one-line summary, and a foot row
+          with the status label and the actions. Same structure on every width. */}
+      <span className="inbox-card-icon" aria-hidden><Icon /></span>
+      <div className="inbox-card-meta">
+        {source && <span className="inbox-project" title={source}>{source}</span>}
+        <div className="inbox-card-time">
+          {validTime(item.at) && <TimeAgo at={item.at} />}
+        </div>
+      </div>
+      <InboxCardTitle title={title || '有一项需要查看的事项'} unread={unread} />
+      {summary && <p className="inbox-card-summary" title={summary}>{summary}</p>}
       <div className="inbox-card-end">
-        {desktop && summary && <p className="inbox-card-summary" title={summary}>{summary}</p>}
+        {status && <span className="inbox-status">{status}</span>}
         {investigationProposal && proposalActions ? (
           <div className="inbox-card-actions" data-proposal-align={alignActionsToEnd ? 'end' : 'start'}>
             {proposalActions.map(action => {
@@ -674,5 +764,33 @@ function InboxCard({ item, unread, desktop, alignActionsToEnd }: { item: InboxIt
         </div>}
       </MotionFold>
     </article>
+  )
+}
+
+/** The task behind an item: who works on it, which attempt, when it last moved. */
+function InboxTaskMeta({ taskId, projectId }: { taskId: string; projectId?: string }) {
+  const task = useTask(taskId)
+  const bots = useBots(projectId ?? task.data?.projectId ?? '')
+  const bot = bots.data?.find(item => item.id === task.data?.botId)
+  if (!task.data) return null
+  const attempt = task.data.execution?.attempt
+  return (
+    <p className="inbox-detail-meta">
+      {bot && <MemberAvatar bot={bot} size={26} still />}
+      {[bot?.name, attempt ? `第 ${attempt} 次运行` : undefined].filter(Boolean).join(' · ')}
+      {task.data.updatedAt > 0 && <>{bot || attempt ? ' · ' : ''}<TimeAgo at={task.data.updatedAt} />更新</>}
+    </p>
+  )
+}
+
+function InboxTaskCriteria({ taskId }: { taskId: string }) {
+  const task = useTask(taskId)
+  const criteria = task.data?.criteria ?? []
+  if (!criteria.length) return null
+  return (
+    <section className="inbox-detail-section" aria-label="验收标准">
+      <h3>验收标准</h3>
+      <CriteriaList criteria={criteria} />
+    </section>
   )
 }

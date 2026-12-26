@@ -52,10 +52,10 @@
   }
 
   [data-pattern-text="title"] {
-    font-size: var(--ui-text-1);
+    font-size: var(--ui-text-card);
     color: var(--ui-ink-1);
     font-weight: 600;
-    letter-spacing: -0.025em;
+    line-height: 1.5;
   }
 
   [data-pattern-text="body"] {
@@ -72,5 +72,22 @@
 
   [data-pattern-text][data-numeric] {
     font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Inside the admin panel (settings / project settings / spaces on wide screens) the panel is the one card;
+   the cards its sections bring lie flat on it and are set apart by space. */
+@layer components {
+  [data-admin-panel] [data-pattern-card] {
+    max-inline-size: none;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  [data-admin-panel] [data-pattern-card]:not(:last-child) {
+    padding-block-end: var(--ui-space-24);
   }
 }

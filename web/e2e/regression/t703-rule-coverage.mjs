@@ -100,8 +100,16 @@ export function registerInboxAndBoardRules(openPage) {
           await checkActionPriority(card.locator('.inbox-card-actions'))
         }
         const notice = page.locator('.inbox-card').filter({ hasText: '灰岩演示节点已离线两天' })
-        await expect(notice.getByRole('button', { name: '知道了' })).toHaveAttribute('data-button-variant', 'secondary')
-        await expect(notice.getByRole('button', { name: '查看详情' })).toHaveAttribute('data-button-variant', 'ghost')
+        if (width >= 1280) {
+          // Split view (Cadora Iris): the selected item's actions live in the detail pane.
+          await notice.locator('.inbox-card-select').click()
+          const pane = page.locator('.inbox-detail-actions')
+          await expect(pane.getByRole('button', { name: '知道了' })).toHaveAttribute('data-button-variant', 'secondary')
+          await checkActionPriority(pane)
+        } else {
+          await expect(notice.getByRole('button', { name: '知道了' })).toHaveAttribute('data-button-variant', 'secondary')
+          await expect(notice.getByRole('button', { name: '查看详情' })).toHaveAttribute('data-button-variant', 'ghost')
+        }
 
         await page.goto('/#/p/mist-tide/group?tab=board')
         if (width <= 768) {

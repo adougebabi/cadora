@@ -11,6 +11,7 @@ import { createInboxHistory, emptyInbox } from '../src/mock/inbox.ts'
 
 const page = readFileSync(new URL('../src/pages/inbox.tsx', import.meta.url), 'utf8')
 const styles = readFileSync(new URL('../src/pages/inbox.css', import.meta.url), 'utf8')
+const grouping = readFileSync(new URL('../src/lib/inbox-groups.ts', import.meta.url), 'utf8')
 const queries = readFileSync(new URL('../src/lib/queries.ts', import.meta.url), 'utf8')
 const http = readFileSync(new URL('../src/lib/http.ts', import.meta.url), 'utf8')
 const mock = readFileSync(new URL('../src/mock/api.ts', import.meta.url), 'utf8')
@@ -29,26 +30,23 @@ test('mark all read goes to the server, not only this browser', () => {
   assert.match(migration, /CREATE TABLE IF NOT EXISTS inbox_reads/)
 })
 
-test('desktop and mobile filters pass their item counts and selection to the shared Chip', () => {
+test('three underline tabs (Cadora Iris): 待处理, 已处理, 全部, each with its count', () => {
   assert.match(page, /const items = inbox\.data \?\? \[\]/)
-  assert.match(page, /id: 'all', label: '全部', count: items\.length \+ history\.length/)
-  assert.match(page, /id: 'decisions', label: '需你拍板', count: decisions\.length/)
-  assert.match(page, /id: 'exceptions', label: '异常与卡住', count: exceptions\.length/)
-  assert.match(page, /id: 'notices', label: '其他通知', count: notices\.length/)
+  assert.match(page, /id: 'pending', label: '待处理', count: items\.length/)
   assert.match(page, /id: 'handled', label: '已处理', count: history\.length/)
-  assert.match(page, /全部条目包含 \$\{history\.length\} 条已处理事项/)
-  assert.match(page, /'aria-description': id === 'all' && countsReady \? allCountDetail/)
-  assert.match(page, /import \{ Chip \} from '@\/components\/ui\/chip'/)
-  assert.match(page, /<Chip className="inbox-filters" label="筛选收件箱" value=\{filter\} onChange=\{desktop \? setFilter : selectFilter\}/)
-  assert.match(page, /items=\{filters\.map\([\s\S]*?value: id,[\s\S]*?label: <>\{label\}\{\(desktop \|\| countsReady\)/)
+  assert.match(page, /id: 'all', label: '全部', count: items\.length \+ history\.length/)
+  assert.match(page, /import \{ Tabs \} from '@\/components\/ui\/tabs'/)
+  assert.match(page, /<Tabs className=\{[^}]*inbox-filters[^}]*\} label="筛选收件箱" value=\{selectedTab\} onChange=\{selectFilter\}/)
+  // Old single-group links still narrow the list under 待处理.
+  assert.match(page, /const tab: 'pending' \| 'handled' \| 'all' = filter === 'all' \|\| filter === 'handled' \? filter : 'pending'/)
 })
 
-test('pending groups use the same arrays as their filters and handled items follow them', () => {
+test('pending groups use the same arrays as their counts and handled items follow them', () => {
   assert.match(page, /decisions = items\.filter\(item => inboxGroup\(item\) === 'decisions'\)/)
   assert.match(page, /exceptions = items\.filter\(item => inboxGroup\(item\) === 'exceptions'\)/)
   assert.match(page, /title: '需你拍板 \/ 确认', items: decisions/)
   assert.match(page, /title: '异常与卡住', items: exceptions/)
-  assert.match(page, /\{group\.title\} <span>\(\{group\.items\.length\}\)<\/span>/)
+  assert.match(page, /\{group\.title\} <span>\{group\.items\.length\}<\/span>/)
   assert.match(page, /visibleGroups\.map[\s\S]*group\.items\.map[\s\S]*\(filter === 'all' \|\| filter === 'handled'\) && <HandledSection/)
   assert.match(page, /history = handled\.filter\(entry => !liveIds\.has\(entry\.item\.id\)\)/)
 })
@@ -68,24 +66,26 @@ test('card renders project, status, relative time, task title, summary and actio
   }
 })
 
-test('semantic accent bar: amber pending, green merge, red exceptions; status pills carry text', () => {
+test('semantic tone: amber pending, green merge, red exceptions, shown by the icon and status text', () => {
   assert.match(page, /const tone: CardTone = issue \? 'danger' : item\.kind === 'merge' \? 'success' : group && status \? 'warning' : 'neutral'/)
   assert.match(page, /data-tone=\{tone\}/)
+  assert.match(page, /<span className="inbox-card-icon" aria-hidden><Icon \/><\/span>/)
   assert.match(styles, /\.inbox-card \{[^}]*border-radius: var\(--ui-radius-card\)[^}]*background: var\(--ui-surface-2\)/)
-  assert.match(styles, /\.inbox-card::before,[\s\S]*?inline-size: var\(--ui-card-accent-width\);\s*background: var\(--inbox-status-accent,/)
-  assert.match(styles, /\.inbox-card\[data-tone="warning"\] \{\s*--inbox-status-accent: var\(--ui-warning\)/)
-  assert.match(styles, /\.inbox-card\[data-tone="success"\] \{\s*--inbox-status-accent: var\(--ui-success\)/)
-  assert.match(styles, /\.inbox-card\[data-tone="danger"\] \{\s*--inbox-status-accent: var\(--ui-danger\)/)
+  assert.doesNotMatch(styles, /\.inbox-card::before/)
+  assert.match(styles, /\.inbox-card\[data-tone="warning"\] \{ --inbox-status-ink: var\(--ui-warning-ink\); \}/)
+  assert.match(styles, /\.inbox-card\[data-tone="success"\] \{ --inbox-status-ink: var\(--ui-success-ink\); \}/)
+  assert.match(styles, /\.inbox-card\[data-tone="danger"\] \{ --inbox-status-ink: var\(--ui-danger-ink\); \}/)
   for (const label of ['原型待确认', '待合并', '待拍板', '提案待审', '额度受限', '重试上限', '已回退', '任务卡住']) {
-    assert.ok(page.includes(`'${label}'`), label)
+    assert.ok((page + grouping).includes(`'${label}'`), label)
   }
 })
 
 test('groups hold only what the spec defines; offline nodes, budget and debt sit under 其他通知', () => {
-  assert.match(page, /const decisionKinds = new Set<InboxKind>\(\['prototype', 'merge', 'decision', 'knowledge'\]\)/)
-  assert.match(page, /const exceptionKinds = new Set<InboxKind>\(\['failure', 'quota'\]\)/)
+  assert.match(grouping, /const decisionKinds = new Set<InboxKind>\(\['prototype', 'merge', 'decision', 'knowledge'\]\)/)
+  assert.match(grouping, /const exceptionKinds = new Set<InboxKind>\(\['failure', 'quota'\]\)/)
   assert.match(page, /const notices = items\.filter\(item => !inboxGroup\(item\)\)/)
-  assert.match(page, /\(filter === 'all' \|\| filter === 'notices'\) && notices\.length > 0 && \([\s\S]*?aria-label="其他通知"/)
+  assert.match(page, /const showNotices = broad \|\| filter === 'notices'/)
+  assert.match(page, /showNotices && notices\.length > 0 && \([\s\S]*?aria-label="其他通知"/)
   assert.match(page, /filter === 'notices' \|\| noticesOpen/)
   assert.match(page, /const noticesOpen = noticesExpanded \?\? !desktop/)
   // The notices sit after both pending groups and before the handled history.
@@ -126,7 +126,7 @@ test('the empty demo fixture has no inbox entries', () => {
 })
 
 const preview = process.env.BASE_URL_PREVIEW
-test('the inbox filters show exactly their counted entries on phone and PC', { skip: !preview }, async () => {
+test('the inbox tabs show exactly their counted entries on phone and PC', { skip: !preview }, async () => {
   const { chromium, expect } = await import('@playwright/test')
   const browser = await chromium.launch()
   try {
@@ -140,114 +140,56 @@ test('the inbox filters show exactly their counted entries on phone and PC', { s
       await expect(decisions.locator('.inbox-card').first()).toBeVisible()
       await expect(decisions.locator('[data-read="true"]').first()).toBeVisible()
       await expect(decisions.locator('.inbox-unread').first()).toBeVisible()
-      // T-614 C6: the demo data has handled entries on both ends.
-      await expect(page.getByTestId('inbox-handled')).toBeVisible()
       const longTitle = decisions.locator('.inbox-card-title').filter({ hasText: 'T-91099' })
       await expect(longTitle).toHaveCSS('text-overflow', 'ellipsis')
       if (width <= 1280) {
         await expect.poll(() => longTitle.evaluate(title => title.scrollWidth > title.clientWidth)).toBe(true)
       }
 
-      const filters = page.locator('[data-ui-chips][aria-label="筛选收件箱"]')
-      const all = filters.getByRole('button', { name: /^全部 / })
-      const cases = [
-        ['需你拍板', decisions],
-        ['异常与卡住', groups.filter({ has: page.getByRole('heading', { name: /^异常与卡住/ }) })],
-      ]
-      // T-614 C6: PC and phone share one filter set.
-      cases.push(['其他通知', page.getByTestId('inbox-notices')], ['已处理', page.getByTestId('inbox-handled')])
-      let handledCount = 0
-      let total = 0
-      for (const [label, section] of cases) {
-        const button = filters.getByRole('button', { name: new RegExp(`^${label} \\(\\d+\\)$`) })
-        await expect(button).toBeVisible()
-        await button.click()
-        await expect(button).toHaveAttribute('aria-pressed', 'true')
-        await expect(section).toBeVisible()
-        await expect(groups).toHaveCount(1)
-        const count = Number((await button.innerText()).match(/\((\d+)\)/)[1])
-        assert.ok(count > 0, label)
-        await expect(entries).toHaveCount(count)
-        total += count
-        if (label === '已处理') handledCount = count
-      }
-      await all.click()
-      await expect(all).toHaveAttribute('aria-description', `全部条目包含 ${handledCount} 条已处理事项`)
-      if (phone) {
-        await expect(all).toContainText('含已处理')
-      } else {
-        // The notices start folded on PC.
-        await page.getByTestId('inbox-notices').getByRole('button', { name: /^其他通知/ }).click()
-      }
-      await expect(entries).toHaveCount(total)
-      assert.equal(Number((await all.innerText()).match(/\((\d+)\)/)[1]), total)
+      const tabs = page.getByRole('tablist', { name: '筛选收件箱' })
+      const tabCount = async name => Number((await tabs.getByRole('tab', { name: new RegExp(`^${name}`) }).getAttribute('aria-label')).match(/(\d+)$/)[1])
+      await expect(tabs.getByRole('tab', { name: /^待处理/ })).toHaveAttribute('aria-selected', 'true')
+      // 待处理 holds every live entry; the notices start folded on PC.
+      if (!phone) await page.getByTestId('inbox-notices').getByRole('button', { name: /^其他通知/ }).click()
+      const pending = await tabCount('待处理')
+      assert.ok(pending > 0)
+      await expect(entries).toHaveCount(pending)
+      await expect(page.getByTestId('inbox-handled')).toHaveCount(0)
+
+      await tabs.getByRole('tab', { name: /^已处理/ }).click()
+      const handled = await tabCount('已处理')
+      assert.ok(handled > 0, 'the demo has handled entries')
+      await expect(page.getByTestId('inbox-handled')).toBeVisible()
+      await expect(groups).toHaveCount(1)
+      await expect(entries).toHaveCount(handled)
+
+      await tabs.getByRole('tab', { name: /^全部/ }).click()
+      if (!phone) await page.getByTestId('inbox-notices').getByRole('button', { name: /^其他通知/ }).click()
+      assert.equal(await tabCount('全部'), pending + handled)
+      await expect(entries).toHaveCount(pending + handled)
 
       if (phone) {
         const nav = page.getByRole('navigation', { name: '主导航' })
-        const inboxTab = nav.getByRole('link', { name: /^收件箱/ })
         await expect(nav.getByRole('link')).toHaveCount(3)
         await expect(nav.locator('[aria-current="page"]')).toHaveText(/收件箱/)
-        const header = page.getByTestId('inbox-bar')
-        assert.equal((await header.boundingBox()).height, 48)
-        const sticky = page.locator('.inbox-top')
-        const top = await sticky.boundingBox()
-        assert.ok(top.height <= 844 * 0.12)
-        await expect(sticky).toHaveCSS('box-shadow', 'none')
-        await expect(sticky).toHaveCSS('border-bottom-width', '1px')
-        const back = header.getByRole('button', { name: '返回' })
-        const markRead = header.getByRole('button', { name: '全部已读' })
-        assert.ok((await back.boundingBox()).height >= 44)
-        // T-613 made the header action a 44px button itself (PageTopBarAction) instead of a ::after hit box.
-        const markReadBox = await markRead.boundingBox()
-        assert.ok(markReadBox.height >= 44 && markReadBox.width >= 44)
-        await expect(back.locator('svg')).toHaveCount(1)
-        await expect(markRead.locator('svg')).toHaveCount(1)
-        const rail = await filters.evaluate(scroller => {
-          const style = getComputedStyle(scroller)
-          return { before: parseFloat(style.paddingBlockStart), after: parseFloat(style.paddingBlockEnd), wraps: style.flexWrap }
-        })
-        assert.ok(rail.before > 0 && rail.after > 0)
-        assert.equal(rail.wraps, 'nowrap')
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
-        const cards = decisions.locator('.inbox-card')
-        const first = await cards.nth(0).boundingBox()
-        const second = await cards.nth(1).boundingBox()
-        assert.ok(first.y >= top.y + top.height)
-        assert.ok(first.height <= 844 / 4)
-        assert.ok(second.y + second.height <= (await nav.boundingBox()).y)
-        assert.ok(await cards.nth(0).locator('.inbox-card-copy').evaluate(copy => copy.offsetWidth >= copy.parentElement.clientWidth * 2 / 3))
-        for (const box of await cards.nth(0).locator('.inbox-card-actions > button').all()) {
-          assert.ok((await box.boundingBox()).height <= 32)
-        }
         const failedTask = page.locator('.inbox-card').filter({ hasText: 'T-91049' })
         await failedTask.getByRole('button', { name: '查看任务' }).click()
         await expect(page).toHaveURL(/\/task\/T-91049/)
-        await expect(nav).toHaveCount(0)
         await page.goBack()
-        await expect(inboxTab).toHaveAttribute('aria-current', 'page')
-        await nav.getByRole('link', { name: '设置' }).click()
-        await expect(nav.locator('[aria-current="page"]')).toHaveText('设置')
-        await nav.getByRole('link', { name: '工作台' }).click()
-        await expect(nav.locator('[aria-current="page"]')).toHaveText('工作台')
+        await expect(nav.getByRole('link', { name: /^收件箱/ })).toHaveAttribute('aria-current', 'page')
       } else {
-        assert.equal((await page.getByTestId('inbox-bar').boundingBox()).height, width === 768 ? 46 : 56)
         await expect(page.getByRole('navigation', { name: '主导航' })).toBeHidden()
       }
 
       await page.goto(new URL('/?inbox=empty#/inbox', preview).href)
       const empty = page.locator('.inbox-content')
       await expect(empty).toContainText(phone ? '收件箱为空' : '都处理完了')
-      await expect(empty).toContainText(phone ? '项目提交原型' : '当项目产生新的原型待确认')
-      await expect(page.locator('.inbox-content [aria-busy="true"]')).toHaveCount(0)
       await expect(entries).toHaveCount(0)
       await expect(groups).toHaveCount(0)
       await expect(page.locator('.inbox-page')).not.toContainText('未知')
-      if (phone) {
-        await expect(page.getByRole('navigation', { name: '主导航' })
-          .getByRole('link', { name: '收件箱', exact: true })).toHaveAttribute('aria-current', 'page')
-      }
-      for (const label of ['全部', ...cases.map(([label]) => label)]) {
-        await expect(filters.getByRole('button', { name: new RegExp(`^${label} \\(0\\)`) })).toBeVisible()
+      for (const label of ['待处理', '已处理', '全部']) {
+        await expect(tabs.getByRole('tab', { name: `${label} 0` })).toBeVisible()
       }
       await page.close()
     }

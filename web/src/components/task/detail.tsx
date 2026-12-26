@@ -1,6 +1,6 @@
 import { MemberAvatar } from '../bot/avatar'
 import { criterionStatus, hasValue } from '@/lib/task-detail'
-import type { ReactNode } from 'react'
+import { createContext, useContext, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, Paperclip, ChevronRight } from 'lucide-react'
 import { InlineMarkdown } from '@/components/chat/markdown'
@@ -17,11 +17,19 @@ import { botLabel } from './index'
 // The task endpoint also returns the dispatch brief and affected paths (model.Task).
 export type DetailTask = Task & { brief?: string; areas?: string[]; components?: string[] }
 
+// Inside the work record (one card already), detail blocks are sections of it, not cards in a card.
+const FlatSections = createContext(false)
+
+export function RecordSections({ children }: { children: ReactNode }) {
+  return <FlatSections.Provider value>{children}</FlatSections.Provider>
+}
+
 export function DetailCard({ title, children, width }: {
   title: string
   children: ReactNode
   width?: 'standard' | 'wide'
 }) {
+  if (useContext(FlatSections)) return <RecordSection title={title}>{children}</RecordSection>
   return (
     <Card as="section" width={width} heading={<span role="heading" aria-level={2}>{title}</span>}>
       {children}
@@ -51,6 +59,15 @@ export function Acceptance({ criteria }: { criteria: Criterion[] }) {
         })}
       </ul>
     </DetailCard>
+  )
+}
+
+function RecordSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section data-detail-section className="grid min-w-0 content-start gap-(--ui-space-12)">
+      <h2 className="text-(length:--ui-text-card) leading-normal font-semibold text-foreground">{title}</h2>
+      {children}
+    </section>
   )
 }
 

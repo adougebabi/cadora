@@ -1,0 +1,166 @@
+@layer components {
+  [data-content-panel] {
+    display: grid;
+    align-content: start;
+    gap: var(--ui-space-24);
+    min-inline-size: 0;
+  }
+
+  @media (min-width: 64rem) {
+    [data-content-panel] {
+      inline-size: 100%;
+      max-inline-size: var(--ui-card-w-wide);
+      margin-inline: auto;
+      padding: var(--ui-space-20) var(--ui-space-24) var(--ui-space-24);
+      border: 1px solid var(--ui-border-card);
+      border-radius: var(--ui-radius-card);
+      background: var(--ui-surface-2);
+      box-shadow: var(--ui-shadow-card);
+    }
+  }
+
+  [data-panel-section] {
+    display: grid;
+    gap: var(--ui-space-12);
+    min-inline-size: 0;
+  }
+
+  [data-panel-section-header] {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--ui-space-12);
+    min-block-size: var(--ui-space-24);
+    color: var(--ui-ink-3);
+    font-size: var(--ui-text-detail);
+    font-weight: 500;
+  }
+
+  [data-panel-section-header] > h2 {
+    color: var(--ui-ink-1);
+    font-size: var(--ui-text-card);
+    font-weight: 700;
+    line-height: 1.5;
+  }
+
+  [data-panel-section] > ul {
+    display: grid;
+  }
+
+  [data-directory-row] {
+    display: flex;
+    align-items: stretch;
+    gap: var(--ui-space-12);
+    inline-size: 100%;
+    color: var(--ui-ink-1);
+    text-align: start;
+    border-radius: var(--ui-radius-inset);
+    outline-offset: var(--ui-focus-width);
+  }
+
+  [data-directory-row]:focus-visible {
+    outline: var(--ui-focus-width) solid var(--ui-focus);
+  }
+
+  [data-directory-row-icon] {
+    display: grid;
+    flex: none;
+    place-items: center;
+    align-self: center;
+    inline-size: calc(var(--ui-space-12) * 3);
+    block-size: calc(var(--ui-space-12) * 3);
+    border-radius: var(--ui-radius-inset);
+    background: var(--ui-surface-3);
+    color: var(--ui-ink-2);
+  }
+
+  [data-directory-row-icon] > svg {
+    inline-size: var(--ui-space-16);
+    block-size: var(--ui-space-16);
+  }
+
+  /* The divider starts at the text, as in the design. */
+  [data-directory-row-body] {
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    gap: var(--ui-space-12);
+    min-inline-size: 0;
+    min-block-size: calc(var(--ui-space-24) * 2 + var(--ui-space-4));
+    padding-block: var(--ui-space-8);
+    border-block-end: 1px solid var(--ui-seam);
+  }
+
+  li:last-child > [data-directory-row] > [data-directory-row-body] {
+    border-block-end-color: transparent;
+  }
+
+  [data-directory-row-copy] {
+    display: grid;
+    flex: 1 1 0;
+    gap: var(--ui-space-4);
+    min-inline-size: 0;
+  }
+
+  [data-directory-row-title] {
+    overflow: hidden;
+    font-size: var(--ui-text-chat);
+    font-weight: 500;
+    line-height: 1.5;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  [data-directory-row-detail] {
+    overflow: hidden;
+    color: var(--ui-ink-3);
+    font-size: var(--ui-text-detail);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  [data-directory-row-end] {
+    flex: none;
+    color: var(--ui-ink-2);
+    font-size: var(--ui-text-detail);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  [data-directory-row-chevron] {
+    flex: none;
+    inline-size: var(--ui-space-16);
+    block-size: var(--ui-space-16);
+    color: var(--ui-ink-3);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    :is(button, a)[data-directory-row]:hover [data-directory-row-title] {
+      color: var(--ui-primary-ink);
+    }
+  }
+
+  :is(button, a)[data-directory-row]:active {
+    opacity: var(--ui-press-opacity);
+  }
+}
+
+/* ---- Cadora Iris 1:1: 70px rows, 36px tiles, divider from the text, last divider kept. ---- */
+[data-panel-section] { gap: 12px; }
+[data-panel-section-header] { min-block-size: 24px; font-size: 13px; font-weight: 400; color: var(--ui-primary-ink); }
+[data-panel-section-header] > h2 { font-size: 16px; line-height: 24px; font-weight: 700; }
+[data-directory-row] { gap: 14px; }
+[data-directory-row-icon] { width: 36px; height: 36px; border-radius: 10px; background: var(--ui-surface-3); }
+[data-directory-row-icon] > svg { width: 18px; height: 18px; }
+[data-directory-row-body] { min-block-size: 70px; padding-block: 10px; gap: 12px; border-block-end: 1px solid var(--iris-row-seam); }
+li:last-child > [data-directory-row] > [data-directory-row-body] { border-block-end-color: var(--iris-row-seam); }
+[data-directory-row-copy] { gap: 5px; }
+[data-directory-row-title] { font-size: 15px; line-height: 23px; font-weight: 500; color: var(--ui-ink-1); }
+[data-directory-row-detail] { font-size: 13px; line-height: 20px; color: var(--iris-muted); }
+[data-directory-row-end] { font-size: 13px; font-weight: 500; color: var(--ui-ink-2); }
+[data-directory-row-chevron] { width: 17px; height: 17px; color: var(--ui-ink-2); }
+[data-content-panel] { gap: 44px; }
+@media (min-width: 64rem) {
+  [data-content-panel] { max-inline-size: 922px; padding: 20px 36px 36px; border-radius: 18px; border-color: var(--iris-admin-border); box-shadow: none; min-block-size: calc(100dvh - 128px); gap: 36px; }
+  [data-admin-panel] [data-content-panel] { min-block-size: 0; padding: 0; border: 0; }
+}

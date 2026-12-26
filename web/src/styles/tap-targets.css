@@ -1,10 +1,2 @@
-@media (width < 769px) {
-  :is(button, [role=button], [role=tab], a[href], input:not([type=hidden]), summary):not(
-    [data-compact-header-action],
-    [data-inline-ref], [data-task-chip], [data-task-ref], [data-quote-block], [data-remove],
-    [role=switch], [data-slot=radio-group-item], .sr-only
-  ) {
-    min-inline-size: var(--ui-control-h-touch);
-    min-block-size: var(--ui-control-h-touch);
-  }
-}
+/* Cadora Iris 1:1: the global 44px touch-target floor is suspended — the design uses 34px icon buttons,
+   23px card title rows and 46px list rows on phones. See docs/figma-iris-1to1-plan.md (conflict: touch targets). */

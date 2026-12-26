@@ -7,10 +7,12 @@ import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
 
-export function MobilePageHeader({ title, subtitle, titleMenu, actions, back = 'previous', search, testId, className }: {
+export function MobilePageHeader({ title, subtitle, titleMenu, leading, actions, back = 'previous', search, testId, className }: {
   title: string
   subtitle?: ReactNode
   titleMenu?: { label: string; items: ReactNode; testId?: string }
+  /** Shown between the back button and the title, e.g. the project's team avatar. */
+  leading?: ReactNode
   actions?: ReactNode
   back?: false | 'home' | 'previous' | { label: string; onClick: () => void }
   search?: ReactNode
@@ -28,15 +30,16 @@ export function MobilePageHeader({ title, subtitle, titleMenu, actions, back = '
   return (
     <header data-page-top-bar="mobile" data-mobile-page-header data-testid={testId}
       className={cn('pt-safe sticky top-0 z-20', className,
-        'box-border flex min-h-[calc(var(--ui-page-header-mobile-h)+env(safe-area-inset-top))] min-w-0 shrink-0 items-center gap-(--ui-space-4) border-b border-(--border-default) bg-(--bg-surface) px-(--ui-space-16)')}>
+        'box-border flex min-h-[calc(72px+env(safe-area-inset-top))] min-w-0 shrink-0 items-center gap-(--ui-space-4) border-b border-(--ui-border-card) bg-(--iris-header-bg) ps-5 pe-4', back && 'ps-4')}>
       {back && <Button unstyled type="button" aria-label={backLabel}
-        className="-ms-(--ui-space-12) inline-flex size-(--ui-control-h-touch) shrink-0 items-center justify-center rounded-full bg-transparent! text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50 active:opacity-(--ui-press-opacity)"
+        className="-ms-[11px] me-1 inline-flex size-(--ui-control-h-touch) shrink-0 items-center justify-center rounded-full bg-transparent! text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50 active:opacity-(--ui-press-opacity)"
         onClick={goBack}>
-        <ArrowLeft aria-hidden className="size-(--ui-space-20)" />
+        <ArrowLeft aria-hidden className="size-[22px]" />
       </Button>}
+      {leading && <div className="me-(--ui-space-8) flex shrink-0 items-center" data-mobile-header-leading>{leading}</div>}
       <div className={cn('min-w-0 flex-1', !search && 'py-(--ui-space-4)', titleMenu && 'group/title-menu relative flex min-h-(--ui-control-h-touch) flex-col justify-center')} data-mobile-header-titles>
         <div className="flex min-w-0 items-center">
-          <h1 className={cn('min-w-0 truncate text-(length:--ui-text-page-header-mobile) leading-(--ui-space-20) font-semibold', titleMenu && 'inline-flex items-center gap-(--ui-space-4)', search && 'sr-only')} title={title} data-mobile-header-title>
+          <h1 className={cn('min-w-0 truncate font-bold text-(--ui-ink-1)', back ? 'text-[17px] leading-[26px]' : 'text-[24px] leading-9', titleMenu && 'inline-flex items-center gap-(--ui-space-4)', search && 'sr-only')} title={title} data-mobile-header-title>
             {titleMenu ? <>
               <span className="min-w-0 truncate group-hover/title-menu:opacity-(--ui-press-opacity) group-has-[[data-touch-pressed]]/title-menu:opacity-(--ui-press-opacity)">{title}</span>
               <ChevronDown className="size-(--ui-text-2) shrink-0 text-muted-foreground" aria-hidden />
@@ -44,7 +47,7 @@ export function MobilePageHeader({ title, subtitle, titleMenu, actions, back = '
           </h1>
           {search}
         </div>
-        {subtitle && <div className="truncate text-(length:--ui-text-3) leading-(--ui-space-16) text-muted-foreground" title={titleMenu && typeof subtitle === 'string' ? subtitle : undefined}>{subtitle}</div>}
+        {subtitle && <div className="truncate text-[12px] leading-[18px] text-(--iris-muted)" title={titleMenu && typeof subtitle === 'string' ? subtitle : undefined}>{subtitle}</div>}
         {titleMenu && (
           <DropdownMenu>
             <DropdownMenuTrigger

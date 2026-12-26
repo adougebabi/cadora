@@ -6,13 +6,16 @@ const base = (process.env.BASE_URL_PREVIEW || process.argv[2] || 'http://127.0.0
 const routes = [
   ['/', '.workbench > div:last-child', '[data-testid="workbench-row"]'],
   ['/inbox', '.inbox-content', '.inbox-group h2'],
-  ['/settings', '.settings-page [role="tabpanel"]', '[data-pattern-card]'],
+  ['/settings', '.settings-page [role="tabpanel"]', '[data-panel-section]'],
   ['/p/cadora/group?tab=board', '[data-testid="kanban-board"]', '[data-lane-list] li'],
   ['/p/cadora/group', '.group-chat-scroll [role="log"]', '.group-chat-scroll [data-message-id]'],
   ['/p/cadora/pm', '.chat-column-scroll', '.chat-column-scroll [data-message-id]'],
   ['/p/cadora/knowledge', '[role="tabpanel"] h2', '[role="tabpanel"] h2'],
 ]
 
+// Cadora Iris: a reading area lies on the canvas, or inside the one content card the page declares
+// ([data-content-panel] / [data-admin-panel], or the inbox split view's list column [data-reading-surface]);
+// nothing between adds a second surface.
 test('C3: all seven PC reading areas use the flat canvas surface', async () => {
   const browser = await chromium.launch()
   try {
@@ -31,6 +34,7 @@ test('C3: all seven PC reading areas use the flat canvas surface', async () => {
           probe.remove()
           const layers = []
           for (let node = element; node !== main; node = node.parentElement) {
+            if (node.matches('[data-content-panel], [data-admin-panel], [data-reading-surface]')) continue
             const style = getComputedStyle(node)
             layers.push({
               node: node.id || node.dataset.testid || node.localName,

@@ -1,13 +1,10 @@
-import { Chip } from '@/components/ui/chip'
 import { Combobox } from '@/components/ui/combobox'
-import { ClampedFillSlider } from '@/components/ui/clamped-fill-slider'
 import { Select, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { ChevronRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { Action, Card, Control, Field } from '@/components/patterns'
+import { Action, Control, DirectoryRow, Field, PanelSection, SideSheet } from '@/components/patterns'
 import { useApiEngines, useEngines, useProvider, useSaveAssist } from '@/lib/queries'
 import { useGlobalTiers, useSaveGlobalTiers, type GlobalTiers } from '@/lib/model-tiers'
 import type { TaskSize } from '@/lib/types'
@@ -79,6 +76,8 @@ export function ModelTiersSettings() {
   const models = [...new Set([...Object.values(initial[family]).map(tier => tier.model), ...(engine?.models ?? [])])]
   const efforts = engine?.efforts ?? defaultEfforts[family]
   const familyLabel = families.find(option => option.value === family)?.label
+  const provider = useProvider()
+  const assistLabel = provider.data ? provider.data.assist.active || '默认' : undefined
 
   function updateTier(size: TaskSize, change: Partial<Tier>) {
     setEdits(previous => {
@@ -87,14 +86,17 @@ export function ModelTiersSettings() {
     })
   }
 
+  const [assistOpen, setAssistOpen] = useState(false)
   return (
-    <section aria-labelledby="model-defaults" className="space-y-(--ui-space-12)">
-      <div>
-        <h2 id="model-defaults" className="font-semibold">全局默认模型档位</h2>
-        <p className="mt-1 text-xs text-muted-foreground">Bot 选择「默认」时，按所属引擎和任务难度使用该档位。项目内可单独覆盖。</p>
-      </div>
-      <Card as="div" width="full" className="@container">
-        <Chip label="模型系列" value={family} onChange={setFamily} items={families} className="self-start" />
+    <div className="grid gap-(--ui-space-24)">
+      <PanelSection aria-labelledby="model-defaults" title={<span id="model-defaults">全局默认档位</span>}>
+        <p className="-mt-1 text-[13px] leading-5 text-(--iris-muted)">项目内选择"默认"时，按任务难度使用以下配置。</p>
+        <div role="radiogroup" aria-label="模型系列" className="mt-[22px] grid h-11 grid-cols-3 gap-1 rounded-xl bg-(--ui-surface-3) p-1">
+          {families.map(({ value, label }) => (
+            <button key={value} type="button" role="radio" aria-checked={family === value} onClick={() => setFamily(value)}
+              className="rounded-[9px] text-[14px] text-(--ui-ink-2) aria-checked:bg-(--ui-surface-2) aria-checked:font-bold aria-checked:text-(--ui-primary-ink) aria-checked:shadow-[0_0_0_1px_var(--ui-border-card)]">{label}</button>
+          ))}
+        </div>
         <form onSubmit={event => {
           event.preventDefault()
           if (busy) return
@@ -105,59 +107,57 @@ export function ModelTiersSettings() {
             },
             onError: error => toast.error(`保存失败：${error.message}`),
           })
-        }}>
-          <div className="space-y-(--ui-space-16)">
-            {tiers.map(({ size, label, hint }) => {
-              const tier = draft[family][size]
-              const effort = efforts.includes(tier.effort) ? tier.effort : ''
-              return (
-                <fieldset key={size} aria-labelledby={`tier-label-${size}`}
-                  className="grid min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,1fr)] items-end gap-x-(--ui-space-8) gap-y-(--ui-space-8) @xl:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_minmax(0,0.75fr)] @xl:items-center @xl:gap-x-(--ui-space-16)">
-                  <div className="col-span-2 min-w-0 @xl:col-span-1">
-                    <h3 id={`tier-label-${size}`} className="font-semibold text-foreground">{label}</h3>
-                    <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
-                  </div>
-                  <Field id={`${family}-model-${size}`} label="模型">
-                    <Combobox
-                      id={`${family}-model-${size}`}
-                      aria-label={`${familyLabel} ${label}模型`}
-                      value={tier.model}
-                      disabled={busy}
-                      options={[
-                        ...(models.includes(tier.model) ? [] : [{ value: tier.model, label: tier.model }]),
-                        ...models.map(model => ({ value: model, label: model })),
-                      ]}
-                      onChange={model => updateTier(size, { model })}
-                    />
-                  </Field>
-                  <Field id={`${family}-effort-${size}`} label="思考强度">
-                    <ClampedFillSlider
-                      id={`${family}-effort-${size}`}
-                      aria-label={`${familyLabel} ${label}思考强度`}
-                      value={effort}
-                      disabled={busy || !efforts.length}
-                      steps={[
-                        { value: '', label: efforts.length ? '引擎默认' : '自动' },
-                        ...efforts.map(value => ({ value, label: effortLabels[value] ?? value })),
-                      ]}
-                      onChange={next => updateTier(size, { effort: next })}
-                    />
-                  </Field>
-                </fieldset>
-              )
-            })}
-          </div>
-          <div className="mt-(--ui-space-20) flex flex-wrap items-center justify-end gap-(--ui-space-12) border-t pt-(--ui-space-16)">
+        }} className="iris-tier-form grid gap-[34px] pt-[30px]">
+          {tiers.map(({ size, label, hint }) => {
+            const tier = draft[family][size]
+            const effort = efforts.includes(tier.effort) ? tier.effort : ''
+            return (
+              <fieldset key={size} aria-label={`${label}（${hint}）`} className="grid min-w-0 grid-cols-1 gap-(--ui-space-12) @container sm:grid-cols-2">
+                <Field id={`${family}-model-${size}`} label={`${label} · 模型`}>
+                  <Combobox
+                    id={`${family}-model-${size}`}
+                    aria-label={`${familyLabel} ${label}模型`}
+                    value={tier.model}
+                    disabled={busy}
+                    options={[
+                      ...(models.includes(tier.model) ? [] : [{ value: tier.model, label: tier.model }]),
+                      ...models.map(model => ({ value: model, label: model })),
+                    ]}
+                    onChange={model => updateTier(size, { model })}
+                  />
+                </Field>
+                <Field id={`${family}-effort-${size}`} label="思考强度">
+                  <Select value={effort} disabled={busy || !efforts.length} onValueChange={next => updateTier(size, { effort: next ?? '' })}>
+                    <Control kind="select" id={`${family}-effort-${size}`} aria-label={`${familyLabel} ${label}思考强度`}>
+                      <SelectValue>{effort ? effortLabels[effort] ?? effort : efforts.length ? '引擎默认' : '自动'}</SelectValue>
+                    </Control>
+                    <SelectContent align="start">
+                      <SelectItem value="">{efforts.length ? '引擎默认' : '自动'}</SelectItem>
+                      {efforts.map(value => <SelectItem key={value} value={value}>{effortLabels[value] ?? value}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              </fieldset>
+            )
+          })}
+          <ul>
+            <li>
+              <DirectoryRow icon={null} title="辅助任务引擎" detail="摘要、命名与分类" end={assistLabel} aria-haspopup="dialog" onClick={() => setAssistOpen(true)} />
+            </li>
+          </ul>
+          <div className="flex flex-wrap items-center justify-end gap-(--ui-space-12)">
             {saved.isError
               ? <p role="alert" className="mr-auto text-xs text-destructive">全局档位读取失败：{saved.error.message}
                 <Action variant="ghost" size="compact" className="ms-1" onClick={() => saved.refetch()}>重试</Action></p>
               : !efforts.length && <p className="mr-auto text-xs text-muted-foreground">思考强度由 {engine?.label ?? 'Antigravity'} 管理</p>}
-            <Action type="submit" variant="primary" disabled={!saved.data} disabledReason="正在读取全局档位" busy={save.isPending}>保存全局档位</Action>
+            <Action type="submit" variant="primary" className="h-11! w-44 rounded-[10px]! bg-(--ui-preview-accent)! text-[14px]!" disabled={!saved.data} disabledReason="正在读取全局档位" busy={save.isPending}>保存全局档位</Action>
           </div>
         </form>
-      </Card>
-      <AssistEngine />
-    </section>
+      </PanelSection>
+      <SideSheet open={assistOpen} onOpenChange={setAssistOpen} title="辅助任务引擎" description="摘要、命名与分类">
+        <AssistEngine />
+      </SideSheet>
+    </div>
   )
 }
 
@@ -169,11 +169,7 @@ function AssistEngine() {
   const current = provider.data?.assist.engine ?? ''
   const options = (instances.data ?? []).filter((i) => i.enabled || i.key === current)
   return (
-    <details>
-      <summary className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg text-sm font-medium text-muted-foreground">
-        <ChevronRight aria-hidden className="size-4 in-open:rotate-90" /> 辅助任务引擎
-      </summary>
-      <Card width="full">
+    <div className="grid gap-(--ui-space-16)">
         <p className="text-sm text-muted-foreground">
           {t('settings.modelHint')}
           <Link to="/settings" search={{ section: 'engines' }} className="ml-1 font-medium text-primary-ink">{t('settings.manageApiEngines')}</Link>
@@ -213,7 +209,6 @@ function AssistEngine() {
             </SelectContent>
           </Select>
         </Field>
-      </Card>
-    </details>
+    </div>
   )
 }

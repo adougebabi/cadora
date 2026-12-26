@@ -20,16 +20,33 @@
   --ui-motion-press-scale: 0.97;
   --ui-motion-instant: 0ms;
 
-  --ui-radius-card: 18px;
-  --ui-radius-control: 8px;
+  /* Cadora Iris: cards 16, inset areas inside a card 12, buttons and fields 10, square tags 6. */
+  --ui-radius-card: 16px;
+  --ui-radius-inset: 12px;
+  --ui-radius-control: 10px;
+  --ui-radius-tag: 6px;
   --ui-radius-pill: 999px;
 
   --ui-space-card: 20px;
   --ui-card-w-min: 240px;
   --ui-card-accent-width: 3px;
   --ui-slot-count-width: max(4ic, 8ch); /* Reserve room for the running count and the unknown state. */
-  --ui-shadow-card: 0 1px 2px color-mix(in oklch, var(--ui-scrim) 4%, transparent);
+  --ui-shadow-card: 0 2px 6px rgb(48 40 113 / 5%);
+  --ui-shadow-pop: 0 4px 16px rgb(48 40 113 / 9%);
   --ui-card-w-compact: 360px;
+  --ui-admin-nav-w: 272px; /* Admin directory card beside settings, project settings and spaces (xl and up). */
+  /* Theme picker previews (Cadora Iris 通用与外观): each tile shows its own theme whatever the current one is. */
+  --ui-preview-light-bg: #ffffff;
+  --ui-preview-light-rail: #eeeff6;
+  --ui-preview-light-bar: #e6e8ef;
+  --ui-preview-dark-bg: #171920;
+  --ui-preview-dark-rail: #252831;
+  --ui-preview-dark-bar: #393e49;
+  --ui-preview-dot-1: #eeecff;
+  --ui-preview-dot-2: #e3f6ef;
+  --ui-preview-dot-3: #fff5e8;
+  --ui-preview-accent: #6456dc;
+  --ui-inbox-list-w: 428px; /* PC inbox split view: the list column (Cadora Iris A 04). */
   --ui-card-w-standard: 560px;
   --ui-card-w-report: 640px;
   --ui-card-w-wide: 960px;
@@ -38,16 +55,21 @@
   --ui-control-h: 40px;
   --ui-control-h-touch: 44px;
   --ui-combobox-list-max-h: 240px; /* Keep actions close when a picker has many options. */
-  --ui-page-header-mobile-h: 48px;
+  --ui-page-header-mobile-h: 64px; /* Phone top bar: back, project avatar, two-line title. */
+  --ui-page-header-h: 88px; /* PC page header: title, status line and the project view tabs. */
+  --ui-tab-bar-h: 56px; /* Phone bottom navigation, without the safe area. */
   --btn-sm-height: 32px;
   --btn-sm-px: 12px;
-  --btn-sm-radius: 8px;
+  --btn-sm-radius: var(--ui-radius-control);
   --ui-press-opacity: 0.6;
-  --press-bg-subtle: rgba(15, 23, 42, 0.04);
+  --press-bg-subtle: rgb(32 34 54 / 4%);
 
-  --ui-text-1: 20px; /* Heading: 600 weight, -0.025em tracking. */
-  --ui-text-page-header-mobile: 16px;
+  --ui-text-1: 20px; /* Page heading: 600 weight, -0.025em tracking. */
+  --ui-text-doc-title: 24px; /* Document title inside a page (task detail): 600 weight. */
+  --ui-text-card: 16px; /* Card and section titles: 600 weight. */
+  --ui-text-page-header-mobile: 17px;
   --ui-text-2: 14px; /* Body: 1.5 line height. */
+  --ui-text-chat: 15px; /* Chat message body and touch fields. */
   --ui-text-tab: 13px;
   --ui-text-detail: 13px; /* Secondary detail text in card bodies: expanded lists and criteria. */
   --ui-text-3: 12px; /* Metadata. */
@@ -63,21 +85,22 @@
   --ui-white: #ffffff;
   --ui-transparent: transparent;
   --ui-scrim: #000000;
-  --ui-surface-1: #fafafa;
+  --ui-surface-1: #fafafe;
   --ui-surface-2: var(--ui-white);
-  --ui-surface-3: #f3f4f6;
-  --ui-surface-4: oklch(0.923 0.016 257);
-  --ui-user-bubble: #eef2ff;
+  --ui-surface-3: #eff0f8;
+  --ui-surface-4: #e4e5f1;
+  --ui-surface-sidebar: #f1f2fc;
+  --ui-user-bubble: #eeecff;
   --ui-popover: var(--ui-surface-2);
-  --ui-ink-1: #0f172a;
-  --ui-ink-2: #475569;
-  --ui-ink-3: #94a3b8;
-  --ui-border-card: rgba(226, 232, 240, 0.85);
-  --ui-border-control: #737780;
+  --ui-ink-1: #202236;
+  --ui-ink-2: #454964;
+  --ui-ink-3: #63677f;
+  --ui-border-card: #e4e5f1;
+  --ui-border-control: #81849c;
   --ui-seam: var(--ui-border-card);
   --ui-field-surface: var(--ui-surface-2);
-  --ui-primary: #4f46e5;
-  --ui-primary-hover: #4338ca;
+  --ui-primary: #6156d7;
+  --ui-primary-hover: #5344c3;
   --ui-primary-active: color-mix(in oklch, var(--ui-primary-hover) 82%, var(--ui-scrim));
   --ui-on-primary: var(--ui-white);
   --ui-border-primary: var(--ui-primary);
@@ -85,16 +108,16 @@
   --ui-primary-ink: var(--ui-primary);
 
   /* Use stronger ink for status copy and reserve the brighter colors for marks. */
-  --ui-success: #10b981;
-  --ui-success-ink: #047857;
+  --ui-success: #1fb381;
+  --ui-success-ink: #16765e;
   --ui-on-success: oklch(0.135 0.02 152);
-  --ui-warning: #f59e0b;
-  --ui-warning-ink: #b45309;
+  --ui-warning: #f0a339;
+  --ui-warning-ink: #a75616;
   --ui-on-warning: #451a03;
-  --ui-danger: #ef4444;
-  --ui-danger-ink: #b91c1c;
+  --ui-danger: #b43242;
+  --ui-danger-ink: #b84246;
   --ui-danger-text: var(--ui-danger-ink);
-  --ui-running: #06b6d4;
+  --ui-running: #36b3c4;
   --ui-running-icon-bg: #164751;
   --ui-running-ink: oklch(from var(--ui-running) 0.46 c h);
 
@@ -103,9 +126,9 @@
   --ui-empty-icon: 40px;
   --ui-focus-width: 2px;
 
-  --ui-pill-success-bg: #ecfdf5;
-  --ui-pill-warning-bg: #fffbeb;
-  --ui-danger-soft: #fef2f2;
+  --ui-pill-success-bg: #dff9ef;
+  --ui-pill-warning-bg: #fff5e8;
+  --ui-danger-soft: #ffedec;
   --ui-danger-active: color-mix(in oklch, var(--ui-danger-text) 14%, var(--ui-danger-soft));
   --ui-info: oklch(0.5 0.14 245);
   --ui-info-foreground: var(--ui-on-primary);
@@ -115,16 +138,21 @@
   --ui-chart-3: oklch(0.439 0 0);
   --ui-chart-4: oklch(0.371 0 0);
   --ui-chart-5: oklch(0.269 0 0);
-  --ui-role-pm: oklch(0.55 0.13 290);
-  --ui-role-design: oklch(0.6 0.13 350);
-  --ui-role-dev: oklch(0.55 0.15 245);
-  --ui-role-verify: oklch(0.55 0.14 152);
-  --ui-role-inbox: oklch(0.62 0.15 62);
-  --ui-role-pm-ink: oklch(0.491 0.27 292.581);
-  --ui-role-design-ink: oklch(0.525 0.223 3.958);
-  --ui-role-dev-ink: oklch(0.488 0.243 264.376);
-  --ui-role-verify-ink: oklch(0.508 0.118 165.612);
-  --ui-role-inbox-ink: oklch(0.473 0.137 46.201);
+  --ui-role-pm: #8e74cb;
+  --ui-role-design: #c46180;
+  --ui-role-dev: #5087d3;
+  --ui-role-verify: #8b8c14;
+  --ui-role-inbox: #c16e2d;
+  --ui-role-pm-ink: #7057a8;
+  --ui-role-design-ink: #a14563;
+  --ui-role-dev-ink: #3569af;
+  --ui-role-verify-ink: #6e6e00;
+  --ui-role-inbox-ink: #9e5209;
+  --ui-role-pm-soft: #f1edff;
+  --ui-role-design-soft: #ffeaef;
+  --ui-role-dev-soft: #e6f1ff;
+  --ui-role-verify-soft: #f1f2df;
+  --ui-role-inbox-soft: #feece1;
   --ui-proposal-bg: oklch(0.943 0.029 294.588);
   --ui-proposal-ink: oklch(0.432 0.232 292.759);
 
@@ -172,54 +200,58 @@
   --bg-avatar-cloud: #eff4f7;
 }
 
-/* Settings hints and space run details use auxiliary ink on light cards and inset surfaces. */
-:root:not(.dark) .settings-page,
-:root:not(.dark) [data-space-running] {
-  --ui-ink-3: #626d7e;
-}
-
 .dark {
-  --ui-surface-1: oklch(0.17 0.01 253);
-  --ui-surface-2: oklch(0.22 0.01 253);
-  --ui-surface-3: oklch(0.285 0.01 253);
-  --ui-surface-4: oklch(0.32 0.01 253);
-  --ui-user-bubble: oklch(0.28 0.055 277);
+  --ui-surface-1: #1a1c2a;
+  --ui-surface-2: #26283b;
+  --ui-surface-3: #2c2f44;
+  --ui-surface-4: #35364b;
+  --ui-surface-sidebar: #131521;
+  --ui-user-bubble: #373354;
   --ui-popover: var(--ui-surface-4);
-  --ui-ink-1: #f1f4fa;
-  --ui-ink-2: #ced5e1;
-  --ui-ink-3: #a5b0c1;
-  --ui-border-card: #ffffff1f;
-  --ui-border-control: #858b97;
-  --ui-seam: oklch(0.48 0.018 253);
+  --ui-ink-1: #f3f2fa;
+  --ui-ink-2: #d7d9eb;
+  --ui-ink-3: #a3a8c3;
+  --ui-border-card: #393c53;
+  --ui-border-control: #868aa2;
+  --ui-seam: #393c53;
   --ui-field-surface: var(--ui-surface-3);
-  --ui-border-primary: #a5b4fc;
-  --ui-primary-ink: oklch(0.8 0.12 277);
+  --ui-primary: #6456dc;
+  --ui-primary-hover: #5748c9;
+  --ui-border-primary: #b5adff;
+  --ui-shadow-card: none;
+  --ui-shadow-pop: none;
+  --ui-primary-ink: #b5adff;
 
-  --ui-success: #6ee7b7;
+  --ui-success: #71d3b2;
   --ui-success-ink: var(--ui-success);
-  --ui-warning: #fcd34d;
+  --ui-warning: #ffbe80;
   --ui-warning-ink: var(--ui-warning);
-  --ui-danger-ink: #fca5a5;
+  --ui-danger-ink: #ff9999;
   --ui-danger-text: var(--ui-danger-ink);
   --ui-running-ink: var(--ui-running);
 
-  --ui-pill-success-bg: oklch(0.32 0.055 155);
-  --ui-pill-warning-bg: oklch(0.335 0.062 65);
-  --ui-danger-soft: oklch(0.3 0.08 25);
+  --ui-pill-success-bg: #1a3533;
+  --ui-pill-warning-bg: #382a22;
+  --ui-danger-soft: #472020;
   --ui-danger-active: color-mix(in oklch, var(--ui-danger-soft) 78%, var(--ui-scrim));
   --ui-info: oklch(0.76 0.12 222);
   --ui-info-foreground: oklch(0.17 0.02 245);
   --ui-thinking-shimmer-base: oklch(0.68 0.015 255);
-  --ui-role-pm: oklch(0.68 0.12 290);
-  --ui-role-design: oklch(0.7 0.12 350);
-  --ui-role-dev: oklch(0.68 0.12 245);
-  --ui-role-verify: oklch(0.68 0.14 152);
-  --ui-role-inbox: oklch(0.74 0.14 70);
-  --ui-role-pm-ink: oklch(0.811 0.111 293.571);
-  --ui-role-design-ink: oklch(0.823 0.12 346.018);
-  --ui-role-dev-ink: oklch(0.809 0.105 251.813);
-  --ui-role-verify-ink: oklch(0.845 0.143 164.978);
-  --ui-role-inbox-ink: oklch(0.879 0.169 91.605);
+  --ui-role-pm: #ab96e2;
+  --ui-role-design: #de879f;
+  --ui-role-dev: #77a7e9;
+  --ui-role-verify: #a9ab54;
+  --ui-role-inbox: #da915f;
+  --ui-role-pm-ink: #c9b7fe;
+  --ui-role-design-ink: #fba9bf;
+  --ui-role-dev-ink: #9ac7ff;
+  --ui-role-verify-ink: #c8ca7c;
+  --ui-role-inbox-ink: #f7b385;
+  --ui-role-pm-soft: #302942;
+  --ui-role-design-soft: #41242c;
+  --ui-role-dev-soft: #1f2e44;
+  --ui-role-verify-soft: #2f3014;
+  --ui-role-inbox-soft: #3f2717;
   --ui-proposal-bg: oklch(0.702 0.183 293.541 / 20%);
   --ui-proposal-ink: oklch(0.894 0.057 293.283);
 }

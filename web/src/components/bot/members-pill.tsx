@@ -1,0 +1,26 @@
+import { ChevronRight } from 'lucide-react'
+import type { Bot } from '@/lib/types'
+import { MemberAvatar } from './avatar'
+
+/**
+ * Cadora Iris 「查看成员与动态」: who is working right now, as up to three overlapping avatars and one line.
+ * Opens the members panel; shown above the group composer and under 团队动态 on the workbench.
+ */
+export function MembersPill({ team, onClick }: { team: Bot[]; onClick: () => void }) {
+  const members = team.filter(bot => !bot.deleted && bot.enabled)
+  const working = members.filter(bot => bot.status === 'working')
+  const shown = (working.length ? working : members).slice(0, 3)
+  const label = working.length ? `${working.length} 位成员正在工作` : `${members.length} 位成员，暂无人工作`
+  return (
+    <button type="button" data-members-activity onClick={onClick} aria-label={`查看成员与动态 · ${label}`}
+      className="inline-flex h-[35px] items-center gap-[11px] rounded-full ps-2.5 pe-2 text-[12px] leading-[18px] text-(--iris-muted) outline-offset-2 hover:text-(--ui-ink-1) focus-visible:outline-2 focus-visible:outline-(--ui-focus)">
+      {shown.length > 0 && (
+        <span aria-hidden className="flex -space-x-[5px] [&>*]:rounded-full">
+          {shown.map(bot => <MemberAvatar key={bot.id} bot={bot} size={21} still />)}
+        </span>
+      )}
+      <span>{label}</span>
+      <ChevronRight aria-hidden className="-ms-[3px] size-[15px]" />
+    </button>
+  )
+}

@@ -1,10 +1,10 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { Cable, Check, ChevronRight, CircleAlert, CircleMinus, Info, Pencil, Plus, Terminal, Trash2 } from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { Cable, CircleAlert, Info, Pencil, Plus, Server, Terminal, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
 import { Pill, QueryView } from '@/components/common'
 import { EngineLimit } from '@/components/engine-limit'
-import { Action, ActionRow, Card, Control, Field, FormOverlay, SwitchField } from '@/components/patterns'
+import { Action, ActionRow, Card, Control, DirectoryRow, Field, FormOverlay, PanelSection, SideSheet, SwitchField } from '@/components/patterns'
 import { Select, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
 import { useAllBots, useApiEngineEfforts, useApiEngines, useDeleteApiEngine, useDeleteEngine, useEngines, useSaveApiEngine, useSaveEngine, useSetApiEngineEnabled, useSpaces, useTestApiEngine } from '@/lib/queries'
 import { apiInstanceLabel, effortLabel, instanceStatus, type ApiInstance, type CustomEngine, type EngineChoice, type Space } from '@/lib/types'
@@ -12,11 +12,10 @@ import { apiInstanceLabel, effortLabel, instanceStatus, type ApiInstance, type C
 import './api-engine-dialog.css'
 
 const builtinKeys = ['claude', 'codex', 'antigravity']
-const visibleInstances = 2
 
 export function EnginesSettings({ examples }: { examples: readonly CustomEngine[] }) {
   return (
-    <div className="space-y-(--ui-space-24)">
+    <div className="grid gap-(--ui-space-24)">
       <BuiltinEngines />
       <ApiEngines />
       <CustomEngines examples={examples} />
@@ -24,44 +23,7 @@ export function EnginesSettings({ examples }: { examples: readonly CustomEngine[
   )
 }
 
-function EngineSection({ title, hint, action, children }: {
-  title: string
-  hint?: string
-  action?: ReactNode
-  children: ReactNode
-}) {
-  const titleId = useId()
-  return (
-    <section aria-labelledby={titleId} className="space-y-(--ui-space-12)">
-      <div className="flex flex-wrap items-center justify-between gap-(--ui-space-8)">
-        <div className="min-w-0 flex-1 basis-36">
-          <h2 id={titleId} className="font-semibold">{title}</h2>
-          {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
-        </div>
-        {action}
-      </div>
-      {children}
-    </section>
-  )
-}
-
-function MoreEngines({ entries, children }: { entries: string[]; children: ReactNode }) {
-  if (!entries.length) return null
-
-  return (
-    <details className="group">
-      <summary className="flex min-h-(--ui-control-h-touch) cursor-pointer items-center gap-(--ui-space-8) rounded-(--ui-radius-control) px-(--ui-space-8) text-sm font-medium hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50">
-        <ChevronRight className="size-4 shrink-0 group-open:rotate-90" aria-hidden />
-        <span className="shrink-0">
-          <span className="group-open:hidden">另有 {entries.length} 个引擎</span>
-          <span className="hidden group-open:inline">收起 {entries.length} 个引擎</span>
-        </span>
-        <span className="min-w-0 truncate text-xs font-normal text-muted-foreground" title={entries.join('、')}>{entries.join('、')}</span>
-      </summary>
-      {children}
-    </details>
-  )
-}
+const textAction = '-my-(--ui-space-12) min-h-(--ui-control-h-touch) px-0 text-(length:--ui-text-detail) font-medium whitespace-nowrap text-(--ui-primary-ink) [--button-background:var(--ui-transparent)] [--button-hover:var(--ui-transparent)] hover:underline'
 
 function engineSpaces(spaces: EngineChoice['spaces'] = []) {
   return spaces.filter(space => space.state !== 'missing').map(space => space.name).join('、') || '未绑定空间'
@@ -76,54 +38,43 @@ function builtinReadiness(engine: EngineChoice, spaces: Space[]) {
   return reports.length ? '未就绪 · 所在空间未上线' : '未就绪 · 在线空间未检测到'
 }
 
+const letterTones = ['bg-(--ui-pill-warning-bg) text-(--ui-warning-ink)', 'bg-(--ui-surface-3) text-(--ui-ink-2)', 'bg-(--ui-user-bubble) text-(--ui-primary-ink)']
+
 function BuiltinEngines() {
   const engines = useEngines()
   const spaces = useSpaces()
   const bots = useAllBots()
   return (
-    <EngineSection title="内置引擎">
-      <QueryView query={engines} empty={<p className="text-sm text-muted-foreground">暂无内置引擎</p>}>
-        {list => {
-          const builtin = list.filter(engine => engine.builtin && !engine.instance && engine.key !== 'api')
-          const primary = builtinKeys.flatMap(key => builtin.filter(engine => engine.key === key))
-          const extra = builtin.filter(engine => !builtinKeys.includes(engine.key))
-          const row = (engine: EngineChoice) => {
-            const readiness = spaces.data && builtinReadiness(engine, spaces.data)
-            const ready = readiness === '已就绪'
-            const count = bots.data?.filter(bot => {
-              const key = bot.engineKey || bot.engineBinding?.engineKey
-              return bot.enabled && !bot.deleted && (key ? key === engine.key : bot.engine === engine.label)
-            }).length
-            return (
-              <li key={engine.key} className="flex flex-wrap items-center justify-between gap-x-(--ui-space-12) gap-y-(--ui-space-4) px-(--ui-space-16) py-(--ui-space-12) max-[479px]:flex-col max-[479px]:items-start">
-                <div className="flex flex-wrap items-center gap-(--ui-space-8)">
-                  <Terminal className="size-4 text-muted-foreground" aria-hidden />
-                  <span className="font-semibold text-foreground">{engine.label}</span>
-                  <Pill tone="neutral">订阅 CLI</Pill>
-                </div>
-                <div className="flex flex-wrap items-center gap-(--ui-space-8) pl-(--ui-space-24) text-xs text-muted-foreground min-[480px]:pl-0" role="status">
-                  <span className={ready ? 'flex items-center gap-1 text-(--ui-success-ink)' : 'flex items-center gap-1'}>
-                    {ready ? <Check className="size-3.5 shrink-0" aria-hidden /> : readiness && <CircleMinus className="size-3.5 shrink-0" aria-hidden />}
-                    {readiness ?? (spaces.isError ? '空间状态读取失败' : '正在读取空间状态')}
-                  </span>
-                  <span className="tabular-nums">{count === undefined ? bots.isError ? 'Bot 数量读取失败' : '正在读取 Bot 数量' : `${count} 个 Bot 使用`}</span>
-                </div>
-              </li>
-            )
-          }
-          return (
-            <>
-              <Card as="div" width="full" padded={false}>
-                <ul className="divide-y">{primary.map(row)}</ul>
-              </Card>
-              <MoreEngines entries={extra.map(engine => `${engine.label} · ${engineSpaces(engine.spaces)}`)}>
-                <ul className="divide-y">{extra.map(row)}</ul>
-              </MoreEngines>
-            </>
-          )
-        }}
-      </QueryView>
-    </EngineSection>
+    <QueryView query={engines} empty={<PanelSection title="内置引擎"><p className="text-sm text-muted-foreground">暂无内置引擎</p></PanelSection>}>
+      {list => {
+        const builtin = list.filter(engine => engine.builtin && !engine.instance && engine.key !== 'api')
+        const ordered = [...builtinKeys.flatMap(key => builtin.filter(engine => engine.key === key)), ...builtin.filter(engine => !builtinKeys.includes(engine.key))]
+        const reported = spaces.data
+        const ready = reported ? ordered.filter(engine => builtinReadiness(engine, reported) === '已就绪').length : undefined
+        return (
+          <PanelSection title="内置引擎" end={ready != null && <span className="text-(--ui-primary-ink)">{ready} 个已就绪</span>}>
+            <ul>
+              {ordered.map((engine, index) => {
+                const readiness = spaces.data && builtinReadiness(engine, spaces.data)
+                const count = bots.data?.filter(bot => {
+                  const key = bot.engineKey || bot.engineBinding?.engineKey
+                  return bot.enabled && !bot.deleted && (key ? key === engine.key : bot.engine === engine.label)
+                }).length
+                return (
+                  <li key={engine.key}>
+                    <DirectoryRow static
+                      icon={<span className={`grid size-full place-items-center rounded-(--ui-radius-inset) text-(length:--ui-text-chat) font-bold ${letterTones[index % letterTones.length]}`}>{engine.label.slice(0, 1).toUpperCase()}</span>}
+                      title={engine.label}
+                      detail={<span className="tabular-nums">订阅 CLI · {count === undefined ? bots.isError ? 'Bot 数量读取失败' : '正在读取 Bot 数量' : `${count} 个 Bot`}{!builtinKeys.includes(engine.key) && ` · ${engineSpaces(engine.spaces)}`}</span>}
+                      end={<span role="status" className={readiness === '已就绪' ? undefined : 'font-normal text-(--ui-ink-3)'}>{readiness ?? (spaces.isError ? '空间状态读取失败' : '正在读取空间状态')}</span>} />
+                  </li>
+                )
+              })}
+            </ul>
+          </PanelSection>
+        )
+      }}
+    </QueryView>
   )
 }
 
@@ -132,9 +83,9 @@ function ApiEngines() {
   const engines = useEngines()
   const spaces = useSpaces()
   const [editing, edit] = useState<ApiInstance | 'new' | null>(null)
+  const [opened, open] = useState<ApiInstance['id']>()
   return (
-    <EngineSection title="API 引擎" hint="通过远程 API 调用模型"
-      action={<Action variant="secondary" size="responsive" onClick={() => edit('new')}><Plus data-icon="inline-start" />添加 API 引擎</Action>}>
+    <PanelSection title="API 实例" end={<Action variant="ghost" className={textAction} onClick={() => edit('new')}>添加引擎</Action>}>
       <QueryView
         query={instances}
         error={retry => (
@@ -143,7 +94,7 @@ function ApiEngines() {
             <Action size="responsive" onClick={retry}>重试</Action>
           </div>
         )}
-        empty={<Card as="div" width="full">还没有 API 引擎，添加后即可在派工时选择</Card>}
+        empty={<p className="text-(length:--ui-text-2) text-(--ui-ink-3)">还没有 API 引擎，添加后即可在派工时选择</p>}
       >
         {list => {
           const entries = list.map(item => {
@@ -159,23 +110,29 @@ function ApiEngines() {
               spaceNames: locations ? engineSpaces(locations) : spaces.isError ? '空间信息读取失败' : '正在读取空间',
             }
           })
-          const extra = entries.slice(visibleInstances)
-          const row = ({ item, reports, status, spaceNames }: typeof entries[number], showSpaces = false) => (
-            <InstanceRow key={item.id} item={item} edit={edit} reports={reports} status={status}
-              spaceNames={showSpaces ? spaceNames : undefined} />
-          )
+          const current = entries.find(entry => entry.item.id === opened)
           return (
             <>
-              <ul className="space-y-(--ui-space-12)">{entries.slice(0, visibleInstances).map(entry => row(entry))}</ul>
-              <MoreEngines entries={extra.map(({ item, spaceNames }) => `${item.name} · ${spaceNames}`)}>
-                <ul className="mt-(--ui-space-8) space-y-(--ui-space-12)">{extra.map(entry => row(entry, true))}</ul>
-              </MoreEngines>
+              <ul>
+                {entries.map(({ item, status }) => (
+                  <li key={item.id}>
+                    <DirectoryRow icon={<Server />} title={item.name} aria-haspopup="dialog" onClick={() => open(item.id)}
+                      detail={!item.hasKey ? '尚未填写密钥' : <span className="tabular-nums">{item.model || '模型未填写'} · 并发 {item.concurrency}</span>}
+                      end={<span className={!item.hasKey ? 'text-(--ui-warning-ink)' : status === '可用' ? undefined : status === '已停用' ? 'font-normal text-(--ui-ink-3)' : 'text-(--ui-warning-ink)'}>
+                        {!item.hasKey ? '去配置' : status}
+                      </span>} />
+                  </li>
+                ))}
+              </ul>
+              <SideSheet open={!!current} onOpenChange={next => { if (!next) open(undefined) }} title={current?.item.name ?? 'API 实例'} description="API 实例">
+                {current && <ul><InstanceRow item={current.item} edit={item => { open(undefined); edit(item) }} reports={current.reports} status={current.status} spaceNames={current.spaceNames} /></ul>}
+              </SideSheet>
             </>
           )
         }}
       </QueryView>
       {editing && <InstanceForm item={editing === 'new' ? undefined : editing} close={() => edit(null)} />}
-    </EngineSection>
+    </PanelSection>
   )
 }
 
@@ -183,43 +140,22 @@ function CustomEngines({ examples }: { examples: readonly CustomEngine[] }) {
   const engines = useEngines()
   const [editing, edit] = useState<CustomEngine | null>(null)
   const add = () => edit({ key: '', command: '' })
+  const custom = (engines.data ?? []).filter((engine): engine is EngineChoice & { custom: CustomEngine } => !!engine.custom)
   return (
-    <EngineSection title="自定义引擎" hint="在任务所在的空间运行你配置的 CLI 命令"
-      action={<Action size="responsive" onClick={add}><Plus data-icon="inline-start" />添加自定义引擎</Action>}>
-      <QueryView query={engines} isEmpty={list => !list.some(engine => engine.custom)}
-        empty={
-          <Card as="div" width="full" direction="row" density="compact">
-            <p>还没有自定义引擎，添加 CLI 命令后即可为 Bot 选择</p>
-            <Action variant="ghost" size="responsive" onClick={add}>配置第一条命令</Action>
-          </Card>
-        }>
-        {list => {
-          const custom = list.filter((engine): engine is EngineChoice & { custom: CustomEngine } => !!engine.custom)
-          const extra = custom.slice(visibleInstances)
-          const row = (engine: typeof custom[number]) => (
-            <li key={engine.key}>
-              <Card width="full">
-                <div className="flex flex-wrap items-center justify-between gap-(--ui-space-8)">
-                  <h3 className="font-semibold text-foreground">{engine.label}</h3>
-                  <Action variant="ghost" size="responsive" onClick={() => edit(engine.custom)}>编辑</Action>
-                </div>
-                <p className="font-mono text-xs [overflow-wrap:anywhere]">{engine.custom.command}</p>
-                <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">空间 {engineSpaces(engine.spaces)}</p>
-              </Card>
-            </li>
-          )
-          return (
-            <>
-              <ul className="space-y-(--ui-space-12)">{custom.slice(0, visibleInstances).map(row)}</ul>
-              <MoreEngines entries={extra.map(engine => `${engine.label} · ${engineSpaces(engine.spaces)}`)}>
-                <ul className="mt-(--ui-space-8) space-y-(--ui-space-12)">{extra.map(row)}</ul>
-              </MoreEngines>
-            </>
-          )
-        }}
-      </QueryView>
+    <PanelSection title="自定义 CLI" end={<Action variant="ghost" className={textAction} onClick={add}>添加命令</Action>}>
+      <ul>
+        {custom.map(engine => (
+          <li key={engine.key}>
+            <DirectoryRow icon={<Terminal />} title={engine.label} aria-haspopup="dialog" onClick={() => edit(engine.custom)}
+              detail={<span className="font-mono">{engine.custom.command}</span>} end={engineSpaces(engine.spaces)} />
+          </li>
+        ))}
+        <li>
+          <DirectoryRow icon={<Plus />} title="接入本地命令" detail="在指定空间执行自定义引擎" aria-haspopup="dialog" onClick={add} />
+        </li>
+      </ul>
       {editing && <EngineSheet key={editing.key || 'new'} initial={editing} examples={examples} onClose={() => edit(null)} />}
-    </EngineSection>
+    </PanelSection>
   )
 }
 
@@ -239,7 +175,7 @@ function InstanceRow({ item, edit, reports, status, spaceNames }: {
   const [confirm, setConfirm] = useState(false)
   return (
     <li>
-      <Card width="full" density="compact">
+      <Card width="full" density="compact" className="border-0 bg-transparent p-0 shadow-none">
         <SwitchField
           id={`api-engine-enabled-${item.id}`}
           label={<span className="flex flex-wrap items-center gap-(--ui-space-8)">

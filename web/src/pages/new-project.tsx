@@ -2,9 +2,8 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { CircleAlert, Info, Server } from 'lucide-react'
-import { Action, Card, Chip, Control, EmptyState, Field, Text } from '@/components/patterns'
-import { Chip as ChipGroup } from '@/components/ui/chip'
+import { Check, CircleAlert, Info, Server } from 'lucide-react'
+import { Action, Control, EmptyState, Field } from '@/components/patterns'
 import { PageTopBar } from '@/components/layout/page-top-bar'
 import { useCreateProject, useSpaces } from '@/lib/queries'
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -77,15 +76,16 @@ export default function NewProjectPage() {
         <PageTopBar
           desktop={desktop}
           testId="new-project-bar"
-          title={t('onboard.newTitle')}
-          mobileTitle={`cadora · ${t('onboard.newTitle')}`}
-          mobileSubtitle="仓库、目标分支与空间"
+          title="接入新项目"
+          subtitle="项目接入"
+          mobileTitle="接入新项目"
+          mobileSubtitle="项目接入"
           back="previous"
         />
       </ScrollHeader>
       <PageContainer
         variant="form"
-        className="isolate"
+        className="isolate mx-auto! w-full max-w-[782px]! pt-[50px]! [&>*]:max-w-none!"
         data-scroll-header-content=""
         render={<form noValidate onSubmit={(e) => {
           e.preventDefault()
@@ -103,86 +103,69 @@ export default function NewProjectPage() {
           )
         }} />}
       >
-        <p className="px-1 text-[13px] text-muted-foreground">{t('onboard.newHint')}</p>
-        <Card as="div" width="wide">
-          <div className="space-y-6">
-            <Field id="np-repo" label={t('onboard.repo')} hint={touched.repo && repoError ? undefined : t('onboard.repoHint')}
-              error={fieldError('repo', repoError)}>
-              <Control kind="input" required autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder="git@github.com:you/app.git" value={repo} onChange={(e) => setRepo(e.target.value)} onBlur={() => touch('repo')} />
+        <p className="sr-only">{t('onboard.newHint')}</p>
+        <div className="grid gap-[29px]">
+          <Field id="np-repo" label="仓库地址" error={fieldError('repo', repoError)}>
+            <Control kind="input" required autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder="git@github.com:you/app.git" value={repo} onChange={(e) => setRepo(e.target.value)} onBlur={() => touch('repo')} />
+          </Field>
+          <div className="grid gap-[14px] sm:grid-cols-2">
+            <Field id="np-name" label="项目名称">
+              <Control kind="input" maxLength={40} placeholder={autoName} value={name} onChange={(e) => setName(e.target.value)} />
             </Field>
-            <div className="grid gap-6 sm:grid-cols-2">
-              <div>
-                <Field id="np-name" label={t('onboard.name')}>
-                  <Control kind="input" maxLength={40} placeholder={autoName} value={name} onChange={(e) => setName(e.target.value)} />
-                </Field>
-              </div>
-              <div>
-                <Field id="np-target" label={t('onboard.target')} error={fieldError('target', targetError)}>
-                  <Control kind="input" required autoCapitalize="off" spellCheck={false} value={target} onChange={(e) => setTarget(e.target.value)} onBlur={() => touch('target')} />
-                </Field>
-              </div>
-            </div>
-            <Field id="np-id" label={t('onboard.id')} hint={touched.id && idError ? undefined : t('onboard.idHint')}
-              error={fieldError('id', idError)}>
-              <Control kind="input" autoCapitalize="off" spellCheck={false} placeholder={projectId} value={id} onChange={(e) => setId(e.target.value)} onBlur={() => touch('id')} />
+            <Field id="np-target" label={t('onboard.target')} error={fieldError('target', targetError)}>
+              <Control kind="input" required autoCapitalize="off" spellCheck={false} value={target} onChange={(e) => setTarget(e.target.value)} onBlur={() => touch('target')} />
             </Field>
           </div>
-        </Card>
+          <Field id="np-id" label={t('onboard.id')} error={fieldError('id', idError)}>
+            <Control kind="input" autoCapitalize="off" spellCheck={false} placeholder={projectId} value={id} onChange={(e) => setId(e.target.value)} onBlur={() => touch('id')} />
+          </Field>
+        </div>
 
-        <Card as="section" width="wide" aria-labelledby="np-spaces" className="new-project-options">
-          <Text kind="title" render={<h2 />} id="np-spaces">{t('onboard.spaces')}</Text>
+        <section aria-labelledby="np-spaces" className="mt-[42px] grid">
+          <h2 id="np-spaces" className="text-[16px] leading-6 font-bold text-(--ui-ink-1)">选择在线空间</h2>
           {list.length === 0 ? (
             <EmptyState scope="section" reason="new" title={t('onboard.spacesNone')}
               action={{ render: <Link to="/spaces" />, nativeButton: false, role: 'link', variant: 'secondary', children: t('onboard.goSpaces') }}
             />
           ) : (
-            <div className="flex flex-wrap gap-2">
-              {list.map((sp) => {
-                const online = sp.state === 'online'
-                const on = online && chosen.includes(sp.id)
+            <ul className="mt-[18px]">
+              {list.filter(sp => sp.state === 'online').map((sp) => {
+                const on = chosen.includes(sp.id)
                 return (
-                  <Chip
-                    key={sp.id}
-                    pressed={on}
-                    disabled={!online}
-                    onPressedChange={(pressed) => setPicked(pressed ? [...chosen, sp.id] : chosen.filter((x) => x !== sp.id))}
-                  >
-                    <Server className="size-4" />
-                    {sp.name}
-                    {!online && <span className="text-xs">（{t(`spaceState.${sp.state}`)}）</span>}
-                  </Chip>
+                  <li key={sp.id}>
+                    <button type="button" role="checkbox" aria-checked={on} onClick={() => setPicked(on ? chosen.filter((x) => x !== sp.id) : [...chosen, sp.id])}
+                      className="flex w-full items-center gap-3.5 text-start">
+                      <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-(--ui-surface-3) text-(--ui-ink-2)">{on ? <Check aria-hidden className="size-[18px] text-(--ui-primary-ink)" /> : <Server aria-hidden className="size-[18px]" />}</span>
+                      <span className="flex min-h-[54px] min-w-0 flex-1 items-center gap-3 border-b border-(--iris-row-seam)">
+                        <span className="min-w-0 flex-1 truncate text-[15px] text-(--ui-ink-1)">{sp.name}</span>
+                        <span className={on ? 'text-[13px] text-(--ui-primary-ink)' : 'text-[13px] text-(--ui-ink-2)'}>{on ? '已选' : '可选'}</span>
+                      </span>
+                    </button>
+                  </li>
                 )
               })}
-            </div>
+            </ul>
           )}
-        </Card>
+        </section>
 
-        <Card as="section" width="wide" aria-labelledby="np-merge" className="new-project-options">
-          <Text kind="title" render={<h2 />} id="np-merge">{t('onboard.merge')}</Text>
-          <div className="space-y-2">
-            <ChipGroup<'pr' | 'direct'>
-              label={t('onboard.merge')}
-              value={mergeMode}
-              onChange={setMergeMode}
-              items={[
-                { value: 'pr', label: t('onboard.mergePr') },
-                { value: 'direct', label: t('onboard.mergeDirect') },
-              ]}
-            />
-            <Text kind="meta" render={<p />} id="np-merge-hint">{mergeMode === 'pr' ? t('onboard.mergePrHint') : t('onboard.mergeDirectHint')}</Text>
-          </div>
-        </Card>
+        <div role="radiogroup" aria-label={t('onboard.merge')} aria-describedby="np-merge-hint" className="mt-[33px] grid h-11 grid-cols-2 gap-1 rounded-xl bg-(--ui-surface-3) p-1">
+          {(['pr', 'direct'] as const).map(value => (
+            <button key={value} type="button" role="radio" aria-checked={mergeMode === value} onClick={() => setMergeMode(value)}
+              className="rounded-[9px] text-[14px] text-(--ui-ink-2) aria-checked:bg-(--ui-surface-2) aria-checked:font-bold aria-checked:text-(--ui-primary-ink) aria-checked:shadow-[0_0_0_1px_var(--ui-border-card)]">{value === 'pr' ? t('onboard.mergePr') : t('onboard.mergeDirect')}</button>
+          ))}
+        </div>
+        <p id="np-merge-hint" className="sr-only">{mergeMode === 'pr' ? t('onboard.mergePrHint') : t('onboard.mergeDirectHint')}</p>
 
-        <div className="space-y-(--ui-space-8)">
+        <div className="mt-12 grid justify-items-end gap-(--ui-space-8)">
           {disabledReason && (
             <p id="np-submit-hint" className="flex items-start gap-(--ui-space-4) text-(length:--ui-text-3) font-medium text-(--ui-primary-ink)">
               <Info aria-hidden="true" className="size-(--ui-text-2) shrink-0" />
               <span>{disabledReason}。</span>
             </p>
           )}
-          <Action type="submit" variant="primary" disabled={!!disabledReason} busy={create.isPending}
+          <Action type="submit" variant="primary" className="h-11! w-44 rounded-[10px]! text-[14px]! [&:not(:disabled)]:bg-(--ui-preview-accent)!" disabled={!!disabledReason} busy={create.isPending}
             aria-describedby={disabledReason ? 'np-submit-hint' : undefined}>
-            {t('onboard.create')}
+            建好，去检查
           </Action>
         </div>
       </PageContainer>
