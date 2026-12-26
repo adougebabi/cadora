@@ -9,7 +9,9 @@ import { ListSkeleton, ErrorState } from '@/components/common'
 import { Action, Control, EmptyState, ListRow, Text } from '@/components/patterns'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { BotAvatar, MemberAvatar, PmUnreadDot, TeamAvatar } from '@/components/bot/avatar'
-import { useAllBots, useConversations } from '@/lib/queries'
+import { useAllBots, useConversations, useInbox, useProjects } from '@/lib/queries'
+import { inboxGroup } from '@/lib/inbox-groups'
+import { cn } from '@/lib/utils'
 import { MobileBotSlots } from '@/components/space/bot-slots'
 import { useSlotSnapshot } from '@/lib/slots'
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -19,7 +21,49 @@ import { demoStorageKey } from '@/mock/config'
 export default function HomePage() {
   const desktop = useIsDesktop()
   const sidebar = useIsDesktop('(min-width: 769px)')
-  return <Workbench desktop={desktop} sidebar={sidebar} />
+  const wide = useIsDesktop('(min-width: 1280px)')
+  return <Workbench desktop={desktop} sidebar={sidebar} wide={wide} />
+}
+
+/**
+ * Cadora Iris 工作台「今天」: what waits on the person, counted with the inbox's own groups, and the first few
+ * decisions. Everything links into the inbox, where the actions are.
+ */
+function TodayDesk() {
+  const inbox = useInbox()
+  const projects = useProjects()
+  const items = inbox.data ?? []
+  const decisions = items.filter(item => inboxGroup(item) === 'decisions').sort((a, b) => b.at - a.at)
+  const exceptions = items.filter(item => inboxGroup(item) === 'exceptions').length
+  const notices = items.length - decisions.length - exceptions
+  if (!inbox.data) return null
+  return (
+    <aside aria-label="今天" className="grid content-start gap-(--ui-space-20)">
+      <Link to="/inbox" className="grid gap-(--ui-space-4) rounded-(--ui-radius-card) border border-(--ui-border-primary)/30 bg-(--ui-user-bubble) p-(--ui-space-20) outline-offset-2 hover:opacity-(--ui-press-opacity) focus-visible:outline-2 focus-visible:outline-(--ui-focus)">
+        <span className="text-(length:--ui-text-card) font-semibold text-foreground">{decisions.length ? `${decisions.length} 件事等你拍板` : '没有等你拍板的事'}</span>
+        <span className="text-(length:--ui-text-detail) text-muted-foreground">{exceptions || notices ? `另有 ${exceptions} 项异常、${notices} 条通知` : '收件箱已清空'}</span>
+      </Link>
+      {decisions.length > 0 && (
+        <section aria-labelledby="today-decisions" className="grid gap-(--ui-space-12)">
+          <h2 id="today-decisions" className="text-(length:--ui-text-card) font-semibold">等你拍板</h2>
+          <ul className="grid gap-(--ui-space-8)">
+            {decisions.slice(0, 4).map(item => {
+              const project = projects.data?.find(p => p.id === item.projectId)?.name
+              const summary = item.detail?.trim().split(/\r?\n/, 1)[0]
+              return (
+                <li key={item.id}>
+                  <Link to="/inbox" search={{ filter: 'decisions' }} className="grid gap-(--ui-space-4) rounded-(--ui-radius-card) bg-card px-(--ui-space-16) py-(--ui-space-12) shadow-(--ui-shadow-card) outline-offset-2 hover:bg-(--press-bg-subtle) focus-visible:outline-2 focus-visible:outline-(--ui-focus)">
+                    <span className="truncate text-(length:--ui-text-2) font-semibold text-foreground" title={item.title}>{item.title}</span>
+                    <span className="truncate text-(length:--ui-text-detail) text-(--ui-ink-3)">{[project, summary].filter(Boolean).join(' · ')}</span>
+                  </Link>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      )}
+    </aside>
+  )
 }
 
 const collapsedKey = demoStorageKey('cadora.home.collapsed')
@@ -42,7 +86,7 @@ function formatUpdated(at: number, now = new Date()) {
   return date.getFullYear() === now.getFullYear() ? md : `${date.getFullYear()}/${md}`
 }
 
-function Workbench({ desktop, sidebar }: { desktop: boolean; sidebar: boolean }) {
+function Workbench({ desktop, sidebar, wide }: { desktop: boolean; sidebar: boolean; wide: boolean }) {
   const conversations = useConversations()
   const bots = useAllBots().data?.filter(b => !b.deleted)
   const { q: query = '' } = useSearch({ from: '/' })
@@ -129,7 +173,12 @@ function Workbench({ desktop, sidebar }: { desktop: boolean; sidebar: boolean })
           <Action variant="ghost" size="compact" onClick={closeSearch}>取消</Action>
         </div>}
       </div>
-      <PageContainer variant="reading" className="space-y-5">
+      <PageContainer variant={wide ? 'wide' : 'reading'} className={wide ? 'grid grid-cols-[minmax(0,1fr)_var(--ui-card-w-compact)] items-start gap-(--ui-space-24)' : 'space-y-5'}>
+      <div className={cn(wide && 'grid content-start gap-(--ui-space-12)')}>
+        {wide && <div className="flex items-center justify-between gap-(--ui-space-12) pb-(--ui-space-4)">
+          <h2 className="text-(length:--ui-text-1) font-semibold">最近对话</h2>
+          <Action variant="ghost" size="compact" nativeButton={false} render={<Link to="/projects/new" />}><Plus />接入新项目</Action>
+        </div>}
         {conversations.isPending && <ListSkeleton rows={4} />}
         {conversations.isError && conversations.data === undefined && <ErrorState onRetry={() => conversations.refetch()} />}
         {conversations.data && !groups.length &&
@@ -143,7 +192,8 @@ function Workbench({ desktop, sidebar }: { desktop: boolean; sidebar: boolean })
           const team = bots?.filter(b => b.projectId === pid)
           const pmBot = team?.find(b => b.role === 'pm')
           return (
-            <section key={pid} aria-label={name} {...staggerItem(index)}>
+            <section key={pid} aria-label={name} {...staggerItem(index)}
+              className={cn(wide && 'rounded-(--ui-radius-card) bg-card p-(--ui-space-8) shadow-(--ui-shadow-card)')}>
               <div className="flex flex-wrap items-center gap-2">
                 <ListRow interactive className="flex-1 text-start" render={<button type="button"
                   aria-expanded={open} aria-controls={`workbench-project-${pid}`} onClick={() => toggle(pid)} />}>
@@ -163,6 +213,8 @@ function Workbench({ desktop, sidebar }: { desktop: boolean; sidebar: boolean })
             </section>
           )
         })}
+      </div>
+      {wide && <TodayDesk />}
       </PageContainer>
     </div>
   )

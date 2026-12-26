@@ -20,27 +20,11 @@ import { inboxHistoryStorageKey } from '@/mock/config'
 import { inboxMessageTarget, messageHash } from '@/lib/message-focus'
 import { demoInboxHistory } from '@/lib/backend'
 import type { InboxFilter } from '@/router'
+import { exceptionStatus, inboxGroup } from '@/lib/inbox-groups'
 import './inbox.css'
 
 // 需你拍板 = 待审提案、决策卡、待确认的原型/合并；异常与卡住 = 失败（重试上限、已回退、卡住）、额度受限、
 // 被打回或卡住的决策。节点离线、预算用完、欠账不属于这两组，收在下方「其他通知」，不混进分组卡片。
-const decisionKinds = new Set<InboxKind>(['prototype', 'merge', 'decision', 'knowledge'])
-const exceptionKinds = new Set<InboxKind>(['failure', 'quota'])
-
-function exceptionStatus(item: InboxItem) {
-  const copy = [item.title, item.detail].join(' ')
-  if (/重试上限|[跑已]满\s*\d+\s*次|再给\s*\d+\s*次机会/.test(copy)) return '重试上限'
-  if (/回退/.test(copy)) return '已回退'
-  const rework = copy.match(/打回\s*(\d+)\s*次/)
-  if (rework) return `已打回 ${rework[1]} 次`
-  if (/卡住|阻塞|挂起|停在|暂停/.test(copy)) return '任务卡住'
-}
-
-function inboxGroup(item: InboxItem) {
-  if (exceptionKinds.has(item.kind) || (item.kind === 'decision' && exceptionStatus(item))) return 'exceptions'
-  if (decisionKinds.has(item.kind)) return 'decisions'
-}
-
 const statusLabels: Record<InboxKind, string> = {
   prototype: '原型待确认',
   merge: '待合并',
