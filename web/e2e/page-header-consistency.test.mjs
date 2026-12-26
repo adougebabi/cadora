@@ -146,11 +146,22 @@ for (const width of [375, 390, 500, 768, 1024, 1280, 1440]) {
       assert.equal(reference.borderStyle, 'solid')
       for (const header of others) assert.deepEqual(header, reference)
 
-      const tablist = page.getByRole('tablist', { name: '全局设置' })
       const firstCard = page.getByRole('tabpanel').locator('section').filter({
         has: page.getByRole('heading', { name: '外观主题' }),
       })
       await expect(firstCard).toBeVisible()
+      if (width >= 1280) {
+        // Cadora Iris: wide screens trade the tabs for the admin directory card beside the content panel.
+        const directory = page.getByRole('navigation', { name: '管理目录' })
+        await expect(directory.getByRole('link', { name: '通用与外观' })).toHaveAttribute('aria-current', 'page')
+        await expect(page.getByRole('tablist', { name: '全局设置' })).toHaveCount(0)
+        const nav = await directory.boundingBox()
+        const panel = await page.locator('[data-admin-panel]').boundingBox()
+        assert.ok(Math.abs(nav.y - panel.y) < 1, 'directory and panel share their top edge')
+        assert.ok(panel.x > nav.x + nav.width, 'panel sits beside the directory')
+        return
+      }
+      const tablist = page.getByRole('tablist', { name: '全局设置' })
       const tab = await tablist.boundingBox()
       const card = await firstCard.boundingBox()
       assert.ok(Math.abs(tab.x - card.x) < 1, 'tab and card left edges')

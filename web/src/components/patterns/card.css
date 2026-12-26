@@ -74,3 +74,20 @@
     font-variant-numeric: tabular-nums;
   }
 }
+
+/* Inside the admin panel (settings / project settings / spaces on wide screens) the panel is the one card;
+   the cards its sections bring lie flat on it and are set apart by space. */
+@layer components {
+  [data-admin-panel] [data-pattern-card] {
+    max-inline-size: none;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  [data-admin-panel] [data-pattern-card]:not(:last-child) {
+    padding-block-end: var(--ui-space-24);
+  }
+}

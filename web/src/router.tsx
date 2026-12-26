@@ -41,7 +41,7 @@ const legacyInboxRoute = createRoute({
   path: '/p/cadora/inbox',
   beforeLoad: () => { throw redirect({ to: '/inbox', replace: true }) },
 })
-const spacesRoute = createRoute({ getParentRoute: () => rootRoute, path: '/spaces', component: lazyRouteComponent(pageChunks.space) })
+const spacesRoute = createRoute({ getParentRoute: () => rootRoute, path: '/spaces', validateSearch: (s): { join?: true } => ({ join: s.join === true || s.join === 'true' ? true : undefined }), component: lazyRouteComponent(pageChunks.space) })
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings', validateSearch: (s): { section?: 'engines' | 'model-tiers' | 'projects' } => ({
   section: s.section === 'engines' || s.section === 'model-tiers' || s.section === 'projects' ? s.section : undefined,
 }), component: lazyRouteComponent(pageChunks.settings) })

@@ -28,11 +28,13 @@ import { WorkflowSettings } from '@/components/project-settings/workflow-setting
 import { RepositorySettings } from '@/components/project-settings/repository-settings'
 import { AccessChecks } from '@/components/project-settings/access-checks'
 import { failedChecks } from '@/components/setup/check-repair'
+import { AdminShell } from '@/components/layout/admin-shell'
 
 export default function ProjectSettingsPage() {
   const { t } = useTranslation()
   const { pid } = useParams({ from: '/p/$pid/settings' })
   const desktop = useIsDesktop('(min-width: 769px)')
+  const wide = useIsDesktop('(min-width: 1280px)')
   const project = useProject(pid)
   const { tab } = useSearch({ from: '/p/$pid/settings' })
   const navigate = useNavigate({ from: '/p/$pid/settings' })
@@ -88,9 +90,9 @@ export default function ProjectSettingsPage() {
           mobileSubtitle={project.data?.name ?? pid}
           mobileAction={<SettingsScopeSwitch scope="project" projectId={pid} />}
         />
-        <PageContainer variant="wide" padded={false}>
+        {!wide && <PageContainer variant="wide" padded={false}>
           <TabsList label={t('settings.project')} items={settingsTabs} value={currentTab} fill={!desktop} />
-        </PageContainer>
+        </PageContainer>}
       </div>
       <QueryView
         query={project}
@@ -108,7 +110,8 @@ export default function ProjectSettingsPage() {
         empty={<EmptyState title={t('repo.notFound')} />}
       >
         {(p) => p && (
-          <PageContainer variant="wide">
+          <AdminShell wide={wide} place={{ scope: 'project', item: currentTab, projectId: pid }}>
+          <PageContainer variant={wide ? 'fluid' : 'wide'} padded={!wide} className={wide ? 'px-0 @4xl:px-0' : undefined}>
             <AddBotSheet projectId={p.id} open={adding} onOpenChange={setAdding} />
             <TabsContent value="members">
               <Members team={team} tasks={tasks.data ?? []} addButton={addButton} />
@@ -124,6 +127,7 @@ export default function ProjectSettingsPage() {
               <ProjectQuotaSection projectId={p.id} />
             </TabsContent>
           </PageContainer>
+          </AdminShell>
         )}
       </QueryView>
       {team.data && <AvatarEditor team={team.data} />}

@@ -34,6 +34,7 @@
   --ui-shadow-card: 0 2px 6px rgb(48 40 113 / 5%);
   --ui-shadow-pop: 0 4px 16px rgb(48 40 113 / 9%);
   --ui-card-w-compact: 360px;
+  --ui-admin-nav-w: 272px; /* Admin directory card beside settings, project settings and spaces (xl and up). */
   --ui-card-w-standard: 560px;
   --ui-card-w-report: 640px;
   --ui-card-w-wide: 960px;
