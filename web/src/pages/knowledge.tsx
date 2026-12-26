@@ -1,19 +1,19 @@
 import { staggerItem } from '@/lib/motion'
 import { createPortal } from 'react-dom'
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { useLocation, useNavigate, useSearch } from '@tanstack/react-router'
-import { ArrowLeft, FileText, Folder, History, RefreshCw, Tag } from 'lucide-react'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router'
+import { ArrowLeft, BookOpen, ClipboardCheck, Clock, History, RefreshCw, Search, Tag } from 'lucide-react'
 import { PageContainer } from '@/components/layout/page-container'
 import { ListSkeleton, TimeAgo } from '@/components/common'
-import { Action, ActionRow, Badge, Card, Control, EmptyState, Inset, ModalDialog } from '@/components/patterns'
-import { Chip as ChipGroup } from '@/components/ui/chip'
-import { RuleText, RuleType, TaskLink, Updated } from '@/components/knowledge/shared'
+import { Action, Badge, ContentPanel, Control, DirectoryRow, EmptyState, Inset, ModalDialog, PanelSection } from '@/components/patterns'
+import { RuleText, RuleType, Updated } from '@/components/knowledge/shared'
+import { displayState } from '@/lib/queue'
 import { archived, category, groups, isRule, kind, meta, newestFirst, shortPath } from '@/components/knowledge/rules'
-import { useKnowledge, useReviewProposal } from '@/lib/queries'
+import { useKnowledge, useReviewProposal, useTasks } from '@/lib/queries'
 import type { KnowledgeDoc, KnowledgeView, Proposal } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { isMock } from '@/lib/backend'
-import { SubHeaderBar } from '@/components/layout/sub-header-bar'
 import type { KnowledgeFilter as FilterKey } from '@/router'
 
 const sourceName = { pm: 'PM', design: '设计', person: '你' }
@@ -26,6 +26,8 @@ export default function KnowledgePanel({ pid, toolbar, scrollInMain }: {
   const { doc: docId, filter: urlFilter, q: search = '' } = useSearch({ from: '/p/$pid/knowledge' })
   const navigate = useNavigate({ from: '/p/$pid/knowledge' })
   const query = useKnowledge(pid)
+  const tasks = useTasks(pid)
+  const { t } = useTranslation()
   const k = query.data
   const searchInput = useRef<HTMLInputElement>(null)
   const hash = useLocation({ select: location => location.hash })
@@ -98,218 +100,178 @@ export default function KnowledgePanel({ pid, toolbar, scrollInMain }: {
     p => !term || [p.title, p.path, p.reason, p.originTaskId].join(' ').toLowerCase().includes(term),
   )
 
-  const filterItems: { value: FilterKey; label: ReactNode }[] = [
-    { value: 'all', label: `全部目录 (${activeDocs?.length ?? 0})` },
-    {
-      value: 'pending',
-      label: (
-        <span className="inline-flex items-center gap-1.5">
-          {(pending?.length ?? 0) > 0 && <span aria-hidden className="size-2 rounded-full bg-warning" />}
-          <span>待审核 ({pending?.length ?? 0})</span>
-        </span>
-      ),
-    },
-    ...groups.map(([key, label]) => ({
-      value: key as FilterKey,
-      label: `${label} (${activeDocs?.filter(d => category(d) === key).length ?? 0})`,
-    })),
-    { value: 'archive', label: `已归档 (${archivedDocs?.length ?? 0})` },
-  ]
+  const directoryTitle = filter === 'pending' ? '待审核' : filter === 'archive' ? '已归档' : groups.find(([key]) => key === filter)?.[1].replace(/规范$/, '')
+  const searchField = (
+    <label className="relative block">
+      <Search aria-hidden className="pointer-events-none absolute start-(--ui-space-12) top-1/2 size-(--ui-space-16) -translate-y-1/2 text-(--ui-ink-3)" />
+      <Control kind="input" ref={searchInput} type="search" aria-label="搜索知识" placeholder="搜索规则、目录或任务"
+        value={search} onChange={e => setSearch(e.target.value)}
+        className="min-h-(--ui-control-h-touch) w-full border-transparent bg-(--ui-surface-3) ps-[calc(var(--ui-space-12)*3)]" />
+    </label>
+  )
+  const ruleRows = (docs: KnowledgeDoc[]) => (
+    <ul>
+      {docs.map((d, index) => (
+        <li key={d.id} {...staggerItem(index)}>
+          <DirectoryRow icon={<BookOpen />} title={d.title} onClick={() => openItem(d.id)}
+            detail={d.status === 'unreadable'
+              ? <span className="text-destructive">文件读取失败：{k?.issues.find(i => i.path === d.path)?.message ?? '原因未返回'}</span>
+              : d.summary || shortPath(d.path)}
+            end={d.updated ? <span className="font-normal text-(--ui-ink-3)"><TimeAgo at={d.updated} />更新</span> : undefined} />
+        </li>
+      ))}
+    </ul>
+  )
+  const linkedTasks = [...new Set(filteredDocs.map(d => d.taskId).filter((id): id is string => !!id))]
+    .map(id => tasks.data?.find(task => task.id === id) ?? { id })
+  const proposalCards = (
+    <ul className="grid gap-(--ui-space-12)">
+      {filteredPending.map((p, index) => (
+        <li key={p.id} {...staggerItem(index)}><ProposalCard p={p} onOpen={() => openItem(p.id)} /></li>
+      ))}
+    </ul>
+  )
 
   return (
     <div className={cn('@container flex min-h-0 flex-col [overflow-wrap:anywhere]', !scrollInMain && 'h-full')}>
       {toolbar && createPortal(renderRefresh(true), toolbar)}
-      <SubHeaderBar className="shrink-0">
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-2 @3xl:px-5 lg:px-0 lg:py-0">
-          <ChipGroup<FilterKey>
-            fill
-            label="项目知识筛选"
-            value={filter}
-            onChange={changeFilter}
-            className="no-scrollbar min-w-0 flex-1 overflow-x-auto"
-            items={filterItems}
-          />
-          <div className="flex min-w-0 shrink-0 items-center justify-end gap-2">
-            {!activeDoc && !activeProposal && (
-              <Control
-                kind="input"
-                ref={searchInput}
-                type="search"
-                aria-label="搜索知识"
-                placeholder="搜索规则、目录、任务"
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-                className="w-44 @xl:w-56"
-              />
-            )}
-            <div className="hidden @4xl:flex">{sync}</div>
-          </div>
-        </div>
-      </SubHeaderBar>
       {query.isError && (
         <PageContainer variant="fluid" padded={false} role="alert" className="py-2 text-sm lg:px-0">
           {k ? '更新失败，仍显示上次的内容' : '读取项目知识失败'}，{query.error.message}{' '}
           <Action disabled={query.isFetching} onClick={() => query.refetch()}>重试</Action>
         </PageContainer>
       )}
-      <PageContainer variant="fluid" className={cn('min-h-0 flex-1 space-y-6 lg:px-0', !scrollInMain && 'overflow-y-auto')}>
-        {query.isError && !k ? null : isMock && k === null ? (
-          <EmptyState scope="section" reason="new" title="此项目没有演示知识" detail="可在项目导航中查看其他项目的知识" />
-        ) : !k || !activeDocs || !pending ? (
-          <ListSkeleton />
-        ) : activeDoc ? (
-          <DocDetail
-            doc={activeDoc}
-            k={k}
-            error={k.issues.find(i => i.path === activeDoc.path)?.message}
-            onBack={closeDetail}
-          />
-        ) : activeProposal ? (
-          <ProposalDetail proposal={activeProposal} onBack={closeDetail} />
-        ) : filter === 'pending' ? (
-          filteredPending.length > 0 ? (
-            <div className="grid gap-3 @xl:grid-cols-2 @4xl:grid-cols-3">
-              {filteredPending.map((p, index) => (
-                <div key={p.id} {...staggerItem(index)} className="flex min-w-0">
-                  <ProposalCard p={p} onOpen={() => openItem(p.id)} />
-                </div>
-              ))}
-            </div>
-          ) : (
-            <EmptyState
-              scope="section"
-              reason={term ? 'filtered' : 'new'}
-              title={term ? '没有匹配的待审核提案' : '没有待审核的提案'}
-              detail={term ? undefined : '新规则或规范提案会先出现在这里等待你确认'}
-              action={term ? { onClick: () => setSearch(''), children: '清除搜索' } : undefined}
+      <PageContainer variant="fluid" className={cn('min-h-0 flex-1 lg:px-0', !scrollInMain && 'overflow-y-auto')}>
+        <ContentPanel data-knowledge-panel>
+          {query.isError && !k ? null : isMock && k === null ? (
+            <EmptyState scope="section" reason="new" title="此项目没有演示知识" detail="可在项目导航中查看其他项目的知识" />
+          ) : !k || !activeDocs || !pending ? (
+            <ListSkeleton />
+          ) : activeDoc ? (
+            <DocDetail
+              doc={activeDoc}
+              k={k}
+              error={k.issues.find(i => i.path === activeDoc.path)?.message}
+              backLabel={filter === 'all' ? '项目知识' : directoryTitle ?? '项目知识'}
+              onBack={closeDetail}
             />
-          )
-        ) : (
-          <section aria-labelledby="knowledge-directory-title" className="space-y-4">
-            <h2 id="knowledge-directory-title" className="sr-only">知识目录</h2>
-            {k.issues.map(issue => !k.docs.some(d => d.path === issue.path) && (
-              <p role="alert" key={issue.path} className="text-destructive">{issue.path} 读取失败，{issue.message}</p>
-            ))}
-            {filteredDocs.length > 0 ? (
-              <div className="grid gap-3 @xl:grid-cols-2 @4xl:grid-cols-3">
-                {filteredDocs.map((d, index) => (
-                  <div key={d.id} {...staggerItem(index)} className="flex min-w-0">
-                    <KnowledgeCard
-                      badge={<RuleType doc={d} />}
-                      path={shortPath(d.path)}
-                      title={d.title}
-                      summary={d.summary}
-                      error={d.status === 'unreadable' ? `文件读取失败：${k.issues.find(i => i.path === d.path)?.message ?? '原因未返回'}` : undefined}
-                      footerMeta={<Updated doc={d} />}
-                      taskId={d.taskId}
-                      onOpen={() => openItem(d.id)}
-                    />
+          ) : activeProposal ? (
+            <ProposalDetail proposal={activeProposal} onBack={closeDetail} />
+          ) : filter === 'all' && !term ? (
+            <>
+              {searchField}
+              {k.issues.map(issue => !k.docs.some(d => d.path === issue.path) && (
+                <p role="alert" key={issue.path} className="text-destructive">{issue.path} 读取失败，{issue.message}</p>
+              ))}
+              {pending.length > 0 && (
+                <PanelSection title={<>待审核<span className="ms-(--ui-space-8) tabular-nums">{pending.length}</span></>}>{proposalCards}</PanelSection>
+              )}
+              <PanelSection aria-labelledby="knowledge-directory-title" title={<span id="knowledge-directory-title">规则目录</span>}
+                end={<span className="text-(--ui-primary-ink)">共 {activeDocs.length} 份</span>}>
+                <ul>
+                  {groups.map(([key, label]) => (
+                    <li key={key}>
+                      <DirectoryRow icon={<BookOpen />} title={label.replace(/规范$/, '')} onClick={() => changeFilter(key)}
+                        end={`${activeDocs.filter(d => category(d) === key).length} 份`} />
+                    </li>
+                  ))}
+                  <li>
+                    <DirectoryRow icon={<Clock />} title="已归档" onClick={() => changeFilter('archive')}
+                      end={archivedDocs?.length ? `${archivedDocs.length} 份` : '查看历史'} />
+                  </li>
+                </ul>
+              </PanelSection>
+              {sync}
+            </>
+          ) : (
+            <>
+              {filter !== 'all' && (
+                <div className="grid gap-(--ui-space-16)">
+                  <Action variant="ghost" size="compact" className="-ms-(--ui-space-8) justify-self-start text-(--ui-ink-3)" onClick={() => changeFilter('all')}>
+                    <ArrowLeft />项目知识
+                  </Action>
+                  <div className="flex items-baseline justify-between gap-(--ui-space-12)">
+                    <h2 className="text-(length:--ui-text-1) font-bold text-(--ui-ink-1)">{directoryTitle}</h2>
+                    <span className={meta}>{filter === 'pending' ? filteredPending.length : filteredDocs.length} 份</span>
                   </div>
-                ))}
-              </div>
-            ) : (
-              <EmptyState
-                scope="section"
-                reason={term || filter !== 'all' ? 'filtered' : 'new'}
-                title={term || filter !== 'all' ? '没有匹配的规则' : '该目录暂无规则'}
-                action={term || filter !== 'all' ? {
-                  onClick: () => void navigate({ search: { tab: 'library' }, hash: '', replace: true }),
-                  children: '重置筛选',
-                } : undefined}
-              />
-            )}
-          </section>
-        )}
+                </div>
+              )}
+              {searchField}
+              {filter === 'pending' || (term && filteredPending.length > 0) ? (
+                filteredPending.length > 0 ? (
+                  filter === 'pending' ? <section aria-label="待审核提案">{proposalCards}</section> : <PanelSection title="待审核">{proposalCards}</PanelSection>
+                ) : (
+                  <EmptyState scope="section" reason={term ? 'filtered' : 'new'}
+                    title={term ? '没有匹配的待审核提案' : '没有待审核的提案'}
+                    detail={term ? undefined : '新规则或规范提案会先出现在这里等待你确认'}
+                    action={term ? { onClick: () => setSearch(''), children: '清除搜索' } : undefined} />
+                )
+              ) : null}
+              {filter !== 'pending' && (filteredDocs.length > 0 ? (
+                filter === 'all'
+                  ? <PanelSection title="匹配的规则">{ruleRows(filteredDocs)}</PanelSection>
+                  : <section aria-label={`${directoryTitle}规则`}>{ruleRows(filteredDocs)}</section>
+              ) : (
+                <EmptyState
+                  scope="section"
+                  reason={term || filter !== 'all' ? 'filtered' : 'new'}
+                  title={term ? '没有匹配的规则' : '该目录暂无规则'}
+                  action={term ? { onClick: () => setSearch(''), children: '清除搜索' } : undefined}
+                />
+              ))}
+              {filter !== 'pending' && linkedTasks.length > 0 && (
+                <PanelSection title="关联任务">
+                  <ul>
+                    {linkedTasks.map(task => (
+                      <li key={task.id}>
+                        <DirectoryRow icon={<ClipboardCheck />} title={'title' in task ? task.title : task.id}
+                          detail={'state' in task ? `${task.id} · ${t(`taskState.${displayState(task)}`)}` : undefined}
+                          onClick={() => void navigate({ to: '/p/$pid/task/$tid', params: { pid, tid: task.id } })} />
+                      </li>
+                    ))}
+                  </ul>
+                </PanelSection>
+              )}
+            </>
+          )}
+        </ContentPanel>
       </PageContainer>
     </div>
   )
 }
 
-function KnowledgeCard({
-  id,
-  badge,
-  path,
-  title,
-  summary,
-  error,
-  footerMeta,
-  taskId,
-  onOpen,
-  actions,
-}: {
-  id?: string
-  badge: ReactNode
-  path: string
-  title: string
-  summary?: ReactNode
-  error?: string
-  footerMeta: ReactNode
-  taskId?: string
-  onOpen: () => void
-  actions?: ReactNode
-}) {
+function ProposalCard({ p, onOpen }: { p: Proposal; onOpen: () => void }) {
   return (
-    <Card
-      as="article"
-      id={id}
-      tabIndex={id ? -1 : undefined}
-      width="full"
-      density="compact"
-      actions={actions}
-      className="h-full justify-between transition-colors duration-150 hover:border-ring/50 focus-visible:outline-2 focus-visible:outline-ring"
-    >
-      <div className="flex min-w-0 items-center justify-between gap-2">
-        <div className="shrink-0 whitespace-nowrap">{badge}</div>
-        <span className={cn('flex min-w-0 items-center gap-1 truncate', meta)} title={path}>
-          <Folder aria-hidden className="size-3.5 shrink-0" />
-          <span className="truncate">{path}</span>
-        </span>
-      </div>
-      <button
-        type="button"
-        onClick={onOpen}
-        className="group/doc grid min-w-0 flex-1 content-start gap-1.5 rounded-md text-start outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <span className="line-clamp-2 font-semibold text-foreground transition-colors group-hover/doc:text-primary-ink" title={title}>
-          {title}
-        </span>
-        {error ? (
-          <span className="line-clamp-2 text-(length:--ui-text-3) text-destructive">{error}</span>
-        ) : (
-          summary && <span className="line-clamp-2 text-(length:--ui-text-3) text-muted-foreground">{summary}</span>
-        )}
-      </button>
-      <div className="flex items-center justify-between gap-2 border-t pt-2">
-        {footerMeta}
-        {taskId && <TaskLink id={taskId} />}
-      </div>
-    </Card>
+    <article id={p.id} tabIndex={-1} data-proposal-card
+      className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-(--ui-space-12) gap-y-(--ui-space-8) rounded-(--ui-radius-card) bg-(--ui-user-bubble) p-(--ui-space-16) outline-offset-2 focus-visible:outline-2 focus-visible:outline-(--ui-focus)">
+      <h3 className="col-span-2 text-(length:--ui-text-card) font-bold text-(--ui-ink-1)">{p.title}</h3>
+      {p.reason && <p className="col-span-2 line-clamp-2 text-(length:--ui-text-2) text-(--ui-ink-2)">{p.reason}</p>}
+      <p className="pt-(--ui-space-12) pb-(--ui-space-8) text-(length:--ui-text-detail) text-(--ui-ink-3)">
+        {p.id}{p.originTaskId && <> · {p.originTaskId}</>} · {sourceName[p.source]}提议{!!p.created && <> · <TimeAgo at={p.created} /></>}
+      </p>
+      <Action variant="primary" onClick={onOpen}>查看提案</Action>
+    </article>
   )
 }
 
-function ProposalCard({ p, onOpen }: { p: Proposal; onOpen: () => void }) {
-  const review = useReviewProposal()
-  const act = (verdict: 'approve' | 'reject') => review.mutate({ id: p.id, verdict })
-  const reviewing = review.isPending ? review.variables?.verdict : undefined
-
+function DetailBack({ label, onBack }: { label: string; onBack: () => void }) {
   return (
-    <KnowledgeCard
-      id={p.id}
-      badge={<Badge tone="warning">{sourceName[p.source]}提议 · {p.kind}</Badge>}
-      path={shortPath(p.path)}
-      title={p.title}
-      summary={p.reason}
-      error={review.isError ? `${review.error.message}，请重试` : undefined}
-      footerMeta={!!p.created ? <span className={meta}><TimeAgo at={p.created} /></span> : <span />}
-      taskId={p.originTaskId}
-      onOpen={onOpen}
-      actions={
-        <ActionRow
-          others={[{ size: 'compact', disabled: reviewing === 'approve', busy: reviewing === 'reject', onClick: () => act('reject'), children: '忽略' }]}
-          primary={{ size: 'compact', disabled: reviewing === 'reject', busy: reviewing === 'approve', onClick: () => act('approve'), children: '写入仓库' }}
-        />
-      }
-    />
+    <Action variant="ghost" size="compact" className="-ms-(--ui-space-8) justify-self-start text-(--ui-ink-3)" onClick={onBack}>
+      <ArrowLeft />{label}
+    </Action>
+  )
+}
+
+const prose = 'grid gap-(--ui-space-16) text-(length:--ui-text-chat) text-(--ui-ink-2) [&_h4]:mt-(--ui-space-8) [&_h4]:text-(length:--ui-text-card) [&_h4]:font-bold [&_h4]:text-(--ui-ink-1) [&_li]:my-(--ui-space-4)'
+
+function TaskRow({ id, detail }: { id?: string; detail: string }) {
+  const { pid } = useParams({ from: '/p/$pid/knowledge' })
+  const navigate = useNavigate()
+  const task = useTasks(pid).data?.find(item => item.id === id)
+  if (!id) return null
+  return (
+    <DirectoryRow icon={<ClipboardCheck />} title={task?.title ?? id} detail={task ? `${id} · ${detail}` : detail}
+      onClick={() => void navigate({ to: '/p/$pid/task/$tid', params: { pid, tid: id } })} />
   )
 }
 
@@ -319,45 +281,39 @@ function ProposalDetail({ proposal: p, onBack }: { proposal: Proposal; onBack: (
   const reviewing = review.isPending ? review.variables?.verdict : undefined
 
   return (
-    <div className="w-full space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Action variant="ghost" size="compact" className="-ms-2" onClick={onBack}>
-          <ArrowLeft />返回知识列表
-        </Action>
-        <div className="flex flex-wrap items-center gap-2">
-          <TaskLink id={p.originTaskId} label="关联任务" />
-          <ActionRow
-            others={[{ size: 'compact', disabled: reviewing === 'approve', busy: reviewing === 'reject', onClick: () => act('reject'), children: '忽略' }]}
-            primary={{ size: 'compact', disabled: reviewing === 'reject', busy: reviewing === 'approve', onClick: () => act('approve'), children: '写入仓库' }}
-          />
+    <article className="grid gap-(--ui-space-24)">
+      <div className="grid gap-(--ui-space-12)">
+        <DetailBack label="项目知识" onBack={onBack} />
+        <div className="flex flex-wrap items-start justify-between gap-(--ui-space-12)">
+          <h2 className="text-(length:--ui-text-1) font-bold text-balance text-(--ui-ink-1)">{p.title}</h2>
+          <Badge tone="warning">待审核</Badge>
         </div>
+        <p className={meta}>{p.id} · {sourceName[p.source]}提议 · {p.kind} · {shortPath(p.path)}{!!p.created && <> · <TimeAgo at={p.created} /></>}</p>
       </div>
-      <Card as="article" width="full">
-        <div className="flex items-center gap-2">
-          <FileText className="size-4 shrink-0 text-muted-foreground" />
-          <div className="min-w-0">
-            <p className="truncate font-semibold">{shortPath(p.path)}</p>
-            {!!p.created && <span className={meta}><TimeAgo at={p.created} /></span>}
-          </div>
+      {p.reason && (
+        <div className="grid gap-(--ui-space-8) rounded-(--ui-radius-inset) bg-(--ui-user-bubble) p-(--ui-space-16)">
+          <p className="flex items-center gap-(--ui-space-8) text-(length:--ui-text-chat) font-bold text-(--ui-primary-ink)"><BookOpen aria-hidden className="size-(--ui-space-16)" />为什么提出这项修改</p>
+          <p className="text-(length:--ui-text-detail) text-(--ui-ink-2)">{p.reason}</p>
         </div>
-        <h2 className="text-xl font-semibold text-balance">{p.title}</h2>
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge tone="warning">{sourceName[p.source]}提议 · {p.kind}</Badge>
-        </div>
-        {review.isError && <p role="alert" className="text-destructive">{review.error.message}，请重试</p>}
-        <div className="space-y-4 text-(length:--ui-text-2) [&_h4]:mt-4 [&_h4]:pb-2 [&_h4]:text-lg [&_li]:my-1">
-          {p.reason && <Inset><p>{p.reason}</p></Inset>}
-          <RuleText text={p.content.replace(/^#\s+.*\n*/, '') || p.content} />
-        </div>
-      </Card>
-    </div>
+      )}
+      {review.isError && <p role="alert" className="text-destructive">{review.error.message}，请重试</p>}
+      <PanelSection title="拟写入内容">
+        <div className={prose}><RuleText text={p.content.replace(/^#\s+.*\n*/, '') || p.content} /></div>
+      </PanelSection>
+      {p.originTaskId && <ul><li><TaskRow id={p.originTaskId} detail="关联任务" /></li></ul>}
+      <div className="flex flex-wrap items-center justify-between gap-(--ui-space-12)">
+        <Action variant="secondary" disabled={reviewing === 'approve'} busy={reviewing === 'reject'} onClick={() => act('reject')}>忽略</Action>
+        <Action variant="primary" className="min-w-(--ui-card-w-min)" disabled={reviewing === 'reject'} busy={reviewing === 'approve'} onClick={() => act('approve')}>写入仓库</Action>
+      </div>
+    </article>
   )
 }
 
-function DocDetail({ doc, k, error, onBack }: {
+function DocDetail({ doc, k, error, backLabel, onBack }: {
   doc: KnowledgeDoc
   k: KnowledgeView
   error?: string
+  backLabel: string
   onBack: () => void
 }) {
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -366,40 +322,34 @@ function DocDetail({ doc, k, error, onBack }: {
   const docTags = [doc.section, ...(doc.tags ?? [])].filter(Boolean)
 
   return (
-    <div className="w-full space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Action variant="ghost" size="compact" className="-ms-2" onClick={onBack}>
-          <ArrowLeft />返回知识列表
-        </Action>
-        <div className="flex flex-wrap items-center gap-2">
-          <Action variant="secondary" size="compact" onClick={() => setHistoryOpen(true)}>
-            <History aria-hidden />版本历史
-          </Action>
-          <TaskLink id={doc.taskId} label="关联任务" />
-        </div>
-      </div>
-      <Card as="article" width="full">
-        <div className="flex items-center gap-2">
-          <FileText className="size-4 shrink-0 text-muted-foreground" />
-          <div className="min-w-0">
-            <p className="truncate font-semibold">{shortPath(doc.path)}</p>
-            <Updated doc={doc} />
-          </div>
-        </div>
-        <h2 className="text-xl font-semibold text-balance">{doc.title}</h2>
-        <div className="flex flex-wrap items-center gap-2">
+    <article className="grid gap-(--ui-space-24)">
+      <div className="grid gap-(--ui-space-12)">
+        <DetailBack label={backLabel} onBack={onBack} />
+        <h2 className="text-(length:--ui-text-1) font-bold text-balance text-(--ui-ink-1)">{doc.title}</h2>
+        <div className="flex flex-wrap items-center gap-(--ui-space-8)">
+          <span className={cn(meta, 'select-text')}>{doc.path}</span>
           <RuleType doc={doc} />
           {docTags.map(tag => <Badge key={tag} tone="primary" icon={<Tag />}>{tag}</Badge>)}
         </div>
-        {missing ? (
-          <p role="alert" className="text-destructive">无法读取规则正文，{error || '仓库没有返回文件内容'}。请刷新知识或检查文件。</p>
-        ) : (
-          <div className="space-y-4 text-(length:--ui-text-2) [&_h4]:mt-4 [&_h4]:pb-2 [&_h4]:text-lg [&_li]:my-1">
-            {doc.summary && <Inset><p>{doc.summary}</p></Inset>}
-            <RuleText text={doc.body.replace(/^#\s+.*\n*/, '') || doc.body} />
-          </div>
-        )}
-      </Card>
+        <Updated doc={doc} />
+      </div>
+      {missing ? (
+        <p role="alert" className="text-destructive">无法读取规则正文，{error || '仓库没有返回文件内容'}。请刷新知识或检查文件。</p>
+      ) : (
+        <div className={prose}>
+          {doc.summary && <Inset><p>{doc.summary}</p></Inset>}
+          <RuleText text={doc.body.replace(/^#\s+.*\n*/, '') || doc.body} />
+        </div>
+      )}
+      <PanelSection title="来源与历史">
+        <ul>
+          {doc.taskId && <li><TaskRow id={doc.taskId} detail="来源任务" /></li>}
+          <li>
+            <DirectoryRow icon={<History />} title="版本历史" detail={versions.length ? `${versions.length} 次已批准的修改` : '没有审批记录'}
+              onClick={() => setHistoryOpen(true)} />
+          </li>
+        </ul>
+      </PanelSection>
       <ModalDialog open={historyOpen} onOpenChange={setHistoryOpen} title="版本历史" description={`${doc.path} 的已批准提案`}>
         {!versions.length && <p className={meta}>没有可查看的审批记录</p>}
         {versions.map(p => (
@@ -409,6 +359,6 @@ function DocDetail({ doc, k, error, onBack }: {
           </details>
         ))}
       </ModalDialog>
-    </div>
+    </article>
   )
 }

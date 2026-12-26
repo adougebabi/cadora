@@ -280,7 +280,8 @@ for (const width of [390, 500, 768, 769, 900, 1023, 1024, 1280, 1440]) {
             }))
             assert.ok(layout.overflow <= 0, `${view.path} fits the viewport`)
             const expected = view === projectViews[0] ? ['group-chat-scroll'] : ['main']
-            if (view === projectViews[3]) {
+            // Knowledge and automations may fit without scrolling; whatever scrolls is main.
+            if (view === projectViews[2] || view === projectViews[3]) {
               assert.ok(layout.scrollers.every(id => id === 'main'), view.path)
             } else {
               assert.deepEqual(layout.scrollers, expected, view.path)
@@ -344,10 +345,9 @@ for (const width of [390, 768, 1280]) {
         await expect(page).toHaveURL(new URL(automations.path, base).href)
       }
       const list = page.getByLabel('项目自动化', { exact: true })
-      const rows = width <= 768 ? list.getByRole('listitem') : list.locator('tbody tr')
+      const rows = list.locator('[data-automation]')
       await expect(rows).toHaveCount(3)
       await expect(rows.nth(1)).toContainText('每周复盘')
-      await expect(rows.nth(1)).toContainText('未知')
       await expect(rows.nth(2)).toContainText('系统巡检')
       await expect(rows.nth(2)).toContainText('不可停用')
       const daily = rows.filter({ hasText: '每日进度汇报' })
@@ -356,10 +356,9 @@ for (const width of [390, 768, 1280]) {
       const scheduled = await nextRun.textContent()
       await control.click()
       await expect(control).toHaveAttribute('aria-checked', 'false')
-      await expect(daily.getByText('停用', { exact: true })).toHaveCount(2)
+      await expect(daily.getByText('已停用', { exact: true })).toBeVisible()
       await control.click()
       await expect(control).toHaveAttribute('aria-checked', 'true')
-      await expect(daily.getByText('启用', { exact: true })).toBeVisible()
       await expect(nextRun).toHaveText(scheduled)
       await expectPageScroll(page)
     } finally {

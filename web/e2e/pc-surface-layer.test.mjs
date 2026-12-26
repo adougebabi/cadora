@@ -13,6 +13,8 @@ const routes = [
   ['/p/cadora/knowledge', '[role="tabpanel"] h2', '[role="tabpanel"] h2'],
 ]
 
+// Cadora Iris: a reading area lies on the canvas, or inside the one content card the page declares
+// ([data-content-panel] / [data-admin-panel]); nothing between adds a second surface.
 test('C3: all seven PC reading areas use the flat canvas surface', async () => {
   const browser = await chromium.launch()
   try {
@@ -31,6 +33,7 @@ test('C3: all seven PC reading areas use the flat canvas surface', async () => {
           probe.remove()
           const layers = []
           for (let node = element; node !== main; node = node.parentElement) {
+            if (node.matches('[data-content-panel], [data-admin-panel]')) continue
             const style = getComputedStyle(node)
             layers.push({
               node: node.id || node.dataset.testid || node.localName,

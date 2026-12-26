@@ -224,8 +224,8 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
     knowledge: knowledge.data?.docs.length ?? (knowledge.isPending ? '加载中…' : '未知'),
     pendingKnowledge: hasPendingKnowledge,
   }
-  const newAutomation = tab === 'automations' && <AutomationForm key={pid} projectId={pid}
-    trigger={<Action variant="primary" size="responsive" className="whitespace-nowrap">新建自动化</Action>} />
+  const newAutomation = <AutomationForm key={pid} projectId={pid}
+    trigger={<Action variant="ghost" className="min-h-(--ui-control-h-touch) px-0 text-(length:--ui-text-detail) font-medium whitespace-nowrap text-(--ui-primary-ink) [--button-background:var(--ui-transparent)] [--button-hover:var(--ui-transparent)] hover:underline">新建自动化</Action>} />
   return (
     <div data-group-chat-page={tab === 'chat' ? '' : undefined}
       className={cn('flex min-w-0 flex-col bg-sidebar lg:bg-background', scrollInMain ? 'min-h-full' : 'h-full')}>
@@ -235,15 +235,15 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
           <Header>{desktop ? (
             <DesktopProjectBar online={onlineCount} name={projectName} view={tab}
               avatar={bots.data?.length ? <TeamAvatar team={bots.data} size={44} /> : undefined} boardCount={boardTotal} knowledgeCount={knowledge.data?.docs.length} tabletStatus={tabletStatus}
-              actions={newAutomation || <>
-                <Action variant="ghost" iconOnly aria-label="搜索" onClick={async () => {
+              actions={<>
+                {tab !== 'automations' && <Action variant="ghost" iconOnly aria-label="搜索" onClick={async () => {
                   if (tab === 'chat') toggleFilter(true)
                   if (tab === 'knowledge') await navigate({
                     from: '/p/$pid/knowledge', to: '/p/$pid/knowledge', params: { pid },
                     search: previous => ({ ...previous, tab: 'library', doc: undefined }),
                   })
                   requestAnimationFrame(() => document.querySelector<HTMLInputElement>(tab === 'chat' ? '[aria-label="搜索消息"]' : tab === 'knowledge' ? '[aria-label="搜索知识"]' : '#board-search')?.focus())
-                }}><Search /></Action>
+                }}><Search /></Action>}
                 {bots.data?.length ? <Action variant="secondary" size="compact" data-members-pill aria-label={`项目成员 ${bots.data.length}`} onClick={() => openMembers(pid)}>
                   <TeamAvatar team={bots.data} size={24} /><span className="tabular-nums">{bots.data.length}</span>
                 </Action> : null}
@@ -261,7 +261,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
               title={projectName} subtitle={subtitle}
               leading={bots.data?.length ? <TeamAvatar team={bots.data} size={40} /> : undefined}
               back="home"
-              actions={newAutomation || <>
+              actions={<>
                 {tab === 'board' && <Action variant="ghost" iconOnly aria-label="搜索" aria-expanded={toolbar === 'search'} onClick={() => setToolbar(toolbar === 'search' ? undefined : 'search')}><Search /></Action>}
                 {tab === 'knowledge' && <div ref={setKnowledgeBar} className="contents" />}
                 <DropdownMenu>
@@ -270,12 +270,12 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
                     {tab === 'chat' && mobileFilterActive && <span className="pointer-events-none absolute top-1.5 end-1.5 size-2 rounded-full bg-primary" aria-hidden />}
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-44 rounded-xl p-1.5">
-                    {tab !== 'knowledge' && (
+                    {(tab === 'chat' || tab === 'board') && (
                       <DropdownMenuItem onClick={() => tab === 'chat' ? setMobileFilterOpen(true) : setToolbar(toolbar === 'filter' ? undefined : 'filter')}>
                         <SlidersHorizontal />{tab === 'chat' ? '筛选群聊' : '筛选任务'}
                       </DropdownMenuItem>
                     )}
-                    {tab !== 'knowledge' && <DropdownMenuSeparator />}
+                    {(tab === 'chat' || tab === 'board') && <DropdownMenuSeparator />}
                     {menu}
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -373,7 +373,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
             {tab === 'knowledge' && <KnowledgePanel pid={pid} toolbar={knowledgeBar} scrollInMain={scrollInMain} />}
           </TabsContent>
           {tab === 'automations' && <TabsContent value="automations">
-            <AutomationList key={pid} projectId={pid} desktop={wide} />
+            <AutomationList key={pid} projectId={pid} newAutomation={newAutomation} />
           </TabsContent>}
         </TabsRoot>
       </section>
