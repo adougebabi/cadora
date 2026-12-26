@@ -2,6 +2,12 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "./styles/tokens.css";
+@import "./styles/iris-shell.css";
+@import "./styles/iris-chat.css";
+@import "./styles/iris-inbox.css";
+@import "./styles/iris-task.css";
+@import "./styles/iris-settings.css";
+@import "./styles/iris-knowledge.css";
 @import "./styles/motion.css";
 @import "./components/ui/button.css";
 @import "./styles/tap-targets.css";
