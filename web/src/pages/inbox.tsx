@@ -601,16 +601,16 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
     const heading = item.taskId && displayTitle?.startsWith(item.taskId) ? displayTitle.slice(item.taskId.length).trim() : displayTitle
     const meta = [source, item.taskId ?? (item.kind === 'knowledge' ? '提案' : undefined)].filter(Boolean).join('   ·   ')
     if (issue) return (
-      <article className="inbox-row" data-tone={tone} data-read={!unread} aria-current={selected || undefined}>
+      <article className="inbox-row" data-tone={tone} data-read={!unread} aria-current={selected || undefined} onClick={event => { if (!(event.target as Element).closest('a, button:not(.inbox-card-select), [role=menuitem]')) onSelect?.() }}>
         <Zap aria-hidden className="inbox-row-icon" />
         <h3 className="inbox-row-title" title={heading}>
-          <button type="button" className="inbox-card-select" aria-pressed={selected} onClick={onSelect}>{heading || '有一项需要查看的事项'}</button>
+          <button type="button" className="inbox-card-select" aria-pressed={selected} onClick={event => { event.stopPropagation(); onSelect?.() }}>{heading || '有一项需要查看的事项'}</button>
         </h3>
         <p className="inbox-row-meta">{[source, summary].filter(Boolean).join('  ·  ')}</p>
       </article>
     )
     return (
-      <article className="inbox-card" data-tone={tone} data-read={!unread} data-mode="list" aria-current={selected || undefined}>
+      <article className="inbox-card" data-tone={tone} data-read={!unread} data-mode="list" aria-current={selected || undefined} onClick={event => { if (!(event.target as Element).closest('a, button:not(.inbox-card-select), [role=menuitem]')) onSelect?.() }}>
         <span className="inbox-card-avatar" aria-hidden>{owner ? <MemberAvatar bot={owner} size={36} still /> : <Icon />}</span>
         <div className="inbox-card-meta">
           <span className="inbox-project" title={meta}>{meta}</span>
@@ -618,7 +618,7 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
         </div>
         <div className="inbox-card-title-row">
           <h3 className="inbox-card-title" title={heading}>
-            <button type="button" className="inbox-card-select" aria-pressed={selected} onClick={onSelect}>{heading || '有一项需要查看的事项'}</button>
+            <button type="button" className="inbox-card-select" aria-pressed={selected} onClick={event => { event.stopPropagation(); onSelect?.() }}>{heading || '有一项需要查看的事项'}</button>
           </h3>
           {unread && <span className="inbox-unread-dot" aria-label="未读" />}
         </div>

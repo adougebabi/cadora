@@ -666,3 +666,4 @@
 .inbox-card[data-mode="list"] .inbox-card-select, .inbox-row .inbox-card-select { min-height: 0; min-width: 0; padding: 0; height: auto; font: inherit; color: inherit; text-align: start; }
 .inbox-card[data-mode="list"] .inbox-card-title-row { min-height: 0; }
 .inbox-card[data-mode="list"] .inbox-card-select { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inbox-card[data-mode="list"], .inbox-row { cursor: pointer; }
