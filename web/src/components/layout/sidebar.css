@@ -1,48 +1,83 @@
-@layer components {
-  .rail-conversation,
-  .rail-user {
-    position: relative;
-  }
+/* Project navigation (Cadora Iris 侧栏). Values from the design: 304px rail, 16px gutters, 46px rows. */
+.rail-sidebar {
+  --side-gutter: 16px;
+  --rail-muted: var(--iris-muted);
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  background: var(--ui-surface-sidebar);
+  color: var(--ui-ink-1);
+  font-size: 14px;
+}
+.rail-sidebar svg { flex-shrink: 0; }
+.rail-sidebar :is(button, a, input):focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
 
-  .rail-conversation:has(> [data-icon-only]) > .rail-nav-row {
-    padding-inline-end: 2.75rem;
-  }
+.rail-side-top { padding: 0 var(--side-gutter); flex: none; }
+.rail-brand { display: flex; align-items: center; justify-content: space-between; height: 88px; padding-inline: 10px 4px; }
+.rail-brand > :is(div, a) { display: flex; align-items: center; gap: 11px; font-size: 20px; font-weight: 700; line-height: 26px; color: var(--ui-ink-1); }
+.rail-brand > :is(div, a) > svg { width: 29px; height: 29px; color: var(--ui-primary); stroke-width: 1.7; }
+.rail-icon-btn { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; color: var(--ui-ink-2); }
+.rail-icon-btn > svg { width: 19px; height: 19px; stroke-width: 1.75; }
 
-  .rail-conversation > [data-icon-only] {
-    position: absolute;
-    inset-inline-end: 0;
-    top: 50%;
-    translate: 0 -50%;
-  }
+.rail-search { position: relative; display: flex; align-items: center; height: 43px; border-radius: 12px; background: var(--ui-surface-2); box-shadow: inset 0 0 0 1px var(--ui-border-card); color: var(--rail-muted); }
+.rail-search > svg { position: absolute; inset-inline-start: 12px; width: 17px; height: 17px; pointer-events: none; }
+.rail-search input { width: 100%; height: 100%; min-width: 0; border: 0; background: transparent; padding-inline: 39px 60px; font-size: 13px; color: var(--ui-ink-1); outline: none; border-radius: 12px; }
+.rail-search input::placeholder { color: var(--rail-muted); }
+.rail-search input::-webkit-search-cancel-button { display: none; }
+.rail-search kbd { position: absolute; inset-inline-end: 12px; display: grid; place-items: center; height: 21px; padding-inline: 7px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--ui-border-card); font: 400 12px/18px inherit; font-family: inherit; color: var(--rail-muted); pointer-events: none; }
 
-  .rail-conversation:not(:hover, :has(:focus-visible)) > [data-icon-only]:not([aria-current]) {
-    opacity: 0.4;
-  }
+.rail-side-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px var(--side-gutter) 16px; scrollbar-width: thin; }
+.rail-inbox { display: flex; align-items: center; gap: 13px; height: 47px; padding-inline: 13px; border-radius: 12px; }
+.rail-inbox > svg { width: 21px; height: 21px; stroke-width: 1.75; color: var(--ui-ink-1); }
+.rail-inbox strong { flex: 1; min-width: 0; font-size: 15px; font-weight: 700; line-height: 22px; }
+.rail-pending { display: inline-grid; place-items: center; min-width: 22px; height: 20px; padding-inline: 6px; border-radius: 10px; background: var(--ui-preview-accent); color: var(--ui-white); font-size: 12px; font-weight: 700; line-height: 18px; }
 
-  /* Stretch the settings link over the account row, keeping Spaces independent. */
-  .rail-user > .rail-settings::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-  }
+.rail-projects { margin-block-start: 19px; box-shadow: inset 0 1px 0 var(--ui-border-card); }
+.rail-project-heading { display: flex; align-items: center; justify-content: space-between; height: 68px; padding-inline: 13px 4px; }
+.rail-project-heading h2 { font-size: 13px; font-weight: 700; line-height: 19px; color: var(--rail-muted); }
+.rail-project { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin-block-end: 15px; }
+.rail-project-title { display: flex; align-items: center; gap: 8px; width: 100%; height: 37px; padding-inline: 10px 13px; border-radius: 12px; text-align: start; }
+.rail-project-title > svg { width: 15px; height: 15px; color: var(--rail-muted); margin-inline-end: 0; }
+.rail-project-title strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 700; line-height: 21px; }
+.rail-live { width: 6px; height: 6px; border-radius: 50%; background: var(--iris-live); flex: none; }
+.rail-count { margin-inline-start: auto; flex: none; font-size: 12px; line-height: 18px; color: var(--rail-muted); white-space: nowrap; }
+.rail-nav-row { position: relative; display: flex; align-items: center; gap: 12px; height: 46px; padding-inline: 35px 14px; border-radius: 12px; font-size: 14px; font-weight: 500; line-height: 21px; color: var(--ui-ink-2); }
+.rail-nav-row + .rail-nav-row { margin-block-start: -1px; }
+.rail-nav-row > svg { width: 19px; height: 19px; stroke-width: 1.75; color: var(--rail-muted); }
+.rail-unread { margin-inline-start: auto; width: 7px; height: 7px; border-radius: 50%; background: var(--ui-primary); flex: none; }
 
-  .rail-user > .rail-spaces {
-    position: relative;
-    z-index: 1;
-  }
+.rail-user { position: relative; display: flex; align-items: center; gap: 10px; height: 84px; margin-inline: var(--side-gutter); padding-inline: 8px 4px; box-shadow: inset 0 1px 0 var(--ui-border-card); flex: none; }
+.rail-user-avatar { display: grid; place-items: center; width: 39px; height: 39px; border-radius: 50%; background: var(--ui-surface-2); box-shadow: inset 0 0 0 1px var(--ui-border-card); color: var(--ui-primary-ink); font-size: 14px; font-weight: 700; flex: none; }
+.rail-row-text { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.rail-row-text strong { font-size: 13px; font-weight: 700; line-height: 21px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail-row-text small { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 18px; color: var(--rail-muted); white-space: nowrap; }
+.rail-row-text small::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--iris-live); }
+.rail-tools { display: flex; gap: 5px; }
 
-  .rail-user {
-    transition: background-color var(--interaction-duration);
-  }
+@media (hover: hover) and (pointer: fine) {
+  .rail-sidebar :is(a, button):hover { background: color-mix(in oklab, var(--ui-ink-1) 5%, transparent); }
+}
+.rail-sidebar :is(.rail-inbox, .rail-icon-btn)[aria-current],
+.rail-sidebar .rail-nav-row[data-selected=true],
+.rail-sidebar .rail-nav-row[aria-current]:not([data-selected]) {
+  background: var(--ui-surface-2);
+  color: var(--ui-primary-ink);
+}
 
-  @media (hover: hover) {
-    .rail-conversation:hover > .rail-nav-row,
-    .rail-user:has(> .rail-settings:hover) {
-      background-color: var(--sidebar-accent);
-    }
-  }
+/* Collapsed desktop rail */
+.rail-compact { flex: 0 0 64px; --side-gutter: 10px; }
+.rail-compact .rail-side-top, .rail-compact .rail-user { display: flex; flex-direction: column; align-items: center; gap: 4px; height: auto; padding-block: 16px; margin: 0; }
+.rail-compact .rail-side-scroll { overflow-x: hidden; scrollbar-width: none; }
+.rail-compact .rail-projects { margin-block-start: 8px; padding-block-start: 8px; }
+.rail-compact .rail-nav-row, .rail-compact .rail-inbox { justify-content: center; padding: 0; height: 44px; }
+.rail-compact .rail-tools { flex-direction: column; }
+.rail-compact .rail-pending, .rail-running { position: absolute; inset-block-start: 2px; inset-inline-end: 2px; box-shadow: 0 0 0 2px var(--ui-surface-sidebar); }
+.rail-compact .rail-inbox { position: relative; }
+.rail-compact .rail-pending { min-width: 17px; height: 17px; padding-inline: 4px; font-size: 11px; }
+.rail-running { width: 8px; height: 8px; border-radius: 50%; background: var(--iris-live); inset: -2px -3px auto auto; }
 
-  .rail-sidebar .rail-user:has(> .rail-settings[aria-current]) {
-    background-color: color-mix(in oklab, var(--primary) 22%, var(--sidebar));
-  }
+@media (max-width: 768px) {
+  .rail-brand { padding-top: env(safe-area-inset-top); }
+  .rail-user { padding-bottom: env(safe-area-inset-bottom); }
 }

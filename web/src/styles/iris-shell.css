@@ -1,6 +1,21 @@
 /* Cadora Iris 1:1 — shell area tokens. Values copied from the Figma design; light in :root, dark in .dark. */
 :root {
+  --iris-muted: #676b85;
+  --iris-live: #24b284;
+  --iris-header-bg: #fbfbfe;
 }
 
 .dark {
+  --iris-muted: #a3a8c3;
+  --iris-live: #24b284;
+  --iris-header-bg: #1a1c2a;
 }
+:root { --iris-seam-soft: #eceef6; }
+.dark { --iris-seam-soft: #2c2f44; }
+:root { --iris-notice-border: #dfdcfc; }
+.dark { --iris-notice-border: #4a4475; }
+
+/* Shared 34px header icon button (Cadora Iris). */
+.iris-icon-btn { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; color: var(--ui-ink-2); flex: none; }
+.iris-icon-btn > svg { width: 20px; height: 20px; stroke-width: 1.75; }
+@media (hover: hover) and (pointer: fine) { .iris-icon-btn:hover { background: color-mix(in oklab, var(--ui-ink-1) 6%, transparent); } }
