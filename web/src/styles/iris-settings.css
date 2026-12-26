@@ -20,3 +20,6 @@
 .iris-tier-form fieldset { row-gap: 10px; column-gap: 14px; }
 .iris-recheck [data-slot=button], .iris-recheck button { height: auto; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; font-size: 13px; font-weight: 500; color: var(--ui-primary-ink); }
 .iris-recheck svg { display: none; }
+
+:root { --iris-bar-total: #c9c5f7; }
+.dark { --iris-bar-total: #4a4475; }
