@@ -40,6 +40,9 @@ async function newPage(width, height = 900) {
   return page
 }
 
+// Phone project views title the header with the project name; the view is the selected tab under it.
+const mobileView = view => ({ ...view, title: /^cadora$/ })
+
 async function openPage(page, { path, title }) {
   await page.goto(new URL(path, base).href)
   const main = page.getByRole('main')
@@ -114,11 +117,12 @@ for (const width of [375, 390, 500, 768, 1024, 1280, 1440]) {
           if (actionName) {
             const action = header.getByRole('button', { name: actionName, exact: true })
             await expect(action).toBeVisible()
-            // One compact 32px control (h-8) inside a 44px hit box that fits the 48px bar.
+            // One compact 32px control (h-8) inside a 44px hit box that fits the 64px bar.
             assert.equal((await action.locator('span').first().boundingBox()).height, 32)
-            assert.ok((await action.boundingBox()).height <= 48)
+            assert.ok((await action.boundingBox()).height <= 64)
           }
-          await expect(header.getByRole('button')).toHaveCount(index === 1 ? 2 : 1)
+          // Inbox: back + mark read. Settings: back + scope switch (设置 / 项目设置 / 空间).
+          await expect(header.getByRole('button')).toHaveCount(index === 0 ? 1 : 2)
         }
         if (index === 1) {
           const firstFilter = page.getByRole('button', { name: /^全部 \(/ }).first()
@@ -135,7 +139,7 @@ for (const width of [375, 390, 500, 768, 1024, 1280, 1440]) {
       }
 
       const [reference, ...others] = headers
-      assert.equal(reference.height, mobile ? 48 : 56)
+      assert.equal(reference.height, mobile ? 64 : 88)
       assert.equal(reference.paddingLeft, mobile ? '16px' : '24px')
       assert.equal(reference.paddingRight, reference.paddingLeft)
       assert.equal(reference.borderWidth, '1px')
@@ -169,7 +173,7 @@ test('390px: consolidated workbench actions, mark read, and return links work', 
     await menu.getByRole('menuitem', { name: '搜索' }).evaluate(item => item.click())
     const search = workbench.getByRole('searchbox', { name: '搜索项目或消息' })
     await expect(search).toBeVisible()
-    assert.equal((await workbench.boundingBox()).height, 48)
+    assert.equal((await workbench.boundingBox()).height, 64)
     await search.dispatchEvent('keydown', { key: 'Escape', bubbles: true })
     await expect(actions).toBeFocused()
 
@@ -198,8 +202,8 @@ for (const width of [375, 390, 768, 1280]) {
     const page = await newPage(width, 844)
     const projectPages = [
       { path: '/#/p/cadora/pm', title: /PM 直连$/ },
-      projectViews[0],
-      projectViews[3],
+      mobile ? mobileView(projectViews[0]) : projectViews[0],
+      mobile ? mobileView(projectViews[3]) : projectViews[3],
       { path: '/#/p/mist-tide/task/T-91021', title: /任务详情$/ },
       { path: '/#/spaces', title: /空间/ },
       { path: '/#/p/cadora/settings', title: /项目设置$/ },
@@ -208,7 +212,7 @@ for (const width of [375, 390, 768, 1280]) {
       for (const target of projectPages) {
         const header = await openPage(page, target)
         const standardDesktop = !mobile
-        await expect(header, target.path).toHaveCSS('height', standardDesktop ? '56px' : '48px')
+        await expect(header, target.path).toHaveCSS('height', standardDesktop ? '88px' : '64px')
         await expect(header).toHaveCSS('border-bottom-width', '1px')
         if (mobile) await expect(header.getByRole('button', { name: /^返回/ })).toBeVisible()
         assert.ok(await header.evaluate(el => el.scrollWidth <= el.clientWidth), `${target.path}: header actions are not clipped`)
@@ -236,11 +240,13 @@ for (const width of [390, 500, 768, 769, 900, 1023, 1024, 1280, 1440]) {
       const reference = await openPage(page, { path: '/#/p/cadora/pm', title: /PM 直连$/ })
       const geometry = await headerGeometry(reference)
       for (const view of projectViews) {
-        const header = await openPage(page, view)
+        const header = await openPage(page, mobile ? mobileView(view) : view)
+        // Every phone view shares the project-name title: wait for this view's tab before measuring.
+        if (mobile) await expect(page.getByTestId('group-view-tabs').getByRole('tab', { selected: true })).toHaveAccessibleName(view.tab)
         assert.deepEqual(await headerGeometry(header), geometry, view.path)
         if (mobile) {
-          await expect(header.locator('h1')).toHaveCSS('font-size', '16px')
-          await expectWithinViewport(header.getByTestId('group-view-switcher'))
+          await expect(header.locator('h1')).toHaveCSS('font-size', '17px')
+          await expectWithinViewport(page.getByTestId('group-view-tabs'))
         } else {
           const navigation = page.getByRole('tablist', { name: '项目导航' })
           const section = separateNavigation ? page.locator('header + [data-sub-header-bar]') : header
@@ -289,57 +295,24 @@ for (const width of [390, 500, 768, 769, 900, 1023, 1024, 1280, 1440]) {
   })
 }
 
-test('390px: project view switcher keeps its surface clear and shows keyboard focus', async () => {
-  const page = await newPage(390, 844)
-  const transparent = 'rgba(0, 0, 0, 0)'
-  try {
-    await openPage(page, projectViews[1])
-    const header = page.getByTestId('group-bar')
-    const trigger = header.getByTestId('group-view-switcher')
-    await trigger.dispatchEvent('pointerdown', { pointerType: 'touch', isPrimary: true, button: 0, bubbles: true })
-    await expect(trigger).toHaveAttribute('data-touch-pressed', '')
-    await expect(trigger).toHaveCSS('background-color', transparent)
-    await expect(header.locator('h1 span')).toHaveCSS('opacity', '0.6')
-    await trigger.dispatchEvent('pointercancel', { pointerType: 'touch', isPrimary: true, bubbles: true })
-    await expect(header.locator('h1 span')).toHaveCSS('opacity', '1')
-
-    await trigger.focus()
-    await trigger.dispatchEvent('keydown', { key: 'ArrowDown', bubbles: true })
-
-    const menu = page.getByRole('menu')
-    await expect(menu).toBeVisible()
-    await expect(trigger).toHaveCSS('background-color', transparent)
-    const board = menu.getByRole('menuitemradio', { name: /任务看板/ })
-    await expect(board).toHaveAttribute('aria-checked', 'true')
-    await expect(board).toHaveCSS('background-color', transparent)
-    await expect(board.locator('[data-slot="dropdown-menu-radio-item-indicator"] svg')).toBeVisible()
-
-    const chat = menu.getByRole('menuitemradio', { name: '群聊' })
-    await chat.focus()
-    await expect(chat).toHaveCSS('background-color', transparent)
-    await expect(chat).toHaveCSS('outline-style', 'solid')
-    await expect(chat).toHaveCSS('outline-width', '2px')
-    await chat.evaluate(item => item.click())
-    await expect(trigger).toHaveAttribute('aria-expanded', 'false')
-    await expect(header.getByRole('heading', { name: projectViews[0].title })).toBeVisible()
-  } finally {
-    await page.close()
-  }
-})
-
-test('390px: group chat uses the title menu as its only project view switcher', async () => {
+test('390px: project views switch from the tab row under the header', async () => {
   const page = await newPage(390, 844)
   try {
-    const header = await openPage(page, projectViews[0])
-    const switcher = header.getByTestId('group-view-switcher')
-    await expect(header.locator('[data-mobile-header-actions]').getByRole('button')).toHaveCount(1)
-    await expect(header.getByRole('button', { name: '更多' })).toBeVisible()
-    await switcher.evaluate(button => button.click())
-    const menu = page.getByRole('menu')
-    await expect(menu.getByRole('menuitemradio')).toHaveCount(projectViews.length)
-    await expect(menu.getByRole('menuitemradio', { name: /^任务看板 \d+$/ })).toBeVisible()
-    await menu.getByRole('menuitemradio', { name: /^项目知识 待审$/ }).evaluate(item => item.click())
-    await expect(page.getByTestId('group-bar').getByRole('heading', { name: projectViews[2].title })).toBeVisible()
+    const header = await openPage(page, mobileView(projectViews[0]))
+    await expect(header.getByTestId('group-view-switcher')).toHaveCount(0)
+    const tabs = page.getByTestId('group-view-tabs')
+    await expect(tabs.getByRole('tab')).toHaveCount(projectViews.length)
+    // Equal columns across the row (Cadora Iris), each at least the touch size.
+    const widths = await tabs.getByRole('tab').evaluateAll(items => items.map(item => item.getBoundingClientRect().width))
+    assert.ok(Math.max(...widths) - Math.min(...widths) < 1, `tab widths ${widths}`)
+    for (const tab of await tabs.getByRole('tab').all()) assert.ok((await tab.boundingBox()).height >= 44)
+    await expect(tabs.getByRole('tab', { name: projectViews[0].tab })).toHaveAttribute('aria-selected', 'true')
+    await expect(tabs.getByRole('tab', { name: /^任务看板 \d+$/ })).toBeVisible()
+    await tabs.getByRole('tab', { name: /^项目知识/ }).evaluate(tab => tab.click())
+    await expect(page).toHaveURL(new URL(projectViews[2].path, base).href)
+    await expect(tabs.getByRole('tab', { name: /^项目知识/ })).toHaveAttribute('aria-selected', 'true')
+    await tabs.getByRole('tab', { name: /^项目知识/ }).dispatchEvent('keydown', { key: 'End' })
+    await expect(page).toHaveURL(new URL(projectViews[3].path, base).href)
   } finally {
     await page.close()
   }
@@ -351,10 +324,9 @@ for (const width of [390, 768, 1280]) {
     const automations = projectViews[3]
     try {
       for (const view of projectViews.slice(0, 3)) {
-        const header = await openPage(page, view)
+        await openPage(page, width <= 768 ? mobileView(view) : view)
         if (width <= 768) {
-          await header.getByTestId('group-view-switcher').click()
-          await page.getByRole('menuitemradio', { name: '自动化', exact: true }).click()
+          await page.getByTestId('group-view-tabs').getByRole('tab', { name: '自动化', exact: true }).click()
         } else {
           await page.getByRole('tablist', { name: '项目导航' }).getByRole('tab', { name: '自动化', exact: true }).click()
         }
@@ -388,7 +360,7 @@ for (const width of [390, 768, 1280]) {
 test('390px: knowledge refresh stays transparent and announces when refreshing', async () => {
   const page = await newPage(390, 844)
   try {
-    const header = await openPage(page, projectViews[2])
+    const header = await openPage(page, mobileView(projectViews[2]))
     const refresh = header.getByRole('button', { name: '刷新知识', exact: true })
     const transparent = 'rgba(0, 0, 0, 0)'
     await expect(refresh).toBeEnabled()

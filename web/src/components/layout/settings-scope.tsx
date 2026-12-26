@@ -1,0 +1,53 @@
+import { useContext } from 'react'
+import { useNavigate } from '@tanstack/react-router'
+import { ChevronDown } from 'lucide-react'
+import { Action } from '@/components/patterns'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { CurrentProject, readRecentProject } from '@/lib/overview'
+import { useProjects } from '@/lib/queries'
+
+export type SettingsScope = 'global' | 'project' | 'spaces'
+
+/**
+ * 设置、项目设置和空间是「设置」一级页的三个范围（ui-spec.md §2）。手机页头右侧的「切换」在三者之间跳转，
+ * 项目设置跟随当前项目；还没有项目时写明原因，不无声置灰（U-44）。
+ */
+export function SettingsScopeSwitch({ scope, projectId }: { scope: SettingsScope; projectId?: string }) {
+  const navigate = useNavigate()
+  const context = useContext(CurrentProject)
+  const projects = useProjects()
+  const pid = projectId ?? context ?? readRecentProject() ?? projects.data?.[0]?.id
+  const project = projects.data?.find(item => item.id === pid)
+  const projectLabel = project?.name ?? pid
+
+  function go(next: unknown) {
+    if (next === scope) return
+    if (next === 'global') void navigate({ to: '/settings' })
+    else if (next === 'spaces') void navigate({ to: '/spaces' })
+    else if (next === 'project' && pid) void navigate({ to: '/p/$pid/settings', params: { pid } })
+  }
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<Action variant="secondary" size="compact" data-settings-scope aria-label="切换设置范围" />}>
+        切换<ChevronDown aria-hidden className="transition-transform duration-(--ui-motion-enter) ease-(--ui-motion-standard) in-aria-expanded:rotate-180 motion-reduce:transition-none" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-60 p-(--ui-space-4)">
+        <DropdownMenuRadioGroup value={scope} onValueChange={go}>
+          <DropdownMenuRadioItem value="global" closeOnClick className="min-h-(--ui-control-h-touch) flex-col items-start justify-center gap-0">
+            <span>设置</span>
+            <span className="text-(length:--ui-text-3) text-muted-foreground">个人偏好与全局配置</span>
+          </DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="project" closeOnClick disabled={!pid} className="min-h-(--ui-control-h-touch) flex-col items-start justify-center gap-0">
+            <span>项目设置</span>
+            <span className="max-w-full truncate text-(length:--ui-text-3) text-muted-foreground">{pid ? projectLabel : '还没有接入项目'}</span>
+          </DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="spaces" closeOnClick className="min-h-(--ui-control-h-touch) flex-col items-start justify-center gap-0">
+            <span>空间</span>
+            <span className="text-(length:--ui-text-3) text-muted-foreground">全部项目的空间与槽位</span>
+          </DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}

@@ -18,6 +18,8 @@ type TabListProps<T extends string> = {
   items: readonly TabItem<T>[]
   value: T
   size?: 'default' | 'compact'
+  /** Split the row into equal columns (phone project views and settings scopes). */
+  fill?: boolean
   className?: string
   'data-testid'?: string
 }
@@ -27,7 +29,7 @@ export function TabsRoot({ className, ...props }: TabsPrimitive.Root.Props) {
 }
 
 export function TabsList<T extends string>({
-  label, items, value, size = 'default', className, 'data-testid': testId,
+  label, items, value, size = 'default', fill = false, className, 'data-testid': testId,
 }: TabListProps<T>) {
   const scroller = useRef<HTMLDivElement>(null)
 
@@ -56,12 +58,13 @@ export function TabsList<T extends string>({
   return (
     <div ref={scroller} data-ui-tabs className={cn('no-scrollbar w-full min-w-0 overflow-x-auto overscroll-x-contain border-b border-(--ui-border-card)', className)}>
       <TabsPrimitive.List aria-label={label} data-testid={testId} activateOnFocus
-        className="relative flex w-max min-w-full flex-nowrap gap-(--ui-space-24)">
+        className={cn('relative flex min-w-full flex-nowrap', fill ? 'w-full' : 'w-max gap-(--ui-space-24)')}>
         {items.map(item => (
           <TabsPrimitive.Tab {...item.dataAttributes} key={item.value} value={item.value} id={item.id}
             aria-controls={item['aria-controls']} aria-label={item.accessibleLabel} disabled={item.disabled} data-ui-tab
-            className={cn('group/ui-tab inline-flex w-auto shrink-0 cursor-pointer items-end justify-center pb-(--ui-space-8) text-(length:--ui-text-tab) font-medium whitespace-nowrap text-(--ui-ink-2) outline-offset-[-2px] focus-visible:outline-2 focus-visible:outline-(--ui-focus) disabled:cursor-default disabled:opacity-50 data-active:text-(--ui-primary-ink) [@media(max-width:768px),(pointer:coarse)]:h-(--ui-control-h-touch) [@media(max-width:768px),(pointer:coarse)]:min-w-(--ui-control-h-touch)',
-              size === 'compact' ? 'h-(--ui-control-h-compact)' : 'h-(--ui-control-h)')}>
+            className={cn('group/ui-tab inline-flex shrink-0 cursor-pointer items-end justify-center pb-(--ui-space-8) text-(length:--ui-text-tab) font-medium whitespace-nowrap text-(--ui-ink-2) outline-offset-[-2px] focus-visible:outline-2 focus-visible:outline-(--ui-focus) disabled:cursor-default disabled:opacity-50 data-active:text-(--ui-primary-ink) [@media(max-width:768px),(pointer:coarse)]:h-(--ui-control-h-touch) [@media(max-width:768px),(pointer:coarse)]:min-w-(--ui-control-h-touch)',
+              size === 'compact' ? 'h-(--ui-control-h-compact)' : 'h-(--ui-control-h)',
+              fill ? 'min-w-0 flex-1 basis-0' : 'w-auto')}>
             <span className="inline-flex items-center gap-(--ui-space-4) group-hover/ui-tab:opacity-(--ui-press-opacity) group-active/ui-tab:opacity-(--ui-press-opacity) group-data-[touch-pressed]/ui-tab:opacity-(--ui-press-opacity)">
               {item.label}{item.suffix}
             </span>

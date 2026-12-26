@@ -1,6 +1,7 @@
 import { useContext } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { PageTopBar } from '@/components/layout/page-top-bar'
+import { SettingsScopeSwitch } from '@/components/layout/settings-scope'
 import { TabsRoot, TabsList, TabsContent } from '@/components/ui/tabs'
 import { EnginesSettings } from '@/components/settings/engines'
 import { GeneralSettings } from '@/components/settings/general'
@@ -47,9 +48,10 @@ export default function SettingsPage() {
       void navigate({ search: { section: next === 'general' ? undefined : next }, replace: true })
     }}>
       <div className="sticky top-0 z-20 bg-background">
-        <PageTopBar desktop={desktop} project={projectName} title="设置" subtitle="管理系统偏好、引擎与全局模型档位" back="previous" />
+        <PageTopBar desktop={desktop} project={projectName} title="设置" subtitle="管理系统偏好、引擎与全局模型档位"
+          back="previous" mobileSubtitle="个人偏好与全局配置" mobileAction={<SettingsScopeSwitch scope="global" />} />
         <div className={settingsWidth}>
-          <TabsList label="全局设置" items={tabs} value={section} />
+          <TabsList label="全局设置" items={tabs} value={section} fill={!desktop} />
         </div>
       </div>
       <TabsContent key={section} value={section} className={`${settingsWidth} pt-(--ui-space-12) pb-(--ui-space-20) sm:pb-(--ui-space-24)`}>

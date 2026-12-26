@@ -2,6 +2,7 @@ import { useIsDesktop } from '@/lib/use-desktop'
 import { TabsRoot, TabsList, TabsContent } from '@/components/ui/tabs'
 import type { ProjectSettingsTab } from '@/router'
 import { PageTopBar } from '@/components/layout/page-top-bar'
+import { SettingsScopeSwitch } from '@/components/layout/settings-scope'
 import { PageContainer } from '@/components/layout/page-container'
 import { AvatarDialog } from '@/components/bot/avatar-builder'
 import { useState, type ReactNode } from 'react'
@@ -45,14 +46,14 @@ export default function ProjectSettingsPage() {
   const failures = checks.data?.reduce((count, check) => count + failedChecks(check).length, 0)
   const countLabel = total === undefined ? '' : ` (${total})`
   const settingsTabs = [
-    { value: 'members', label: `成员与 Bot${countLabel}` },
-    { value: 'workflow', label: '流程与策略' },
+    { value: 'members', label: desktop ? `成员与 Bot${countLabel}` : '成员', accessibleLabel: `成员与 Bot${countLabel}` },
+    { value: 'workflow', label: desktop ? '流程与策略' : '流程策略', accessibleLabel: '流程与策略' },
     {
-      value: 'repository', label: '仓库与接入检查',
+      value: 'repository', label: desktop ? '仓库与接入检查' : '仓库接入',
       accessibleLabel: failures ? `仓库与接入检查 · ${failures} 项异常` : '仓库与接入检查',
       suffix: failures ? <span aria-hidden className="hidden rounded-full bg-(--ui-danger-soft) px-1.5 text-xs text-destructive min-[769px]:inline">{failures}</span> : undefined,
     },
-    { value: 'quota', label: '额度与用量' },
+    { value: 'quota', label: desktop ? '额度与用量' : '额度用量', accessibleLabel: '额度与用量' },
   ]
   const selectTab = (next: ProjectSettingsTab) =>
     void navigate({ search: { tab: next === 'members' ? undefined : next }, replace: true })
@@ -84,15 +85,11 @@ export default function ProjectSettingsPage() {
               <MessageSquare />
             </Action>
           }
-          mobileAction={
-            <div className="flex items-center gap-2">
-              {currentTab === 'members' && addButton}
-              {recheckButton}
-            </div>
-          }
+          mobileSubtitle={project.data?.name ?? pid}
+          mobileAction={<SettingsScopeSwitch scope="project" projectId={pid} />}
         />
         <PageContainer variant="wide" padded={false}>
-          <TabsList label={t('settings.project')} items={settingsTabs} value={currentTab} />
+          <TabsList label={t('settings.project')} items={settingsTabs} value={currentTab} fill={!desktop} />
         </PageContainer>
       </div>
       <QueryView

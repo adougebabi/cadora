@@ -54,7 +54,7 @@ token（值见 tokens.css，只按名字引用）：
 
 **PC（≥1024）**
 - 外框固定不滚：左侧导航栏 + 右侧主区，主区画布统一 `--ui-surface-1`，页面不另加圆角外框。
-- 页头全站共用 `DesktopPageHeader`：左标题 + 一行状态副文案，右侧视图切换或操作；底部一条分割线。可选子栏用 `SubHeaderBar`，紧贴页头，无独立外框，和滚动内容的接缝用 `--ui-seam`。见 web-layout-page-header-consistent。
+- 页头全站共用 `DesktopPageHeader`：高 `--ui-page-header-h`，左标题（`--ui-text-1`）+ 一行状态副文案，右侧视图切换或操作；底部一条分割线。可选子栏用 `SubHeaderBar`，紧贴页头，无独立外框，和滚动内容的接缝用 `--ui-seam`。见 web-layout-page-header-consistent。
 - 内容区：看板、宽表流式铺满；PM 直连、群聊、收件箱、设置用阅读容器（最大宽 `--ui-card-w-wide`，居中）。聊天消息流、卡片右边缘和底部输入框共用同一宽度边界。
 - 侧栏只放导航入口与「N 运行中 · M 排队」计数，不放队列位置。
 
@@ -62,9 +62,10 @@ token（值见 tokens.css，只按名字引用）：
 - 项目视图（群聊 / 看板 / 知识 / 自动化）用页头下方的 `SubHeaderBar` 切换，同层视图用下划线页签。
 
 **手机（<768）**
-- 一级页（工作台 / 收件箱 / 设置）：顶栏 + 内容 + 底部居中悬浮胶囊导航，固定 3 项：工作台、收件箱、设置。不放看板、知识库入口。
-- 二级页（PM 直连 / 项目群聊 / 看板 / 空间 / 项目设置 / 任务详情）：共用 `MobilePageHeader`（返回 + 标题 + 至多 1~2 个图标操作），可选单行筛选条；隐藏底部导航。见 web-layout-mobile-tabbar-no-cover。
-- 项目视图（群聊 / 看板 / 知识 / 自动化）共用顶栏标题下拉切换：当前项用勾号标记，选项聚焦用描边，待审状态用文字；筛选栏默认收起，点搜索 / 筛选时呼出。
+- 一级页（工作台 / 收件箱 / 设置）：顶栏 + 内容 + 贴底通栏导航（`--ui-tab-bar-h`，画布表面、顶部细边框），固定 3 项：工作台、收件箱、设置。不放看板、知识库入口。
+- 设置有三个范围：设置（个人偏好与全局配置）、项目设置（跟随当前项目）、空间。顶栏右侧「切换」在三者之间跳转，顶栏下一行等分页签切换范围内的分组；三者都属于一级页，保留底部导航并高亮「设置」。
+- 二级页（PM 直连 / 项目群聊 / 看板 / 知识 / 自动化 / 任务详情）：共用 `MobilePageHeader`（高 `--ui-page-header-mobile-h`：返回 + 可选项目头像 + 两行标题 + 至多 1~2 个图标操作），可选单行筛选条；隐藏底部导航。见 web-layout-mobile-tabbar-no-cover。
+- 项目视图（群聊 / 看板 / 知识 / 自动化）：顶栏标题是项目名，副标题是在线状态；顶栏下一行四等分下划线页签切换视图，看板、知识带数量，待审提案用文字标出。筛选栏默认收起，点搜索 / 筛选时呼出。
 - 按压反馈只做轻微透明度（`--ui-press-opacity`），不出现系统点击高亮。
 
 滚动与溢出：web-layout-single-vertical-scroller、web-layout-no-horizontal-overflow、web-layout-scroll-rows-single-line。修复方式：web-layout-fix-on-component-constraints、web-layout-other-device-unchanged。
