@@ -682,7 +682,7 @@ function BoardFilterSheet({ open, onOpenChange, query, filter, label, labels, co
           onOpenChange(false)
         }}>应用筛选</Action>
       </>}>
-      <div data-testid="mobile-filter-toolbar" className="grid gap-(--ui-space-20)">
+      <div role="toolbar" aria-label="筛选看板" aria-orientation="vertical" data-testid="mobile-filter-toolbar" className="grid gap-(--ui-space-20)">
         <Field id="board-search" label="搜索">
           <Control kind="input" type="search" placeholder="任务、负责人或标签" value={q} onChange={e => setQ(e.target.value)} />
         </Field>
