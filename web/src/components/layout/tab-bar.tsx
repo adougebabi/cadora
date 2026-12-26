@@ -40,10 +40,7 @@ export function MobileTabBar() {
           <Link key={to} to={to} className="tab-bar-item" aria-current={current === to ? 'page' : undefined}
             activeOptions={{ exact: true, includeSearch: false }}
             aria-label={badge ? `${label}，${pending} 项待处理` : label}>
-            <span className="relative">
-              <Icon aria-hidden />
-              {badge && <span className="tab-bar-badge tabular-nums" aria-hidden>{pending > 99 ? '99+' : pending}</span>}
-            </span>
+            <Icon aria-hidden />
             <span>{label}</span>
           </Link>
         )

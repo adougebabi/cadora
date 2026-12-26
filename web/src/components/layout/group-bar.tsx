@@ -1,79 +1,86 @@
 import type { ReactNode } from 'react'
+import { useRouter } from '@tanstack/react-router'
+import { ChevronLeft } from 'lucide-react'
 import { TabsList } from '@/components/ui/tabs'
-import { BookOpen, ClipboardList, Clock, MessageSquare } from 'lucide-react'
-import { cn } from '@/lib/utils'
-import { useIsDesktop } from '@/lib/use-desktop'
 import type { GroupView } from '@/store/ui'
-import { DesktopPageHeader } from './desktop-page-header'
-import { PageTopBar } from './page-top-bar'
-import { SubHeaderBar } from './sub-header-bar'
+import './project-header.css'
 
 export type ProjectView = GroupView | 'automations'
 
-export const PROJECT_VIEWS: { value: ProjectView; label: string; icon: typeof MessageSquare }[] = [
-  { value: 'chat', label: '群聊', icon: MessageSquare },
-  { value: 'board', label: '任务看板', icon: ClipboardList },
-  { value: 'knowledge', label: '项目知识', icon: BookOpen },
-  { value: 'automations', label: '自动化', icon: Clock },
+export const PROJECT_VIEWS: { value: ProjectView; label: string; short: string }[] = [
+  { value: 'chat', label: '项目群聊', short: '群聊' },
+  { value: 'board', label: '任务看板', short: '看板' },
+  { value: 'knowledge', label: '项目知识', short: '知识' },
+  { value: 'automations', label: '自动化', short: '自动化' },
 ]
 
-export function DesktopProjectBar({ name, view, boardCount, online, knowledgeCount, tabletStatus, actions, avatar }: {
-  name: string; view: ProjectView
+type HeaderProps = {
+  name: string
+  view: ProjectView
   avatar?: ReactNode
-  boardCount?: number; online?: number; knowledgeCount?: number
-  tabletStatus: { online: string; onlineCount?: number; board: string | number; knowledge: string | number; pendingKnowledge?: boolean }
+  /** "5 位成员 · 3 位正在工作" */
+  status: string
+  active: boolean
+  counts: { board?: number; knowledge?: number }
   actions: ReactNode
-}) {
-  const wide = useIsDesktop()
-  const status = !wide ? tabletStatus : undefined
-  const counts = { board: status?.board ?? boardCount, knowledge: status?.knowledge ?? knowledgeCount }
-  const title = view === 'chat' ? '项目组' : PROJECT_VIEWS.find(item => item.value === view)!.label
-  const subtitle = <span className="flex items-center gap-1.5">
-    <span aria-hidden className={cn('size-1.5 rounded-full', status && 'shrink-0', (status ? status.onlineCount : online) ? 'bg-running-ink' : 'bg-muted-foreground')}/>
-    {status ? <span className="truncate" title={status.online}>{status.online}</span> : <>在线智能体 {online ?? '未知'}</>}
-  </span>
-  const navigation = (
-    <nav aria-label="项目导航" data-project-subnav className="min-w-0 flex-1 overflow-hidden">
-      <TabsList label="项目导航" value={view}
-        className="border-b-0 [&_[role=tablist]]:gap-(--ui-space-8) xl:[&_[role=tablist]]:gap-(--ui-space-16)"
-        items={PROJECT_VIEWS.map(({ value, label, icon: Icon }) => ({
-          value,
-          label: <><Icon className="size-(--ui-space-16)" aria-hidden />{value === 'chat' ? '项目群聊' : label}
-            {(value === 'board' || value === 'knowledge') && <span>({counts[value] ?? '未知'})</span>}
-            {value === 'knowledge' && status?.pendingKnowledge && <span className="text-(--ui-warning-ink)">待审</span>}</>,
-        }))}
-      />
-    </nav>
-  )
-  const buttons = <div className="flex shrink-0 items-center gap-0.5">{actions}</div>
+}
 
-  if (!wide) {
-    return <div className="sticky top-0 z-20 shrink-0">
-      <PageTopBar desktop testId="group-bar" project={name} title={title} subtitle={subtitle} action={buttons} />
-      <SubHeaderBar className="min-w-0 shrink-0 border-b border-(--ui-border-card) bg-(--bg-surface) px-(--ui-space-24)">
-        {navigation}
-      </SubHeaderBar>
-    </div>
-  }
+function title(view: ProjectView) {
+  return view === 'chat' ? '项目组' : PROJECT_VIEWS.find(item => item.value === view)!.label
+}
 
-  // Cadora Iris 项目页头: avatar + project name, the views as full-height underline tabs in the middle,
-  // then the actions. The h1 still ends with the view name for assistive tech.
-  const centered = (
-    <nav aria-label="项目导航" data-project-subnav className="flex min-w-0 items-stretch">
-      <TabsList label="项目导航" value={view}
-        className="h-full border-b-0 [&_[role=tablist]]:h-full [&_[role=tablist]]:gap-(--ui-space-24) [&_[role=tab]]:h-full [&_[role=tab]]:pb-0 [&_[role=tab]]:items-center [&_[role=tab]]:text-(length:--ui-text-chat) [&_[role=tab][data-active]]:font-semibold"
-        items={PROJECT_VIEWS.map(({ value, label }) => ({
-          value,
-          label: <>{value === 'chat' ? '项目群聊' : label}
-            {(value === 'board' || value === 'knowledge') && <span className="tabular-nums">({counts[value] ?? '未知'})</span>}</>,
-        }))}
-      />
-    </nav>
-  )
+/** Cadora Iris 项目页头 · 桌面: team avatar + name + status, full-height view tabs, actions. */
+export function DesktopProjectBar({ name, view, avatar, status, active, counts, actions }: HeaderProps) {
   return (
-    <DesktopPageHeader testId="group-bar" project={name} title={title} subtitle={subtitle}
-      leading={avatar} heading={name}
-      center={centered}
-      actions={buttons} />
+    <header data-testid="group-bar" data-page-header="desktop" data-page-top-bar="desktop"
+      className="iris-project-header sticky top-0 z-20 grid h-[88px] shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-6 px-8">
+      <div className="flex min-w-0 items-center gap-3.5">
+        {avatar && <span className="flex shrink-0">{avatar}</span>}
+        <div className="min-w-0">
+          <h1 className="truncate" title={name}>{name}<span className="sr-only"> / {title(view)}</span></h1>
+          <div className="iris-project-sub mt-[5px]" data-idle={active ? undefined : ''}>{status}</div>
+        </div>
+      </div>
+      <nav aria-label="项目导航" data-project-subnav className="flex h-full min-w-0 items-stretch">
+        <TabsList label="项目导航" value={view} className="iris-project-tabs"
+          items={PROJECT_VIEWS.map(({ value, label }) => ({
+            value,
+            label,
+            suffix: (value === 'board' || value === 'knowledge') && counts[value] !== undefined
+              ? <span className="iris-tab-count tabular-nums">{counts[value]}</span> : undefined,
+          }))}
+        />
+      </nav>
+      <div className="flex min-w-0 items-center justify-end gap-4">{actions}</div>
+    </header>
+  )
+}
+
+/** Cadora Iris 项目页头 · 手机: back, team avatar, name + status, icon actions; then four equal view tabs. */
+export function MobileProjectBar({ name, view, avatar, status, active, counts, actions }: HeaderProps) {
+  const router = useRouter()
+  return (
+    <div className="iris-project-header pt-safe sticky top-0 z-30 shrink-0" data-mobile-project-head>
+      <header data-testid="group-bar" data-page-top-bar="mobile" data-mobile-page-header className="flex h-[72px] min-w-0 items-center ps-[11px] pe-[10px]">
+        <button type="button" className="iris-icon-btn" aria-label="返回工作台" onClick={() => void router.navigate({ to: '/' })}>
+          <ChevronLeft aria-hidden className="size-[22px]!" />
+        </button>
+        {avatar && <span className="ms-1.5 flex shrink-0" data-mobile-header-leading>{avatar}</span>}
+        <div className="ms-2.5 min-w-0 flex-1" data-mobile-header-titles>
+          <h1 className="truncate text-[17px]! leading-6!" title={name} data-mobile-header-title>{name}<span className="sr-only"> / {title(view)}</span></h1>
+          <div className="iris-project-sub mt-1" data-idle={active ? undefined : ''}>{status}</div>
+        </div>
+        <div className="flex shrink-0 items-center gap-[3px]" data-page-top-bar-action>{actions}</div>
+      </header>
+      <TabsList label="项目导航" value={view} fill data-testid="group-view-tabs" className="iris-project-tabs-m"
+        items={PROJECT_VIEWS.map(({ value, label, short }) => ({
+          value,
+          label: short,
+          accessibleLabel: (value === 'board' || value === 'knowledge') && counts[value] !== undefined ? `${label} ${counts[value]}` : label,
+          suffix: (value === 'board' || value === 'knowledge') && counts[value] !== undefined
+            ? <span className="iris-tab-count tabular-nums" aria-hidden>{counts[value]}</span> : undefined,
+        }))}
+      />
+    </div>
   )
 }

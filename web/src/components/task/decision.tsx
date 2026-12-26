@@ -4,9 +4,8 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { AlertTriangle, Check, ChevronDown, CircleCheck, Plus, Trash2 } from 'lucide-react'
-import { Action, Badge, Chip, Control, Field, FormOverlay } from '@/components/patterns'
-import { Chip as ChipGroup } from '@/components/ui/chip'
+import { Check, ChevronDown, Circle, CircleCheck, Plus, Trash2 } from 'lucide-react'
+import { Action, Chip, Control, Field, FormOverlay } from '@/components/patterns'
 import { Combobox } from '@/components/ui/combobox'
 import { InlineMarkdown } from '@/components/chat/markdown'
 import { TimeAgo } from '@/components/common'
@@ -34,26 +33,16 @@ export function DecisionBox({ task, dependents, botName }: { task: Task; depende
   if (plan) headline = '技术方案等你确认'
   else if (prototype) headline = '原型等你确认'
   else if (failed) headline = `有 ${failed} 条验收标准没通过，等你决定`
-  else if (open.length) headline = `检查没发现问题，但有 ${open.length} 条没有机器证明，需要你确认`
+  else if (open.length) headline = `合并前，请确认下面 ${open.length} 项`
   else headline = '验收全部通过，每条都有机器检查，等你合并'
   const warn = !plan && !prototype && open.length > 0
   const then = [prototype ? (after ? `确认后 ${after}` : '') : (after ? `合并后 ${after}` : ''), back].filter(Boolean).join('；')
   return (
-    <div data-decision-box className={cn('flex gap-2.5 rounded-xl border p-3.5', warn ? 'border-warning/40 bg-warning/10' : 'border-success/30 bg-success/10')}>
-      {warn ? <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning-ink" /> : <CircleCheck className="mt-0.5 size-4 shrink-0 text-success-ink" />}
-      <div className="min-w-0 space-y-1">
-        <p className="font-semibold">{headline}</p>
-        {then && <p className="text-[13px] text-muted-foreground">{then}</p>}
-      </div>
+    <div data-decision-box data-tone={warn ? 'warning' : 'success'} className="iris-callout">
+      <p className="iris-callout-title">{warn ? <Circle aria-hidden /> : <CircleCheck aria-hidden />}{headline}</p>
+      {then && <p className="iris-callout-detail">{then}</p>}
     </div>
   )
-}
-
-const proofBadge = {
-  fail: <Badge tone="destructive">没通过</Badge>,
-  ai: <Badge tone="warning">仅 AI 判断</Badge>,
-  none: <Badge tone="warning">未验证</Badge>,
-  check: null,
 }
 
 /** Screenshots the verify bot or a check took for a criterion ("C2 证据"). */
@@ -61,42 +50,15 @@ function shotsFor(id: string, verification?: Verification) {
   return verification?.screenshots.filter(s => s.artifactId && s.name.startsWith(id + ' ')) ?? []
 }
 
-function CriterionRow({ c, verification }: { c: Criterion; verification?: Verification }) {
-  const p = criterionProof(c)
-  const shot = shotsFor(c.id, verification)[0]
-  return (
-    <li data-criterion={c.id} data-proof={p} className={cn('flex items-start gap-2.5 px-3 py-2.5', p === 'fail' && 'bg-destructive/5', (p === 'ai' || p === 'none') && 'bg-warning/5')}>
-      <strong className="w-9 shrink-0 font-semibold tabular-nums">{c.id}</strong>
-      <div className="min-w-0 flex-1 space-y-1">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {c.source === 'rejection' && <span className="text-xs text-warning-ink">上次打回新增</span>}
-          <span className="min-w-0"><InlineMarkdown text={c.source === 'rejection' ? c.text.replace(/^（第 \d+ 次打回·[^）]*）/, '') : c.text} /></span>
-        </div>
-        {(c.keep || shot) && (
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            {c.keep && <span>{p === 'check' ? '已留回归测试' : '需要留回归测试'}{c.guard ? '（守护型）' : ''}</span>}
-            {shot && <a href={api.artifactUrl(shot.artifactId!)} target="_blank" rel="noreferrer" className="text-primary-ink underline-offset-2 hover:underline">看图</a>}
-          </div>
-        )}
-      </div>
-      <span className="shrink-0">{proofBadge[p]}</span>
-    </li>
-  )
-}
-
 /**
  * Acceptance criteria by what proves them: the failed, AI-only and unproven ones first and open, the ones
  * a check proved folded into one line.
  */
 export function CriteriaGroups({ criteria, verification, folded }: { criteria: Criterion[]; verification?: Verification; folded?: boolean }) {
-  const [showAll, setShowAll] = useState(false)
   const list = criteria.map((c, i) => hasValue(c.id) ? c : { ...c, id: `C${i + 1}` }).filter(c => hasValue(c.text))
   if (!list.length) return null
   const order = { fail: 0, ai: 1, none: 2, check: 3 }
   const sorted = [...list].sort((a, b) => order[criterionProof(a)] - order[criterionProof(b)])
-  const open = sorted.filter(c => criterionProof(c) !== 'check')
-  const checked = sorted.filter(c => criterionProof(c) === 'check')
-  const kept = checked.filter(c => c.keep).length
   if (folded) {
     // Not verified yet (or stuck before it): nothing to judge, so the list stays folded without warnings.
     return (
@@ -114,29 +76,30 @@ export function CriteriaGroups({ criteria, verification, folded }: { criteria: C
     )
   }
   return (
-    <section aria-label="验收标准" className="space-y-2">
-      <h2 className="text-base font-semibold">验收标准</h2>
-      <div className="overflow-hidden rounded-xl border bg-card">
-        {open.length > 0 && (
-          <p className="flex items-center gap-1.5 border-b bg-warning/10 px-3 py-2 text-[13px] text-warning-ink">
-            <AlertTriangle className="size-3.5" />以下 {open.length} 条没有机器保证
-          </p>
-        )}
-        <ul className="divide-y">
-          {open.map(c => <CriterionRow key={c.id} c={c} verification={verification} />)}
-          {checked.length > 0 && (showAll
-            ? checked.map(c => <CriterionRow key={c.id} c={c} verification={verification} />)
-            : (
-              <li>
-                <button type="button" onClick={() => setShowAll(true)} className="flex w-full items-center gap-1.5 px-3 py-2.5 text-left text-[13px] text-success-ink hover:bg-accent">
-                  <Check className="size-4" />
-                  {open.length ? '另外 ' : ''}{checked.length} 条已通过机器检查{kept ? `（含 ${kept} 条已留回归测试）` : ''}
-                  <ChevronDown className="ml-auto size-4" />
-                </button>
-              </li>
-            ))}
-        </ul>
+    <section aria-label="验收标准" className="grid">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-[16px] leading-6 font-bold text-(--ui-ink-1)">验收标准</h2>
+        <span className="text-[13px] text-(--ui-primary-ink)">共 {sorted.length} 条</span>
       </div>
+      <ul className="mt-4 grid gap-[22px]">
+        {sorted.map(c => {
+          const p = criterionProof(c)
+          const shot = shotsFor(c.id, verification)[0]
+          const note = c.source === 'rejection' ? '上次打回时新增' : c.keep ? (p === 'check' ? '已留回归测试' : '需要留回归测试') : undefined
+          return (
+            <li key={c.id} data-criterion={c.id} data-proof={p} className="grid grid-cols-[17px_minmax(0,1fr)_auto] gap-x-2.5 gap-y-1.5">
+              <span className={cn('mt-[3px] flex', p === 'check' ? 'text-(--ui-success-ink)' : p === 'fail' ? 'text-(--ui-danger-ink)' : 'text-(--ui-warning-ink)')}>
+                {p === 'check' ? <Check aria-hidden className="size-[17px]" /> : <Circle aria-hidden className="size-[17px]" strokeWidth={1.75} />}
+              </span>
+              <span className="col-span-2 min-w-0 text-[15px] leading-[23px] text-(--ui-ink-1)"><InlineMarkdown text={c.source === 'rejection' ? c.text.replace(/^（第 \d+ 次打回·[^）]*）/, '') : c.text} /></span>
+              <span className="col-start-2 text-[12px] leading-[18px] whitespace-pre text-(--iris-muted)">{c.id}{note && `  ·  ${note}`}{shot && <> · <a href={api.artifactUrl(shot.artifactId!)} target="_blank" rel="noreferrer" className="text-primary-ink">看图</a></>}</span>
+              <span className={cn('text-[13px] leading-[18px]', p === 'check' ? 'text-(--ui-success-ink)' : p === 'fail' ? 'text-(--ui-danger-ink)' : 'text-(--ui-warning-ink)')}>
+                {p === 'check' ? '已通过' : p === 'fail' ? '没通过' : p === 'ai' ? '仅 AI 判断' : '未验证'}
+              </span>
+            </li>
+          )
+        })}
+      </ul>
     </section>
   )
 }
@@ -168,18 +131,22 @@ export function ShotCompare({ verification }: { verification: Verification }) {
   if (!shots.length) return null
   const img = (s: Shot, label: string) => (
     <a href={api.artifactUrl(s.artifactId!)} target="_blank" rel="noreferrer" className="block min-w-0 space-y-1">
-      <span className="text-xs text-muted-foreground">{label}</span>
+      <span className="block pb-2 text-[13px] text-(--iris-muted)">{label}</span>
       <img src={api.artifactUrl(s.artifactId!)} alt={`${s.name} · ${s.viewport}px`} loading="lazy"
         className={cn('w-full rounded-lg border bg-muted object-cover object-top', s.viewport > 600 ? 'aspect-video object-left-top' : 'aspect-[9/16]')} />
     </a>
   )
   return (
-    <section aria-label="改动截图" className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-base font-semibold">改动截图</h2>
+    <section aria-label="改动对比" className="grid gap-4">
+      <div className="flex items-center gap-2">
+        <h2 className="flex-1 text-[16px] leading-6 font-bold text-(--ui-ink-1)">改动对比</h2>
         {widths.length > 1 && (
-          <ChipGroup label="截图宽度" value={String(current)} onChange={setWidth}
-            items={widths.map(w => ({ value: String(w), label: String(w) }))} />
+          <div role="radiogroup" aria-label="截图宽度" className="flex items-center gap-3">
+            {widths.map(w => (
+              <button key={w} type="button" role="radio" aria-checked={current === w} onClick={() => setWidth(String(w))}
+                className="h-[23px] rounded-[7px] px-2 text-[13px] text-(--iris-muted) tabular-nums aria-checked:bg-(--ui-user-bubble) aria-checked:text-[12px] aria-checked:font-medium aria-checked:text-(--ui-primary-ink)">{w}</button>
+            ))}
+          </div>
         )}
       </div>
       <div className="space-y-3">
@@ -187,7 +154,7 @@ export function ShotCompare({ verification }: { verification: Verification }) {
           <div key={name} className="space-y-1.5">
             {pairs.length > 1 && <p className="text-[13px] font-medium">{name}</p>}
             {g.before && g.after
-              ? <div className="grid grid-cols-2 gap-2">{img(g.before, '改动前')}{img(g.after, '改动后')}</div>
+              ? <div className="grid grid-cols-2 gap-4">{img(g.before, '改动前')}{img(g.after, '改动后')}</div>
               : img((g.after ?? g.before ?? g.single)!, g.after ? '改动后' : g.before ? '改动前' : `${current}px`)}
           </div>
         ))}
@@ -208,12 +175,12 @@ export function RejectionHistory({ task }: { task: Task }) {
     return p === 'check' ? '已通过（机器检查）' : p === 'ai' ? '仅 AI 判断' : p === 'fail' ? '没通过' : '待验证'
   }
   return (
-    <section aria-label="打回记录" className="space-y-2">
-      <h2 className="text-base font-semibold">打回记录（{rounds.length} 次）</h2>
-      <ol className="space-y-2">
+    <section aria-label="打回记录" className="grid gap-4">
+      <h2 className="text-[16px] leading-6 font-bold text-(--ui-ink-1)">打回记录</h2>
+      <ol className="grid gap-4">
         {rounds.slice().reverse().map(r => (
-          <li key={r.round} className="space-y-1.5 rounded-xl border bg-card p-3 text-[13px]">
-            <p className="text-muted-foreground">第 {r.round} 次 · {r.by === 'pm' ? '由 PM 打回' : '由你打回'} · <TimeAgo at={r.at} /> · {r.notes.length} 条意见</p>
+          <li key={r.round} className="grid gap-2.5 text-[14px] leading-[21px] text-(--ui-ink-2)">
+            <p className="whitespace-pre text-(--ui-ink-1)">第 {r.round} 次  ·  {r.by === 'pm' ? '由 PM 打回' : '由你打回'}  ·  <TimeAgo at={r.at} /></p>
             <ul className="space-y-1">
               {r.notes.map(n => (
                 <li key={n.no} className="flex flex-wrap items-baseline gap-x-1.5">

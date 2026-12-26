@@ -8,12 +8,12 @@ import { PageTopBar } from '@/components/layout/page-top-bar'
 import { PageContainer } from '@/components/layout/page-container'
 import { InlineMarkdown, Markdown } from '@/components/chat/markdown'
 import { EngineLimit, QuotaActions } from '@/components/engine-limit'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Bot, Check, ChevronDown, ChevronRight, CircleAlert, Clock, ExternalLink, NotebookPen } from 'lucide-react'
-import { Action, Badge, ConfirmDialog, Inset, ListRow } from '@/components/patterns'
+import { Bot, Check, ChevronDown, ChevronRight, CircleAlert, Clock, ExternalLink, ListTree, NotebookPen } from 'lucide-react'
+import { Action, Badge, ConfirmDialog, DirectoryRow, Inset, ListRow, SideSheet } from '@/components/patterns'
 import { ButtonPreview } from '@/components/patterns/button-preview'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, QueryView, Section, StatusDot, TaskStateBadge, TimeAgo } from '@/components/common'
@@ -27,8 +27,9 @@ import { CodeDesignCard, isCodeDesign } from '@/components/design/card'
 import { TaskPrototype } from '@/components/task/prototype'
 import { PlanSection } from '@/components/plan/plan-section'
 import { apiReady, engineDisplayName } from '@/lib/types'
+import { getTaskPushInfo } from '@/lib/push-status'
 import { useIsDesktop } from '@/lib/use-desktop'
-import { useEngines, useBots, useProject, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useTaskAction, useTasks, useVerification } from '@/lib/queries'
+import { useTaskUsage, useEngines, useBots, useProject, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useTaskAction, useTasks, useVerification } from '@/lib/queries'
 import { parentSummary, queueLabel, queueReason, isBlockedSubtask, blockedReason, subtasksByParent } from '@/lib/queue'
 import { formatBeijingDateTime, formatBeijingFullDateTime, isRawDiagnosticReason, replaceUtcWithBeijing, shortWaitReason } from '@/lib/wait-reason'
 import { api, isMock } from '@/lib/backend'
@@ -280,26 +281,35 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
         <aside data-task-record aria-label="工作记录" className={cn('flex min-w-0 flex-col gap-(--ui-space-24)', card || 'px-4 pb-6', card && decide && '@4xl:pb-[calc(var(--ui-control-h-touch)+var(--ui-space-20)*3)]', card && '@4xl:col-start-2 @4xl:row-start-1')}>
           <RecordSections>
             {acceptance?.state === 'running' && <AcceptanceProgress result={acceptance} />}
+            <TaskInfo task={task} bot={bot} botName={bot ? botLabel(bot) : executorId} />
             <DetailCard title="执行时间线">
               {task.criteriaChanges?.map(record => <CriteriaChangeRecord key={record.id} record={record} />)}
               {task.stepSkips?.slice().reverse().map((record, i) => <SkipRecord key={i} record={record} />)}
               <QueryView query={runs} loading={<Skeleton className="w-full rounded-xl" />} empty={lastSkip || task.criteriaChanges?.length ? <></> : <p className="text-muted-foreground">暂无运行记录，任务启动后将在这里显示日志</p>}>
                 {() => (
-                  <ol>
-                    {timeline.map(r => <RunRow key={r.id} run={r} latest={r.id === newest?.id} spaceName={spaces.data?.find(s => s.id === r.spaceId)?.name} />)}
+                  <ol className="iris-timeline">
+                    {timeline.map(r => <TimelineRow key={r.id} run={r} bot={bots.data?.find(b => b.id === r.botId)} />)}
                   </ol>
                 )}
               </QueryView>
             </DetailCard>
-            {!!checks?.length && (
-              <DetailCard title="检查项">
-                <ul className="space-y-2">
-                  {checks.map(({ check, configured }) => <CheckRow key={check.id} check={check} configured={configured} />)}
-                </ul>
+            <TaskTotals task={task} />
+            <RunLogRow>
+              <DetailCard title="运行记录">
+                <ol>
+                  {timeline.map(r => <RunRow key={r.id} run={r} latest={r.id === newest?.id} spaceName={spaces.data?.find(s => s.id === r.spaceId)?.name} />)}
+                </ol>
               </DetailCard>
-            )}
-            <Dependencies task={task} projectTasks={projectTasks.data ?? []} />
-            <TaskAside task={task} bot={bot} merged={merged} repo={project.data?.repo} environment={environment} />
+              {!!checks?.length && (
+                <DetailCard title="检查项">
+                  <ul className="space-y-2">
+                    {checks.map(({ check, configured }) => <CheckRow key={check.id} check={check} configured={configured} />)}
+                  </ul>
+                </DetailCard>
+              )}
+              <Dependencies task={task} projectTasks={projectTasks.data ?? []} />
+              <TaskAside task={task} bot={bot} merged={merged} repo={project.data?.repo} environment={environment} />
+            </RunLogRow>
           </RecordSections>
         </aside>
         {/* A grid child, not part of the record: beside it the bar ends the record card (row 1, column 2),
@@ -764,4 +774,67 @@ function CheckRow({ check: c, configured }: { check: CheckResult; configured?: T
       )}
     </ListRow>
   )
+}
+
+/** Cadora Iris 任务信息: the facts of the task as label / value rows. */
+function TaskInfo({ task, bot, botName }: { task: DetailTask; bot?: TaskBot; botName?: string }) {
+  const push = getTaskPushInfo(task)
+  const levels = [task.priority === 'high' ? '高' : task.priority === 'low' ? '低' : task.priority ? '中' : undefined, task.size === 'large' ? '高' : task.size === 'small' ? '低' : task.size ? '中' : undefined].filter(Boolean).join(' / ')
+  const rows: [string, ReactNode][] = [
+    ['任务编号', task.id],
+    ['执行成员', bot?.name ?? botName ?? '未指派'],
+    ['优先级 / 难度', levels || undefined],
+    ['最新更新', task.updatedAt ? <TimeAgo at={task.updatedAt} className="text-inherit" /> : undefined],
+    ['分支', push.branch || undefined],
+    ['提交', push.shortCommit || undefined],
+  ]
+  return (
+    <DetailCard title="任务信息">
+      <dl className="grid gap-[18px] text-[14px]">
+        {rows.filter(([, value]) => value != null && value !== '').map(([label, value]) => (
+          <div key={label} className="flex items-baseline justify-between gap-4">
+            <dt className="text-(--iris-muted)">{label}</dt>
+            <dd className="min-w-0 truncate text-end text-(--ui-ink-1) tabular-nums">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </DetailCard>
+  )
+}
+
+function TimelineRow({ run: r, bot }: { run: Run; bot?: TaskBot }) {
+  const { t } = useTranslation()
+  const tone = r.state === 'failed' ? 'warning' : r.state === 'running' ? 'running' : r.state === 'succeeded' ? 'success' : 'neutral'
+  const verb = r.kind === 'verify' ? '验收' : r.kind === 'design' ? '设计' : r.kind === 'integrate' ? '合并' : '开发'
+  const what = r.kind === 'dev' && r.state === 'succeeded' ? '提交修改' : `${verb}${r.state === 'failed' ? '未通过' : r.state === 'running' ? '中' : r.state === 'succeeded' ? '通过' : t(`runState.${r.state}`, { defaultValue: '' })}`
+  return (
+    <li className="iris-timeline-row" data-tone={tone}>
+      <span className="iris-timeline-dot" aria-hidden />
+      <div className="min-w-0 flex-1">
+        <p className="text-[14px] leading-[21px] whitespace-pre text-(--ui-ink-1)">{bot?.name ?? r.botId ?? '系统'}  ·  {what}</p>
+        {r.summary && <p className="mt-1 truncate text-[12px] leading-[18px] text-(--iris-muted)">{r.summary}</p>}
+      </div>
+      {r.startedAt ? <TimeAgo at={r.startedAt} className="shrink-0 text-[12px] text-(--iris-muted)" /> : null}
+    </li>
+  )
+}
+
+function TaskTotals({ task }: { task: DetailTask }) {
+  const usage = useTaskUsage(task.id)
+  return (
+    <dl className="grid gap-[18px] text-[14px]">
+      <div className="flex justify-between gap-4"><dt className="text-(--iris-muted)">已记录费用</dt><dd className="text-(--ui-ink-1) tabular-nums">{usage.data && usage.data.cost > 0 ? `$${usage.data.cost.toFixed(2)}` : '—'}</dd></div>
+      <div className="flex justify-between gap-4"><dt className="text-(--iris-muted)">打回次数</dt><dd className="text-(--ui-ink-1) tabular-nums">{task.reworkCount ?? 0} 次</dd></div>
+    </dl>
+  )
+}
+
+function RunLogRow({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return <>
+    <ul><li><DirectoryRow icon={<ListTree />} title="查看运行日志" aria-haspopup="dialog" onClick={() => setOpen(true)} /></li></ul>
+    <SideSheet open={open} onOpenChange={setOpen} title="运行日志" className="data-[side=right]:sm:max-w-(--ui-card-w-standard)">
+      <div className="grid gap-6">{children}</div>
+    </SideSheet>
+  </>
 }

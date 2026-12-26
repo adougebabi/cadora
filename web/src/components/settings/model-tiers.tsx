@@ -2,11 +2,9 @@ import { Combobox } from '@/components/ui/combobox'
 import { Select, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { Sparkles } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Action, Control, DirectoryRow, Field, PanelSection, SideSheet } from '@/components/patterns'
-import { Tabs } from '@/components/ui/tabs'
 import { useApiEngines, useEngines, useProvider, useSaveAssist } from '@/lib/queries'
 import { useGlobalTiers, useSaveGlobalTiers, type GlobalTiers } from '@/lib/model-tiers'
 import type { TaskSize } from '@/lib/types'
@@ -92,8 +90,13 @@ export function ModelTiersSettings() {
   return (
     <div className="grid gap-(--ui-space-24)">
       <PanelSection aria-labelledby="model-defaults" title={<span id="model-defaults">全局默认档位</span>}>
-        <p className="-mt-(--ui-space-4) text-(length:--ui-text-detail) text-(--ui-ink-3)">项目内选择「默认」时，按任务难度使用以下配置。项目内可单独覆盖。</p>
-        <Tabs label="模型系列" value={family} onChange={setFamily} fill items={families.map(({ value, label }) => ({ value, label }))} />
+        <p className="-mt-1 text-[13px] leading-5 text-(--iris-muted)">项目内选择"默认"时，按任务难度使用以下配置。</p>
+        <div role="radiogroup" aria-label="模型系列" className="mt-[22px] grid h-11 grid-cols-3 gap-1 rounded-xl bg-(--ui-surface-3) p-1">
+          {families.map(({ value, label }) => (
+            <button key={value} type="button" role="radio" aria-checked={family === value} onClick={() => setFamily(value)}
+              className="rounded-[9px] text-[14px] text-(--ui-ink-2) aria-checked:bg-(--ui-surface-2) aria-checked:font-bold aria-checked:text-(--ui-primary-ink) aria-checked:shadow-[0_0_0_1px_var(--ui-border-card)]">{label}</button>
+          ))}
+        </div>
         <form onSubmit={event => {
           event.preventDefault()
           if (busy) return
@@ -104,7 +107,7 @@ export function ModelTiersSettings() {
             },
             onError: error => toast.error(`保存失败：${error.message}`),
           })
-        }} className="grid gap-(--ui-space-20) pt-(--ui-space-8)">
+        }} className="iris-tier-form grid gap-[34px] pt-[30px]">
           {tiers.map(({ size, label, hint }) => {
             const tier = draft[family][size]
             const effort = efforts.includes(tier.effort) ? tier.effort : ''
@@ -139,7 +142,7 @@ export function ModelTiersSettings() {
           })}
           <ul>
             <li>
-              <DirectoryRow icon={<Sparkles />} title="辅助任务引擎" detail="摘要、命名与分类" end={assistLabel} aria-haspopup="dialog" onClick={() => setAssistOpen(true)} />
+              <DirectoryRow icon={null} title="辅助任务引擎" detail="摘要、命名与分类" end={assistLabel} aria-haspopup="dialog" onClick={() => setAssistOpen(true)} />
             </li>
           </ul>
           <div className="flex flex-wrap items-center justify-end gap-(--ui-space-12)">
@@ -147,7 +150,7 @@ export function ModelTiersSettings() {
               ? <p role="alert" className="mr-auto text-xs text-destructive">全局档位读取失败：{saved.error.message}
                 <Action variant="ghost" size="compact" className="ms-1" onClick={() => saved.refetch()}>重试</Action></p>
               : !efforts.length && <p className="mr-auto text-xs text-muted-foreground">思考强度由 {engine?.label ?? 'Antigravity'} 管理</p>}
-            <Action type="submit" variant="primary" disabled={!saved.data} disabledReason="正在读取全局档位" busy={save.isPending}>保存全局档位</Action>
+            <Action type="submit" variant="primary" className="h-11! w-44 rounded-[10px]! bg-(--ui-preview-accent)! text-[14px]!" disabled={!saved.data} disabledReason="正在读取全局档位" busy={save.isPending}>保存全局档位</Action>
           </div>
         </form>
       </PanelSection>

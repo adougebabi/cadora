@@ -1,4 +1,5 @@
 import { PageTopBar } from '@/components/layout/page-top-bar'
+import { TabsList, TabsRoot } from '@/components/ui/tabs'
 import { SettingsScopeSwitch } from '@/components/layout/settings-scope'
 import { PageContainer } from '@/components/layout/page-container'
 import { AdminShell } from '@/components/layout/admin-shell'
@@ -15,7 +16,7 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { toast } from 'sonner'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { Settings, Check, ChevronDown, Copy, Cpu, HardDrive, Lightbulb, MemoryStick, Plus, Server, SlidersHorizontal, Trash2, UsersRound } from 'lucide-react'
+import { Check, ChevronDown, Copy, Cpu, HardDrive, Lightbulb, MemoryStick, Plus, Server, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { CopyCommand, QueryView, useTimeAgo } from '@/components/common'
 import { MotionFold } from '@/components/common/motion-fold'
 import { Action, ActionRow, Badge, Card, ConfirmDialog, ContentPanel, Control, DirectoryRow, EmptyState, Field, ListRow, ModalDialog, PanelSection, SideSheet, Text } from '@/components/patterns'
@@ -71,16 +72,20 @@ export default function SpacesPage() {
         project="cadora"
         title={t('spaces.title')}
         mobileTitle={t('spaces.title')}
-        subtitle="智能体槽位与空间资源"
-        mobileSubtitle={spaces.data ? `${spaces.data.length} 个空间` : spaces.isError ? '读取空间失败' : '正在读取空间…'}
+        subtitle={spaces.data ? `全部项目 · ${spaces.data.length} 个空间` : '全部项目'}
+        mobileSubtitle={spaces.data ? `全部项目 · ${spaces.data.length} 个空间` : spaces.isError ? '读取空间失败' : '正在读取空间…'}
         back="previous"
-        action={
-          <Action variant="ghost" iconOnly nativeButton={false} aria-label="用户设置" render={<Link to="/settings" />}>
-            <Settings />
-          </Action>
-        }
         mobileAction={<SettingsScopeSwitch scope="spaces" />}
       />
+      {!wide && (
+        <TabsRoot value={join ? 'join' : 'overview'} onValueChange={value => {
+          if (value === 'join') setJoinOpen(true)
+          else if (value === 'runs') { const online = spaces.data?.find(space => space.state === 'online'); if (online) setSheet({ kind: 'runs', id: online.id }) }
+        }} className="gap-0">
+          <TabsList label="空间" value={join ? 'join' : 'overview'} fill className="iris-admin-tabs iris-admin-tabs-even"
+            items={[{ value: 'overview', label: '空间概况' }, { value: 'runs', label: '运行明细' }, { value: 'join', label: '接入空间' }]} />
+        </TabsRoot>
+      )}
       <AdminShell wide={wide} place={{ scope: 'spaces', item: join ? 'join' : 'overview' }}>
       <PageContainer variant={wide ? 'fluid' : 'wide'} padded={!wide} className={wide ? 'px-0 @4xl:px-0' : undefined}>
         <ContentPanel aria-label="空间概况" data-spaces-panel className={wide ? 'max-w-none border-0 p-0 shadow-none' : undefined}>
@@ -95,7 +100,7 @@ export default function SpacesPage() {
                   <ul>
                     {list.map((s, index) => (
                       <li key={s.id} onFocusCapture={() => { focusedSpace.current = { id: s.id, index } }} className="grid gap-(--ui-space-12) [&+li]:mt-(--ui-space-4)">
-                        <DirectoryRow icon={<Server />} title={s.name} detail={spaceDetail(s, id => projects.data?.find(project => project.id === id)?.name)}
+                        <DirectoryRow icon={<Server data-space-state={s.state === 'online' && s.engines.some(e => e.state === 'limited') ? 'limited' : s.state} />} title={s.name} detail={spaceDetail(s, id => projects.data?.find(project => project.id === id)?.name)}
                           end={<span className={stateInk[s.state === 'online' && s.engines.some(e => e.state === 'limited') ? 'limited' : s.state]}>
                             {s.state === 'online' && s.engines.some(e => e.state === 'limited') ? '受限' : t(`spaceState.${s.state}`)}
                           </span>}
@@ -103,7 +108,7 @@ export default function SpacesPage() {
                         {s.state === 'online' && <RunInset space={s} onDetails={() => setSheet({ kind: 'runs', id: s.id })} />}
                       </li>
                     ))}
-                    <li>
+                    <li className="hidden">
                       <DirectoryRow id="join-space" icon={<Plus />} title={t('spaces.join')} detail="在服务器上运行一条命令接入" aria-haspopup="dialog" onClick={() => setJoinOpen(true)} />
                     </li>
                   </ul>
@@ -112,7 +117,6 @@ export default function SpacesPage() {
                   <ul>
                     <li><DirectoryRow icon={<HardDrive />} title="存储与缓存" detail={diskSummary(list)} end="查看" aria-haspopup="dialog" onClick={() => setSheet({ kind: 'storage' })} /></li>
                     <li><DirectoryRow icon={<SlidersHorizontal />} title="并发设置" detail="配置 Bot 槽位与同时验收数" end="调整" aria-haspopup="dialog" onClick={() => setSheet({ kind: 'concurrency' })} /></li>
-                    <li><DirectoryRow icon={<UsersRound />} title="项目槽位" detail="各项目的 Bot 占用哪些空间" end="查看" aria-haspopup="dialog" onClick={() => setSheet({ kind: 'projects' })} /></li>
                   </ul>
                 </PanelSection>
                 <p className="flex items-start gap-(--ui-space-8) text-(length:--ui-text-3) text-(--ui-ink-3)">
@@ -139,7 +143,13 @@ export default function SpacesPage() {
                       <HeavyRunsEditor space={space} />
                     </section>
                   ))}
-                  {sheet?.kind === 'projects' && <div className="grid gap-(--ui-space-8)">
+                  {sheet?.kind === 'concurrency' && (
+                    <section className="mt-(--ui-space-24) grid gap-(--ui-space-12)">
+                      <h3 className="text-(length:--ui-text-card) font-semibold text-(--ui-ink-1)">项目槽位</h3>
+                      <p className="text-(length:--ui-text-detail) text-(--ui-ink-3)">各项目的 Bot 占用哪些空间</p>
+                    </section>
+                  )}
+                  {(sheet?.kind === 'projects' || sheet?.kind === 'concurrency') && <div className="grid gap-(--ui-space-8)">
                     {visible?.map(project => (
                       <BotSlots updatedAt={spaces.dataUpdatedAt} key={project.id} spaces={spaces.data} bots={bots.data} pid={project.id} title={project.name}
                         runningCount={countProjectRuns(spaces.data, project.id)} />

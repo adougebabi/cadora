@@ -15,7 +15,6 @@ import { useBots, useReassignTask, useRunLog, useTaskAction } from '@/lib/querie
 import type { Bot as Agent, Run, Task } from '@/lib/types'
 import { ParentStatus, TaskLevels } from './index'
 import { TraceOverlay } from './trace'
-import { TaskLabels } from './labels'
 import { isRunningTask, type parentSummary } from '@/lib/queue'
 import { hasValue } from '@/lib/task-detail'
 import { displayState } from '@/lib/queue'
@@ -69,17 +68,18 @@ export function TaskToolbar({ projectName, task, pid, latest }: { projectName: s
     <>
       <PageTopBar
         desktop={desktop}
-        project={<Link to="/p/$pid/group" params={{ pid }} search={{}}>{projectName}</Link>}
         title="任务详情"
-        mobileTitle={`${projectName.split(' · ')[0]} · 任务详情`}
+        mobileTitle="任务详情"
         subtitle={
-          <nav aria-label="任务导航" className="flex items-center gap-1.5">
+          <nav aria-label="任务导航" className="flex items-center gap-2">
+            <Link to="/p/$pid/group" params={{ pid }} search={{}} className="hover:underline">{projectName.split(' · ')[0]}</Link>
+            <span>/</span>
             <Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }} className="hover:underline">任务看板</Link>
             <span>/</span>
             <Link to="/p/$pid/task/$tid" params={{ pid, tid: task.id }} aria-current="page" className="hover:underline">{task.id}</Link>
           </nav>
         }
-        mobileSubtitle={`${task.id} · ${task.title}`}
+        mobileSubtitle={undefined}
         back={{ label: '返回任务看板', onClick: () => navigate({ to: '/p/$pid/group', params: { pid }, search: { tab: 'board' } }) }}
         action={menu}
         mobileAction={menu}
@@ -175,7 +175,7 @@ export function TaskHeading({ task, parent, summary, bot, botName, attempt }: {
   attempt: number
 }) {
   return (
-    <div className="min-w-0 space-y-2">
+    <div className="min-w-0">
       {task.parentId && (
         <Link to="/p/$pid/task/$tid" params={{ pid: task.projectId, tid: task.parentId }} data-parent-link
           className="inline-flex min-h-11 max-w-full items-center rounded-full text-[13px] text-primary-ink hover:text-foreground focus-visible:ring-2 pointer-fine:min-h-6">
@@ -185,23 +185,21 @@ export function TaskHeading({ task, parent, summary, bot, botName, attempt }: {
           </span>
         </Link>
       )}
-      <div className="flex min-w-0 items-center gap-3">
-        <span data-task-id className="shrink-0 text-(length:--ui-text-detail) font-medium text-(--ui-ink-3) tabular-nums">{task.id}</span>
-        {summary ? <ParentStatus summary={summary} /> : <TaskStateBadge state={displayState(task)} />}
+      <div className="flex min-w-0 items-center gap-9">
+        <span data-task-id className="shrink-0 text-[13px] text-(--ui-ink-2) tabular-nums">{task.id}</span>
+        {summary ? <ParentStatus summary={summary} /> : <span data-task-state className="iris-state-pill" data-tone={['awaiting_merge', 'awaiting_approval', 'parked', 'paused'].includes(task.state) ? 'warning' : task.state === 'done' ? 'success' : 'neutral'}><TaskStateBadge state={displayState(task)} /></span>}
       </div>
-      <h1 className="truncate text-xl leading-snug font-semibold @4xl:text-(length:--ui-text-doc-title)" title={task.title}>{task.title}</h1>
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-(length:--ui-text-detail) text-muted-foreground">
-        <span className="flex max-w-full min-w-0 items-center gap-1.5 whitespace-nowrap">
-          {bot ? <MemberAvatar bot={bot} completed={task.state === 'done'} size={24} /> : <Bot className="size-4 shrink-0 text-primary-ink" aria-hidden />}
+      <h1 className="mt-3 truncate text-[26px] leading-[39px] font-bold text-(--ui-ink-1)" title={task.title}>{task.title}</h1>
+      <div className="mt-3 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[14px] text-(--ui-ink-2)">
+        <span className="flex max-w-full min-w-0 items-center gap-2.5 whitespace-pre">
+          {bot ? <MemberAvatar bot={bot} completed={task.state === 'done'} size={26} /> : <Bot className="size-4 shrink-0 text-primary-ink" aria-hidden />}
           <span className="truncate" title={botName}>{hasValue(botName) ? botName : '未指派'}</span>
           <TaskLevels task={task} plain />
         </span>
-        <span className="ms-auto shrink-0 text-xs text-(--ui-ink-3) tabular-nums">
-          {!!task.updatedAt && <><TimeAgo at={task.updatedAt} className="text-inherit" />更新</>}
-          {attempt > 0 && <>{task.updatedAt ? ' · ' : ''}第 {attempt} 次运行</>}
+        <span className="ms-auto shrink-0 text-[13px] text-(--iris-muted) tabular-nums" title={attempt > 0 ? `第 ${attempt} 次运行` : undefined}>
+          {!!task.updatedAt && <TimeAgo at={task.updatedAt} className="text-inherit" />}
         </span>
       </div>
-      <TaskLabels taskId={task.id} projectId={task.projectId} labels={task.labels ?? []} />
     </div>
   )
 }

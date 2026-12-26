@@ -1,0 +1,40 @@
+/* Cadora Iris 1:1 — shell area tokens. Values copied from the Figma design; light in :root, dark in .dark. */
+:root {
+  --iris-muted: #676b85;
+  --iris-live: #24b284;
+  --iris-header-bg: #fbfbfe;
+}
+
+.dark {
+  --iris-muted: #a3a8c3;
+  --iris-live: #24b284;
+  --iris-header-bg: #1a1c2a;
+}
+:root { --iris-seam-soft: #eceef6; }
+.dark { --iris-seam-soft: #2c2f44; }
+:root { --iris-notice-border: #dfdcfc; }
+.dark { --iris-notice-border: #4a4475; }
+
+/* Shared 34px header icon button (Cadora Iris). */
+.iris-icon-btn { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; color: var(--ui-ink-2); flex: none; }
+.iris-icon-btn > svg { width: 20px; height: 20px; stroke-width: 1.75; }
+@media (hover: hover) and (pointer: fine) { .iris-icon-btn:hover { background: color-mix(in oklab, var(--ui-ink-1) 6%, transparent); } }
+
+/* ---- Cadora Iris 1:1 dialogs (B 01–B 29): 22px radius, 26px padding, 20px bold title, dim overlay, no divider. ---- */
+[data-slot=dialog-overlay] { background: rgb(30 31 51 / 0.32) !important; backdrop-filter: none !important; }
+[data-slot=dialog-content] { border-radius: 22px !important; padding: 26px !important; gap: 22px !important; border: 0 !important; box-shadow: 0 18px 50px rgb(32 34 54 / 0.18) !important; }
+[data-slot=dialog-header] { border: 0 !important; padding: 0 !important; margin: 0 !important; }
+[data-slot=dialog-title] { font-size: 20px !important; line-height: 30px !important; font-weight: 700 !important; color: var(--ui-ink-1) !important; }
+[data-slot=dialog-description] { margin-block-start: 4px; font-size: 13px !important; color: var(--iris-muted) !important; }
+[data-slot=dialog-content] > [data-slot=dialog-close] { inset-block-start: 24px !important; inset-inline-end: 24px !important; color: var(--ui-ink-2); }
+[data-slot=dialog-content] > [data-slot=dialog-close] svg { width: 22px; height: 22px; }
+[data-slot=dialog-content] label { font-size: 13px; color: var(--ui-ink-2); }
+:is([data-slot=input], [data-slot=textarea], [data-slot=select-trigger]):not(.rail-search *) { border-radius: 10px; border-color: var(--ui-border-card); font-size: 14px; }
+:is([data-slot=input], [data-slot=select-trigger]):not(.rail-search *) { min-height: 46px; }
+:is([data-slot=input], [data-slot=textarea], [data-slot=select-trigger]):focus-visible { border-color: var(--ui-primary); outline: 0; box-shadow: 0 0 0 1px var(--ui-primary); }
+[data-slot=dialog-footer] { border: 0 !important; background: transparent !important; padding: 0 !important; margin: 0 !important; }
+[data-slot=dialog-footer] [data-slot=button] { height: 44px; border-radius: 10px; min-width: 120px; font-size: 14px; font-weight: 500; }
+[data-slot=dialog-footer] [data-button-variant=secondary] { background: none; box-shadow: none; border: 0; color: var(--ui-ink-2); }
+[data-slot=dialog-footer] [data-button-variant=primary] { background: var(--ui-preview-accent); min-width: 192px; }
+[data-slot=dialog-content] > .form-popup-body { padding: 0 !important; }
+[data-slot=dialog-content]:has(> .form-popup-body) { padding: 26px !important; }

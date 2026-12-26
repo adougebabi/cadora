@@ -7,23 +7,21 @@ import { PageContainer } from '@/components/layout/page-container'
 import { AvatarDialog } from '@/components/bot/avatar-builder'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
+import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { ChevronDown, Loader2, MessageSquare, Bot as BotIcon, MoreHorizontal, RotateCw } from 'lucide-react'
-import { Action, ListRow, SwitchField } from '@/components/patterns'
+import { ChevronRight, Loader2, Bot as BotIcon, MoreHorizontal, RotateCw } from 'lucide-react'
+import { Action, SwitchField } from '@/components/patterns'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { EmptyState, ErrorState, ListSkeleton, QueryView, StatusDot } from '@/components/common'
+import { EmptyState, ErrorState, ListSkeleton, QueryView } from '@/components/common'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { ProjectQuotaSection } from '@/components/quota'
 import { AddBotSheet } from '@/components/bot/add-bot'
 import { DeleteBotDialog, useBotWork, useDeleteFlow } from '@/components/bot/delete-bot'
 import { useBotBinding } from '@/store/ui'
 import { useProject, useProjectChecks, useRecheck, useSpaces, useTasks, useTeam, useUpdateBot } from '@/lib/queries'
-import { botStatusTone } from '@/lib/status'
 import { isRunningTask } from '@/lib/queue'
 import type { Bot, Task } from '@/lib/types'
-import { cn } from '@/lib/utils'
 import { WorkflowSettings } from '@/components/project-settings/workflow-settings'
 import { RepositorySettings } from '@/components/project-settings/repository-settings'
 import { AccessChecks } from '@/components/project-settings/access-checks'
@@ -81,18 +79,13 @@ export default function ProjectSettingsPage() {
           testId="project-settings-bar"
           project={project.data?.name ?? pid}
           title={t('settings.project')}
-          subtitle={project.data?.repo && <span title={project.data.repo}>{project.data.repo}</span>}
+          subtitle={project.data?.name ?? pid}
           back="previous"
-          action={
-            <Action variant="ghost" iconOnly nativeButton={false} aria-label="项目组" render={<Link to="/p/$pid/group" params={{ pid }} search={{}} />}>
-              <MessageSquare />
-            </Action>
-          }
           mobileSubtitle={project.data?.name ?? pid}
           mobileAction={<SettingsScopeSwitch scope="project" projectId={pid} />}
         />
         {!wide && <PageContainer variant="wide" padded={false}>
-          <TabsList label={t('settings.project')} items={settingsTabs} value={currentTab} fill={!desktop} />
+          <TabsList label={t('settings.project')} items={settingsTabs} value={currentTab} fill={!desktop} className="iris-admin-tabs" />
         </PageContainer>}
       </div>
       <QueryView
@@ -179,11 +172,11 @@ function Members({ team, tasks, addButton }: {
     <div className="grid gap-(--ui-space-12)">
       <div className="grid gap-(--ui-space-4)">
         <div className="flex items-center justify-between gap-(--ui-space-12)">
-          <h2 className="text-(length:--ui-text-card) font-bold text-(--ui-ink-1)">成员与 Bot</h2>
+          <h2 className="text-[16px] leading-6 font-bold text-(--ui-ink-1)">成员与 Bot</h2>
           {addButton}
         </div>
-        <p className="text-(length:--ui-text-detail) text-(--ui-ink-3) tabular-nums" aria-live="polite">
-          {team.data && `共 ${team.data.length} 个 Bot · ${active.length} 个已启用 · ${running} 个运行中`}
+        <p className="mt-[11px] text-[13px] leading-5 text-(--iris-muted) tabular-nums" aria-live="polite">
+          {team.data && `${active.length} 个已启用，${running} 个正在运行`}
         </p>
       </div>
       <QueryView
@@ -193,19 +186,16 @@ function Members({ team, tasks, addButton }: {
       >
         {() => (
           <>
-            {active.length > 0 && <ul aria-label="已启用的 Bot" className="divide-y divide-(--ui-seam)">{active.map(renderRow)}</ul>}
-            {disabled.length > 0 && (
-              <details className="group/disabled border-t border-(--ui-seam)">
-                <summary id="disabled-bots" className="flex min-h-(--ui-control-h-touch) cursor-pointer list-none items-center gap-2 rounded-(--ui-radius-control) py-(--ui-space-8) [&::-webkit-details-marker]:hidden">
-                  <span className="shrink-0 text-(length:--ui-text-chat) font-medium text-(--ui-ink-1)">已停用的成员 <span className="ms-(--ui-space-4) tabular-nums text-(--ui-ink-2)">{disabled.length}</span></span>
-                  <span className="hidden min-w-0 truncate text-muted-foreground min-[769px]:inline" title={disabled.map(bot => bot.name).join(' · ')}>
-                    （{disabled.map(bot => bot.name).join(' · ')}）
-                  </span>
-                  <ChevronDown className="ml-auto size-4 shrink-0 text-muted-foreground group-open/disabled:rotate-180" aria-hidden />
-                </summary>
-                <ul aria-label="已停用的 Bot">{disabled.map(renderRow)}</ul>
-              </details>
-            )}
+            {active.length > 0 && <ul aria-label="已启用的 Bot" className="mt-[18px]">{active.map(renderRow)}</ul>}
+            <details className="group/disabled mt-[34px]">
+              <summary id="disabled-bots" className="flex min-h-[54px] cursor-pointer list-none items-center gap-3 border-b border-(--iris-row-seam) [&::-webkit-details-marker]:hidden">
+                <span className="min-w-0 flex-1 text-[15px] leading-[23px] text-(--ui-ink-1)">已停用的成员</span>
+                <span className="text-[13px] text-(--ui-ink-2) tabular-nums">{disabled.length}</span>
+                <ChevronRight className="size-[17px] shrink-0 text-(--ui-ink-2) group-open/disabled:rotate-90" aria-hidden />
+              </summary>
+              {disabled.length > 0 && <ul aria-label="已停用的 Bot">{disabled.map(renderRow)}</ul>}
+            </details>
+            <p className="mt-4 text-[13px] leading-5 text-(--iris-muted)">停用后暂停分配新任务，运行记录保留。</p>
           </>
         )}
       </QueryView>
@@ -213,13 +203,6 @@ function Members({ team, tasks, addButton }: {
   )
 }
 
-const roleBadge = {
-  pm: 'bg-role-pm/12 text-(--ui-role-pm-ink)',
-  dev: 'bg-role-dev/12 text-(--ui-role-dev-ink)',
-  design: 'bg-role-design/12 text-(--ui-role-design-ink)',
-  verify: 'bg-role-verify/12 text-(--ui-role-verify-ink)',
-  plan: 'bg-role-pm/12 text-(--ui-role-pm-ink)',
-}
 
 /** One team member: tap for details; the switch enables it; the menu deletes it. */
 function BotRow({ bot, spaceName, runningTaskId, updating, onEnabledChange }: {
@@ -246,33 +229,33 @@ function BotRow({ bot, spaceName, runningTaskId, updating, onEnabledChange }: {
   const disabled = !bot.enabled && bot.status !== 'working'
   const statusLabel = taskId ? t('botList.running', { task: taskId })
     : disabled ? t('botList.disabled') : t(`botStatus.${bot.status}`)
-  const statusTone = disabled ? 'neutral' : botStatusTone[bot.status]
+  const abnormal = bot.status === 'stuck' ? (bot.activity?.includes('暂停') ? '暂停派工' : '卡住') : bot.status === 'offline' && bot.enabled ? '离线' : undefined
   const statusId = `project-bot-status-${bot.id}`
   return (
-    <ListRow as="li" className="hover:bg-muted/45 focus-within:bg-muted/45">
-      <button type="button" aria-label={`配置 ${bot.name}`} aria-describedby={statusId} onClick={configure} className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-(--ui-radius-control) text-left focus-visible:ring-3 focus-visible:ring-ring/50">
+    <li className="group/bot flex items-center gap-3.5">
+      <button type="button" aria-label={`配置 ${bot.name}`} aria-describedby={statusId} onClick={configure} className="shrink-0 rounded-full focus-visible:ring-3 focus-visible:ring-ring/50">
         <MemberAvatar bot={bot} size={36} />
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-2 font-medium text-foreground">
-            <span className="truncate" title={bot.name}>{bot.name}</span>
-            <span className={cn('shrink-0 rounded-sm px-1.5 text-xs', roleBadge[bot.role])}>{bot.role === 'pm' ? '需求统筹' : t(`role.${bot.role}`)}</span>
-          </span>
-          <span className="block truncate text-xs text-muted-foreground" title={currentBinding}>{currentBinding}</span>
-          <span id={statusId} className="mt-(--ui-space-4) flex min-w-0 items-center gap-1.5 whitespace-nowrap text-(length:--ui-text-3) text-muted-foreground md:mt-0">
-            <span className="shrink-0"><StatusDot tone={statusTone} /></span>
-            <span className="truncate" title={statusLabel}>{statusLabel}</span>
-          </span>
-        </span>
       </button>
-      <SwitchField
-        id={`project-bot-enabled-${bot.id}`}
-        label={<span className="sr-only">{t('botList.enable', { name: bot.name })}</span>}
-        checked={bot.enabled}
-        disabled={updating}
-        onCheckedChange={onEnabledChange}
-      />
+      <div className="flex min-h-[84px] min-w-0 flex-1 items-center gap-3 border-b border-(--iris-row-seam)">
+        <button type="button" tabIndex={-1} aria-hidden onClick={configure} className="grid min-w-0 flex-1 gap-[5px] text-start">
+          <span className="flex min-w-0 items-center gap-[22px]">
+            <span className="truncate text-[15px] leading-[23px] text-(--ui-ink-1)" title={bot.name}>{bot.name}</span>
+            {abnormal && <span className="shrink-0 rounded-md bg-(--ui-pill-warning-bg) px-2 text-[12px] leading-[22px] text-(--ui-warning-ink)">{abnormal}</span>}
+          </span>
+          <span className="truncate text-[13px] leading-5 text-(--iris-muted)" title={currentBinding}>{bot.role === 'pm' ? '需求统筹' : t(`role.${bot.role}`)}  ·  {engineBinding?.engineName ?? binding.engineLabel ?? currentBinding}</span>
+        </button>
+        <span id={statusId} className="sr-only">{statusLabel}</span>
+        {bot.role === 'pm'
+          ? <button type="button" aria-label={`配置 ${bot.name}`} onClick={configure} className="grid size-8 place-items-center text-(--ui-ink-2)"><ChevronRight aria-hidden className="size-[17px]" /></button>
+          : <SwitchField
+              id={`project-bot-enabled-${bot.id}`}
+              label={<span className="sr-only">{t('botList.enable', { name: bot.name })}</span>}
+              checked={bot.enabled}
+              disabled={updating}
+              onCheckedChange={onEnabledChange}
+            />}
       <DropdownMenu>
-        <DropdownMenuTrigger render={<Action variant="ghost" iconOnly className="max-md:hidden" aria-label={t('botList.more', { name: bot.name })} />}>
+        <DropdownMenuTrigger render={<Action variant="ghost" iconOnly className="-me-2 max-md:hidden opacity-0 group-hover/bot:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100" aria-label={t('botList.more', { name: bot.name })} />}>
           <MoreHorizontal />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-auto min-w-56">
@@ -293,7 +276,8 @@ function BotRow({ bot, spaceName, runningTaskId, updating, onEnabledChange }: {
           )}
         </DropdownMenuContent>
       </DropdownMenu>
+      </div>
       <DeleteBotDialog bot={bot} flow={flow} />
-    </ListRow>
+    </li>
   )
 }

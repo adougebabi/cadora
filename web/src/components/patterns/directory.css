@@ -144,3 +144,23 @@
     opacity: var(--ui-press-opacity);
   }
 }
+
+/* ---- Cadora Iris 1:1: 70px rows, 36px tiles, divider from the text, last divider kept. ---- */
+[data-panel-section] { gap: 12px; }
+[data-panel-section-header] { min-block-size: 24px; font-size: 13px; font-weight: 400; color: var(--ui-primary-ink); }
+[data-panel-section-header] > h2 { font-size: 16px; line-height: 24px; font-weight: 700; }
+[data-directory-row] { gap: 14px; }
+[data-directory-row-icon] { width: 36px; height: 36px; border-radius: 10px; background: var(--ui-surface-3); }
+[data-directory-row-icon] > svg { width: 18px; height: 18px; }
+[data-directory-row-body] { min-block-size: 70px; padding-block: 10px; gap: 12px; border-block-end: 1px solid var(--iris-row-seam); }
+li:last-child > [data-directory-row] > [data-directory-row-body] { border-block-end-color: var(--iris-row-seam); }
+[data-directory-row-copy] { gap: 5px; }
+[data-directory-row-title] { font-size: 15px; line-height: 23px; font-weight: 500; color: var(--ui-ink-1); }
+[data-directory-row-detail] { font-size: 13px; line-height: 20px; color: var(--iris-muted); }
+[data-directory-row-end] { font-size: 13px; font-weight: 500; color: var(--ui-ink-2); }
+[data-directory-row-chevron] { width: 17px; height: 17px; color: var(--ui-ink-2); }
+[data-content-panel] { gap: 44px; }
+@media (min-width: 64rem) {
+  [data-content-panel] { max-inline-size: 922px; padding: 20px 36px 36px; border-radius: 18px; border-color: var(--iris-admin-border); box-shadow: none; min-block-size: calc(100dvh - 128px); gap: 36px; }
+  [data-admin-panel] [data-content-panel] { min-block-size: 0; padding: 0; border: 0; }
+}

@@ -1,13 +1,11 @@
-import { MotionFold } from '@/components/common/motion-fold'
-import { Chip } from '@/components/ui/chip'
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ChevronDown, RotateCw, TriangleAlert } from 'lucide-react'
+import { ChevronDown, Clock, RotateCw, Server, TriangleAlert } from 'lucide-react'
 import { EngineLimit, ResetButton } from '@/components/engine-limit'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Pill, QueryView, TimeAgo } from '@/components/common'
-import { Action, Card } from '@/components/patterns'
-import { TokenUsageCard, type TokenUsagePoint } from '@/components/ui/token-usage-card'
+import { Action, Card, DirectoryRow, ModalDialog } from '@/components/patterns'
+import type { TokenUsagePoint } from '@/components/ui/token-usage-card'
 import { useAllBots, useSpaces, useProjectQuota } from '@/lib/queries'
 import { formatBeijingDateTime, replaceUtcWithBeijing } from '@/lib/wait-reason'
 import { isApiEngineName } from '@/lib/types'
@@ -23,21 +21,6 @@ export function Tokens({ n }: { n: number }) {
   return <span title={`${full.format(n)} token`}>{compact.format(n)}</span>
 }
 
-function WindowSwitch({ value, onChange, fullWidth }: {
-  value: QuotaWindowKey; onChange: (value: QuotaWindowKey) => void; fullWidth?: boolean
-}) {
-  const { t } = useTranslation()
-  return (
-    <Chip label={t('quota.window')} value={value} onChange={onChange}
-      className={fullWidth ? 'w-full' : undefined}
-      items={[
-        { value: '5h', label: '5 小时' },
-        { value: '24h', label: '24 小时' },
-        { value: '7d', label: '7 天' },
-      ]}
-    />
-  )
-}
 
 function QuotaError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   const { t } = useTranslation()
@@ -253,82 +236,83 @@ export function ProjectQuotaSection({ projectId }: { projectId: string }) {
   const q = useProjectQuota(projectId, win)
   const allBots = useAllBots()
   const daily = useProjectQuota(projectId, '24h')
-  const [expanded, setExpanded] = useState(false)
-  const foldedId = useId()
   const accounts = q.isPlaceholderData ? undefined : q.data?.accounts
   const visible = accounts ? [...accounts].sort((a, b) => b.total.runs - a.total.runs) : []
-  const folded = visible.slice(2)
   const dailyAccounts = daily.data?.accounts
   const dailyCount = accounts && dailyAccounts
     ? accounts.filter(account => dailyAccounts.some(day => accountKey(day) === accountKey(account) && day.total.runs === 0)).length
     : undefined
   const hasUnmatched = accounts && dailyAccounts && accounts.some(account => !dailyAccounts.some(day => accountKey(day) === accountKey(account)))
   return (
-    <section aria-label="引擎实例用量" aria-busy={q.isFetching || undefined} className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        {accounts && (
-          <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-            <div className="flex items-baseline gap-1"><dt>引擎实例</dt><dd className="font-semibold tabular-nums text-foreground">{accounts.length}</dd></div>
-            <div className="flex items-baseline gap-1">
-              <dt>近 24h 无运行</dt>
-              <dd className="font-semibold tabular-nums text-foreground">
-                {daily.isError ? '读取失败' : dailyCount == null ? '正在统计' : hasUnmatched ? `${dailyCount}（部分未覆盖）` : dailyCount}
-              </dd>
-            </div>
-            <div className="flex items-baseline gap-1"><dt>已折叠</dt><dd className="font-semibold tabular-nums text-foreground">{expanded ? 0 : folded.length}</dd></div>
-          </dl>
-        )}
-        <WindowSwitch value={win} onChange={setWin} />
+    <section aria-label="引擎实例用量" aria-busy={q.isFetching || undefined} className="grid">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-[16px] leading-6 font-bold text-(--ui-ink-1)">额度与用量</h2>
+        {accounts && <span className="text-[13px] text-(--ui-primary-ink)">{accounts.length} 个实例</span>}
       </div>
+      <div role="radiogroup" aria-label="时间窗" className="mt-[23px] grid h-11 grid-cols-3 gap-1 rounded-xl bg-(--ui-surface-3) p-1">
+        {([['5h', '5 小时'], ['24h', '24 小时'], ['7d', '7 天']] as const).map(([value, label]) => (
+          <button key={value} type="button" role="radio" aria-checked={win === value} onClick={() => setWin(value)}
+            className="rounded-[9px] text-[14px] text-(--ui-ink-2) aria-checked:bg-(--ui-surface-2) aria-checked:font-bold aria-checked:text-(--ui-primary-ink) aria-checked:shadow-[0_0_0_1px_var(--ui-border-card)]">{label}</button>
+        ))}
+      </div>
+      <p className="sr-only">近 24h 无运行 {daily.isError ? '读取失败' : dailyCount == null ? '正在统计' : hasUnmatched ? `${dailyCount}（部分未覆盖）` : dailyCount}</p>
       <QueryView query={q} loading={<Loading />} empty={null} error={retry => <QuotaError error={q.error} onRetry={retry} />}>
         {data => q.isPlaceholderData ? <Loading /> : (() => {
           const sumTokens = data.accounts.reduce((s, a) => s + a.total.input + a.total.output, 0)
           const sumCached = data.accounts.reduce((s, a) => s + a.total.cached, 0)
           const sumRuns = data.accounts.reduce((s, a) => s + a.total.runs, 0)
           const usagePoints = buildUsagePoints(data.window, win, sumTokens, sumCached, sumRuns)
+          const peak = Math.max(1, ...usagePoints.map(point => point.total))
           return (
             <>
               {q.isError && <QuotaError error={q.error} onRetry={() => q.refetch()} />}
-              <TokenUsageCard
-                rangeLabel={`${at(data.window.start)} – ${at(data.window.end)}`}
-                points={usagePoints}
-                totals={{ total: sumTokens, cached: sumCached, runs: sumRuns }}
-              />
-              {!visible.length && <p className="text-sm text-muted-foreground">这个项目在所选时间窗没有引擎实例记录</p>}
-            <ul className="grid min-w-0 gap-3 min-[769px]:grid-cols-2" data-quota-grid>
-              {visible.slice(0, 2).map(account => (
-                <li key={accountKey(account)} className="min-w-0"><InstanceCard account={account} projectId={projectId} bots={allBots.data} /></li>
-              ))}
-            </ul>
-            {folded.length > 0 && (
-              <div className="rounded-(--ui-radius-card) border bg-card px-3 sm:px-4">
-                <button type="button" aria-expanded={expanded} aria-controls={foldedId} onClick={() => setExpanded(value => !value)}
-                  className="flex min-h-11 w-full items-center justify-between gap-2 rounded-md text-left text-sm font-medium focus-visible:ring-3 focus-visible:ring-ring/50">
-                  <span className="min-w-0 flex-1 wrap-anywhere">
-                    另外 {folded.length} 个引擎实例
-                    <span className="font-normal text-muted-foreground">
-                      （{folded.slice(0, 2).map(accountName).join('、')}{folded.length > 2 ? ' 等' : ''}）
+              <div className="mt-[30px] rounded-2xl bg-(--ui-surface-3) px-[18px] pt-3.5 pb-4" aria-label={`Token 用量 ${at(data.window.start)} – ${at(data.window.end)}`}>
+                <p className="text-[13px] leading-5 text-(--ui-ink-2)">Token 总用量</p>
+                <div className="mt-1.5 flex items-baseline justify-between gap-3">
+                  <strong className="text-[26px] leading-9 font-bold text-(--ui-ink-1) tabular-nums"><Tokens n={sumTokens} /></strong>
+                  <span className="text-[13px] text-(--ui-ink-2) tabular-nums">缓存命中 {sumTokens ? Math.round(sumCached / sumTokens * 100) : 0}%</span>
+                </div>
+                <div aria-hidden className="mt-2 flex h-[74px] items-end gap-[9px]">
+                  {usagePoints.map((point, index) => (
+                    <span key={index} className="relative flex-1 rounded-t-[3px] bg-(--iris-bar-total)" style={{ height: `${Math.max(6, point.total / peak * 100)}%` }}>
+                      <span className="absolute inset-x-0 bottom-0 rounded-t-[3px] bg-(--ui-preview-accent)" style={{ height: `${point.total ? point.cached / point.total * 100 : 0}%` }} />
                     </span>
-                  </span>
-                  <span className="flex shrink-0 items-center gap-1 text-xs font-normal text-muted-foreground">
-                    {expanded ? '收起' : '展开'}<ChevronDown className={expanded ? 'size-4 rotate-180' : 'size-4'} aria-hidden />
-                  </span>
-                </button>
-                <MotionFold open={expanded} id={foldedId}>
-                  <ul className="divide-y border-t text-sm">
-                    {folded.map(account => (
-                      <li key={accountKey(account)} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                        <span className="min-w-0 wrap-anywhere">{accountName(account)}</span><Pill tone={stateLabels[account.state].tone}>{stateLabels[account.state].label}</Pill>
-                      </li>
-                    ))}
-                  </ul>
-                </MotionFold>
+                  ))}
+                </div>
+                <div className="mt-3 flex justify-between text-[12px] text-(--iris-muted) tabular-nums">
+                  <span>{usagePoints[0]?.label}</span><span>{usagePoints[usagePoints.length - 1]?.label}</span>
+                </div>
               </div>
-            )}
+              <div className="mt-[34px] flex items-center justify-between gap-3">
+                <h2 className="text-[16px] leading-6 font-bold text-(--ui-ink-1)">引擎实例</h2>
+              </div>
+              {!visible.length && <p className="mt-3 text-sm text-muted-foreground">这个项目在所选时间窗没有引擎实例记录</p>}
+              <ul className="mt-2" data-quota-grid>
+                {visible.map(account => <InstanceRow key={accountKey(account)} account={account} projectId={projectId} bots={allBots.data} />)}
+              </ul>
             </>
           )
         })()}
       </QueryView>
     </section>
+  )
+}
+
+function InstanceRow({ account, projectId, bots }: { account: AccountQuota; projectId: string; bots?: Bot[] }) {
+  const [open, setOpen] = useState(false)
+  const activity = instanceActivity(account, bots)
+  const state = stateLabels[account.state]
+  const detail = account.state === 'limited' && account.limitedUntil ? `${at(account.limitedUntil)} 再次探测`
+    : account.state === 'unknown' ? '没有上报剩余额度'
+    : [activity.lastSeen != null ? '最近有使用' : undefined, activity.cost != null ? `今日 $${activity.cost.toFixed(2)}` : undefined].filter(Boolean).join(' · ') || '暂无活动'
+  return (
+    <li>
+      <DirectoryRow icon={account.state === 'limited' ? <Clock className="text-(--ui-warning-ink)" /> : <Server />} title={accountName(account)} detail={detail}
+        end={<span className={account.state === 'limited' ? 'text-(--ui-warning-ink)' : undefined}>{account.state === 'limited' ? '受限' : account.state === 'unknown' ? '未知' : state.label}</span>}
+        aria-haspopup="dialog" onClick={() => setOpen(true)} />
+      <ModalDialog open={open} onOpenChange={setOpen} title={accountName(account)} size="lg">
+        <InstanceCard account={account} projectId={projectId} bots={bots} />
+      </ModalDialog>
+    </li>
   )
 }

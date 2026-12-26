@@ -8,7 +8,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Bell, Settings, Wrench, AlertCircle, ArrowDown, ArrowUp, CornerDownRight, CodeXml, Plus, Send, Crown, Check, ChevronDown, ChevronRight, CircleHelp, FileCheck2, UsersRound, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
+import { AtSign, Bell, Settings, Wrench, AlertCircle, ArrowDown, CornerDownRight, CodeXml, Plus, Send, Crown, Check, ChevronDown, ChevronRight, CircleHelp, FileCheck2, UsersRound, ImageIcon, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
 import { groupTaskLabel, taskStateMeta } from '@/lib/status'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -541,9 +541,13 @@ function SendingIndicator() {
 function DaySeparator({ at }: { at: number }) {
   const date = new Date(at)
   if (!Number.isFinite(date.getTime())) return null
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  const diff = Math.round((day(new Date()) - day(date)) / 86_400_000)
+  const time = date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
+  const label = diff === 0 ? `今天　${time}` : diff === 1 ? `昨天　${time}` : date.toLocaleDateString('zh-CN', { dateStyle: 'long' })
   return (
-    <div className="mb-4 flex items-center gap-3 text-xs text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
-      <time dateTime={date.toISOString()}>{date.toLocaleDateString('zh-CN', { dateStyle: 'long' })}</time>
+    <div className="mb-[22px] flex items-center gap-4 text-[11.5px] leading-[18px] text-(--iris-muted) before:h-px before:flex-1 before:bg-(--iris-seam-soft) after:h-px after:flex-1 after:bg-(--iris-seam-soft)">
+      <time dateTime={date.toISOString()}>{label}</time>
     </div>
   )
 }
@@ -660,16 +664,16 @@ function MessageRow({
             bubble
             busy={sending}
             className={cn(
-              'rounded-ee-md text-[15px]',
+              'rounded-[15px] text-[15px] leading-[22px]',
               failed
                 ? 'border border-[color-mix(in_oklch,var(--destructive)_35%,var(--border))] bg-card text-foreground'
-                : 'border border-border bg-[var(--bg-user-bubble)] text-foreground',
+                : 'border-0 bg-(--ui-user-bubble) text-(--ui-ink-1)',
             )}
           >
             {quote && <div className="min-w-0 px-1.5 pt-1.5">{quote}</div>}
             {images.length > 0 && <BubbleImages images={images} tone="card" />}
             {hasText && (
-              <div className={cn('px-3.5', images.length > 0 ? 'pt-0.5 pb-2' : 'py-2')}>
+              <div className={cn('px-[17px]', images.length > 0 ? 'pt-0.5 pb-[13px]' : 'py-[13px]')}>
                 <MessageBody message={m} compact={compact}>
                   <Markdown
                     text={prefix ? m.text.slice(prefix.length) : m.text}
@@ -711,7 +715,7 @@ function MessageRow({
   }
   const direct = m.conversationId?.startsWith('pm:')
   const headerBot = directPm && (m.author === 'pm' || m.author.replace(/^bot:/, '') === directPm.id) ? directPm : bot
-  const groupText = group && m.kind === 'text' && !m.retry
+  const groupText = (group || direct) && m.kind === 'text' && !m.retry
   const role = m.author === 'pm' || headerBot?.role === 'pm' ? '需求统筹' : headerBot && t(`role.${headerBot.role}`) + '智能体'
   const pmHead = direct && (m.author === 'pm' || headerBot?.role === 'pm')
   const framed = direct && m.kind === 'decision'
@@ -737,9 +741,12 @@ function MessageRow({
   const name = m.author === 'system' ? '系统' : m.author === 'inbox' ? t('role.inbox') : bot?.name ?? (m.author === 'pm' ? 'PM Bot' : m.author.replace(/^bot:/, ''))
   if (m.kind === 'progress') return <ThinkingLine group={group} step={currentThinkingStep(m)} bot={headerBot} name={headerBot?.name ?? name} />
   return (
-    <div className={group ? 'chat-bot-row flex' : 'flex gap-2.5'}>
-      <div className={group ? 'chat-bot-avatar shrink-0' : 'w-8 shrink-0'}>{head && !decisionResult && <div className={acceptance ? 'relative flex w-fit' : 'contents'}>
-        <AuthorAvatar author={m.author} bot={headerBot} completed={!acceptance && task?.state === 'done' && task.botId === headerBot?.id} size={group ? 40 : 32} />
+    <div className={group ? 'chat-bot-row flex' : 'flex gap-[15px]'}>
+      <div className={group ? 'chat-bot-avatar shrink-0' : 'w-11 shrink-0'}>{head && !decisionResult && <div className={acceptance ? 'relative flex w-fit' : 'contents'}>
+        <span className="relative flex w-fit">
+          <AuthorAvatar author={m.author} bot={headerBot} completed={!acceptance && task?.state === 'done' && task.botId === headerBot?.id} size={group || direct ? 44 : 32} />
+          {(group || direct) && headerBot && !acceptance && <span aria-hidden data-status-dot={headerBot.status} className="iris-status-dot" />}
+        </span>
         {(acceptance === 'passed' || acceptance === 'failed') && (
           <span role="img" aria-label={acceptance === 'passed' ? '验收通过' : '验收未通过'} className={cn('pointer-events-none absolute -right-0.5 -bottom-0.5 grid size-3.5 place-items-center rounded-full text-[11px] leading-none font-bold ring-2 ring-background',
             acceptance === 'passed' ? 'bg-success text-success-foreground' : 'bg-warning text-warning-foreground')}>
@@ -749,9 +756,12 @@ function MessageRow({
       </div>}</div>
       <div className={cn(group ? 'chat-bot-content flex-1 min-w-0' : 'min-w-0 flex-1', quoteSurface && 'quote-bot-lane', width)}>
         {head && !decisionResult && (
-          <div data-slot="message-head" className={cn("mb-1 flex flex-wrap items-center gap-x-2 gap-y-1", framed && "mb-1.5 gap-x-1.5")}>
-            <span className="text-sm font-semibold [overflow-wrap:anywhere]">{headerBot?.name ?? name}</span>
-            {development ? <Pill tone="neutral" className="h-5">开发智能体</Pill> : groupText ? role && <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{role}</span> : acceptance ? <span className="text-xs text-muted-foreground">验收智能体 ·</span> : mergeConfirmation || pmHead ? <span className="text-xs text-muted-foreground">· 需求统筹{(!compact || framed || mergeConfirmation) && ' ·'}</span> : !compact && (dispatch ? (
+          <div data-slot="message-head" className={cn("mb-1 flex flex-wrap items-center gap-x-2 gap-y-1", (group || direct) && 'mb-[7px] gap-x-[9px]', framed && "mb-1.5 gap-x-1.5")}>
+            <span className={cn('font-semibold [overflow-wrap:anywhere]', group || direct ? 'text-[15px] leading-[22px] font-bold text-(--ui-ink-1)' : 'text-sm')}>{group ? (headerBot?.name ?? name).replace(/ Bot$/, '') : headerBot?.name ?? name}</span>
+            {development ? <Pill tone="neutral" className="h-5">开发智能体</Pill> : groupText ? <>
+              {headerBot && <span data-role-tag={headerBot.role} className="iris-role-tag">{headerBot.role === 'pm' ? '需求统筹' : t(`role.${headerBot.role}`)}</span>}
+              {task && <span className="max-w-[12em] truncate text-[12px] leading-[18px] text-(--iris-muted)" title={task.title}>·&nbsp;&nbsp;{task.title}</span>}
+            </> : acceptance ? <span className="text-xs text-muted-foreground">验收智能体 ·</span> : pmHead && !mergeConfirmation ? <span data-role-tag="pm" className="iris-role-tag">需求统筹</span> : mergeConfirmation || pmHead ? <span className="text-xs text-muted-foreground">· 需求统筹{(!compact || framed || mergeConfirmation) && ' ·'}</span> : !compact && (dispatch ? (
               <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Crown className="size-3.5 text-warning-ink" aria-hidden />需求统筹 ·</span>
             ) : !group && bot && <Pill className="h-5" tone={bot.role === 'verify' ? 'success' : bot.role === 'dev' ? 'info' : 'primary'}>{t(`role.${bot.role}`)}</Pill>)}
             {reportRole && <span className="text-xs text-muted-foreground">· {reportRole} ·</span>}
@@ -983,6 +993,7 @@ function TextBubble({ m, task, lookup, onTaskClick, compact, highlighted }: Mess
       data-draft-highlighted={highlighted || undefined}
       className={cn(
         compact ? 'rounded-none border-0 bg-transparent text-(length:--ui-text-2) overflow-visible' : 'rounded-(--ui-radius-card) border border-(--ui-border-card) bg-card text-(length:--ui-text-2)',
+        !compact && /^(group|pm):/.test(m.conversationId) && 'rounded-[14px] text-[15px] leading-[22px]',
         m.conversationId.startsWith('group:') && '[&_[data-task-chip]]:border [&_[data-task-chip]]:border-border [&_[data-task-chip]]:bg-accent [&_ul]:pl-2 [&_ul>li>span:first-child]:text-center [&_ul>li>span:first-child]:text-foreground',
         draftCardId && draftHighlightBase,
         highlighted && cn('rounded-2xl', draftHighlightActive),
@@ -996,7 +1007,7 @@ function TextBubble({ m, task, lookup, onTaskClick, compact, highlighted }: Mess
         </p>
       )}
       {hasText && (
-        <div className={cn(!compact && ['px-3.5', images.length > 0 ? 'pt-0.5 pb-2' : 'py-2'], waitingForText && 'lg:hidden')} data-streaming={m.streaming || undefined}>
+        <div className={cn(!compact && (/^(group|pm):/.test(m.conversationId) ? ['px-[17px]', images.length > 0 ? 'pt-0.5 pb-[14px]' : 'py-[14px]'] : ['px-3.5', images.length > 0 ? 'pt-0.5 pb-2' : 'py-2']), waitingForText && 'lg:hidden')} data-streaming={m.streaming || undefined}>
           <MessageBody message={m} compact={compact}>
             <Markdown
               text={m.text}
@@ -1728,7 +1739,7 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
     <div className={cn('pb-safe', group ? 'group-chat-composer' : 'sticky bottom-0 z-10 bg-background')}>
       {top}
       <form
-        className={cn('py-2 max-[769px]:pb-4 lg:pb-3', group ? 'group-chat-column lg:reading-width' : 'chat-column-inset max-[769px]:border-t')}
+        className={cn('pt-1 pb-3.5 lg:pb-4', group ? 'group-chat-column lg:reading-width' : 'chat-column-inset')}
         onSubmit={(e) => {
           e.preventDefault()
           submit()
@@ -1739,11 +1750,14 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
           selectQuote(conversationId)
           focusInput()
         }} />}
-        <div data-testid="composer-frame" className="max-[769px]:rounded-[28px] max-[769px]:p-1 rounded-2xl border bg-card p-2 transition-shadow focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
+        <div data-testid="composer-frame" className="iris-composer">
           <AttachTray conversationId={conversationId} onFocusInput={focusInput} />
           <AttachNoticeBar conversationId={conversationId} onFocusInput={focusInput} />
           {group && <MentionCapsule picker={mention} />}
-          <div className="max-[769px]:flex max-[769px]:items-center max-[769px]:gap-1">
+          <div className="flex items-end gap-[9px]">
+          <button type="button" className="iris-composer-attach" aria-label={t('chat.addImage')} title={t('chat.addImage')} onClick={() => fileRef.current?.click()}>
+            <Plus aria-hidden />
+          </button>
           <textarea
             ref={taRef}
             id={`composer-input-${conversationId}`}
@@ -1799,47 +1813,40 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
             aria-controls={mention.open && mention.options.length ? mentionListId : undefined}
             aria-activedescendant={mention.open && mention.options[mention.active] ? `${mentionListId}-${mention.options[mention.active].botId}` : undefined}
             aria-describedby={[`composer-hint-${conversationId}`, hasNotice && `attach-notice-${conversationId}`, quote && 'composer-quote'].filter(Boolean).join(' ')}
-            className="max-[769px]:min-w-0 max-[769px]:flex-1 max-[769px]:mb-0! max-[769px]:h-11 max-[769px]:overflow-hidden max-[769px]:whitespace-pre max-[769px]:p-0 max-[769px]:leading-[44px]! block max-h-40 min-h-10 max-lg:min-h-11 max-lg:mb-2 w-full resize-none border-0 bg-transparent px-2 py-1.5 leading-normal outline-none placeholder:text-muted-foreground"
+            className="block max-h-40 min-h-9 min-w-0 flex-1 resize-none self-center border-0 bg-transparent px-3 py-[7px] text-[15px] leading-[22px] text-(--ui-ink-1) outline-none placeholder:text-(--iris-muted)"
           />
-          <div className="flex items-center gap-1 max-[769px]:contents">
-            <Button type="button" variant="ghost" size="sm" iconOnly aria-label={t('chat.addImage')} title={t('chat.addImage')} onClick={() => fileRef.current?.click()} className="max-[769px]:-order-1 max-[769px]:rounded-full">
-              <ImagePlus className="size-5 max-[769px]:hidden" /><Plus className="size-5! min-[769px]:hidden" />
-            </Button>
-            {pending.length > 0 && (
-              <span data-testid="attach-count" aria-live="polite" className="max-[769px]:sr-only shrink-0 ps-1 text-xs text-muted-foreground tabular-nums">
-                {uploading ? t('chat.uploadingImages') : t('chat.imageCount', { count: pending.length, max: MAX_IMAGES })}
-              </span>
-            )}
-            <span
-              id={`composer-hint-${conversationId}`}
-              className={cn(
-                'max-[769px]:sr-only min-w-0 flex-1 truncate ps-1.5 text-xs text-muted-foreground',
-                pending.length > 0 ? 'hidden sm:inline' : '[@media(pointer:coarse)]:invisible',
-              )}
-            >
-              {t('chat.imageHint')}
+          {pending.length > 0 && (
+            <span data-testid="attach-count" aria-live="polite" className="sr-only">
+              {uploading ? t('chat.uploadingImages') : t('chat.imageCount', { count: pending.length, max: MAX_IMAGES })}
             </span>
-            <Tooltip disabled={!isEmpty}>
-              <TooltipTrigger
-                render={
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    size="md"
-                    iconOnly
-                    className="ms-auto max-[769px]:rounded-full"
-                    aria-label={sendLabel}
-                    aria-busy={isSending || undefined}
-                    disabled={!canSend}
-                    focusableWhenDisabled={isEmpty}
-                  />
-                }
-              >
-                {isSending ? <Loader2 className="animate-spin" aria-hidden /> : <><ArrowUp className="max-[769px]:hidden" aria-hidden /><Send className="size-5! min-[769px]:hidden" aria-hidden /></>}
-              </TooltipTrigger>
-              <TooltipContent align="end">{t('chat.emptySendHint')}</TooltipContent>
-            </Tooltip>
-          </div>
+          )}
+          <span id={`composer-hint-${conversationId}`} className="sr-only">{t('chat.imageHint')}</span>
+          {group && <button type="button" className="iris-composer-tool max-[769px]:hidden" aria-label="提及成员" onClick={() => {
+            const el = taRef.current
+            if (!el) return
+            const at = el.selectionStart ?? el.value.length
+            el.setRangeText(at > 0 && !/\s$/.test(el.value.slice(0, at)) ? ' @' : '@', at, el.selectionEnd ?? at, 'end')
+            el.focus()
+            onTextChange(el)
+            mention.detect(el)
+          }}><AtSign aria-hidden /></button>}
+          <Tooltip disabled={!isEmpty}>
+            <TooltipTrigger
+              render={
+                <button
+                  type="submit"
+                  className="iris-composer-send"
+                  aria-label={sendLabel}
+                  aria-busy={isSending || undefined}
+                  aria-disabled={!canSend || undefined}
+                  disabled={isSending}
+                />
+              }
+            >
+              {isSending ? <Loader2 className="animate-spin" aria-hidden /> : <Send aria-hidden />}
+            </TooltipTrigger>
+            <TooltipContent align="end">{t('chat.emptySendHint')}</TooltipContent>
+          </Tooltip>
           </div>
         </div>
         <input

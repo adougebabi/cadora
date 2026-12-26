@@ -1,0 +1,31 @@
+/* Cadora Iris 1:1 — settings area tokens. Values copied from the Figma design; light in :root, dark in .dark. */
+:root {
+}
+
+.dark {
+}
+:root { --iris-admin-border: #e6e6f3; --iris-row-seam: #ebecf4; }
+.dark { --iris-admin-border: #393c53; --iris-row-seam: #35364b; }
+
+/* Phone admin tabs (管理页头 · 手机): 48px row under the 72px header, 14px labels, label-wide 3px indicator. */
+@media (width < 769px) {
+  .iris-admin-tabs[data-ui-tabs] { height: 48px; background: var(--iris-header-bg); border-bottom: 1px solid var(--ui-border-card); }
+  .iris-admin-tabs [role=tablist] { height: 100%; justify-content: space-between; padding-inline: 14px 34px; }
+  .iris-admin-tabs [role=tab] { flex: none !important; height: 100% !important; min-width: 0 !important; padding: 0; align-items: center; font-size: 14px; font-weight: 400; color: var(--ui-ink-2); }
+  .iris-admin-tabs [role=tab][data-active] { font-weight: 700; color: var(--ui-primary-ink); }
+  .iris-admin-tabs [data-ui-tab-indicator] { height: 3px; border-radius: 1.5px; background: var(--ui-primary); }
+}
+.iris-tier-form label, .iris-tier-form [data-field-label] { font-size: 13px; color: var(--ui-ink-2); font-weight: 400; }
+.iris-tier-form :is([data-slot=select-trigger], [role=combobox], input) { height: 46px; border-radius: 10px; border-color: var(--ui-border-card); font-size: 14px; }
+.iris-tier-form fieldset { row-gap: 10px; column-gap: 14px; }
+.iris-recheck [data-slot=button], .iris-recheck button { height: auto; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; font-size: 13px; font-weight: 500; color: var(--ui-primary-ink); }
+.iris-recheck svg { display: none; }
+
+:root { --iris-bar-total: #c9c5f7; }
+.dark { --iris-bar-total: #4a4475; }
+@media (width < 769px) {
+  .iris-admin-tabs-even [role=tablist] { justify-content: stretch; padding-inline: 0; }
+  .iris-admin-tabs-even [role=tab] { flex: 1 1 0 !important; justify-content: center; }
+  .iris-admin-tabs-even [data-ui-tab-indicator] { width: 56px !important; translate: calc(var(--active-tab-left) + var(--active-tab-width) / 2 - 28px) 0 !important; }
+  .spaces-page [data-content-panel] { padding-inline: 4px; padding-block-start: 12px; }
+}
