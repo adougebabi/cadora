@@ -17,8 +17,9 @@ export const PROJECT_VIEWS: { value: ProjectView; label: string; icon: typeof Me
   { value: 'automations', label: '自动化', icon: Clock },
 ]
 
-export function DesktopProjectBar({ name, view, boardCount, online, knowledgeCount, tabletStatus, actions }: {
+export function DesktopProjectBar({ name, view, boardCount, online, knowledgeCount, tabletStatus, actions, avatar }: {
   name: string; view: ProjectView
+  avatar?: ReactNode
   boardCount?: number; online?: number; knowledgeCount?: number
   tabletStatus: { online: string; onlineCount?: number; board: string | number; knowledge: string | number; pendingKnowledge?: boolean }
   actions: ReactNode
@@ -55,8 +56,24 @@ export function DesktopProjectBar({ name, view, boardCount, online, knowledgeCou
     </div>
   }
 
+  // Cadora Iris 项目页头: avatar + project name, the views as full-height underline tabs in the middle,
+  // then the actions. The h1 still ends with the view name for assistive tech.
+  const centered = (
+    <nav aria-label="项目导航" data-project-subnav className="flex min-w-0 items-stretch">
+      <TabsList label="项目导航" value={view}
+        className="h-full border-b-0 [&_[role=tablist]]:h-full [&_[role=tablist]]:gap-(--ui-space-24) [&_[role=tab]]:h-full [&_[role=tab]]:pb-0 [&_[role=tab]]:items-center [&_[role=tab]]:text-(length:--ui-text-chat) [&_[role=tab][data-active]]:font-semibold"
+        items={PROJECT_VIEWS.map(({ value, label }) => ({
+          value,
+          label: <>{value === 'chat' ? '项目群聊' : label}
+            {(value === 'board' || value === 'knowledge') && <span className="tabular-nums">({counts[value] ?? '未知'})</span>}</>,
+        }))}
+      />
+    </nav>
+  )
   return (
     <DesktopPageHeader testId="group-bar" project={name} title={title} subtitle={subtitle}
-      actions={<div className="flex min-w-0 items-center gap-3">{navigation}{buttons}</div>} />
+      leading={avatar} heading={name}
+      center={centered}
+      actions={buttons} />
   )
 }

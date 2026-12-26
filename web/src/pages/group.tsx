@@ -233,7 +233,8 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
         !scrollInMain && (tab === 'chat' ? 'overflow-clip' : 'overflow-hidden'))}>
         <TabsRoot key={pid} value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
           <Header>{desktop ? (
-            <DesktopProjectBar online={onlineCount} name={name} view={tab} boardCount={boardTotal} knowledgeCount={knowledge.data?.docs.length} tabletStatus={tabletStatus}
+            <DesktopProjectBar online={onlineCount} name={projectName} view={tab}
+              avatar={bots.data?.length ? <TeamAvatar team={bots.data} size={44} /> : undefined} boardCount={boardTotal} knowledgeCount={knowledge.data?.docs.length} tabletStatus={tabletStatus}
               actions={newAutomation || <>
                 <Action variant="ghost" iconOnly aria-label="搜索" onClick={async () => {
                   if (tab === 'chat') toggleFilter(true)
@@ -243,6 +244,9 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
                   })
                   requestAnimationFrame(() => document.querySelector<HTMLInputElement>(tab === 'chat' ? '[aria-label="搜索消息"]' : tab === 'knowledge' ? '[aria-label="搜索知识"]' : '#board-search')?.focus())
                 }}><Search /></Action>
+                {bots.data?.length ? <Action variant="secondary" size="compact" data-members-pill aria-label={`项目成员 ${bots.data.length}`} onClick={() => openMembers(pid)}>
+                  <TeamAvatar team={bots.data} size={24} /><span className="tabular-nums">{bots.data.length}</span>
+                </Action> : null}
                 <Action variant="ghost" iconOnly aria-label="项目设置" onClick={() => navigate({ to: '/p/$pid/settings', params: { pid } })}><Settings /></Action>
                 <DropdownMenu>
                   <DropdownMenuTrigger render={<Action variant="ghost" iconOnly aria-label="更多" />}><Ellipsis /></DropdownMenuTrigger>

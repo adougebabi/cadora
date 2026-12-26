@@ -220,14 +220,13 @@
   pointer-events: none;
 }
 
-/* Kanban card (I-224): one fluid container, width follows the lane between the min/max tokens,
-   and the state colour drives a 3px inline-start border instead of a separate overlay. */
+/* Kanban card (I-224): one fluid container, width follows the lane between the min/max tokens.
+   Cadora Iris drops the state border: the dot in the ID chip and the status label carry the state. */
 .task-card[data-core-card] {
   min-inline-size: min(100%, var(--ui-card-w-min));
   max-inline-size: var(--ui-card-w-compact);
   padding: var(--ui-space-12);
   gap: var(--ui-space-8);
-  border-inline-start: var(--ui-card-accent-width) solid var(--card-accent);
   box-shadow: var(--ui-shadow-card);
 }
 
