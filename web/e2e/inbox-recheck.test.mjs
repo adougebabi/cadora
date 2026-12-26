@@ -77,23 +77,19 @@ test('C3: pending card actions start at the content edge, sized to their labels,
   }
 })
 
-test('C4 (Cadora Iris): no accent bar; the kind icon square carries the tone in every group', async () => {
+test('C4 (Cadora Iris): no accent bar; cards lead with the owner avatar and a status word', async () => {
   for (const width of [390, 1280]) {
     const page = await open(width, 900)
-    const cards = await page.locator('.inbox-content .inbox-card:has(.inbox-card-icon > svg)').evaluateAll(list => list.map(card => {
-      const icon = card.querySelector(':scope > .inbox-card-icon')
-      const status = card.querySelector('.inbox-status')
-      return {
-        bar: getComputedStyle(card, '::before').content,
-        tone: card.dataset.tone,
-        icon: icon && getComputedStyle(icon).color,
-        status: status && getComputedStyle(status).color,
-      }
-    }))
+    const cards = await page.locator('.inbox-content .inbox-card[data-mode="list"]').evaluateAll(list => list.map(card => ({
+      bar: getComputedStyle(card, '::before').content,
+      lead: !!card.querySelector(':scope > .inbox-card-avatar > *'),
+      status: card.querySelector('.inbox-status')?.textContent.trim() ?? '',
+    })))
     assert.ok(cards.length > 0)
     for (const card of cards) {
       assert.ok(card.bar === 'none' || card.bar === 'normal', `${width}: no accent bar`)
-      if (card.status) assert.equal(card.icon, card.status, `${width}: icon and status share the ${card.tone} ink`)
+      assert.ok(card.lead, `${width}: the card starts with the owner's avatar (or the kind icon)`)
+      assert.ok(card.status, `${width}: the state is written out, not only coloured`)
     }
     await page.close()
   }
@@ -107,7 +103,10 @@ test('C5: on PC the content is capped at the reading width and centred', async (
       const cards = [...main.querySelectorAll('.inbox-list .inbox-card, .inbox-content .inbox-card')].map(c => c.getBoundingClientRect())
       const reading = getComputedStyle(document.documentElement).getPropertyValue('--ui-card-w-wide')
       const chips = main.querySelector('[role="tab"]').getBoundingClientRect()
-      return { left: area.left, right: area.left + main.clientWidth, cards: cards.map(c => [c.left, c.right, c.width]), reading: parseFloat(reading), chipsLeft: chips.left }
+      const heading = main.querySelector('.inbox-group > h2')
+      // Cadora Iris: tabs line up with the group titles' text; the cards sit 12px wider than that text.
+      const textLeft = heading.getBoundingClientRect().left + parseFloat(getComputedStyle(heading).paddingLeft)
+      return { left: area.left, right: area.left + main.clientWidth, cards: cards.map(c => [c.left, c.right, c.width]), reading: parseFloat(reading), chipsLeft: chips.left, textLeft }
     })
     assert.ok(m.reading > 0, 'reading width token is defined')
     const split = await page.locator('.inbox-page[data-split]').count()
@@ -117,7 +116,7 @@ test('C5: on PC the content is capped at the reading width and centred', async (
       if (!split) assert.ok(Math.abs((left - m.left) - (m.right - right)) <= 2, `${width}: cards are centred in the content area`)
     }
     assert.ok(new Set(m.cards.map(([l, , w]) => `${Math.round(l)}|${Math.round(w)}`)).size === 1, `${width}: all cards share the reading container`)
-    assert.ok(Math.abs(m.chipsLeft - m.cards[0][0]) <= 1, `${width}: filters line up with the reading container`)
+    assert.ok(Math.abs(m.chipsLeft - m.textLeft) <= 1, `${width}: filters line up with the group titles`)
     await page.close()
   }
 })

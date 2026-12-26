@@ -22,7 +22,11 @@ try {
     })
     assert.ok(scrolled > 0, `${width}px: the board content scrolls`)
     await page.waitForTimeout(100)
-    const box = await toolbar.evaluate(el => ({ top: el.getBoundingClientRect().top, bg: getComputedStyle(el).backgroundColor }))
+    // Cadora Iris: the toolbar sits in the white filter band (.board-iris-head) that is pinned as one piece.
+    const box = await toolbar.evaluate(el => {
+      const band = el.closest('.board-iris-head') ?? el
+      return { top: band.getBoundingClientRect().top, bg: getComputedStyle(band).backgroundColor }
+    })
     assert.equal(box.top, await headerBottom(page), `${width}px: the filter row stays pinned under the header`)
     assert.notEqual(box.bg, 'rgba(0, 0, 0, 0)', `${width}px: the pinned filter row is opaque`)
     await page.getByRole('group', { name: '筛选任务' }).first().isVisible()

@@ -129,7 +129,7 @@ test('T-634 C4: 手机宽度与常规 PC 宽度页头与操作区关键几何不
           actionGroupBottom: group?.getBoundingClientRect().bottom ?? null,
         }
       })
-      assert.equal(geo.headerHeight, 64, `${width}px: mobile header height is --ui-page-header-mobile-h`)
+      assert.equal(geo.headerHeight, 72, `${width}px: mobile header height is --ui-page-header-mobile-h (Cadora Iris 72px)`)
       assert.ok(geo.h1Width > 0, `${width}px: mobile title visible`)
       assert.equal(geo.h1Font, '17px', `${width}px: mobile title font size is --ui-text-page-header-mobile`)
       assert.equal(geo.actionGroupBottom, 900, `${width}px: mobile action bar stays docked at bottom`)
@@ -158,11 +158,11 @@ test('T-634 C4: 手机宽度与常规 PC 宽度页头与操作区关键几何不
         }
       })
       assert.equal(geo.headerHeight, 88, `${width}px: desktop header height is --ui-page-header-h`)
-      assert.equal(geo.paddingLeft, '24px', `${width}px: desktop header left padding remains 24px`)
-      assert.equal(geo.paddingRight, '24px', `${width}px: desktop header right padding remains 24px`)
+      assert.equal(geo.paddingLeft, '32px', `${width}px: desktop header left padding is the Cadora Iris 32px`)
+      assert.equal(geo.paddingRight, '32px', `${width}px: desktop header right padding is the Cadora Iris 32px`)
       assert.ok(geo.h1Width > 0, `${width}px: desktop title visible`)
       assert.equal(geo.h1Font, '20px', `${width}px: desktop title font size is --ui-text-1`)
-      assert.ok(geo.maxButtonRight <= geo.headerRight - 24 + 1, `${width}px: desktop actions stay within right padding`)
+      assert.ok(geo.maxButtonRight <= geo.headerRight - 32 + 1, `${width}px: desktop actions stay within right padding`)
     } finally {
       await page.close()
     }

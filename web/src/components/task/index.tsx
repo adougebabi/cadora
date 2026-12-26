@@ -1660,6 +1660,7 @@ export function TaskBoard({
               searchQuery={trimmedQuery}
               searchMatched={searchState.active && searchState.directCardIds.has(task.id)}
               matchedSubtaskIds={searchState.matchedSubtasksByParent.get(task.id)}
+              unfold={!!label && !!allChildren.get(task.id)?.some(child => child.labels?.includes(label))}
               laneKey={desktop ? lane.key : laneOf(task) ?? lane.key}
               pinned={task.queuePos === 1 && (activePinId ? task.id === activePinId : task.pinned)}
               sortable={(desktop || toolbar === 'filter') && !task.queueWait && lane.sortable && (desktop || laneOf(task) === lane.key) && task.kind !== 'parent' && items.length > 1 && filter === 'all' && !query}
@@ -1816,7 +1817,10 @@ function BoardCard({
   bot,
   bots,
   subtasks,
+  searchQuery,
   searchMatched,
+  matchedSubtaskIds,
+  unfold,
   laneKey,
   sortable,
   pinned,
@@ -1835,6 +1839,8 @@ function BoardCard({
   searchQuery?: string
   searchMatched?: boolean
   matchedSubtaskIds?: ReadonlySet<string>
+  /** A label filter matched one of its sub-tasks. */
+  unfold?: boolean
   laneKey: BoardLaneKey
   sortable: boolean
   pinned?: boolean
@@ -1845,6 +1851,7 @@ function BoardCard({
   onPin: (buttonEl: HTMLButtonElement) => void
 }) {
   const { t } = useTranslation()
+  const visibleChildren = subtasks?.filter(child => child.state !== 'canceled')
   const summary = parentSummary(task, subtasks)
   const intervention = !summary && needsIntervention(task)
   const running = !summary && !intervention && isRunningTask(task)
@@ -1960,6 +1967,18 @@ function BoardCard({
         )}
       </div>
       <ParentTaskLink task={task} />
+      {/* Cadora Iris cards show progress only; the sub-tasks unfold when a search or label filter matched one of
+          them, so the match stays visible. */}
+      {(!!matchedSubtaskIds?.size || unfold) && !!visibleChildren?.length && (
+        <SubtaskFold
+          parent={task}
+          progressTasks={subtasks}
+          subtasks={visibleChildren}
+          bots={bots}
+          searchQuery={searchQuery}
+          matchedSubtaskIds={matchedSubtaskIds}
+        />
+      )}
       </>}
     </Card>
   )
