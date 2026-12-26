@@ -1,4 +1,6 @@
 import type { ComponentProps, ReactNode } from 'react'
+import { useRouter } from '@tanstack/react-router'
+import { ChevronLeft } from 'lucide-react'
 import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { Button } from '@/components/ui/button'
@@ -50,8 +52,15 @@ export function PageTopBar({
   className?: string
 }) {
   const wide = useIsDesktop()
+  const router = useRouter()
   if (desktop && wide) {
-    return <DesktopPageHeader className={cn('sticky top-0 z-20', className)} testId={testId} title={title} project={project} subtitle={subtitle} actions={action} leading={leading} heading={heading} />
+    // Cadora Iris 管理页头: secondary pages start with a back chevron and show the title alone.
+    const backButton = back === 'previous' && !leading && (
+      <button type="button" aria-label="返回" className="iris-icon-btn -ms-1.5 me-[9px] size-[34px]!" onClick={() => router.history.canGoBack() ? router.history.back() : void router.navigate({ to: '/' })}>
+        <ChevronLeft aria-hidden className="size-[22px]!" />
+      </button>
+    )
+    return <DesktopPageHeader className={cn('sticky top-0 z-20', className)} testId={testId} title={title} project={backButton ? undefined : project} subtitle={subtitle} actions={action} leading={leading ?? backButton} heading={heading} />
   }
 
   if (desktop) {

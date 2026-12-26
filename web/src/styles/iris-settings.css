@@ -4,3 +4,14 @@
 
 .dark {
 }
+:root { --iris-admin-border: #e6e6f3; --iris-row-seam: #ebecf4; }
+.dark { --iris-admin-border: #393c53; --iris-row-seam: #35364b; }
+
+/* Phone admin tabs (管理页头 · 手机): 48px row under the 72px header, 14px labels, label-wide 3px indicator. */
+@media (width < 769px) {
+  .iris-admin-tabs[data-ui-tabs] { height: 48px; background: var(--iris-header-bg); border-bottom: 1px solid var(--ui-border-card); }
+  .iris-admin-tabs [role=tablist] { height: 100%; justify-content: space-between; padding-inline: 14px 34px; }
+  .iris-admin-tabs [role=tab] { flex: none !important; height: 100% !important; min-width: 0 !important; padding: 0; align-items: center; font-size: 14px; font-weight: 400; color: var(--ui-ink-2); }
+  .iris-admin-tabs [role=tab][data-active] { font-weight: 700; color: var(--ui-primary-ink); }
+  .iris-admin-tabs [data-ui-tab-indicator] { height: 3px; border-radius: 1.5px; background: var(--ui-primary); }
+}

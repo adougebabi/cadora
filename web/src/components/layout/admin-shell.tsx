@@ -9,13 +9,13 @@ export type AdminPlace =
   | { scope: 'project'; item: 'members' | 'workflow' | 'repository' | 'quota'; projectId: string }
   | { scope: 'spaces'; item: 'overview' | 'join' }
 
-const row = 'flex min-h-(--ui-control-h-touch) items-center gap-(--ui-space-12) rounded-(--ui-radius-inset) px-(--ui-space-12) text-(length:--ui-text-chat) text-muted-foreground outline-offset-[-2px] hover:bg-(--press-bg-subtle) focus-visible:outline-2 focus-visible:outline-(--ui-focus) aria-[current=page]:bg-(--ui-user-bubble) aria-[current=page]:font-semibold aria-[current=page]:text-(--ui-primary-ink) [&_svg]:size-(--ui-space-16) [&_svg]:shrink-0'
+const row = 'flex h-[43px] items-center gap-4 rounded-xl px-3.5 text-[15px] leading-[23px] text-(--ui-ink-2) outline-offset-[-2px] hover:bg-(--press-bg-subtle) focus-visible:outline-2 focus-visible:outline-(--ui-focus) aria-[current=page]:bg-(--ui-user-bubble) aria-[current=page]:font-bold aria-[current=page]:text-(--ui-primary-ink) [&_svg]:size-[18px] [&_svg]:shrink-0 [&_svg]:stroke-[1.75]'
 
 function Group({ title, children }: { title: ReactNode; children: ReactNode }) {
   return (
-    <div className="grid gap-(--ui-space-4)">
-      <h2 className="truncate px-(--ui-space-12) pb-(--ui-space-4) text-(length:--ui-text-detail) font-medium text-(--ui-ink-3)">{title}</h2>
-      <ul className="grid gap-(--ui-space-4)">{children}</ul>
+    <div className="grid">
+      <h2 className="truncate px-[13px] pt-2 pb-[17px] text-[13px] leading-5 font-medium whitespace-pre text-(--iris-muted)">{title}</h2>
+      <ul className="grid gap-1.5">{children}</ul>
     </div>
   )
 }
@@ -45,7 +45,7 @@ export function AdminDirectory({ place }: { place: AdminPlace }) {
   ]
   return (
     <nav aria-label="管理目录" data-admin-directory
-      className="sticky top-(--ui-space-20) grid content-start gap-(--ui-space-24) self-start rounded-(--ui-radius-card) border border-(--ui-border-card) bg-card p-(--ui-space-12) shadow-(--ui-shadow-card)">
+      className="sticky top-[23px] grid min-h-[calc(100dvh-158px)] content-start gap-9 self-start rounded-[18px] border border-(--iris-admin-border) bg-card px-3.5 pt-4 pb-4">
       <Group title="个人与全局">
         {global.map(({ item, label, icon: Icon }) => (
           <li key={item}>
@@ -54,7 +54,7 @@ export function AdminDirectory({ place }: { place: AdminPlace }) {
         ))}
       </Group>
       {pid && (
-        <Group title={<>项目设置 · <span title={projectName}>{projectName}</span></>}>
+        <Group title={<>项目设置   /   <span title={projectName}>{projectName}</span></>}>
           {project.map(({ item, label, icon: Icon }) => (
             <li key={item}>
               <Link to="/p/$pid/settings" params={{ pid }} search={{ tab: item === 'members' ? undefined : item }} activeOptions={{ exact: true }} aria-current={at('project', item)} className={row}><Icon aria-hidden />{label}</Link>
@@ -77,9 +77,9 @@ export function AdminDirectory({ place }: { place: AdminPlace }) {
 export function AdminShell({ place, wide, children }: { place: AdminPlace; wide: boolean; children: ReactNode }) {
   if (!wide) return <>{children}</>
   return (
-    <div className="grid grid-cols-[var(--ui-admin-nav-w)_minmax(0,1fr)] items-start gap-(--ui-space-12) p-(--ui-space-12)">
+    <div className="grid grid-cols-[279px_minmax(0,735px)] items-start gap-[31px] px-3 pt-[23px] pb-[47px]">
       <AdminDirectory place={place} />
-      <div data-admin-panel className="admin-panel min-w-0 rounded-(--ui-radius-card) border border-(--ui-border-card) bg-card px-(--ui-space-24) py-(--ui-space-20) shadow-(--ui-shadow-card)">
+      <div data-admin-panel className="admin-panel min-h-[calc(100dvh-158px)] min-w-0 rounded-[18px] border border-(--iris-admin-border) bg-card px-[33px] pt-[37px] pb-8">
         {children}
       </div>
     </div>

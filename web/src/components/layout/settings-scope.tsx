@@ -1,7 +1,6 @@
 import { useContext } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { ChevronDown } from 'lucide-react'
-import { Action } from '@/components/patterns'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { CurrentProject, readRecentProject } from '@/lib/overview'
 import { useProjects } from '@/lib/queries'
@@ -35,8 +34,8 @@ export function SettingsScopeSwitch({ scope, projectId }: { scope: SettingsScope
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Action variant="secondary" size="compact" data-settings-scope aria-label="切换设置范围" />}>
-        切换<ChevronDown aria-hidden className="transition-transform duration-(--ui-motion-enter) ease-(--ui-motion-standard) in-aria-expanded:rotate-180 motion-reduce:transition-none" />
+      <DropdownMenuTrigger render={<button type="button" data-settings-scope aria-label="切换设置范围" className="inline-flex h-[38px] items-center gap-[7px] rounded-[10px] bg-(--ui-surface-3) ps-3.5 pe-3 text-[14px] font-medium text-(--ui-ink-2)" />}>
+        切换<ChevronDown aria-hidden className="transition-transform duration-(--ui-motion-enter) ease-(--ui-motion-standard) size-[15px] in-aria-expanded:rotate-180 motion-reduce:transition-none" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-60 p-(--ui-space-4)">
         <DropdownMenuRadioGroup value={scope} onValueChange={go}>

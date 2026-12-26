@@ -7,9 +7,9 @@ import { PageContainer } from '@/components/layout/page-container'
 import { AvatarDialog } from '@/components/bot/avatar-builder'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
+import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { ChevronDown, Loader2, MessageSquare, Bot as BotIcon, MoreHorizontal, RotateCw } from 'lucide-react'
+import { ChevronDown, Loader2, Bot as BotIcon, MoreHorizontal, RotateCw } from 'lucide-react'
 import { Action, ListRow, SwitchField } from '@/components/patterns'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -81,18 +81,13 @@ export default function ProjectSettingsPage() {
           testId="project-settings-bar"
           project={project.data?.name ?? pid}
           title={t('settings.project')}
-          subtitle={project.data?.repo && <span title={project.data.repo}>{project.data.repo}</span>}
+          subtitle={project.data?.name ?? pid}
           back="previous"
-          action={
-            <Action variant="ghost" iconOnly nativeButton={false} aria-label="项目组" render={<Link to="/p/$pid/group" params={{ pid }} search={{}} />}>
-              <MessageSquare />
-            </Action>
-          }
           mobileSubtitle={project.data?.name ?? pid}
           mobileAction={<SettingsScopeSwitch scope="project" projectId={pid} />}
         />
         {!wide && <PageContainer variant="wide" padded={false}>
-          <TabsList label={t('settings.project')} items={settingsTabs} value={currentTab} fill={!desktop} />
+          <TabsList label={t('settings.project')} items={settingsTabs} value={currentTab} fill={!desktop} className="iris-admin-tabs" />
         </PageContainer>}
       </div>
       <QueryView

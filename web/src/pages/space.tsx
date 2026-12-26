@@ -15,7 +15,7 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { toast } from 'sonner'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { Settings, Check, ChevronDown, Copy, Cpu, HardDrive, Lightbulb, MemoryStick, Plus, Server, SlidersHorizontal, Trash2, UsersRound } from 'lucide-react'
+import { Check, ChevronDown, Copy, Cpu, HardDrive, Lightbulb, MemoryStick, Plus, Server, SlidersHorizontal, Trash2, UsersRound } from 'lucide-react'
 import { CopyCommand, QueryView, useTimeAgo } from '@/components/common'
 import { MotionFold } from '@/components/common/motion-fold'
 import { Action, ActionRow, Badge, Card, ConfirmDialog, ContentPanel, Control, DirectoryRow, EmptyState, Field, ListRow, ModalDialog, PanelSection, SideSheet, Text } from '@/components/patterns'
@@ -71,14 +71,9 @@ export default function SpacesPage() {
         project="cadora"
         title={t('spaces.title')}
         mobileTitle={t('spaces.title')}
-        subtitle="智能体槽位与空间资源"
+        subtitle={spaces.data ? `全部项目 · ${spaces.data.length} 个空间` : '全部项目'}
         mobileSubtitle={spaces.data ? `${spaces.data.length} 个空间` : spaces.isError ? '读取空间失败' : '正在读取空间…'}
         back="previous"
-        action={
-          <Action variant="ghost" iconOnly nativeButton={false} aria-label="用户设置" render={<Link to="/settings" />}>
-            <Settings />
-          </Action>
-        }
         mobileAction={<SettingsScopeSwitch scope="spaces" />}
       />
       <AdminShell wide={wide} place={{ scope: 'spaces', item: join ? 'join' : 'overview' }}>
