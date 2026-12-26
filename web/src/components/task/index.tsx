@@ -647,6 +647,8 @@ function LabelFilterButton({ labels, label, onChange }: { labels: string[]; labe
   )
 }
 
+const ANY_LABEL = '\u0000any'
+
 /** Cadora Iris B 05 筛选任务: the phone board's filters as one sheet, applied together. */
 function BoardFilterSheet({ open, onOpenChange, query, filter, label, labels, counts, runningCount, showDone, onToggleDone, onApply }: {
   open: boolean
@@ -692,8 +694,8 @@ function BoardFilterSheet({ open, onOpenChange, query, filter, label, labels, co
         {choices.length > 0 && (
           <section className="grid gap-(--ui-space-12)">
             <h3 className="text-(length:--ui-text-2) font-bold text-(--ui-ink-1)">标签</h3>
-            <Chip label="标签" className="iris-seg" value={tag ? labelKey(tag) : ''} onChange={setTag}
-              items={[{ value: '', label: '不限' }, ...choices.slice(0, 3).map(c => ({ value: labelKey(c), label: c }))]} />
+            <Chip label="标签" className="iris-seg" value={tag ? labelKey(tag) : ANY_LABEL} onChange={v => setTag(v === ANY_LABEL ? '' : v)}
+              items={[{ value: ANY_LABEL, label: '不限' }, ...choices.slice(0, 3).map(c => ({ value: labelKey(c), label: c }))]} />
           </section>
         )}
         <SwitchField id="board-show-done" label="显示已完成的列" checked={done} onCheckedChange={setDone} />
