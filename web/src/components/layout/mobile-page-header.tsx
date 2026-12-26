@@ -32,7 +32,7 @@ export function MobilePageHeader({ title, subtitle, titleMenu, leading, actions,
       className={cn('pt-safe sticky top-0 z-20', className,
         'box-border flex min-h-[calc(72px+env(safe-area-inset-top))] min-w-0 shrink-0 items-center gap-(--ui-space-4) border-b border-(--ui-border-card) bg-(--iris-header-bg) ps-5 pe-4', back && 'ps-4')}>
       {back && <Button unstyled type="button" aria-label={backLabel}
-        className="-ms-[11px] me-1 inline-flex size-(--ui-control-h-touch) shrink-0 items-center justify-center rounded-full bg-transparent! text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50 active:opacity-(--ui-press-opacity)"
+        className="-ms-(--ui-space-12) me-1 inline-flex size-(--ui-control-h-touch) shrink-0 items-center justify-center rounded-full bg-transparent! text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50 active:opacity-(--ui-press-opacity)"
         onClick={goBack}>
         <ArrowLeft aria-hidden className="size-(--ui-icon-lg)" />
       </Button>}
