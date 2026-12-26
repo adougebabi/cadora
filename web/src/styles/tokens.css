@@ -52,6 +52,7 @@
   --press-bg-subtle: rgb(32 34 54 / 4%);
 
   --ui-text-1: 20px; /* Page heading: 600 weight, -0.025em tracking. */
+  --ui-text-doc-title: 24px; /* Document title inside a page (task detail): 600 weight. */
   --ui-text-card: 16px; /* Card and section titles: 600 weight. */
   --ui-text-page-header-mobile: 17px;
   --ui-text-2: 14px; /* Body: 1.5 line height. */

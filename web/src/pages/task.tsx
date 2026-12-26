@@ -18,11 +18,11 @@ import { ButtonPreview } from '@/components/patterns/button-preview'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, QueryView, Section, StatusDot, TaskStateBadge, TimeAgo } from '@/components/common'
 import { SubtaskProgressLine, TaskLevels, botLabel } from '@/components/task'
-import { DetailCard, TaskAside, type DetailTask } from '@/components/task/detail'
+import { DetailCard, RecordSections, TaskAside, type DetailTask } from '@/components/task/detail'
 import { Tokens } from '@/components/quota'
 import { hasValue, runTimeline, taskDependencies } from '@/lib/task-detail'
 import { parseFailedInvestigationRun } from '@/lib/investigate-run'
-import { formatCost } from '@/lib/utils'
+import { cn, formatCost } from '@/lib/utils'
 import { CodeDesignCard, isCodeDesign } from '@/components/design/card'
 import { TaskPrototype } from '@/components/task/prototype'
 import { PlanSection } from '@/components/plan/plan-section'
@@ -104,6 +104,7 @@ function ApiRecovery({ task }: { task: Task }) {
 
 function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
   const { t } = useTranslation()
+  const desktop = useIsDesktop('(min-width: 769px)')
   const runs = useRuns(task.id)
   const bots = useBots(pid)
   const spaces = useSpaces()
@@ -157,128 +158,129 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
     }))
     .filter((x) => x.impl)
 
+  const decide = task.state === 'awaiting_merge' ? <>
+    <Action size="responsive" disabled={act.isPending} onClick={() => setRejectOpen(true)}>打回修改</Action>
+    <Action variant="primary" size="responsive" busy={act.isPending}
+      onClick={() => act.mutate({ taskId: task.id, action: 'merge' }, { onSuccess: () => toast.success(t('toast.merged', { task: task.id })) })}>
+      {unproven(task.criteria ?? []).length ? '确认并合并' : t('task.actions.merge')}
+    </Action>
+  </> : runningBot ? <Action variant="primary" size="responsive" onClick={() => setSteerOpen(true)}>插话</Action> : undefined
+  // Desktop: the task document and its work record are two cards; on a phone both lie flat on the canvas
+  // (design Cadora Iris D 01). What the task needs now sits at the foot of the record, or in a bar on a phone.
+  const card = desktop && 'rounded-(--ui-radius-card) border border-(--ui-border-card) bg-card p-(--ui-space-24) shadow-(--ui-shadow-card)'
+
   return (
     <>
-      <TaskToolbar projectName={project.data?.name ?? pid} task={task} pid={pid} latest={latest}
-        decide={task.state === 'awaiting_merge' ? <>
-          <Action size="responsive" disabled={act.isPending} onClick={() => setRejectOpen(true)}>打回修改</Action>
-          <Action variant="primary" busy={act.isPending}
-            onClick={() => act.mutate({ taskId: task.id, action: 'merge' }, { onSuccess: () => toast.success(t('toast.merged', { task: task.id })) })}>
-            {unproven(task.criteria ?? []).length ? '确认并合并' : t('task.actions.merge')}
-          </Action>
-        </> : undefined} />
-      <div className="grid content-start @4xl:content-stretch @4xl:min-h-[calc(100dvh-60px)] @4xl:grid-cols-[minmax(0,1fr)_max(360px,35%)]">
-        <div className="contents @4xl:block @4xl:min-w-0 @4xl:space-y-6 @4xl:p-6">
-          <PageContainer variant="fluid" padded={false} className="space-y-5 @max-4xl:pt-3 @4xl:px-0">
-            <TaskHeading task={task} parent={parent} summary={summary} bot={bot} botName={bot ? botLabel(bot) : executorId} attempt={attempt} />
-            <ButtonPreview variants={['secondary', 'ghost']} />
-            {deciding && <DecisionBox task={task} dependents={dependents} botName={bot ? botLabel(bot) : undefined} />}
-            {working && (
-              <div data-working className="flex items-center gap-2 rounded-xl border border-success/30 bg-success/10 p-3">
-                <span className="size-2 shrink-0 animate-pulse rounded-full bg-success" />
-                <span className="min-w-0 flex-1 font-medium">{bot ? botLabel(bot) : 'bot'} 正在{latest?.kind === 'verify' ? '验收' : '跑'}{latest?.startedAt ? <> · <TimeAgo at={latest.startedAt} />开始</> : null}</span>
-                {runningBot && <Action size="compact" onClick={() => setSteerOpen(true)}>插话</Action>}
+      <TaskToolbar projectName={project.data?.name ?? pid} task={task} pid={pid} latest={latest} />
+      <div className={cn('grid content-start gap-(--ui-space-20)', desktop && 'p-(--ui-space-20) @4xl:min-h-[calc(100dvh-var(--ui-page-header-h))] @4xl:grid-cols-[minmax(0,1fr)_var(--ui-card-w-compact)]')}>
+        <article data-task-document className={cn('min-w-0 space-y-6 [&_[data-pattern-section-header]>h2]:text-(length:--ui-text-card) [&_[data-pattern-section-header]>h2]:font-semibold [&_[data-pattern-section-header]>h2]:text-foreground', card || 'px-4 pt-3')}>
+          <TaskHeading task={task} parent={parent} summary={summary} bot={bot} botName={bot ? botLabel(bot) : executorId} attempt={attempt} />
+          <ButtonPreview variants={['secondary', 'ghost']} />
+          {deciding && <DecisionBox task={task} dependents={dependents} botName={bot ? botLabel(bot) : undefined} />}
+          {working && (
+            <div data-working className="flex items-center gap-2 rounded-xl border border-success/30 bg-success/10 p-3">
+              <span className="size-2 shrink-0 animate-pulse rounded-full bg-success" />
+              <span className="min-w-0 flex-1 font-medium">{bot ? botLabel(bot) : 'bot'} 正在{latest?.kind === 'verify' ? '验收' : '跑'}{latest?.startedAt ? <> · <TimeAgo at={latest.startedAt} />开始</> : null}</span>
+            </div>
+          )}
+          {runningBot && <SteerDialog task={task} botId={runningBot.id} botName={botLabel(runningBot)} open={steerOpen} onOpenChange={setSteerOpen} />}
+          <RejectDialog task={task} open={rejectOpen} onOpenChange={setRejectOpen} prototype={task.state === 'awaiting_approval'} />
+          {task.instanceId && !task.quotaTarget && <p className="text-sm font-medium [overflow-wrap:anywhere]">API 引擎 · {task.instanceName}</p>}
+          {task.state === 'canceled' ? task.parkedReason?.trim() && (
+            <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">取消原因：{replaceUtcWithBeijing(task.parkedReason)}</p>
+          ) : task.engineFailure ? <ApiRecovery task={task} /> : hasValue(task.parkedReason) && (
+            <ParkedReasonBox task={task} />
+          )}
+          {!task.engineFailure && <QuotaActions task={queued} />}
+          {hasValue(reason) && (
+            <WaitingReasonBox task={queued} reason={reason} pid={pid} />
+          )}
+          {task.kind === 'design' && task.state === 'awaiting_approval' && designProto.data?.pmReview && (
+            <PMReviewCard task={task} review={designProto.data.pmReview} />
+          )}
+          {task.kind === 'design' && task.prototypeId && (
+            <div className="min-w-0">
+              <TaskPrototype key={task.prototypeId} task={task} currentId={task.prototypeId} />
+            </div>
+          )}
+          <PlanSection task={task} />
+          {task.kind !== 'plan' && <DesignSection task={task} pid={pid} deciding={deciding} />}
+          <CriteriaGroups criteria={task.criteria ?? []} verification={verification.data} folded={!deciding && task.state !== 'done'} />
+          {subtasks.length > 0 && <SubtaskSection subtasks={subtasks} pid={pid} bots={bots.data} />}
+          {verification.data && verification.data.screenshots.some(s => /· 改动[前后]$/.test(s.name))
+            ? <ShotCompare verification={verification.data} />
+            : verification.data && (verification.data.screenshotIssue || verification.data.screenshots.some(s => s.artifactId && !pairs.some(p => p.impl === s.artifactId))) && (
+              <Section title={t('task.screenshots')}>
+                <VerificationShots data={verification.data} />
+              </Section>
+            )}
+          <RejectionHistory task={task} />
+
+          {pairs.length > 0 && (
+            <Section title={t('task.compare')}>
+              <div className="space-y-3">
+                {pairs.map((x) => (
+                  <div key={`${x.proto}-${x.viewport}`} className={x.viewport > 600 ? 'grid gap-3' : 'grid grid-cols-2 gap-3'}>
+                    {[{ id: x.proto, label: t('task.prototype') }, { id: x.impl!, label: t('task.implementation') }].map((s) => (
+                      <a key={s.id} href={api.artifactUrl(s.id)} target="_blank" rel="noreferrer" className="space-y-1.5">
+                        <img src={api.artifactUrl(s.id)} alt={`${s.label} · ${x.viewport}px`} loading="lazy" className={x.viewport > 600 ? 'aspect-video w-full rounded-lg border bg-muted object-cover object-left-top' : 'aspect-[9/16] w-full rounded-lg border bg-muted object-cover object-top'} />
+                        <span className="block text-center text-xs text-primary-ink underline underline-offset-2">{s.label} · {x.viewport}px</span>
+                      </a>
+                    ))}
+                  </div>
+                ))}
               </div>
-            )}
-            {runningBot && <SteerDialog task={task} botId={runningBot.id} botName={botLabel(runningBot)} open={steerOpen} onOpenChange={setSteerOpen} />}
-            <RejectDialog task={task} open={rejectOpen} onOpenChange={setRejectOpen} prototype={task.state === 'awaiting_approval'} />
-            {task.instanceId && !task.quotaTarget && <p className="text-sm font-medium [overflow-wrap:anywhere]">API 引擎 · {task.instanceName}</p>}
-            {task.state === 'canceled' ? task.parkedReason?.trim() && (
-              <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">取消原因：{replaceUtcWithBeijing(task.parkedReason)}</p>
-            ) : task.engineFailure ? <ApiRecovery task={task} /> : hasValue(task.parkedReason) && (
-              <ParkedReasonBox task={task} />
-            )}
-            {!task.engineFailure && <QuotaActions task={queued} />}
-            {hasValue(reason) && (
-              <WaitingReasonBox task={queued} reason={reason} pid={pid} />
-            )}
-            {task.kind === 'design' && task.state === 'awaiting_approval' && designProto.data?.pmReview && (
-              <PMReviewCard task={task} review={designProto.data.pmReview} />
-            )}
-            {task.kind === 'design' && task.prototypeId && (
-              <div className="min-w-0">
-                <TaskPrototype key={task.prototypeId} task={task} currentId={task.prototypeId} />
-              </div>
-            )}
-            <PlanSection task={task} />
-            {task.kind !== 'plan' && <DesignSection task={task} pid={pid} deciding={deciding} />}
-            <CriteriaGroups criteria={task.criteria ?? []} verification={verification.data} folded={!deciding && task.state !== 'done'} />
-            {subtasks.length > 0 && <SubtaskSection subtasks={subtasks} pid={pid} bots={bots.data} />}
-            {verification.data && verification.data.screenshots.some(s => /· 改动[前后]$/.test(s.name))
-              ? <ShotCompare verification={verification.data} />
-              : verification.data && (verification.data.screenshotIssue || verification.data.screenshots.some(s => s.artifactId && !pairs.some(p => p.impl === s.artifactId))) && (
-                <Section title={t('task.screenshots')}>
-                  <VerificationShots data={verification.data} />
-                </Section>
-              )}
-            <RejectionHistory task={task} />
+            </Section>
+          )}
 
-            {pairs.length > 0 && (
-              <Section title={t('task.compare')}>
-                <div className="space-y-3">
-                  {pairs.map((x) => (
-                    <div key={`${x.proto}-${x.viewport}`} className={x.viewport > 600 ? 'grid gap-3' : 'grid grid-cols-2 gap-3'}>
-                      {[{ id: x.proto, label: t('task.prototype') }, { id: x.impl!, label: t('task.implementation') }].map((s) => (
-                        <a key={s.id} href={api.artifactUrl(s.id)} target="_blank" rel="noreferrer" className="space-y-1.5">
-                          <img src={api.artifactUrl(s.id)} alt={`${s.label} · ${x.viewport}px`} loading="lazy" className={x.viewport > 600 ? 'aspect-video w-full rounded-lg border bg-muted object-cover object-left-top' : 'aspect-[9/16] w-full rounded-lg border bg-muted object-cover object-top'} />
-                          <span className="block text-center text-xs text-primary-ink underline underline-offset-2">{s.label} · {x.viewport}px</span>
-                        </a>
-                      ))}
-                    </div>
-                  ))}
-                </div>
-              </Section>
-            )}
+          {task.kind !== 'design' && task.prototypeId && codeDesign && proto.data && (
+            <Section title={t('design.sectionTitle')}>
+              <CodeDesignCard
+                taskId={task.id}
+                version={proto.data.version}
+                state={proto.data.state}
+                note={proto.data.note}
+                notes={proto.data.notes}
+                feedback={proto.data.feedback} feedbackImages={proto.data.feedbackImages}
+                branch={proto.data.branch}
+                commitSha={proto.data.commitSha}
+                commitUrl={proto.data.commitUrl}
+                screenshots={proto.data.screenshots}
+                canAct={false}
+                variant="task"
+              />
+            </Section>
+          )}
 
-            {task.kind !== 'design' && task.prototypeId && codeDesign && proto.data && (
-              <Section title={t('design.sectionTitle')}>
-                <CodeDesignCard
-                  taskId={task.id}
-                  version={proto.data.version}
-                  state={proto.data.state}
-                  note={proto.data.note}
-                  notes={proto.data.notes}
-                  feedback={proto.data.feedback} feedbackImages={proto.data.feedbackImages}
-                  branch={proto.data.branch}
-                  commitSha={proto.data.commitSha}
-                  commitUrl={proto.data.commitUrl}
-                  screenshots={proto.data.screenshots}
-                  canAct={false}
-                  variant="task"
-                />
-              </Section>
-            )}
+          {task.kind !== 'design' && task.prototypeId && !codeDesign && (proto.data || proto.isError) && (
+            <Action nativeButton={false} className="self-start" render={<Link to="/proto/$protoId" params={{ protoId: task.prototypeId }} search={{ task: task.id }} />}>
+              <ExternalLink />
+              {t('chat.viewPrototype')}
+            </Action>
+          )}
 
-            {task.kind !== 'design' && task.prototypeId && !codeDesign && (proto.data || proto.isError) && (
-              <Action nativeButton={false} className="self-start" render={<Link to="/proto/$protoId" params={{ protoId: task.prototypeId }} search={{ task: task.id }} />}>
-                <ExternalLink />
-                {t('chat.viewPrototype')}
-              </Action>
-            )}
+          {isMock && task.kind !== 'design' && task.prototypeId && proto.data === null && (
+            <p className="text-muted-foreground">此任务没有演示原型</p>
+          )}
 
-            {isMock && task.kind !== 'design' && task.prototypeId && proto.data === null && (
-              <p className="text-muted-foreground">此任务没有演示原型</p>
-            )}
+          {flags.length > 0 && (
+            <Section title={t('task.flags')}>
+              <ul className="space-y-2">
+                {flags.map((f) => (
+                  <li key={f} className="flex items-start gap-2 rounded-lg border bg-card p-3 text-(length:--ui-text-detail)">
+                    <NotebookPen className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                    {f}
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
 
-            {flags.length > 0 && (
-              <Section title={t('task.flags')}>
-                <ul className="space-y-2">
-                  {flags.map((f) => (
-                    <li key={f} className="flex items-start gap-2 rounded-lg border bg-card p-3 text-[13px]">
-                      <NotebookPen className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                      {f}
-                    </li>
-                  ))}
-                </ul>
-              </Section>
-            )}
-
-          </PageContainer>
-          <details open={!deciding} className="group/details min-w-0 @max-4xl:order-last @max-4xl:p-4">
-            <summary className="mb-2 flex cursor-pointer list-none items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground">
-              <ChevronRight className="size-4 transition-transform group-open/details:rotate-90" />详情（时间线 · 检查项 · 花费 · 代码）
-            </summary>
-            <DetailCard title="执行时间线" width="wide">
+        </article>
+        <aside data-task-record aria-label="工作记录" className={cn('flex min-w-0 flex-col gap-(--ui-space-24)', card || 'px-4 pb-6', card && decide && '@4xl:pb-[calc(var(--ui-control-h-touch)+var(--ui-space-20)*3)]', card && '@4xl:col-start-2 @4xl:row-start-1')}>
+          <RecordSections>
+            {acceptance?.state === 'running' && <AcceptanceProgress result={acceptance} />}
+            <DetailCard title="执行时间线">
               {task.criteriaChanges?.map(record => <CriteriaChangeRecord key={record.id} record={record} />)}
               {task.stepSkips?.slice().reverse().map((record, i) => <SkipRecord key={i} record={record} />)}
               <QueryView query={runs} loading={<Skeleton className="w-full rounded-xl" />} empty={lastSkip || task.criteriaChanges?.length ? <></> : <p className="text-muted-foreground">暂无运行记录，任务启动后将在这里显示日志</p>}>
@@ -289,21 +291,31 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
                 )}
               </QueryView>
             </DetailCard>
-          </details>
-        </div>
-        <aside className="grid min-w-0 content-start p-4 @4xl:p-5 @5xl:p-6">
-          {acceptance?.state === 'running' && <AcceptanceProgress result={acceptance} />}
-          {!!checks?.length && (
-            <DetailCard title="检查项">
-              <ul className="space-y-2">
-                {checks.map(({ check, configured }) => <CheckRow key={check.id} check={check} configured={configured} />)}
-              </ul>
-            </DetailCard>
-          )}
-          <Dependencies task={task} projectTasks={projectTasks.data ?? []} />
-          <TaskAside task={task} bot={bot} merged={merged} repo={project.data?.repo} environment={environment} />
+            {!!checks?.length && (
+              <DetailCard title="检查项">
+                <ul className="space-y-2">
+                  {checks.map(({ check, configured }) => <CheckRow key={check.id} check={check} configured={configured} />)}
+                </ul>
+              </DetailCard>
+            )}
+            <Dependencies task={task} projectTasks={projectTasks.data ?? []} />
+            <TaskAside task={task} bot={bot} merged={merged} repo={project.data?.repo} environment={environment} />
+          </RecordSections>
         </aside>
+        {/* A grid child, not part of the record: beside it the bar ends the record card (row 1, column 2),
+            stacked below it the bar stays at the foot of the viewport. Sticky either way, so the decision
+            never scrolls out of reach. */}
+        {desktop && decide && (
+          <div role="group" aria-label="任务操作" className="sticky bottom-(--ui-space-20) z-10 flex gap-(--ui-space-8) rounded-(--ui-radius-card) border border-(--ui-border-card) bg-card p-(--ui-space-16) shadow-(--ui-shadow-pop) @4xl:bottom-0 @4xl:col-start-2 @4xl:row-start-1 @4xl:m-px @4xl:self-end @4xl:rounded-t-none @4xl:border-0 @4xl:px-(--ui-space-24) @4xl:py-(--ui-space-20) @4xl:shadow-none [&>*:last-child]:flex-1">
+            {decide}
+          </div>
+        )}
       </div>
+      {!desktop && decide && (
+        <div role="group" aria-label="任务操作" className="fixed inset-x-0 bottom-0 z-20 flex gap-(--ui-space-12) border-t border-(--ui-border-card) bg-background px-(--ui-space-20) pt-(--ui-space-12) pb-[calc(var(--ui-space-12)+env(safe-area-inset-bottom))] [&>*:last-child]:flex-1">
+          {decide}
+        </div>
+      )}
     </>
   )
 }
