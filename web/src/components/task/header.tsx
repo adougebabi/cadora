@@ -1,23 +1,23 @@
 import { PageTopBar } from '@/components/layout/page-top-bar'
 import { useIsDesktop } from '@/lib/use-desktop'
-import { InstanceOptions } from '@/components/api-engines'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Ban, Bot, CornerDownRight, Ellipsis, Pause, Play, RotateCcw, RotateCw, ScrollText, SkipForward, UserRoundCog } from 'lucide-react'
-import { Action, Control, Field, FormOverlay, Inset } from '@/components/patterns'
+import { Ban, Bot, CornerDownRight, Ellipsis, GitBranch, Pause, Play, RotateCcw, RotateCw, ScrollText, SkipForward, UserRoundCog } from 'lucide-react'
+import { Action, Control, Field, FormOverlay, Inset, ModalDialog } from '@/components/patterns'
 import { Combobox } from '@/components/ui/combobox'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { TaskStateBadge, TimeAgo } from '@/components/common'
-import { useBots, useReassignTask, useRunLog, useTaskAction } from '@/lib/queries'
+import { useBots, useEngines, useReassignTask, useRunLog, useTaskAction } from '@/lib/queries'
 import type { Bot as Agent, Run, Task } from '@/lib/types'
 import { ParentStatus, TaskLevels } from './index'
 import { TraceOverlay } from './trace'
 import { isRunningTask, type parentSummary } from '@/lib/queue'
 import { hasValue } from '@/lib/task-detail'
 import { displayState } from '@/lib/queue'
+import { instanceStatus, unavailable } from '@/lib/types'
 
 export function TaskToolbar({ projectName, task, pid, latest }: { projectName: string; task: Task; pid: string; latest?: Run }) {
   const { t } = useTranslation()
@@ -25,6 +25,7 @@ export function TaskToolbar({ projectName, task, pid, latest }: { projectName: s
   const act = useTaskAction()
   const [dialog, setDialog] = useState<'assign' | 'trace' | 'cancel' | null>(null)
   const [reason, setReason] = useState('')
+  const [sheet, setSheet] = useState(false)
   const trace = task.execution?.trace
   const log = useRunLog(dialog === 'trace' && !trace && latest ? latest.id : null, latest?.state === 'running' || latest?.state === 'queued')
   const paused = task.state === 'paused'
@@ -45,6 +46,33 @@ export function TaskToolbar({ projectName, task, pid, latest }: { projectName: s
   const desktop = useIsDesktop('(min-width: 769px)')
   // What the task needs now sits at the foot of the work record (TaskBody); everything else lives in this
   // menu, with the destructive item last and set apart (A-01, design Cadora Iris D 01).
+  // Cadora Iris B 08 更多操作: on phones the same actions open as a sheet of rows, destructive last in red.
+  const pick = (run: () => void) => () => { setSheet(false); run() }
+  const rows: { key: string; icon: React.ReactNode; label: string; run: () => void; danger?: boolean; hide?: boolean }[] = [
+    { key: 'trace', icon: <ScrollText />, label: '运行记录', run: () => setDialog('trace') },
+    { key: 'branch', icon: <GitBranch />, label: '复制分支名', hide: !task.branch, run: () => { void navigator.clipboard?.writeText(task.branch ?? '').then(() => toast.success('已复制分支名')) } },
+    { key: 'reopen', icon: <RotateCcw />, label: '重新打开', hide: !reopenable, run: () => action('reopen') },
+    { key: 'assign', icon: <UserRoundCog />, label: '重新指派', hide: !assignable, run: () => setDialog('assign') },
+    { key: 'pause', icon: paused ? <Play /> : <Pause />, label: paused ? '恢复运行' : '暂停运行', hide: !(running || paused), run: () => action(paused ? 'resume' : 'pause') },
+    { key: 'retry', icon: <RotateCw />, label: t('task.actions.retry'), hide: done || paused, run: () => action('retry') },
+    { key: 'skip', icon: <SkipForward />, label: t('task.actions.skip'), hide: done || !task.canSkip, run: () => action('skip') },
+    { key: 'cancel', icon: <Ban />, label: '取消任务', danger: true, hide: done || task.state === 'canceled', run: () => setDialog('cancel') },
+  ]
+  const phoneMenu = (
+    <>
+      <Action variant="ghost" iconOnly aria-label="更多操作" onClick={() => setSheet(true)}><Ellipsis /></Action>
+      <FormOverlay mode="sheet" open={sheet} onOpenChange={setSheet} title="更多操作" description={`${task.id} · ${task.title}`}>
+        <div data-more-sheet className="grid">
+          {rows.filter(r => !r.hide).map(r => (
+            <button key={r.key} type="button" disabled={act.isPending && r.key !== 'trace'} data-danger={r.danger || undefined} onClick={pick(r.run)} className="iris-sheet-row">
+              <span className="iris-sheet-row-icon" aria-hidden>{r.icon}</span>
+              <span className="min-w-0 flex-1 truncate">{r.label}</span>
+            </button>
+          ))}
+        </div>
+      </FormOverlay>
+    </>
+  )
   const menu = (
     <DropdownMenu>
       <DropdownMenuTrigger render={<Action variant="ghost" iconOnly aria-label="更多操作" />}><Ellipsis /></DropdownMenuTrigger>
@@ -82,7 +110,7 @@ export function TaskToolbar({ projectName, task, pid, latest }: { projectName: s
         mobileSubtitle={undefined}
         back={{ label: '返回任务看板', onClick: () => navigate({ to: '/p/$pid/group', params: { pid }, search: { tab: 'board' } }) }}
         action={menu}
-        mobileAction={menu}
+        mobileAction={phoneMenu}
       />
       <TraceOverlay
         title={`${task.id} · Trace 日志`}
@@ -94,10 +122,14 @@ export function TaskToolbar({ projectName, task, pid, latest }: { projectName: s
           {trace || (log.isError ? '日志加载失败，请重新打开重试' : latest && log.isPending ? '正在加载日志…' : log.data?.lines?.join('\n') || t('run.noLog'))}
         </Inset>
       </TraceOverlay>
-      <FormOverlay
+      <ModalDialog
+        role="alertdialog"
+        size="sm"
+        showCloseButton={false}
         open={dialog === 'cancel'}
         onOpenChange={open => !open && setDialog(null)}
-        title={`取消任务 ${task.id}`}
+        title="取消任务"
+        description={`取消 ${task.id} 后将停止后续运行，保留当前记录。`}
         footer={
           <>
             <Action variant="secondary" size="responsive" disabled={act.isPending} onClick={() => setDialog(null)}>保留任务</Action>
@@ -106,65 +138,81 @@ export function TaskToolbar({ projectName, task, pid, latest }: { projectName: s
         }
       >
         <form id={`cancel-${task.id}`} className="grid gap-3" onSubmit={e => { e.preventDefault(); action('cancel') }}>
-          <Field id="cancel-task-reason" label="取消原因（选填）">
-            <Control kind="input" value={reason} onChange={e => setReason(e.target.value)} placeholder="用户主动取消" />
+          <Field id="cancel-task-reason" label="原因（选填）">
+            <Control kind="input" value={reason} onChange={e => setReason(e.target.value)} placeholder="例如，需求已发生变化" />
           </Field>
         </form>
-      </FormOverlay>
-      <FormOverlay open={dialog === 'assign'} onOpenChange={open => !open && setDialog(null)} title={`${task.id} · 重新指派`} description="选择接手此任务的成员，切换后立即生效">
-        <Assignee task={task} pid={pid} onAssigned={() => setDialog(null)} />
-      </FormOverlay>
+      </ModalDialog>
+      <AssignOverlay task={task} pid={pid} open={dialog === 'assign'} onOpenChange={open => setDialog(open ? 'assign' : null)} />
     </>
   )
 }
 
-/** Who does the task: a bot kept on it, or the bot pool (any bot that takes its size and can run now). */
-function Assignee({ task, pid, onAssigned }: { task: Task; pid: string; onAssigned: () => void }) {
+/** Who does the task (B 03 重新指派): pick a member or the pool, optionally an API engine, then confirm. */
+function AssignOverlay({ task, pid, open, onOpenChange }: { task: Task; pid: string; open: boolean; onOpenChange: (open: boolean) => void }) {
   const { t } = useTranslation()
   const bots = useBots(pid)
+  const engines = useEngines()
   const reassign = useReassignTask(pid)
   const role = task.kind === 'design' ? 'design' : 'dev'
   const team = (bots.data ?? []).filter((b) => b.role === role && b.enabled && !b.deleted)
   const current = team.find((b) => b.id === task.botId)
-  const value = task.botPinned === false ? 'auto' : task.botId ?? 'auto'
+  const initial = task.botPinned === false ? 'auto' : task.botId ?? 'auto'
+  const [pick, setPick] = useState(initial)
+  const [instance, setInstance] = useState(task.instanceId ?? '')
+  const apis = (engines.data ?? []).filter(e => e.instance)
+  const formId = `assign-${task.id}`
+  const rows = [
+    ...[...team].sort((a, b) => (a.id === task.botId ? -1 : b.id === task.botId ? 1 : 0)).map(b => ({
+      value: b.id,
+      icon: <MemberAvatar bot={b} size={32} />,
+      title: b.name,
+      detail: b.id === task.botId ? `当前负责人${b.status === 'working' ? ' · 工作中' : ' · 暂停派工'}` : `${t(`role.${b.role}`)} · ${b.engine} · ${b.status === 'working' ? '工作中' : '可接单'}`,
+    })),
+    { value: 'auto', icon: <span className="grid size-(--ui-space-32) place-items-center rounded-full bg-primary/10 text-primary-ink"><UserRoundCog className="size-(--ui-icon-sm)" aria-hidden /></span>, title: '自动分配', detail: current && task.botPinned === false ? t('task.assigneeAutoNow', { name: current.name }) : `从可用的${t(`role.${role}`)}成员中选择` },
+  ]
+  const submit = () => {
+    const changed = pick !== initial || instance !== (task.instanceId ?? '')
+    if (!changed) { onOpenChange(false); return }
+    reassign.mutate({ taskId: task.id, botId: pick, ...(instance ? { instanceId: instance } : {}) }, {
+      onSuccess: () => {
+        onOpenChange(false)
+        toast.success(instance && instance !== task.instanceId ? '已更换 API 引擎' : pick === 'auto' ? t('task.toPool') : t('task.reassigned', { name: team.find((b) => b.id === pick)?.name ?? pick }))
+      },
+      onError: (err) => toast.error(err.message),
+    })
+  }
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <label htmlFor={`assignee-${task.id}`} className="text-(length:--ui-text-detail) text-muted-foreground">{t('task.assignee')}</label>
-      <Combobox
-        id={`assignee-${task.id}`}
-        value={task.instanceId ? 'instance' : value}
-        disabled={reassign.isPending}
-        className="min-w-0 flex-1 sm:max-w-xs"
-        options={[
-          ...(task.instanceId ? [{ value: 'instance', label: `${current?.name ?? t('task.assigneeAuto')} · ${task.instanceName}` }] : []),
-          { value: 'auto', label: task.botPinned === false && current ? t('task.assigneeAutoNow', { name: current.name }) : t('task.assigneeAuto') },
-          ...team.map((b) => ({ value: b.id, label: `${b.name} · ${b.engine}` })),
-        ]}
-        onChange={(botId) => {
-          if (botId === 'instance') return
-          reassign.mutate(
-            { taskId: task.id, botId },
-            {
-              onSuccess: () => {
-                onAssigned()
-                toast.success(botId === 'auto' ? t('task.toPool') : t('task.reassigned', { name: team.find((b) => b.id === botId)?.name ?? botId }))
-              },
-              onError: (err) => toast.error(err.message),
-            },
-          )
-        }}
-      />
-      <InstanceOptions value={task.instanceId ?? ''} select={instanceId => {
-        if (reassign.isPending) return
-        reassign.mutate({ taskId: task.id, botId: value, instanceId }, {
-          onSuccess: () => { onAssigned(); toast.success('已更换 API 引擎') },
-          onError: err => toast.error(err.message),
-        })
-      }} />
-    </div>
+    <FormOverlay open={open} onOpenChange={next => { if (next) { setPick(initial); setInstance(task.instanceId ?? '') } onOpenChange(next) }}
+      title="重新指派" description={<span data-assign-context>{task.id} · {task.title}</span>}
+      footer={<>
+        <Action variant="secondary" size="responsive" disabled={reassign.isPending} onClick={() => onOpenChange(false)}>取消</Action>
+        <Action variant="primary" size="responsive" busy={reassign.isPending} type="submit" form={formId}>确认指派</Action>
+      </>}>
+      <form id={formId} className="grid gap-(--ui-space-16)" onSubmit={e => { e.preventDefault(); submit() }}>
+        <div role="radiogroup" aria-label={t('task.assignee')} data-assign-list className="grid">
+          {rows.map(row => (
+            <button key={row.value} type="button" role="radio" aria-checked={pick === row.value} onClick={() => setPick(row.value)}
+              className="flex min-h-(--ui-row-h-lg) min-w-0 items-center gap-(--ui-space-12) border-b border-(--ui-border-card) py-(--ui-space-8) text-start last:border-b-0">
+              {row.icon}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-(length:--ui-text-2) text-(--ui-ink-1)">{row.title}</span>
+                <span className="block truncate text-(length:--ui-text-3) text-(--iris-muted)">{row.detail}</span>
+              </span>
+              {pick === row.value && <span className="shrink-0 text-(length:--ui-text-3) text-primary-ink">已选</span>}
+            </button>
+          ))}
+        </div>
+        {apis.length > 0 && (
+          <Field id={`assign-instance-${task.id}`} label="引擎实例">
+            <Combobox id={`assign-instance-${task.id}`} value={instance || 'default'} onChange={v => setInstance(v === 'default' ? '' : v)}
+              options={[{ value: 'default', label: '跟随成员默认值' }, ...apis.map(e => ({ value: e.key, label: unavailable(e) ? `${e.label} · ${instanceStatus(e)}` : e.label }))]} />
+          </Field>
+        )}
+      </form>
+    </FormOverlay>
   )
 }
-
 
 export function TaskHeading({ task, parent, summary, bot, botName, attempt }: {
   task: Task

@@ -243,7 +243,8 @@ export function FormOverlay({
         </div>
         {footer && (
           <div
-            className="flex shrink-0 flex-col-reverse gap-2 border-t border-border/60 px-5 pt-3 [&>button]:w-full sm:flex-row sm:justify-end sm:[&>button]:w-auto"
+            data-slot="sheet-footer"
+            className="flex shrink-0 flex-row gap-(--ui-space-12) px-5 pt-3"
             style={{ paddingBottom: 'max(var(--ui-space-12), env(safe-area-inset-bottom))' }}
           >
             {footer}
@@ -260,7 +261,7 @@ export function SideSheet({
   trigger,
   title,
   description,
-  side = 'right',
+  side: sideProp,
   modal,
   overlayClassName,
   className,
@@ -277,6 +278,9 @@ export function SideSheet({
   className?: string
   children: ReactNode
 }) {
+  // Cadora Iris: on phones a side panel rises from the bottom like every other sheet (B 27 运行明细).
+  const desktop = useIsDesktop('(min-width: 768px)')
+  const side = sideProp ?? (desktop ? 'right' : 'bottom')
   return (
     <Sheet open={open} onOpenChange={onOpenChange} modal={modal}>
       {trigger && <SheetTrigger render={trigger} />}

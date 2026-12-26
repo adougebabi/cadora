@@ -4,7 +4,7 @@ import { AlertCircle, GitBranch, Info } from 'lucide-react'
 import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { Note } from '@/components/bot/delete-bot'
-import { Action, ActionRow, DirectoryRow, Field, ModalDialog } from '@/components/patterns'
+import { Action, ActionRow, DirectoryRow, Field, FormOverlay } from '@/components/patterns'
 import { ComboboxSearch } from '@/components/ui/combobox'
 import { useBranches, useRecheck, useSetTargetBranch, useTasks } from '@/lib/queries'
 import type { Project } from '@/lib/types'
@@ -37,9 +37,9 @@ export function RepositorySettings({ project }: { project: Project }) {
             aria-haspopup="dialog" onClick={() => setOpen(true)} />
         </li>
       </ul>
-      <ModalDialog open={open} onOpenChange={(next: boolean) => { if (!save.isPending) setOpen(next) }} title={t('repo.target')}>
+      <FormOverlay open={open} onOpenChange={(next: boolean) => { if (!save.isPending) setOpen(next) }} title={t('repo.target')} description="更改只影响新任务，已有任务仍使用原来的目标分支。">
         <BranchForm project={project} save={save} savedBranch={savedBranch} input={input} closeEditor={() => setOpen(false)} />
-      </ModalDialog>
+      </FormOverlay>
     </section>
   )
 }

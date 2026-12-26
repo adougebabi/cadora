@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
 import { Pill, QueryView } from '@/components/common'
 import { EngineLimit } from '@/components/engine-limit'
-import { Action, ActionRow, Card, Control, DirectoryRow, Field, FormOverlay, PanelSection, SideSheet, SwitchField } from '@/components/patterns'
+import { Action, ActionRow, Card, ConfirmDialog, Control, DirectoryRow, Field, FormOverlay, ModalDialog, PanelSection, SideSheet, SwitchField } from '@/components/patterns'
 import { Select, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
 import { useAllBots, useApiEngineEfforts, useApiEngines, useDeleteApiEngine, useDeleteEngine, useEngines, useSaveApiEngine, useSaveEngine, useSetApiEngineEnabled, useSpaces, useTestApiEngine } from '@/lib/queries'
 import { apiInstanceLabel, effortLabel, instanceStatus, type ApiInstance, type CustomEngine, type EngineChoice, type Space } from '@/lib/types'
@@ -208,28 +208,30 @@ function InstanceRow({ item, edit, reports, status, spaceNames }: {
           </dl>
         )}
         {test.isPending ? <p role="status" className="text-muted-foreground">正在测试连通…</p>
-          : test.isError ? <p role="alert" className="text-destructive">测试没有完成：{message(test.error)}</p>
-          : test.data && <p role="status" className={test.data.ok ? 'text-muted-foreground' : 'text-destructive'}>
-            {test.data.ok ? `连接成功 · ${test.data.latencyMs} ms` : `连接失败：${test.data.summary}`}
-          </p>}
-        <div className="mt-1 border-t pt-(--ui-space-8)">
-          {confirm ? (
-            <div className="space-y-2">
-              <p>确定删除「{item.name}」？删除后不能恢复。</p>
-              {remove.isError && <p role="alert" className="text-destructive [overflow-wrap:anywhere]">{message(remove.error)}</p>}
-              <ActionRow
-                align="start"
-                others={[{ variant: 'ghost', size: 'responsive', children: '取消', disabled: remove.isPending, autoFocus: true, onClick: () => setConfirm(false) }]}
-                danger={{
-                  children: '确认删除',
-                  busy: remove.isPending,
-                  onClick: () => remove.mutate(item.id, {
-                    onSuccess: () => toast.success(`已删除${item.name}`),
-                  }),
-                }}
-              />
+          : test.data?.ok && <p role="status" className="text-muted-foreground">{`连接成功 · ${test.data.latencyMs} ms`}</p>}
+        {/* Cadora Iris B 23 测试连通性: a failed test asks what to do next in a centered dialog. */}
+        <ModalDialog role="alertdialog" size="sm" showCloseButton={false} title="测试连通性"
+          open={test.isError || test.data?.ok === false} onOpenChange={next => { if (!next) test.reset() }}
+          footer={<>
+            <Action variant="secondary" size="responsive" onClick={() => { test.reset(); edit(item) }}>修改密钥</Action>
+            <Action variant="primary" size="responsive" onClick={() => test.mutate(item.id)}>重新测试</Action>
+          </>}>
+          <div className="grid gap-(--ui-space-16)">
+            <div role="alert" className="iris-callout" data-tone="danger">
+              <p className="font-bold">{test.isError ? '测试没有完成' : '连接失败'}</p>
+              <p>{test.isError ? message(test.error) : test.data?.summary}</p>
             </div>
-          ) : (
+            <p className="text-(length:--ui-text-3) text-(--iris-muted)">已保留填写的内容，修改后可以再次测试。</p>
+          </div>
+        </ModalDialog>
+        <div className="mt-1 border-t pt-(--ui-space-8)">
+          <ConfirmDialog open={confirm} onOpenChange={setConfirm} title="删除引擎"
+            description={`删除「${item.name}」后将移除实例和密钥。`}
+            error={remove.isError ? message(remove.error) : undefined}
+            cancelLabel="保留引擎" confirmLabel="确认删除" busy={remove.isPending}
+            onConfirm={() => remove.mutate(item.id, { onSuccess: () => { setConfirm(false); toast.success(`已删除${item.name}`) } })} />
+          {(
+
             <div className="flex flex-wrap items-center gap-(--ui-space-8)">
               <Action variant="secondary" size="responsive" busy={test.isPending} onClick={() => test.mutate(item.id)}><Cable />测试连通</Action>
               <Action variant="ghost" size="responsive" onClick={() => { test.reset(); edit(item) }}><Pencil />编辑</Action>
@@ -288,9 +290,8 @@ function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }
       open={open}
       onOpenChange={next => { if (!save.isPending) setOpen(next) }}
       onOpenChangeComplete={next => { if (!next) close() }}
-      mode="dialog"
       className="api-engine-dialog"
-      title={`${item ? '编辑' : '添加'} API 引擎`}
+      title={`${item ? '编辑' : '添加'}引擎`}
       footer={
         <div className="w-full space-y-(--ui-space-8)">
           {missingFields.length > 0 && (
@@ -331,7 +332,7 @@ function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }
         setError('')
         save.mutate({ id: item?.id, input: { name: get('name'), baseUrl, model: get('model'), key: get('secret') || undefined,
           protocol, concurrency, vision, effort, priceIn, priceOut } }, {
-          onSuccess: v => { setOpen(false); toast.success(`${v.name} 已保存`) },
+          onSuccess: v => { setOpen(false); toast.success(`${v.name} 实例配置已更新`) },
           onError: e => setError(message(e)),
         })
       }}>

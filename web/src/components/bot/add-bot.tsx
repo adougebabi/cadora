@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { ClipboardList, Code2, Compass, Palette, ShieldCheck } from 'lucide-react'
 import { Action, Control, Field, FormOverlay } from '@/components/patterns'
-import { Chip } from '@/components/ui/chip'
 import { useAddBot, useTeam, useEngines, useSpaces } from '@/lib/queries'
 import { Combobox } from '@/components/ui/combobox'
 import { unavailable } from '@/lib/types'
@@ -81,28 +80,30 @@ export function AddBotSheet({ projectId, open, onOpenChange }: { projectId: stri
   const list = (engines.data ?? []).filter(e => role !== 'pm' || e.instance)
   const choices = engineBindingChoices(list, projectSpaces)
   const chosen = choices.find(item => binding && bindingValue(item) === bindingValue(binding)) ?? choices.find(item => item.available) ?? choices[0]
+  const spaceChoices = choices.filter((c, i) => choices.findIndex(o => o.spaceId === c.spaceId) === i)
+  const engineChoices = choices.filter(c => c.spaceId === chosen?.spaceId)
+  const RoleIcon = roleIcons[role]
   const defaultName = `${t(`role.${role}`)}-${(bots.data ?? []).filter((b) => b.role === role).length + 1}`
 
   return (
     <FormOverlay
       open={open}
       onOpenChange={onOpenChange}
-      title={t('addBot.title')}
-      description={t('addBot.engineHint')}
+      title="添加成员"
       footer={
         <>
           <Action variant="secondary" size="responsive" disabled={add.isPending} onClick={() => onOpenChange(false)}>
             取消
           </Action>
           <Action type="submit" form={formId} variant="primary" size="responsive" disabled={!chosen} busy={add.isPending}>
-            {t('addBot.add')}
+            添加成员
           </Action>
         </>
       }
     >
       <form
         id={formId}
-        className="space-y-4"
+        className="grid gap-(--ui-space-16)"
         onSubmit={(e) => {
           e.preventDefault()
           if (!chosen || add.isPending) return
@@ -120,31 +121,31 @@ export function AddBotSheet({ projectId, open, onOpenChange }: { projectId: stri
           )
         }}
       >
-        <Field id={`${formId}-role`} label={t('addBot.role')}>
-          <Chip<Role>
-            label={t('addBot.role')}
-            value={role}
-            onChange={setRole}
-            flow="wrap"
-            items={(['dev', 'design', 'plan', 'verify', 'pm'] as const).map((r) => {
-              const Icon = roleIcons[r]
-              return {
-                value: r,
-                label: (
-                  <>
-                    <Icon aria-hidden />
-                    <span>{t(`role.${r}`)}</span>
-                  </>
-                ),
-              }
-            })}
-          />
-        </Field>
-        <Field id="bot-name" label={t('addBot.name')}>
+        <div data-add-member-head className="flex items-center gap-(--ui-space-12)">
+          <span className="grid size-(--ui-space-48) place-items-center rounded-full bg-primary/10 text-primary-ink"><RoleIcon className="size-(--ui-icon-md)" aria-hidden /></span>
+          <span className="min-w-0">
+            <span className="block text-(length:--ui-text-2) font-bold text-(--ui-ink-1)">新成员</span>
+            <span className="block text-(length:--ui-text-3) text-(--iris-muted)">添加后可在成员设置里换头像</span>
+          </span>
+        </div>
+        <Field id="bot-name" label="名称">
           <Control kind="input" maxLength={16} placeholder={defaultName} value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
+        <div className="grid grid-cols-2 gap-(--ui-space-12)">
+          <Field id={`${formId}-role`} label={t('addBot.role')}>
+            <Combobox id={`${formId}-role`} value={role} onChange={v => setRole(v as Role)}
+              options={(['dev', 'design', 'plan', 'verify', 'pm'] as const).map(r => ({ value: r, label: t(`role.${r}`) }))} />
+          </Field>
+          <Field id={`${formId}-space`} label="默认空间">
+            <Combobox id={`${formId}-space`} value={chosen?.spaceId ?? ''} disabled={!spaceChoices.length} placeholder={t('addBot.noSpace')}
+              options={spaceChoices.map(c => ({ value: c.spaceId, label: c.spaceName }))}
+              onChange={id => setBinding(choices.find(c => c.spaceId === id && c.engineKey === chosen?.engineKey) ?? choices.find(c => c.spaceId === id && c.available) ?? choices.find(c => c.spaceId === id))} />
+          </Field>
+        </div>
         <Field id={`${formId}-engine`} label={t('addBot.engine')}>
-          <EngineBindingSelect choices={choices} current={chosen} change={setBinding} />
+          <Combobox id={`${formId}-engine`} value={chosen?.engineKey ?? ''} disabled={!engineChoices.length} placeholder="没有可选的引擎"
+            options={engineChoices.map(c => ({ value: c.engineKey, label: `${c.engineName}${c.available ? '' : '（受限）'}`, keywords: c.engineKey }))}
+            onChange={key => setBinding(engineChoices.find(c => c.engineKey === key))} />
         </Field>
       </form>
     </FormOverlay>

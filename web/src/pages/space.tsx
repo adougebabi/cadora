@@ -11,7 +11,7 @@ import { countProjectRuns, hasUnknownRunOwners, runProjectLabel, slotRunProjectI
 import { SpaceResources } from '@/components/space/resources'
 import { SpaceEngineBindings } from '@/components/space/engine-bindings'
 import { EngineImpact, EngineLimit, EngineLog } from '@/components/engine-limit'
-import { useContext, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { toast } from 'sonner'
@@ -19,7 +19,7 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { Check, ChevronDown, Copy, Cpu, HardDrive, Lightbulb, MemoryStick, Plus, Server, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { CopyCommand, QueryView, useTimeAgo } from '@/components/common'
 import { MotionFold } from '@/components/common/motion-fold'
-import { Action, ActionRow, Badge, Card, ConfirmDialog, ContentPanel, Control, DirectoryRow, EmptyState, Field, ListRow, ModalDialog, PanelSection, SideSheet, Text } from '@/components/patterns'
+import { Action, ActionRow, Badge, Card, ConfirmDialog, ContentPanel, Control, DirectoryRow, EmptyState, Field, FormOverlay, ListRow, PanelSection, SideSheet, Text } from '@/components/patterns'
 import { ButtonPreview } from '@/components/patterns/button-preview'
 import { useCreateInvite, useDeleteSpace, useProjects, useSetHeavyRuns, useSetSlots, useAllBots } from '@/lib/queries'
 import { formatBytes, hasByteCount } from '@/lib/utils'
@@ -159,14 +159,14 @@ export default function SpacesPage() {
               </>
             )}
           </QueryView>
-          <ModalDialog
+          <FormOverlay
             open={joinOpen}
             onOpenChange={setJoinOpen}
             title={t('spaces.join')}
             size="md"
           >
-            <JoinCommand />
-          </ModalDialog>
+            <JoinCommand sheet />
+          </FormOverlay>
         </ContentPanel>
       </PageContainer>
       </AdminShell>
@@ -636,9 +636,9 @@ function RemoveSpace({ space }: { space: Space }) {
           {t('spaces.remove')}
         </Action>
       )}
-      title={t('spaces.removeTitle', { name: space.name })}
-      description={t('spaces.removeHint')}
-      cancelLabel={t('spaces.keep')}
+      title={t('spaces.remove')}
+      description={`确定删除「${space.name}」？`}
+      cancelLabel="保留空间"
       confirmLabel={t('spaces.removeConfirm')}
       busy={remove.isPending}
       onConfirm={() => remove.mutate(space.id, {
@@ -648,15 +648,37 @@ function RemoveSpace({ space }: { space: Space }) {
         },
         onError: (err) => toast.error(err.message),
       })}
-    />
+    >
+      <p className="text-(length:--ui-text-3) text-(--iris-muted)">{t('spaces.removeHint')}</p>
+    </ConfirmDialog>
   )
 }
 
-function JoinCommand({ empty = false }: { empty?: boolean }) {
+function JoinCommand({ empty = false, sheet = false }: { empty?: boolean; sheet?: boolean }) {
   const { t } = useTranslation()
   const invite = useCreateInvite()
   const [copied, setCopied] = useState(false)
   const cmd = invite.data?.command
+  // Cadora Iris B 21: the sheet makes the command as it opens and leads with copying it.
+  const started = useRef(false)
+  useEffect(() => {
+    if (!sheet || started.current) return
+    started.current = true
+    invite.mutate()
+  }, [sheet, invite])
+  const copy = async () => {
+    if (!cmd) return
+    try {
+      await navigator.clipboard.writeText(cmd)
+    } catch {
+      toast.error('复制失败，请手动选择并复制命令')
+      return
+    }
+    setCopied(true)
+    toast.success('已复制接入命令')
+    setTimeout(() => setCopied(false), 1800)
+  }
+
   const generate = {
     id: 'join-space',
     variant: 'primary' as const,
@@ -664,6 +686,29 @@ function JoinCommand({ empty = false }: { empty?: boolean }) {
     onClick: () => invite.mutate(),
     children: <><Plus />{t('spaces.makeInvite')}</>,
   }
+  if (sheet) return (
+    <div data-join-sheet className="grid min-w-0 gap-(--ui-space-16)">
+      <div className="grid gap-(--ui-space-8)">
+        <h3 className="text-(length:--ui-text-2) font-bold text-(--ui-ink-1)">在新机器上运行接入命令</h3>
+        <p className="text-(length:--ui-text-3) text-(--iris-muted)">{t('spaces.inviteHint')}。{t('spaces.joinHint')}</p>
+      </div>
+      {invite.isError && <p role="alert" className="text-(length:--ui-text-3) text-destructive">{invite.error.message}</p>}
+      <div className="grid gap-(--ui-space-8) rounded-(--ui-radius-control) bg-(--ui-surface-3) p-(--ui-space-16)">
+        <p className="text-(length:--ui-text-2) text-(--ui-ink-1)">{cmd ? '接入命令已生成' : invite.isPending ? '正在生成接入命令…' : '还没有生成接入命令'}</p>
+        {cmd && <code className="block min-w-0 overflow-x-auto font-mono text-(length:--ui-text-3) whitespace-nowrap text-(--ui-ink-2) select-text">{cmd}</code>}
+      </div>
+      {cmd
+        ? <Action id="join-space" variant="primary" onClick={copy}>{copied ? <Check /> : <Copy />}{copied ? t('spaces.copied') : '复制接入命令'}</Action>
+        : <Action {...generate} />}
+      {invite.data?.manual && (
+        <details className="text-(length:--ui-text-3) text-(--iris-muted)">
+          <summary>{t('spaces.thenRun')}</summary>
+          <code className="mt-(--ui-space-8) block overflow-x-auto rounded-(--ui-radius-control) bg-(--ui-surface-3) p-(--ui-space-12) font-mono whitespace-nowrap select-text">{invite.data.manual}</code>
+        </details>
+      )}
+      {cmd && <p role="status" className="text-center text-(length:--ui-text-3) text-(--iris-muted)">正在等待空间连接…</p>}
+    </div>
+  )
   return (
     <div className="min-w-0 space-y-3">
       {empty && <EmptyState scope="page" reason="new" title={t('spaces.empty')} detail={t('spaces.emptyDetail')} action={cmd ? undefined : generate} />}

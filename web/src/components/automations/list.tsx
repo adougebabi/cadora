@@ -42,13 +42,14 @@ function DeleteAutomation({ item, projectId, disabled }: { item: AutomationItem;
       setOpen(next)
     }}
     trigger={<Action variant="ghost" disabled={disabled} className={`${rowAction} min-h-(--ui-control-h-touch) px-0 text-(length:--ui-text-2) font-medium text-(--ui-danger-ink) [--button-background:var(--ui-transparent)] [--button-hover:var(--ui-transparent)] hover:underline`}>删除</Action>}
-    title="删除自动化"
-    description={`删除「${item.name?.trim() || unknown}」后，它将停止运行，运行记录也会删除。`}
+    title={`删除${item.name?.trim() || unknown}？`}
+    description="自动化和相关运行记录都会删除，后续不再按时发送。"
+    cancelLabel="保留任务"
     error={remove.isError ? remove.error instanceof ApiError && remove.error.status === 400
       ? remove.error.message : '删除自动化时出错了，请重试' : undefined}
-    confirmLabel="删除自动化"
+    confirmLabel="删除任务"
     busy={remove.isPending}
-    onConfirm={() => remove.mutate(undefined, { onSuccess: () => setOpen(false) })}
+    onConfirm={() => remove.mutate(undefined, { onSuccess: () => { setOpen(false); toast.success('自动化和运行记录已删除') } })}
   />
 }
 
