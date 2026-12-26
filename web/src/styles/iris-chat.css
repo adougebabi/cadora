@@ -77,3 +77,8 @@
 [data-testid=composer-quote] > svg:first-child { display: none; }
 [data-testid=composer-quote] #composer-quote > span:last-child { margin-block-start: var(--ui-space-6); font-size: var(--ui-text-2); line-height: 1.5; color: var(--ui-ink-1); }
 [data-testid=composer-quote] #composer-quote { font-size: var(--ui-text-detail); color: var(--iris-muted); }
+/* Phone mention sheet rows: avatar, name, role · engine, chevron, divider from the text. */
+[data-mention-sheet] [role=option] { min-block-size: var(--ui-row-h-lg); gap: var(--ui-space-14); padding-inline: 0; border-radius: 0; background: none; }
+[data-mention-sheet] [role=option] > span.min-w-0 { display: grid; gap: var(--ui-space-4); font-size: var(--ui-text-chat); border-block-end: 1px solid var(--iris-row-seam); padding-block: var(--ui-space-14); }
+[data-mention-sheet] [data-mention-role] { margin: 0; font-size: var(--ui-text-detail); color: var(--iris-muted); }
+[data-mention-sheet] [data-mention-status] { display: none; }

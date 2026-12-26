@@ -10,6 +10,8 @@ import { Button } from '@/components/ui/button'
 import { BotAvatar } from '@/components/bot/avatar'
 import { useAllBots, useMentionCandidates } from '@/lib/queries'
 import type { Bot, MentionCandidate } from '@/lib/types'
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { useIsDesktop } from '@/lib/use-desktop'
 
 const TRIGGER = /(^|\s)@([^\s@]*)$/
 
@@ -217,10 +219,11 @@ export function MentionPanel({ picker, listId, anchor }: { picker: MentionPicker
   const listRef = useRef<HTMLUListElement>(null)
   const { candidates, options, active, query } = picker
   const place = useAnchorPlace(anchor, picker.open)
+  const phone = useIsDesktop('(max-width: 768px)')
   useEffect(() => {
     listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
   }, [active])
-  if (!picker.open || !place) return null
+  if (!picker.open || (!place && !phone)) return null
   const keep = (e: { preventDefault: () => void }) => e.preventDefault()
   let body
   if (candidates.isPending || (candidates.isError && candidates.isFetching)) {
@@ -267,7 +270,7 @@ export function MentionPanel({ picker, listId, anchor }: { picker: MentionPicker
               <BotAvatar role={c.role} bot={candidateBot(c, bots)} size={28} still />
               <span className="min-w-0 flex-1 truncate text-(length:--ui-text-2) text-foreground">
                 {c.name}
-                <span className="ms-(--ui-space-8) text-(length:--ui-text-3) text-muted-foreground">{t(`role.${c.role}`)}</span>
+                <span data-mention-role className="ms-(--ui-space-8) text-(length:--ui-text-3) text-muted-foreground">{t(`role.${c.role}`)}{phone && candidateBot(c, bots)?.engine ? ` · ${candidateBot(c, bots)?.engine}` : ''}</span>
               </span>
               <span data-mention-status className="shrink-0 text-(length:--ui-text-3) text-muted-foreground tabular-nums">{status}</span>
             </li>
@@ -276,10 +279,19 @@ export function MentionPanel({ picker, listId, anchor }: { picker: MentionPicker
       </ul>
     )
   }
+  // Cadora Iris 提及成员 (F 12): on phones the members open as a bottom sheet of rows.
+  if (phone) return (
+    <Sheet open={picker.open} onOpenChange={next => { if (!next) picker.close() }}>
+      <SheetContent side="bottom" data-mention-sheet initialFocus={false} className="max-h-[80dvh]">
+        <SheetHeader><SheetTitle>提及成员</SheetTitle></SheetHeader>
+        <div className="min-h-0 overflow-y-auto px-(--ui-space-20) pb-(--ui-space-24)">{body}</div>
+      </SheetContent>
+    </Sheet>
+  )
   return createPortal(
     <div
       className="fixed z-50 flex -translate-y-full flex-col pb-(--ui-space-8)"
-      style={{ left: place.left, width: place.width, top: place.top, maxHeight: Math.max(place.top, 0) }}
+      style={{ left: place!.left, width: place!.width, top: place!.top, maxHeight: Math.max(place!.top, 0) }}
     >
       <div
         data-testid="mention-panel"

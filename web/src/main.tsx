@@ -1,11 +1,12 @@
 import '@/lib/page-chunks'
 import './index.css'
-import { StrictMode, useEffect, type ReactNode } from 'react'
+import { StrictMode, useEffect, useSyncExternalStore, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { ConfirmDialog } from '@/components/patterns'
 import { applyTheme, useUi } from '@/store/ui'
 import { api, isMock } from '@/lib/backend'
 import { installPressMotion } from '@/lib/motion'
@@ -48,13 +49,43 @@ const queryClient = new QueryClient({
       if (query.queryKey[0] === 'me' && data) restoreReloadDrafts((data as Me).user)
     },
     onError: (e) => {
-      if (e instanceof ApiError && e.status === 401) {
-        clearSidebarCache()
-        queryClient.setQueryData(['me'], null)
-      }
+      if (!(e instanceof ApiError) || e.status !== 401) return
+      // Cadora Iris 登录已过期 (G 26): mid-use, keep the page and ask; before sign-in there is nothing to keep.
+      if (queryClient.getQueryData<Me>(['me'])) setSessionExpired(true)
+      else signOutLocally()
     },
   }),
 })
+
+function signOutLocally() {
+  clearSidebarCache()
+  queryClient.setQueryData(['me'], null)
+}
+
+let sessionExpired = false
+const expiredListeners = new Set<() => void>()
+function setSessionExpired(next: boolean) {
+  if (sessionExpired === next) return
+  sessionExpired = next
+  expiredListeners.forEach(listener => listener())
+}
+function useSessionExpired() {
+  return useSyncExternalStore(listener => { expiredListeners.add(listener); return () => expiredListeners.delete(listener) }, () => sessionExpired)
+}
+
+function SessionExpiredDialog() {
+  const expired = useSessionExpired()
+  return (
+    <ConfirmDialog open={expired} onOpenChange={open => { if (!open) setSessionExpired(false) }}
+      title="登录已过期" description="重新登录后回到当前对话，未发送的草稿会保留。"
+      cancelLabel="稍后" confirmLabel="重新登录" variant="primary"
+      onConfirm={() => {
+        saveReloadDrafts(queryClient.getQueryData<Me>(['me'])?.user)
+        setSessionExpired(false)
+        signOutLocally()
+      }} />
+  )
+}
 
 installChunkRecovery(() => saveReloadDrafts(queryClient.getQueryData<Me>(['me'])?.user))
 
@@ -73,7 +104,7 @@ function AuthGate({ children }: { children: ReactNode }) {
   }, [signedIn])
   if (me.isPending) return <div className="min-h-svh bg-background" aria-busy />
   if (!signedIn) return <LoginPage />
-  return <>{children}</>
+  return <>{children}<SessionExpiredDialog /></>
 }
 
 function App() {

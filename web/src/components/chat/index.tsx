@@ -1737,7 +1737,8 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
             onSelect={(e) => mention.open && mention.detect(e.currentTarget)}
             onBlur={() => {
               flushDraft()
-              mention.close()
+              // Phones pick from a sheet that takes focus; it closes the picker itself.
+              if (!window.matchMedia('(max-width: 768px)').matches) mention.close()
             }}
             onCompositionStart={() => {
               composingRef.current = true
@@ -1788,7 +1789,7 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
             </span>
           )}
           <span id={`composer-hint-${conversationId}`} className="sr-only">{t('chat.imageHint')}</span>
-          {group && <button type="button" className="iris-composer-tool max-md:hidden" aria-label="提及成员" onClick={() => {
+          {group && <button type="button" className="iris-composer-tool" aria-label="提及成员" onClick={() => {
             const el = taRef.current
             if (!el) return
             const at = el.selectionStart ?? el.value.length

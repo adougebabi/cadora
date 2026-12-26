@@ -90,3 +90,4 @@
   min-block-size: var(--ui-control-h-touch); border-radius: var(--ui-radius-control); padding-inline: var(--ui-space-24);
   background: var(--ui-user-bubble); box-shadow: none; border-color: transparent; color: var(--ui-primary-ink); font-weight: 500;
 }
+[data-slot=sheet-overlay] { backdrop-filter: none; background: rgb(30 31 51 / 0.32); }

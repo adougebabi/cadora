@@ -108,14 +108,15 @@ function ErrorCard({ report, chunk, onRetry }: { report: string; chunk: boolean;
       role="alert"
       aria-labelledby="content-error-title"
       data-testid="content-error"
-      className="w-full max-w-[30rem] self-start rounded-2xl border bg-card sm:self-auto"
+      className="w-full max-w-(--ui-layout-auth) self-start rounded-(--ui-radius-dialog) bg-card shadow-(--ui-shadow-pop) sm:self-auto"
     >
-      <div className="flex flex-col gap-1.5 px-5 pt-5 pb-4">
-        <h2 id="content-error-title" className="text-[17px] leading-snug font-semibold text-balance">{chunk ? '页面已更新，刷新一下就好' : '这页出错了'}</h2>
-        <p className="text-[13px] leading-relaxed text-pretty text-muted-foreground">
-          {chunk ? '页面资源加载失败，刷新后会重新加载，没发出去的草稿会保留。' : '可以重试，或先去别的页面。'}
+      {/* Cadora Iris 页面更新 (G 28): 22px card, 20px title, one line of copy, the action filling the row. */}
+      <div className="flex flex-col gap-(--ui-space-20) px-(--ui-space-20) pt-(--ui-space-24) pb-(--ui-space-20)">
+        <h2 id="content-error-title" className="text-(length:--ui-text-1) leading-normal font-bold text-balance text-(--ui-ink-1)">{chunk ? '页面已更新' : '这页出错了'}</h2>
+        <p className="text-(length:--ui-text-chat) leading-relaxed text-pretty text-(--ui-ink-2)">
+          {chunk ? '刷新后加载最新界面。未发送的消息会恢复到输入框。' : '可以重试，或先去别的页面。'}
         </p>
-        <div className="mt-3 flex">
+        <div className="mt-(--ui-space-24) flex [&>*]:flex-1">
           <Action
             variant="primary"
             busy={reloading}
@@ -126,7 +127,7 @@ function ErrorCard({ report, chunk, onRetry }: { report: string; chunk: boolean;
             }}
           >
             <RefreshCw className={reloading ? 'animate-spin motion-reduce:animate-none' : undefined} />
-            {chunk ? '刷新' : '重试'}
+            {chunk ? '刷新并恢复' : '重试'}
           </Action>
         </div>
       </div>
