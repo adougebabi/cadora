@@ -596,7 +596,7 @@
 .inbox-page[data-split] .inbox-filter-rail { padding: 0 var(--ui-space-20); border-bottom: 1px solid var(--ui-border-card); height: var(--ui-space-64); display: flex; align-items: flex-end; }
 .inbox-page .inbox-filter-rail [data-ui-tabs] { border: 0; }
 .inbox-page .inbox-filter-rail [role=tablist] { gap: var(--ui-space-24); }
-.inbox-page .inbox-filter-rail [role=tab] { height: var(--ui-space-64); padding: 0; align-items: center; font-size: var(--ui-text-2); font-weight: 400; color: var(--iris-muted); }
+.inbox-page .inbox-filter-rail [role=tab] { height: calc(var(--ui-space-64) - 1px); padding: 0; align-items: center; font-size: var(--ui-text-2); font-weight: 400; color: var(--iris-muted); }
 .inbox-page .inbox-filter-rail [role=tab][data-active] { font-weight: 700; color: var(--ui-primary-ink); }
 .inbox-page .inbox-filter-rail [role=tab] .inbox-tab-count { font: inherit; color: inherit; background: none; padding: 0; margin-inline-start: var(--ui-space-4); }
 .inbox-page .inbox-filter-rail [data-ui-tab-indicator] { height: var(--ui-indicator); border-radius: var(--ui-radius-bar); background: var(--ui-primary); }
