@@ -123,19 +123,19 @@ export function AutomationForm({ projectId, item, trigger }: { projectId: string
         <Segmented<Draft['kind']> label="周期" value={draft.kind} onChange={value => change('kind', value)}
           options={Object.entries(periods).map(([value, label]) => ({ value: value as Draft['kind'], label }))} />
         {draft.kind === 'weekly' && <fieldset className="min-w-0">
-          <legend className="mb-(--ui-space-4) text-(length:--ui-text-2) font-medium">星期</legend>
-          <div className="flex flex-wrap gap-(--ui-space-4)">
+          <legend className="sr-only">星期</legend>
+          <div data-weekday-picker className="flex flex-wrap gap-(--ui-space-4)">
             {days.map((day, index) => {
               const weekday = index + 1
               const selected = draft.weekdays.includes(weekday)
-              return <Action key={day} id={index === 0 ? `${formId}-weekdays` : undefined} size="responsive"
+              return <button key={day} type="button" id={index === 0 ? `${formId}-weekdays` : undefined}
                 aria-pressed={selected} aria-invalid={errors.weekdays ? true : undefined}
                 aria-describedby={errors.weekdays ? `${formId}-weekdays-error` : undefined}
-                className="shrink-0 whitespace-nowrap aria-pressed:border-(--ui-border-primary) aria-pressed:bg-(--ui-surface-3) aria-invalid:border-(--ui-danger-ink)"
+                className="iris-weekday"
                 onClick={() => change('weekdays', selected
                   ? draft.weekdays.filter(value => value !== weekday)
                   : [...draft.weekdays, weekday])}
-              >{day}</Action>
+              >{day}</button>
             })}
           </div>
           {errors.weekdays && <div id={`${formId}-weekdays-error`} role="alert" data-pattern-field-error>
