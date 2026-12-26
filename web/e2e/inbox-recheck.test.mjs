@@ -104,15 +104,17 @@ test('C5: on PC the content is capped at the reading width and centred', async (
     const page = await open(width, 900)
     const m = await page.locator('main').evaluate(main => {
       const area = main.getBoundingClientRect()
-      const cards = [...main.querySelectorAll('.inbox-card')].map(c => c.getBoundingClientRect())
+      const cards = [...main.querySelectorAll('.inbox-list .inbox-card, .inbox-content .inbox-card')].map(c => c.getBoundingClientRect())
       const reading = getComputedStyle(document.documentElement).getPropertyValue('--ui-card-w-wide')
       const chips = main.querySelector('[role="tab"]').getBoundingClientRect()
       return { left: area.left, right: area.left + main.clientWidth, cards: cards.map(c => [c.left, c.right, c.width]), reading: parseFloat(reading), chipsLeft: chips.left }
     })
     assert.ok(m.reading > 0, 'reading width token is defined')
+    const split = await page.locator('.inbox-page[data-split]').count()
     for (const [left, right, w] of m.cards) {
       assert.ok(w <= m.reading + 0.5, `${width}: card ${w}px wider than the ${m.reading}px reading container`)
-      assert.ok(Math.abs((left - m.left) - (m.right - right)) <= 2, `${width}: cards are centred in the content area`)
+      // From 1280px the list sits in the left column of the split view (Cadora Iris), not centred.
+      if (!split) assert.ok(Math.abs((left - m.left) - (m.right - right)) <= 2, `${width}: cards are centred in the content area`)
     }
     assert.ok(new Set(m.cards.map(([l, , w]) => `${Math.round(l)}|${Math.round(w)}`)).size === 1, `${width}: all cards share the reading container`)
     assert.ok(Math.abs(m.chipsLeft - m.cards[0][0]) <= 1, `${width}: filters line up with the reading container`)

@@ -423,3 +423,170 @@
     }
   }
 }
+
+/* Cadora Iris PC inbox (≥1280): list column + detail pane under the full-width header. */
+@layer components {
+  .inbox-page[data-split] .inbox-split {
+    display: grid;
+    grid-template-columns: var(--ui-inbox-list-w) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .inbox-page[data-split] .inbox-list {
+    min-inline-size: 0;
+    min-block-size: calc(100dvh - var(--ui-page-header-h));
+    background: var(--ui-surface-2);
+  }
+
+  .inbox-page[data-split] .inbox-filter-rail {
+    position: sticky;
+    inset-block-start: var(--ui-page-header-h);
+    z-index: 5;
+    block-size: auto;
+    padding: var(--ui-space-12) var(--ui-space-16) 0;
+    background: var(--ui-surface-2);
+  }
+
+  .inbox-page[data-split] .inbox-filters {
+    max-inline-size: none;
+    inline-size: 100%;
+  }
+
+  .inbox-page[data-split] .inbox-content {
+    max-inline-size: none;
+    padding: var(--ui-space-24) var(--ui-space-16);
+  }
+
+  .inbox-page[data-split] .inbox-group > ul:not(.inbox-history) {
+    padding-inline: 0;
+    gap: var(--ui-space-8);
+  }
+
+  .inbox-card[data-mode="list"] {
+    box-shadow: none;
+  }
+
+  .inbox-card[data-mode="list"][aria-current="true"] {
+    background: var(--ui-user-bubble);
+  }
+
+  .inbox-card-select {
+    all: unset;
+    cursor: pointer;
+  }
+
+  /* The whole card selects the item. */
+  .inbox-card-select::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+  }
+
+  .inbox-card[data-mode="list"]:has(.inbox-card-select:focus-visible) {
+    outline: var(--ui-focus-width) solid var(--ui-focus);
+    outline-offset: var(--ui-focus-width);
+  }
+
+  .inbox-card-chevron {
+    inline-size: var(--ui-space-16);
+    block-size: var(--ui-space-16);
+    margin-inline-start: auto;
+    color: var(--ui-ink-3);
+  }
+
+  .inbox-pane {
+    position: sticky;
+    inset-block-start: var(--ui-page-header-h);
+    display: grid;
+    block-size: calc(100dvh - var(--ui-page-header-h));
+    overflow-y: auto;
+    border-inline-start: 1px solid var(--ui-seam);
+    background: var(--ui-surface-2);
+  }
+
+  .inbox-detail {
+    --inbox-status-ink: var(--ui-primary-ink);
+    --inbox-callout: var(--ui-user-bubble);
+    display: flex;
+    flex-direction: column;
+    gap: var(--ui-space-24);
+    padding: var(--ui-space-24) var(--ui-space-24) 0 calc(var(--ui-space-24) + var(--ui-space-12));
+    color: var(--ui-ink-2);
+  }
+
+  .inbox-detail[data-tone="warning"] { --inbox-status-ink: var(--ui-warning-ink); --inbox-callout: var(--ui-pill-warning-bg); }
+  .inbox-detail[data-tone="danger"] { --inbox-status-ink: var(--ui-danger-ink); --inbox-callout: var(--ui-danger-soft); }
+  .inbox-detail[data-tone="success"] { --inbox-status-ink: var(--ui-success-ink); --inbox-callout: var(--ui-pill-success-bg); }
+
+  .inbox-detail-head {
+    display: grid;
+    gap: var(--ui-space-12);
+  }
+
+  .inbox-detail-source {
+    color: var(--ui-ink-3);
+    font-size: var(--ui-text-2);
+  }
+
+  .inbox-detail-head h2 {
+    color: var(--ui-ink-1);
+    font-size: var(--ui-text-doc-title);
+    font-weight: 700;
+    line-height: 1.4;
+    text-wrap: balance;
+  }
+
+  .inbox-detail-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ui-space-8);
+    font-size: var(--ui-text-2);
+  }
+
+  .inbox-detail-callout {
+    display: grid;
+    gap: var(--ui-space-8);
+    padding: var(--ui-space-12) var(--ui-space-16);
+    border-radius: var(--ui-radius-inset);
+    background: var(--inbox-callout);
+    font-size: var(--ui-text-2);
+  }
+
+  .inbox-detail-status {
+    color: var(--inbox-status-ink);
+    font-size: var(--ui-text-card);
+    font-weight: 700;
+  }
+
+  .inbox-detail-section {
+    display: grid;
+    gap: var(--ui-space-12);
+  }
+
+  .inbox-detail-section > h3 {
+    color: var(--ui-ink-1);
+    font-size: var(--ui-text-card);
+    font-weight: 700;
+  }
+
+  .inbox-detail-actions {
+    position: sticky;
+    inset-block-end: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--ui-space-12);
+    margin-block-start: auto;
+    margin-inline: calc((var(--ui-space-24) + var(--ui-space-12)) * -1) calc(var(--ui-space-24) * -1);
+    padding: var(--ui-space-16) var(--ui-space-24);
+    border-block-start: 1px solid var(--ui-seam);
+    background: var(--ui-surface-2);
+  }
+
+  .inbox-detail-actions > [data-button-variant="ghost"] {
+    margin-inline-end: auto;
+  }
+}

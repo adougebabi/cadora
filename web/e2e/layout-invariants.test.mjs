@@ -257,13 +257,18 @@ test('web-component-one-primary-button keeps investigation proposal actions on o
       // Measure the resting layout. The list's animated translation can round a 44px rect below 44.
       await page.emulateMedia({ reducedMotion: 'reduce' })
       await gotoReady(page, { path: '/?inbox=investigation-proposal#/inbox', ready: '.inbox-card' })
-      const card = page.locator('.inbox-card').filter({ hasText: 'T-91015 建议调整展签批量套用流程' })
+      let card = page.locator('.inbox-card').filter({ hasText: 'T-91015 建议调整展签批量套用流程' })
+      if (width >= 1280) {
+        // Split view (Cadora Iris): select the item; its actions sit in the detail pane.
+        await card.locator('.inbox-card-select').click()
+        card = page.locator('.inbox-detail-actions')
+      }
       const actions = card.getByRole('button')
       await expect(actions).toHaveCount(3)
       await expect(card.locator('[data-button-variant="primary"]')).toHaveText('先不做')
 
       const { groupWidth, buttons } = await actions.evaluateAll(elements => ({
-        groupWidth: elements[0].closest('.inbox-card-actions').getBoundingClientRect().width,
+        groupWidth: elements[0].closest('.inbox-card-actions, .inbox-detail-actions').getBoundingClientRect().width,
         buttons: elements.map(element => {
           const { left, right, top, width, height } = element.getBoundingClientRect()
           const label = document.createRange()

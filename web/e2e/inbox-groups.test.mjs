@@ -36,7 +36,7 @@ test('three underline tabs (Cadora Iris): 待处理, 已处理, 全部, each wit
   assert.match(page, /id: 'handled', label: '已处理', count: history\.length/)
   assert.match(page, /id: 'all', label: '全部', count: items\.length \+ history\.length/)
   assert.match(page, /import \{ Tabs \} from '@\/components\/ui\/tabs'/)
-  assert.match(page, /<Tabs className="inbox-filters[^"]*" label="筛选收件箱" value=\{selectedTab\} onChange=\{selectFilter\}/)
+  assert.match(page, /<Tabs className=\{[^}]*inbox-filters[^}]*\} label="筛选收件箱" value=\{selectedTab\} onChange=\{selectFilter\}/)
   // Old single-group links still narrow the list under 待处理.
   assert.match(page, /const tab: 'pending' \| 'handled' \| 'all' = filter === 'all' \|\| filter === 'handled' \? filter : 'pending'/)
 })
