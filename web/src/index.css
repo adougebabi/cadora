@@ -225,8 +225,8 @@
 .task-card[data-core-card] {
   min-inline-size: min(100%, var(--ui-card-w-min));
   max-inline-size: var(--ui-card-w-compact);
-  padding: var(--ui-space-12);
-  gap: var(--ui-space-8);
+  padding: var(--ui-space-12) var(--ui-space-16) var(--ui-space-16);
+  gap: var(--ui-space-12);
   box-shadow: var(--ui-shadow-card);
 }
 
@@ -238,10 +238,7 @@
 [data-core-card="anomaly"] { --card-accent: var(--ui-danger); }
 [data-core-card="acceptance"] { --card-accent: var(--ui-success); }
 
-.task-card [data-board-status] {
-  background: var(--ui-user-bubble);
-  color: var(--ui-primary-ink);
-}
+/* Cadora Iris card: the status is a plain word in its tone (set on the element), not a pill. */
 
 /* Byline (assignee · P1 · 高) sits on the compact meta step; the chip follows it instead of its own size. */
 .task-card[data-core-card] [data-assignment] [data-bot-chip] {
@@ -703,4 +700,34 @@ main:has(> :is(.settings-page, .spaces-page)) { overscroll-behavior-y: contain; 
 @media (prefers-reduced-motion: reduce) {
   .quote-flash::after { animation: none; }
 }
+}
+
+/* Cadora Iris board toolbar: status filters read as text tabs, search sits borderless with its icon. */
+.board-toolbar [data-status-filter] [data-ui-chip-capsule] {
+  border-color: transparent;
+  background: transparent;
+  padding-inline: var(--ui-space-8);
+  color: var(--ui-ink-2);
+  font-size: var(--ui-text-chat);
+  font-weight: 400;
+}
+
+.board-toolbar [data-status-filter] svg { display: none; }
+
+.board-toolbar [data-status-filter][aria-pressed="true"] [data-ui-chip-capsule] {
+  border-color: transparent;
+  color: var(--ui-primary-ink);
+  font-weight: 700;
+}
+
+.board-search [data-pattern-control] {
+  padding-inline-start: calc(var(--ui-space-8) + var(--ui-space-24));
+  border-color: transparent;
+  background: transparent;
+}
+
+.board-search [data-pattern-control]:hover,
+.board-search [data-pattern-control]:focus-visible {
+  border-color: var(--ui-border-control);
+  background: var(--ui-field-surface);
 }

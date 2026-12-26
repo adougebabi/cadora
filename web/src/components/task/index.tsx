@@ -8,7 +8,7 @@ import { countProjectRuns, projectRuns, useSlotSnapshot } from '@/lib/slots'
 import { BoardEngineLimitNotice } from '@/components/engine-limit'
 import { MemberAvatar } from '@/components/bot/avatar'
 import type { BoardFilters } from '@/router'
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
@@ -38,6 +38,7 @@ import {
   Lock,
   Pin,
   PlayCircle,
+  Search,
   Repeat,
   type LucideIcon,
 } from 'lucide-react'
@@ -105,10 +106,9 @@ import { ScrollHeader } from '@/components/layout/scroll-header'
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { TaskChip } from '@/components/chat/thinking'
 import { MentionChip } from '@/components/chat/references'
-import { TraceButton } from './trace'
 import { shortWaitReason } from '@/lib/wait-reason'
 import { stageBotId, stageLabel } from '@/lib/stage-bot'
-import { useSpaces, useMoveTask, useTaskAction } from '@/lib/queries'
+import { useSpaces, useMoveTask } from '@/lib/queries'
 import type { Bot, Criterion, Task } from '@/lib/types'
 import './board.css'
 
@@ -692,15 +692,16 @@ function BoardHeader({
         {statusFilters.map(({ key, label, icon: Icon }) => (
           <ChipButton key={label} data-status-filter={key} pressed={filter === key} disabled={!onFilter} onPressedChange={() => onFilter?.(key)}>
             {Icon && <Icon aria-hidden />}{label}<span data-testid={`status-filter-count-${key}`}
-              className={key === 'running' ? 'w-(--ui-slot-count-width) truncate text-center tabular-nums' : undefined}>
-              ({key === 'running' ? runningLabel(runningCount) : statusFilterCount(counts, key)})
+              className={key === 'running' ? 'min-w-(--ui-space-16) truncate tabular-nums' : 'tabular-nums'}>
+              {key === 'running' ? runningLabel(runningCount) : statusFilterCount(counts, key)}
             </span>
           </ChipButton>
         ))}
       </div>
-      <div className="min-w-0 flex-[1_1_9rem] @min-[66rem]:min-w-40 @min-[66rem]:max-w-80">
-        <Control kind="input" id="board-search" aria-label="筛选任务、负责人或标签" type="search" placeholder="筛选任务、负责人或标签…" value={query} disabled={!onQuery} onChange={e => onQuery?.(e.target.value)} />
-      </div>
+      <label className="board-search relative ms-auto min-w-0 flex-[1_1_9rem] @min-[66rem]:min-w-40 @min-[66rem]:max-w-60">
+        <Search aria-hidden className="pointer-events-none absolute start-(--ui-space-8) top-1/2 size-(--ui-space-16) -translate-y-1/2 text-(--ui-ink-3)" />
+        <Control kind="input" id="board-search" aria-label="筛选任务、负责人或标签" type="search" placeholder="搜索任务" value={query} disabled={!onQuery} onChange={e => onQuery?.(e.target.value)} />
+      </label>
       {labelFilter}
       <Chip mode="filter" fill={false} label={t('board.hiddenLanesAria')} flow="wrap"
         data-testid="lane-toggles"
@@ -1882,49 +1883,36 @@ function BoardCard({
   const { t } = useTranslation()
   const visibleChildren = subtasks?.filter(child => child.state !== 'canceled')
   const summary = parentSummary(task, subtasks)
-  const action = useTaskAction()
-  const blocked = laneKey === 'canceled' ? false : summary ? summary.status === 'blocked' : task.state === 'parked' || !!task.parkedReason
   const intervention = !summary && needsIntervention(task)
   const running = !summary && !intervention && isRunningTask(task)
   const run = running ? task.execution : undefined
   const backlog = !summary && !intervention && laneKey === 'todo'
   const cardState = intervention ? 'intervention' : running ? 'running' : backlog ? 'backlog' : undefined
   const priority = normalizePriority(task.priority)
-  const priorityNumber = priority === 'high' ? 1 : priority === 'medium' ? 2 : 3
   const taskLink = useRef<HTMLAnchorElement>(null)
-  const checked = task.criteria.filter(c => c.status)
-  const stage = stageLabel(task)
   const push = getTaskPushInfo(task)
   const pm = bots.find(b => b.role === 'pm' && !b.deleted)
-  const dependencyError = task.queueWait === 'dependency_error'
-  const [reasonOpen, setReasonOpen] = useState(false)
-  // cardQueueText already carries the parked reason for waiting tasks; don't repeat it in the expanded reason.
   const queued = cardQueueText(task) || task.queueReason || ''
   const parked = task.parkedReason ? blockedReason(task) : ''
-  const reason = [parked && !queued.includes(parked) ? parked : '', queued].filter(Boolean).join(' · ')
-  const notice = intervention ? interventionNotice(task, parked || queued) : undefined
-  const retry = (blocked || intervention) && task.runLimit && (
-    <Action variant="primary" size="compact" busy={action.isPending} onClick={() => action.mutate({ taskId: task.id, action: 'retry' })}>
-      再给 2 次机会
-    </Action>
-  )
-  const interventionAction = retry || (task.state === 'paused'
-    ? <Action variant="primary" size="compact" busy={action.isPending} onClick={() => action.mutate({ taskId: task.id, action: 'resume' })}>恢复运行</Action>
-    : task.state === 'awaiting_approval'
-      ? <Action variant="primary" size="compact" onClick={() => taskLink.current?.click()}>{task.kind === 'design' ? '确认原型' : task.kind === 'plan' ? '确认方案' : '去确认'}</Action>
-      : null)
-  const detailText = bot ? '' : task.summary
-  const queuePosition = backlog && task.queueRank && !task.queueWait
-    ? `队列第 ${task.queueRank} 位 · ${priorityNumber} 级`
-    : queued
-  const showQueueDetails = dependencyError || (blocked && ((!cardState && compact) || (backlog && !!queued && queuePosition !== queued)))
-  const queueDetailsText = !dependencyError && !blocked && (backlog || (!cardState && compact))
-    ? cardQueueText({ ...task, queueRank: undefined, queueReason: task.queueReason?.trim(), waiting: task.waiting?.trim() })
-    : ''
-  const queueDetails = queueDetailsText === '等待中' ? task.queueReason?.trim() : queueDetailsText
-  const hasQueueDetails = !!queueDetails && queueDetails !== '等待中' && queueDetails !== '未知'
-  const queueDetailsId = useId()
-  const [queueDetailsOpen, setQueueDetailsOpen] = useState(false)
+  const progress = summary ? subtaskProgress(subtasks ?? []) : undefined
+  const statusWord = summary ? '父任务'
+    : task.state === 'awaiting_approval' ? task.kind === 'design' ? '看原型' : task.kind === 'plan' ? '确认方案' : '待确认'
+    : task.runLimit ? '待决定'
+    : task.state === 'paused' ? '已暂停'
+    : intervention ? '待处理'
+    : push.status === 'unpushed' ? t('task.push.unpushed')
+    : run ? `${run.percent}%`
+    : backlog ? '待派工'
+    : task.state === 'done' ? '已合并'
+    : t(`taskState.${displayState(task)}`)
+  const statusInk = intervention || task.runLimit || push.status === 'unpushed' ? 'text-(--ui-warning-ink)'
+    : task.state === 'awaiting_approval' ? 'text-(--ui-primary-ink)' : 'text-(--ui-ink-3)'
+  const context = summary ? `已完成 ${progress?.done ?? 0} / ${progress?.total ?? 0} 个子任务`
+    : intervention ? interventionNotice(task, parked || queued).reason
+    : run ? `第 ${run.attempt} 次运行`
+    : backlog && task.queueRank && !task.queueWait ? `队列第 ${task.queueRank} 位`
+    : queued || (priority === 'high' ? '高优先级' : stageLabel(task) || '')
+  const metaLine = summary ? context : [bot?.name ?? '待分派', context].filter(Boolean).join(' · ')
 
   return (
     <Card
@@ -1961,21 +1949,15 @@ function BoardCard({
         {task.parkedReason?.trim() && <p className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{blockedReason(task)}</p>}
         <ParentTaskLink task={task} />
       </> : <>
-      {subtasks && <BlockedSubtasks subtasks={subtasks} bots={bots} />}
-      <div className={cn('flex min-w-0 items-center gap-2', (!compact || cardState) && 'flex-wrap')}>
-        <CardTaskChip task={task} bot={bot} />
-        {compact && !cardState && <Link to="/p/$pid/task/$tid" ref={taskLink} params={{pid: task.projectId, tid: task.id}}
-          className="line-clamp-2 min-w-0 flex-1 font-semibold" title={task.title}>{task.title}</Link>}
-        {!cardState && !summary && (compact || task.state !== 'done') && <TaskStateBadge state={displayState(task)} className="ms-auto" />}
-        {task.kind !== 'dev' && <Badge tone="neutral">{taskKindLabel(task.kind)}</Badge>}
-        {summary && <ParentStatus summary={summary} />}
-        {cardState && <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-(--ui-space-4)">
-          {intervention ? <Badge tone="warning" icon={<AlertTriangle />}>需人工</Badge>
-            : running ? <Badge data-board-status tone="primary">{task.state === 'verifying' ? '验收中' : '进行中'}</Badge>
-            : task.labels?.length ? <Badge tone="neutral" className="max-w-full">
-              <span className="truncate" title={task.labels.join(' · ')}>{task.labels.join(' · ')}</span>
-            </Badge> : <Badge tone="neutral">待办</Badge>}
-        </div>}
+      {/* Cadora Iris card: id pill + one status word, the title, then who works on it and one line of context.
+          Reasons, branches and actions live on the task page and in the inbox. */}
+      <div className="flex min-w-0 items-center gap-(--ui-space-8)">
+        <span data-card-id className="inline-flex shrink-0 items-center gap-(--ui-space-4) rounded-(--ui-radius-pill) bg-(--ui-surface-3) px-(--ui-space-8) text-(length:--ui-text-3) font-medium text-(--ui-ink-2) tabular-nums">
+          <span aria-hidden className={cn('size-(--ui-space-4) rounded-(--ui-radius-pill) bg-(--ui-primary)', intervention && 'bg-(--ui-warning)', task.state === 'done' && 'bg-(--ui-success)')} />
+          {task.id}
+        </span>
+        {task.kind !== 'dev' && task.kind !== 'parent' && <span className="shrink-0 text-(length:--ui-text-3) text-(--ui-ink-3)">{taskKindLabel(task.kind)}</span>}
+        <span data-board-status className={cn('ms-auto min-w-0 truncate text-(length:--ui-text-detail) font-medium', statusInk)}>{statusWord}</span>
         {sortable && (
           <Action
             variant="ghost"
@@ -1988,108 +1970,34 @@ function BoardCard({
             aria-describedby="board-keyboard-help"
             onKeyDown={onHandleKeyDown}
             onBlur={onHandleBlur}
-            className={cn('board-handle', !cardState && 'ms-auto')}
+            className="board-handle -me-(--ui-space-8)"
           >
             <GripVertical className="size-4 shrink-0" aria-hidden />
           </Action>
         )}
       </div>
-
-      {cardState ? <>
-        <h4 className="min-w-0 font-semibold text-foreground" title={task.title}>
-          <Link to="/p/$pid/task/$tid" ref={taskLink} params={{ pid: task.projectId, tid: task.id }}
-            data-inline-ref className="line-clamp-2 rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-primary">{task.title}</Link>
-        </h4>
-        {notice && <>
-          <p data-intervention-reason className="text-(length:--ui-text-3) text-warning-ink [overflow-wrap:anywhere]">{notice.reason}</p>
-          <p data-intervention-hint className="rounded-(--ui-radius-control) border border-(--ui-warning)/25 bg-(--ui-pill-warning-bg) px-(--ui-space-8) py-(--ui-space-4) text-(length:--ui-text-3) text-warning-ink [overflow-wrap:anywhere]">
-            {notice.hint}
-          </p>
-        </>}
-        {run && <div className="grid gap-(--ui-space-4) text-(length:--ui-text-3) text-muted-foreground tabular-nums">
-          <div className="flex flex-wrap justify-between gap-x-(--ui-space-8)">
-            <span>运行中 ({run.attempt}/{run.total})</span><span>{run.percent}%</span>
-          </div>
-          <progress aria-label="运行进度" value={run.percent} max={100} className="h-(--ui-space-4) w-full overflow-hidden rounded-full [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-primary [&::-moz-progress-bar]:bg-primary" />
-        </div>}
-        {backlog && queuePosition && <p className="line-clamp-2 text-(length:--ui-text-3) text-muted-foreground" title={queued}>{queuePosition}</p>}
-        {(push.branch || push.status === 'unpushed') && (
-          <div data-task-branch className="flex min-w-0 flex-wrap items-center gap-(--ui-space-4)">
-            {push.branch && <BranchLabel branch={push.branch} title={t('task.branch')} className="min-w-0 max-w-full" />}
-            {push.status === 'unpushed' && <Badge data-push-status="unpushed" data-pill="warning" tone="warning">{t('task.push.unpushed')}</Badge>}
-          </div>
+      <h4 className="min-w-0 text-(length:--ui-text-card) font-bold text-(--ui-ink-1)" title={task.title}>
+        <Link to="/p/$pid/task/$tid" ref={taskLink} params={{ pid: task.projectId, tid: task.id }}
+          data-inline-ref className="line-clamp-2 rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-primary">{task.title}</Link>
+      </h4>
+      <div data-assignment className="flex min-w-0 items-center gap-(--ui-space-8) text-(length:--ui-text-detail) text-(--ui-ink-2)">
+        {(summary ? pm : bot) && <MemberAvatar bot={(summary ? pm : bot)!} completed={task.state === 'done'} size={24} />}
+        <span className="min-w-0 flex-1 truncate" title={metaLine}>{metaLine}</span>
+        {progress && progress.total > 0 && (
+          <span aria-hidden className="h-(--ui-space-4) w-1/4 shrink-0 overflow-hidden rounded-(--ui-radius-pill) bg-(--ui-surface-3)">
+            <span className="block h-full rounded-(--ui-radius-pill) bg-(--ui-primary)" style={{ width: `${Math.round(progress.done / progress.total * 100)}%` }} />
+          </span>
         )}
-      </> : compact ? <>
-        {/* Parent tasks are containers: no assignee or branch, their fold below carries the progress. */}
-        {task.kind !== 'parent' && (
-          <p data-assignment className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
-            <span className="min-w-0 truncate" title={push.branch ?? undefined}>
-              {pm && <span className="me-1 inline-flex align-text-bottom"><MemberAvatar bot={pm} size={16} /></span>}
-              {pm?.name ?? 'PM'} → {bot && <span className="me-1 inline-flex align-text-bottom"><MemberAvatar bot={bot} completed={task.state === 'done'} size={16} /></span>}
-              {bot?.name ?? '待分派'} · {push.branch || '分支未知'}
-            </span>
-            {push.status === 'unpushed' && (
-              <Badge data-push-status="unpushed" data-pill="warning" tone="warning" className="shrink-0">{t('task.push.unpushed')}</Badge>
-            )}
-          </p>
+        {compact && pinned && <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-primary-ink"><Pin className="size-3.5" aria-hidden />置顶</span>}
+        {sortable && !pinned && (
+          <Action variant="ghost" iconOnly data-pin-button aria-label={t('board.pinAria', { title: task.title })}
+            onClick={(e) => onPin(e.currentTarget)} className="-my-(--ui-space-8) -me-(--ui-space-8) shrink-0 text-(--ui-ink-3)">
+            <Pin className="size-4 shrink-0" aria-hidden />
+          </Action>
         )}
-      </> : <>
-      <div className="flex min-w-0 flex-wrap items-start gap-2">
-        <h4 className="line-clamp-2 min-w-0 flex-1 font-semibold" title={task.title}>
-          <Link
-            to="/p/$pid/task/$tid"
-            ref={taskLink}
-            params={{ pid: task.projectId, tid: task.id }}
-            className="rounded-sm text-foreground outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-          >
-            {task.title}
-          </Link>
-        </h4>
-        {task.labels?.length ? <div className="min-w-0 max-w-[60%]"><CardLabels labels={task.labels} /></div> : null}
       </div>
-
-      {detailText && (
-        <p className="truncate text-[13px] text-muted-foreground" title={detailText}>{detailText}</p>
-      )}
-      {!run && bot && (
-        <p data-assignment className="flex min-w-0 items-center gap-1 text-[13px] text-muted-foreground">
-          {pm ? <CardBotChip bot={pm} /> : <span>PM</span>}
-          <span aria-label="派给">→</span>
-          <CardBotChip bot={bot} completed={task.state === 'done'} />
-        </p>
-      )}
-
-      {(push.branch || push.status === 'unpushed') && (
-        <div data-task-branch className="flex min-w-0 flex-wrap items-center gap-1.5">
-          {push.branch && <BranchLabel branch={push.branch} title={t('task.branch')} className="min-w-0 max-w-full" />}
-          {push.status === 'unpushed' && (
-            <Badge data-push-status="unpushed" data-pill="warning" tone="warning">
-              {t('task.push.unpushed')}
-            </Badge>
-          )}
-        </div>
-      )}
-
-      {task.parkedReason && !task.queueWait && (
-        <p className="flex items-start gap-1 text-xs text-warning-ink [overflow-wrap:anywhere]">
-          <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          <span className="line-clamp-2 min-w-0 flex-1">{blockedReason(task)}</span>
-        </p>
-      )}
-
-      {checked.length > 0 && <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        {checked.every(c => c.status === 'pass') ? <CircleCheck className="size-3.5 text-success-ink" /> : <CircleAlert className="size-3.5 text-warning-ink" />}{checked.filter(c => c.status === 'pass').length}/{task.criteria.length} 检查通过
-      </p>}
-      {!dependencyError && (task.queueRank || task.queueWait || task.waiting) && (
-        <p className="flex items-start gap-1.5 text-[13px] text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
-          <Clock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          <span className="line-clamp-2 min-w-0 flex-1">{cardQueueText(task)}</span>
-        </p>
-      )}
-
-      </>}
       <ParentTaskLink task={task} />
-      {subtasks?.length && !visibleChildren?.length ? <SubtaskProgressLine subtasks={subtasks} /> : visibleChildren && visibleChildren.length > 0 && (
+      {subtasks?.length && !visibleChildren?.length ? null : visibleChildren && visibleChildren.length > 0 && (
         <SubtaskFold
           parent={task}
           progressTasks={subtasks}
@@ -2098,67 +2006,6 @@ function BoardCard({
           searchQuery={searchQuery}
           matchedSubtaskIds={matchedSubtaskIds}
         />
-      )}
-
-      {!cardState && <div className="flex flex-wrap items-center gap-2">
-        {summary ? <ParentLevels summary={summary} /> : <TaskLevels task={task} />}
-        {!summary && (task.queueWait === 'quota' || task.quotaTarget) && <Badge tone="warning" icon={<AlertTriangle />}>额度受限</Badge>}
-        {compact && <CardLabels labels={task.labels} />}
-        {compact && hasProblem(task) && !blocked && !task.queueWait && <Badge tone="warning">失败或阻塞</Badge>}
-      </div>}
-      <div data-card-actions className="flex flex-wrap items-center gap-2 empty:hidden">
-        {hasQueueDetails && (
-          <details className="shrink-0" open={queueDetailsOpen} onToggle={event => setQueueDetailsOpen(event.currentTarget.open)}>
-            <summary aria-controls={queueDetailsId} className="flex w-fit min-h-(--ui-control-h-touch) min-w-(--ui-control-h-touch) cursor-pointer list-none items-center gap-(--ui-space-4) whitespace-nowrap text-(length:--ui-text-3) text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-(--ui-focus) lg:pointer-fine:min-h-(--ui-control-h-compact) lg:pointer-fine:min-w-(--ui-control-h-compact) [&::-webkit-details-marker]:hidden">
-              <span>{t('task.waitingReason')}</span>
-              <TaskFoldChevron open={queueDetailsOpen} className="sr-only" />
-            </summary>
-          </details>
-        )}
-        {showQueueDetails && reason && (
-          <Action variant="secondary" size="compact" aria-expanded={reasonOpen} onClick={() => setReasonOpen(open => !open)}>
-            {dependencyError ? '依赖异常' : '阻塞原因'}
-            <ChevronDown className={cn('size-3.5', reasonOpen && 'rotate-180')}/>
-          </Action>
-        )}
-        {compact && pinned ? (
-          <span className={cn('inline-flex items-center gap-1 text-xs font-medium text-primary-ink', hasQueueDetails ? 'ms-auto' : 'w-full')}>
-            <Pin className="size-3.5" aria-hidden />置顶
-          </span>
-        ) : sortable && (
-        <Action
-          variant="ghost"
-          size="compact"
-          data-pin-button
-          aria-label={t('board.pinAria', { title: task.title })}
-          onClick={(e) => onPin(e.currentTarget)}
-          className="ms-auto"
-        >
-          <Pin className="size-4 shrink-0" aria-hidden />
-          <span>{t('board.pin')}</span>
-        </Action>
-        )}
-      </div>
-      {showQueueDetails && reasonOpen && reason && <p className={cn('mt-2 text-[13px] leading-relaxed text-muted-foreground [overflow-wrap:anywhere]', dependencyError && 'whitespace-pre-wrap')}>{reason}</p>}
-      {cardState ? (
-        <div data-card-actions className="flex min-w-0 flex-wrap items-center justify-between gap-(--ui-space-8) border-t pt-(--ui-space-8) text-(length:--ui-text-3)">
-          <div data-assignment className="flex min-w-0 flex-1 items-center gap-(--ui-space-4) text-(length:--ui-text-compact-meta) leading-snug">
-            {!bot && <span>待分派 ·</span>}
-            {bot && <>{stage && <span className="shrink-0 text-muted-foreground">{stage} ·</span>}<CardBotChip bot={bot} completed={task.state === 'done'} /><span aria-hidden>·</span></>}
-            <span className="shrink-0" aria-label={t(`board.priority.${priority}`)}>P{priorityNumber} · {priority === 'high' ? '高' : priority === 'medium' ? '中' : '低'}</span>
-          </div>
-          <div className="ms-auto shrink-0">
-            {intervention ? interventionAction : run ? <TraceButton taskId={task.id} output={run.trace} board /> : backlog ? <span className="text-muted-foreground">待派工</span> : null}
-          </div>
-        </div>
-      ) : (!compact || reasonOpen || !reason) && !summary && retry && <div className="self-end">{retry}</div>}
-      {action.isError && <p role="alert" className="text-xs text-destructive">重新排队失败，请检查连接后重试</p>}
-      {!compact && !summary && task.state === 'done' && <Badge tone="success" className="w-fit">已合并</Badge>}
-      {/* Offset the card gap while closed and let the fold grow from below the footer. */}
-      {hasQueueDetails && (
-        <MotionFold id={queueDetailsId} data-card-actions className="-mt-(--ui-space-8)" open={queueDetailsOpen}>
-          <p className="pt-(--ui-space-8) pb-(--ui-space-4) text-(length:--ui-text-3) leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">{queueDetails}</p>
-        </MotionFold>
       )}
       </>}
     </Card>
