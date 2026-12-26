@@ -5,6 +5,7 @@ import { AdminShell } from '@/components/layout/admin-shell'
 import { CurrentProject, readRecentProject } from '@/lib/overview'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { BotSlots } from '@/components/space/bot-slots'
+import { MemberAvatar } from '@/components/bot/avatar'
 import { countProjectRuns, hasUnknownRunOwners, runProjectLabel, slotRunProjectId, spaceProjectRunCount, useSlotSnapshot } from '@/lib/slots'
 import { SpaceResources } from '@/components/space/resources'
 import { SpaceEngineBindings } from '@/components/space/engine-bindings'
@@ -14,10 +15,10 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { toast } from 'sonner'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { Settings, Check, ChevronDown, Copy, Cpu, Lightbulb, MemoryStick, Plus, Trash2 } from 'lucide-react'
+import { Settings, Check, ChevronDown, Copy, Cpu, HardDrive, Lightbulb, MemoryStick, Plus, Server, SlidersHorizontal, Trash2, UsersRound } from 'lucide-react'
 import { CopyCommand, QueryView, useTimeAgo } from '@/components/common'
 import { MotionFold } from '@/components/common/motion-fold'
-import { Action, ActionRow, Badge, Card, ConfirmDialog, Control, EmptyState, Field, ListRow, ModalDialog, Text } from '@/components/patterns'
+import { Action, ActionRow, Badge, Card, ConfirmDialog, ContentPanel, Control, DirectoryRow, EmptyState, Field, ListRow, ModalDialog, PanelSection, SideSheet, Text } from '@/components/patterns'
 import { ButtonPreview } from '@/components/patterns/button-preview'
 import { useCreateInvite, useDeleteSpace, useProjects, useSetHeavyRuns, useSetSlots, useAllBots } from '@/lib/queries'
 import { formatBytes, hasByteCount } from '@/lib/utils'
@@ -52,6 +53,8 @@ export default function SpacesPage() {
   const current = currentProject?.id
   const visible = projects.data && [...projects.data].sort((a, b) => Number(b.id === current) - Number(a.id === current))
   const focusedSpace = useRef<{ id: string; index: number } | null>(null)
+  const [sheet, setSheet] = useState<{ kind: 'space' | 'runs'; id: string } | { kind: 'storage' | 'concurrency' | 'projects' }>()
+  const sheetSpace = sheet && 'id' in sheet ? spaces.data?.find(space => space.id === sheet.id) : undefined
   useLayoutEffect(() => {
     const previous = focusedSpace.current
     if (!previous || !spaces.data || spaces.data.some(s => s.id === previous.id)) return
@@ -79,83 +82,174 @@ export default function SpacesPage() {
         mobileAction={<SettingsScopeSwitch scope="spaces" />}
       />
       <AdminShell wide={wide} place={{ scope: 'spaces', item: join ? 'join' : 'overview' }}>
-      <PageContainer variant={wide ? 'fluid' : 'wide'} padded={!wide} className={wide ? 'space-y-6 px-0 @4xl:px-0' : 'space-y-6'}>
-        {spaces.data && <SpaceSummary spaces={spaces.data} />}
-        <div className="space-y-2">
-          {visible?.map(project => (
-            <BotSlots updatedAt={spaces.dataUpdatedAt} key={project.id} spaces={spaces.data} bots={bots.data} pid={project.id} title={project.name}
-              runningCount={countProjectRuns(spaces.data, project.id)} />
-          ))}
-        </div>
-        <QueryView
-          query={spaces}
-          loading={<SpaceUsagePlaceholder />}
-          empty={<JoinCommand empty />}
-        >
-          {(list) => (
-            <>
-              <ul className="space-y-5">
-                {list.map((s, index) => (
-                  <li key={s.id} onFocusCapture={() => { focusedSpace.current = { id: s.id, index } }}>
-                    <SpaceCard space={s} projects={projects.data} currentProject={currentProject} bots={bots.data} botsError={bots.isError} buttonPreview={index === 0} />
-                  </li>
-                ))}
-              </ul>
-              <aside className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-(--ui-radius-control) border border-dashed bg-card px-3 py-2">
-                <p className="flex min-w-0 flex-1 items-start gap-2 text-sm text-muted-foreground">
-                  <Lightbulb className="mt-1 size-4 shrink-0 text-warning-ink" aria-hidden />
-                  <span>系统定期为空间体检，统计磁盘资源与工作目录用量。</span>
+      <PageContainer variant={wide ? 'fluid' : 'wide'} padded={!wide} className={wide ? 'px-0 @4xl:px-0' : undefined}>
+        <ContentPanel aria-label="空间概况" data-spaces-panel className={wide ? 'max-w-none border-0 p-0 shadow-none' : undefined}>
+          <QueryView
+            query={spaces}
+            loading={<SpaceUsagePlaceholder />}
+            empty={<JoinCommand empty />}
+          >
+            {(list) => (
+              <>
+                <PanelSection title="已接入空间" end={<span className="text-(--ui-primary-ink)">{list.length} 个空间</span>}>
+                  <ul>
+                    {list.map((s, index) => (
+                      <li key={s.id} onFocusCapture={() => { focusedSpace.current = { id: s.id, index } }} className="grid gap-(--ui-space-12) [&+li]:mt-(--ui-space-4)">
+                        <DirectoryRow icon={<Server />} title={s.name} detail={spaceDetail(s, id => projects.data?.find(project => project.id === id)?.name)}
+                          end={<span className={stateInk[s.state === 'online' && s.engines.some(e => e.state === 'limited') ? 'limited' : s.state]}>
+                            {s.state === 'online' && s.engines.some(e => e.state === 'limited') ? '受限' : t(`spaceState.${s.state}`)}
+                          </span>}
+                          aria-haspopup="dialog" onClick={() => setSheet({ kind: 'space', id: s.id })} />
+                        {s.state === 'online' && <RunInset space={s} onDetails={() => setSheet({ kind: 'runs', id: s.id })} />}
+                      </li>
+                    ))}
+                    <li>
+                      <DirectoryRow id="join-space" icon={<Plus />} title={t('spaces.join')} detail="在服务器上运行一条命令接入" aria-haspopup="dialog" onClick={() => setJoinOpen(true)} />
+                    </li>
+                  </ul>
+                </PanelSection>
+                <PanelSection title="资源与分配">
+                  <ul>
+                    <li><DirectoryRow icon={<HardDrive />} title="存储与缓存" detail={diskSummary(list)} end="查看" aria-haspopup="dialog" onClick={() => setSheet({ kind: 'storage' })} /></li>
+                    <li><DirectoryRow icon={<SlidersHorizontal />} title="并发设置" detail="配置 Bot 槽位与同时验收数" end="调整" aria-haspopup="dialog" onClick={() => setSheet({ kind: 'concurrency' })} /></li>
+                    <li><DirectoryRow icon={<UsersRound />} title="项目槽位" detail="各项目的 Bot 占用哪些空间" end="查看" aria-haspopup="dialog" onClick={() => setSheet({ kind: 'projects' })} /></li>
+                  </ul>
+                </PanelSection>
+                <p className="flex items-start gap-(--ui-space-8) text-(length:--ui-text-3) text-(--ui-ink-3)">
+                  <Lightbulb className="size-(--ui-space-16) shrink-0 text-warning-ink" aria-hidden />
+                  系统定期为空间体检，统计磁盘资源与工作目录用量。
                 </p>
-                <Action variant="ghost" size="compact" onClick={() => setJoinOpen(true)}>
-                  {t('spaces.join')}
-                </Action>
-                <ModalDialog
-                  open={joinOpen}
-                  onOpenChange={setJoinOpen}
-                  title={t('spaces.join')}
-                  size="md"
-                >
-                  <JoinCommand />
-                </ModalDialog>
-              </aside>
-            </>
-          )}
-        </QueryView>
+                <SideSheet open={!!sheet} onOpenChange={open => { if (!open) setSheet(undefined) }} className="data-[side=right]:sm:max-w-(--ui-card-w-standard)"
+                  title={sheet?.kind === 'runs' ? '运行明细' : sheet?.kind === 'storage' ? '存储与缓存' : sheet?.kind === 'concurrency' ? '并发设置' : sheet?.kind === 'projects' ? '项目槽位' : sheetSpace?.name ?? '空间'}
+                  description={sheet?.kind === 'runs' && sheetSpace ? `${sheetSpace.name} · ${sheetSpace.running?.length ?? 0} 个槽位使用中` : undefined}>
+                  {sheet?.kind === 'space' && sheetSpace && (
+                    <SpaceCard space={sheetSpace} projects={projects.data} currentProject={currentProject} bots={bots.data} botsError={bots.isError} buttonPreview={false} />
+                  )}
+                  {sheet?.kind === 'runs' && sheetSpace && <RunRows space={sheetSpace} bots={bots.data} projectName={id => projects.data?.find(project => project.id === id)?.name} />}
+                  {sheet?.kind === 'storage' && list.map(space => (
+                    <section key={space.id} className="grid gap-(--ui-space-12) [&+section]:mt-(--ui-space-24)">
+                      <h3 className="text-(length:--ui-text-card) font-semibold text-(--ui-ink-1)">{space.name}</h3>
+                      <SpaceResources space={space} />
+                    </section>
+                  ))}
+                  {sheet?.kind === 'concurrency' && list.map(space => (
+                    <section key={space.id} className="grid gap-(--ui-space-12) [&+section]:mt-(--ui-space-24)">
+                      <h3 className="text-(length:--ui-text-card) font-semibold text-(--ui-ink-1)">{space.name}</h3>
+                      <SlotsEditor space={space} />
+                      <HeavyRunsEditor space={space} />
+                    </section>
+                  ))}
+                  {sheet?.kind === 'projects' && <div className="grid gap-(--ui-space-8)">
+                    {visible?.map(project => (
+                      <BotSlots updatedAt={spaces.dataUpdatedAt} key={project.id} spaces={spaces.data} bots={bots.data} pid={project.id} title={project.name}
+                        runningCount={countProjectRuns(spaces.data, project.id)} />
+                    ))}
+                  </div>}
+                </SideSheet>
+              </>
+            )}
+          </QueryView>
+          <ModalDialog
+            open={joinOpen}
+            onOpenChange={setJoinOpen}
+            title={t('spaces.join')}
+            size="md"
+          >
+            <JoinCommand />
+          </ModalDialog>
+        </ContentPanel>
       </PageContainer>
       </AdminShell>
     </div>
   )
 }
 
-function spaceActivity(space: Space) {
-  if (space.state !== 'online') return undefined
-  if (space.running?.length || space.slotsUsed > 0) return 'running'
-  if (space.running || space.slotsUsed === 0) return 'idle'
+const stateInk = {
+  online: 'text-(--ui-success-ink)',
+  limited: 'text-(--ui-warning-ink)',
+  offline: 'text-(--ui-ink-3)',
+  disabled: 'text-(--ui-ink-3)',
+} as const
+
+/** The row's second line: what the space serves and how much room it has, or why it is held back. */
+function spaceDetail(space: Space, projectName: (id: string) => string | undefined) {
+  const limited = space.engines.filter(engine => engine.state === 'limited').length
+  if (space.state === 'online' && limited) return `${limited} 个引擎暂停派工`
+  const projects = space.projects.map(id => projectName(id) ?? id).join('、') || '未分配项目'
+  if (space.state !== 'online') return projects
+  return hasByteCount(space.diskFreeBytes) ? `${projects} · 剩余 ${formatBytes(space.diskFreeBytes)}` : projects
 }
 
-function SpaceSummary({ spaces }: { spaces: Space[] }) {
-  const online = spaces.filter(space => space.state === 'online')
-  const activity = online.map(spaceActivity)
-  const running = activity.filter(state => state === 'running').length
-  const idle = activity.filter(state => state === 'idle').length
-  const activityReported = running + idle === online.length
-  const reported = online.flatMap(space => hasByteCount(space.diskFreeBytes) ? [space.diskFreeBytes] : [])
-  const free = reported.reduce((total, bytes) => total + bytes, 0)
+function diskSummary(spaces: Space[]) {
+  const reported = spaces.filter(space => space.state === 'online').flatMap(space => hasByteCount(space.diskFreeBytes) ? [space.diskFreeBytes] : [])
+  return reported.length ? `在线空间共剩余 ${formatBytes(reported.reduce((total, bytes) => total + bytes, 0))}` : '查看占用目录，清理闲置缓存'
+}
 
+/** 运行情况：Bot 槽位一格一段，合并槽位一句话，运行明细打开侧栏。 */
+function RunInset({ space, onDetails }: { space: Space; onDetails: () => void }) {
+  const known = space.slots != null && space.slotsUsed != null
+  const merge = space.mergeSlots
+  const mergeText = merge?.used == null ? '合并槽位未上报' : merge.used === 0 ? '合并槽位空闲'
+    : `合并槽位 ${merge.used}${merge.limit != null ? ` / ${merge.limit}` : ''}${merge.queued ? ` · 排队 ${merge.queued}` : ''}`
   return (
-    <dl aria-label="空间概况" className="flex flex-wrap items-baseline gap-x-5 gap-y-1 text-sm text-muted-foreground tabular-nums">
-      <div className="flex items-baseline gap-1">
-        <dt>有运行的空间（全部项目）</dt><dd className="font-medium text-foreground">{activityReported ? `${running} 个` : '未知（等待槽位上报）'}</dd>
+    <div data-space-run-inset className="grid gap-(--ui-space-12) rounded-(--ui-radius-inset) bg-(--ui-surface-3) p-(--ui-space-16) tabular-nums">
+      <div className="flex items-baseline justify-between gap-(--ui-space-12)">
+        <span className="text-(length:--ui-text-2) font-medium text-(--ui-ink-1)">Bot 槽位</span>
+        <span className="text-(length:--ui-text-3) text-(--ui-ink-3)">{known ? `已用 ${space.slotsUsed} / ${space.slots}` : '占用未知'}</span>
       </div>
-      <div className="flex items-baseline gap-1">
-        <dt>空闲空间</dt><dd className="font-medium text-foreground">{activityReported ? `${idle} 个` : '未知（等待槽位上报）'}</dd>
+      {known && space.slots > 0 && (
+        <div role="img" aria-label={`Bot 槽位已用 ${space.slotsUsed} / ${space.slots}`} className="flex gap-(--ui-space-4)">
+          {Array.from({ length: space.slots }, (_, i) => (
+            <span key={i} className={`h-(--ui-space-8) flex-1 rounded-(--ui-radius-pill) ${i < space.slotsUsed ? 'bg-(--ui-primary)' : 'bg-(--ui-surface-4)'}`} />
+          ))}
+        </div>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-x-(--ui-space-12)">
+        <span className="text-(length:--ui-text-detail) text-(--ui-ink-2)">{mergeText}</span>
+        <Action variant="ghost" aria-haspopup="dialog" onClick={onDetails}
+          className="-my-(--ui-space-12) min-h-(--ui-control-h-touch) px-0 text-(length:--ui-text-detail) font-medium text-(--ui-primary-ink) [--button-background:var(--ui-transparent)] [--button-hover:var(--ui-transparent)] hover:underline">
+          运行明细
+        </Action>
       </div>
-      <div className="flex flex-wrap items-baseline gap-1">
-        <dt>磁盘剩余</dt>
-        <dd className="font-medium text-foreground">{reported.length ? formatBytes(free) : online.length ? '尚未收到上报' : '暂无在线空间'}</dd>
-        {reported.length > 0 && reported.length < online.length && <dd className="text-xs">（{reported.length} 个空间已上报）</dd>}
-      </div>
-    </dl>
+    </div>
+  )
+}
+
+/** 运行明细侧栏：每个占用槽位的 Bot 一行，点进任务；末尾是合并槽位。 */
+function RunRows({ space, bots, projectName }: { space: Space; bots?: Bot[]; projectName: ProjectName }) {
+  const { t } = useTranslation()
+  const ago = useTimeAgo()
+  const running = space.running ?? []
+  const merge = space.mergeSlots
+  return (
+    <div className="grid gap-(--ui-space-16)">
+      {running.length ? (
+        <ul aria-label="运行明细">
+          {running.map(r => {
+            const pid = slotRunProjectId(r)
+            const bot = bots?.find(item => item.id === r.botId)
+            return (
+              <li key={r.runId}>
+                <DirectoryRow static={!pid}
+                  render={pid ? <Link to="/p/$pid/task/$tid" params={{ pid, tid: r.taskId }} /> : undefined}
+                  icon={bot ? <MemberAvatar bot={bot} size={36} still /> : <Server />}
+                  title={bot?.name ?? r.bot ?? r.title ?? r.taskId}
+                  detail={<>
+                    {(bot || r.bot) && <>{r.title || r.taskId} · </>}{runProjectLabel(r, projectName)} · {r.stalled ? t('spaces.slotStalled', { time: ago(r.lastActivity) }) : t('spaces.slotActive', { time: ago(r.lastActivity) })}
+                  </>}
+                  end={pid ? '看任务' : undefined} />
+              </li>
+            )
+          })}
+        </ul>
+      ) : <p className="text-(length:--ui-text-2) text-(--ui-ink-3)">没有占用中的槽位</p>}
+      <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-(--ui-space-12) gap-y-(--ui-space-8) border-t border-(--ui-seam) pt-(--ui-space-12) text-(length:--ui-text-detail) tabular-nums">
+        <dt className="text-(--ui-ink-2)">同时验收（合并槽位）</dt>
+        <dd className="font-medium text-(--ui-ink-1)">{merge?.used != null && merge.limit != null ? `${merge.used} / ${merge.limit}` : '未知'}</dd>
+        <dt className="text-(--ui-ink-2)">排队合并</dt>
+        <dd className="font-medium text-(--ui-ink-1)">{merge?.queued ?? '未知'}</dd>
+      </dl>
+    </div>
   )
 }
 
@@ -187,6 +281,7 @@ function SpaceCard({ space, projects, currentProject, bots, botsError, buttonPre
     <Card
       width="wide"
       heading={<span className="[overflow-wrap:anywhere]">{space.name}</span>}
+      className="@container border-0 bg-transparent p-0 shadow-none"
       meta={
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Badge tone={tone} dot>{t(`spaceState.${space.state}`)}</Badge>
@@ -200,9 +295,9 @@ function SpaceCard({ space, projects, currentProject, bots, botsError, buttonPre
     >
       <SpaceSlots space={space} projectName={projectName} />
       {space.state === 'online' && <SlotList space={space} projects={projects} currentProject={currentProject} />}
-      <div className="grid min-w-0 grid-cols-1 gap-5 border-t pt-4 min-[900px]:grid-cols-2">
+      <div className="grid min-w-0 grid-cols-1 gap-5 border-t pt-4 @xl:grid-cols-2">
         <SpaceEngineBindings space={space} bots={bots} botsError={botsError} />
-        <div className="min-w-0 space-y-3 border-t pt-4 min-[900px]:border-t-0 min-[900px]:pt-0">
+        <div className="min-w-0 space-y-3 border-t pt-4 @xl:border-t-0 @xl:pt-0">
           <SpaceResources space={space} />
         </div>
       </div>
