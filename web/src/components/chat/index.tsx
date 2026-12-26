@@ -1582,10 +1582,8 @@ function isImeComposing(e: React.KeyboardEvent, composing: boolean): boolean {
 
 function syncComposerHeight(el: HTMLTextAreaElement | null) {
   if (!el) return
-  if (window.matchMedia('(max-width: 769px)').matches) {
-    if (el.style.height) el.style.height = ''
-    return
-  }
+  // Grows with its text up to 160px; only then does it scroll, so it is not a second scroller at rest.
+  el.style.overflowY = el.scrollHeight > 160 ? 'auto' : 'hidden'
   if (!el.value) {
     if (el.style.height) el.style.height = ''
     return
@@ -1813,7 +1811,7 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
             aria-controls={mention.open && mention.options.length ? mentionListId : undefined}
             aria-activedescendant={mention.open && mention.options[mention.active] ? `${mentionListId}-${mention.options[mention.active].botId}` : undefined}
             aria-describedby={[`composer-hint-${conversationId}`, hasNotice && `attach-notice-${conversationId}`, quote && 'composer-quote'].filter(Boolean).join(' ')}
-            className="block max-h-40 min-h-9 min-w-0 flex-1 resize-none self-center border-0 bg-transparent px-3 py-[7px] text-[15px] leading-[22px] text-(--ui-ink-1) outline-none placeholder:text-(--iris-muted)"
+            className="block max-h-40 min-h-9 min-w-0 flex-1 resize-none self-center overflow-y-hidden border-0 bg-transparent px-3 py-[7px] text-[15px] leading-[22px] text-(--ui-ink-1) outline-none placeholder:text-(--iris-muted)"
           />
           {pending.length > 0 && (
             <span data-testid="attach-count" aria-live="polite" className="sr-only">

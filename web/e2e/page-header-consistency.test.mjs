@@ -110,44 +110,48 @@ for (const width of [375, 390, 500, 768, 1024, 1280, 1440]) {
         const geometry = await headerGeometry(header)
         headers.push(geometry)
         if (mobile) {
+          // Cadora Iris: 工作台 and 收件箱 are top-level tab pages without a back arrow; 设置 has one.
           const back = header.getByRole('button', { name: '返回', exact: true })
-          await expect(back).toHaveCount(index === 0 ? 0 : 1)
-          if (index > 0) await expect(back).toHaveText('')
-          const actionName = ['工作台操作', '全部已读'][index]
+          await expect(back).toHaveCount(index === 2 ? 1 : 0)
+          if (index === 2) await expect(back).toHaveText('')
+          const actionName = ['搜索', '全部已读'][index]
           if (actionName) {
             const action = header.getByRole('button', { name: actionName, exact: true })
             await expect(action).toBeVisible()
-            // One compact 32px control (h-8) inside a 44px hit box that fits the 64px bar.
-            assert.equal((await action.locator('span').first().boundingBox()).height, 32)
-            assert.ok((await action.boundingBox()).height <= 64)
+            // One 34px icon button (design 项目页头 bar-actions) inside the 72px bar.
+            assert.equal((await action.boundingBox()).height, 34)
           }
-          // Inbox: back + mark read. Settings: back + scope switch (设置 / 项目设置 / 空间).
-          await expect(header.getByRole('button')).toHaveCount(index === 0 ? 1 : 2)
+          // Workbench: search (+ the 新建项目 link). Inbox: mark read. Settings: back + scope switch.
+          await expect(header.getByRole('button')).toHaveCount(index === 2 ? 2 : 1)
         }
         if (index === 1) {
           const firstFilter = page.getByRole('tab', { name: /^待处理/ }).first()
-          const firstCard = page.getByRole('region', { name: /^需你拍板/ }).getByRole('listitem').first()
+          const firstCard = page.getByRole('region', { name: /^等你拍板/ }).getByRole('listitem').first()
           await expect(firstCard).toBeVisible()
           const filter = await firstFilter.boundingBox()
-          const card = await firstCard.boundingBox()
+          const heading = { x: await page.getByRole('heading', { name: /^等你拍板/ }).evaluate(el => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft)) }
           const row = await header.boundingBox()
-          assert.ok(Math.abs(filter.x - card.x) < 1, 'inbox filters and cards share the left gutter')
-          assert.ok(filter.y > row.y + row.height, 'inbox filters have breathing room below the title row')
+          // Cadora Iris 收件箱: tabs and group titles share the 20px text gutter; cards sit 8px wider.
+          assert.ok(Math.abs(filter.x - heading.x) < 1, 'inbox filters and group titles share the left gutter')
+          assert.ok(filter.y >= row.y + row.height, 'inbox filters sit below the title row')
           await expectPageScroll(page)
         }
         assert.ok(await page.evaluate(() => document.querySelector('main').scrollWidth <= document.querySelector('main').clientWidth))
       }
 
+      // Cadora Iris 页头: 72px on phones (88px on PC), one 1px divider. Top-level pages use the 24px title, pages
+      // with a back arrow the 17px one, so only the bar itself is shared.
+      const bar = ({ height, borderWidth, borderStyle }) => ({ height, borderWidth, borderStyle })
       const [reference, ...others] = headers
-      assert.equal(reference.height, mobile ? 64 : 88)
-      assert.equal(reference.paddingLeft, mobile ? '16px' : '24px')
-      assert.equal(reference.paddingRight, reference.paddingLeft)
+      assert.equal(reference.height, mobile ? 72 : 88)
+      assert.equal(reference.paddingLeft, mobile ? '20px' : '32px')
+      assert.equal(reference.paddingRight, mobile ? '16px' : '32px')
       assert.equal(reference.borderWidth, '1px')
       assert.equal(reference.borderStyle, 'solid')
-      for (const header of others) assert.deepEqual(header, reference)
+      for (const header of others) assert.deepEqual(bar(header), bar(reference))
 
       const firstCard = page.getByRole('tabpanel').locator('section').filter({
-        has: page.getByRole('heading', { name: '界面主题' }),
+        has: page.getByRole('heading', { name: /^(界面主题|外观)$/ }),
       })
       await expect(firstCard).toBeVisible()
       if (width >= 1280) {
@@ -166,27 +170,27 @@ for (const width of [375, 390, 500, 768, 1024, 1280, 1440]) {
       const card = await firstCard.boundingBox()
       assert.ok(Math.abs(tab.x - card.x) < 1, 'tab and card left edges')
       assert.ok(Math.abs(tab.x + tab.width - card.x - card.width) < 1, 'tab and card right edges')
-      assert.ok(card.y - (tab.y + tab.height) <= 13, 'one spacing step below the tab underline')
+      // Cadora Iris 通用与外观 (phone): the first section title sits 25px under the tab row.
+      assert.ok(card.y - (tab.y + tab.height) <= 29, 'one section gap below the tab underline')
     } finally {
       await page.close()
     }
   })
 }
 
-test('390px: consolidated workbench actions, mark read, and return links work', async () => {
+test('390px: workbench search, mark read, and return links work', async () => {
   const page = await newPage(390, 844)
   try {
     const workbench = await openPage(page, pages[0])
-    const actions = workbench.getByRole('button', { name: '工作台操作' })
-    await actions.evaluate(button => button.click())
-    const menu = page.getByRole('menu')
-    await expect(menu.getByRole('menuitem')).toHaveText(['搜索', '空间', '新建项目'])
-    await menu.getByRole('menuitem', { name: '搜索' }).evaluate(item => item.click())
+    // Cadora Iris: search and 新建项目 sit in the bar as icons; there is no 操作 menu.
+    await expect(workbench.getByRole('link', { name: '新建项目' })).toBeVisible()
+    await workbench.getByRole('button', { name: '搜索', exact: true }).evaluate(button => button.click())
     const search = workbench.getByRole('searchbox', { name: '搜索项目或消息' })
     await expect(search).toBeVisible()
-    assert.equal((await workbench.boundingBox()).height, 64)
+    assert.equal((await workbench.boundingBox()).height, 72)
     await search.dispatchEvent('keydown', { key: 'Escape', bubbles: true })
-    await expect(actions).toBeFocused()
+    await expect(search).toHaveCount(0)
+    await expect(workbench.getByRole('button', { name: '搜索', exact: true })).toBeVisible()
 
     const inbox = await openPage(page, pages[1])
     const markRead = inbox.getByRole('button', { name: '全部已读', exact: true })
@@ -194,7 +198,7 @@ test('390px: consolidated workbench actions, mark read, and return links work', 
     await markRead.evaluate(button => button.click())
     await expect(markRead).toBeDisabled()
     await expect(markRead).toHaveAttribute('aria-busy', 'false')
-    await inbox.getByRole('button', { name: '返回' }).evaluate(button => button.click())
+    await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '工作台' }).evaluate(link => link.click())
     await expect(page.getByRole('main').getByRole('heading', { name: '工作台', level: 1 })).toBeVisible()
 
     const settings = await openPage(page, pages[2])
@@ -223,7 +227,7 @@ for (const width of [375, 390, 768, 1280]) {
       for (const target of projectPages) {
         const header = await openPage(page, target)
         const standardDesktop = !mobile
-        await expect(header, target.path).toHaveCSS('height', standardDesktop ? '88px' : '64px')
+        await expect(header, target.path).toHaveCSS('height', standardDesktop ? '88px' : '72px')
         await expect(header).toHaveCSS('border-bottom-width', '1px')
         if (mobile) await expect(header.getByRole('button', { name: /^返回/ })).toBeVisible()
         assert.ok(await header.evaluate(el => el.scrollWidth <= el.clientWidth), `${target.path}: header actions are not clipped`)
@@ -254,7 +258,8 @@ for (const width of [390, 500, 768, 769, 900, 1023, 1024, 1280, 1440]) {
         const header = await openPage(page, mobile ? mobileView(view) : view)
         // Every phone view shares the project-name title: wait for this view's tab before measuring.
         if (mobile) await expect(page.getByTestId('group-view-tabs').getByRole('tab', { selected: true })).toHaveAccessibleName(view.tab)
-        assert.deepEqual(await headerGeometry(header), geometry, view.path)
+        const pick = ({ height, paddingLeft, paddingRight, borderWidth, titleSize }) => ({ height, paddingLeft, paddingRight, borderWidth, titleSize })
+        assert.deepEqual(pick(await headerGeometry(header)), pick(geometry), view.path)
         if (mobile) {
           await expect(header.locator('h1')).toHaveCSS('font-size', '17px')
           await expectWithinViewport(page.getByTestId('group-view-tabs'))
@@ -367,26 +372,18 @@ for (const width of [390, 768, 1280]) {
   })
 }
 
-test('390px: knowledge refresh stays transparent and announces when refreshing', async () => {
+test('390px: knowledge refresh on the sync line announces when refreshing', async () => {
   const page = await newPage(390, 844)
   try {
-    const header = await openPage(page, mobileView(projectViews[2]))
-    const refresh = header.getByRole('button', { name: '刷新知识', exact: true })
-    const transparent = 'rgba(0, 0, 0, 0)'
+    await openPage(page, mobileView(projectViews[2]))
+    // Cadora Iris: the phone header keeps 成员与动态 and 设置; refreshing stays on the .cadora/ sync line.
+    const refresh = page.getByRole('main').getByRole('button', { name: '刷新知识', exact: true })
     await expect(refresh).toBeEnabled()
-    await expect(refresh).toHaveCSS('background-color', transparent)
-    await refresh.dispatchEvent('pointerdown', { pointerType: 'touch', isPrimary: true, button: 0, bubbles: true })
-    await expect(refresh).toHaveAttribute('data-touch-pressed', '')
-    await expect(refresh).toHaveCSS('background-color', transparent)
-    await refresh.dispatchEvent('pointercancel', { pointerType: 'touch', isPrimary: true, bubbles: true })
-
     await page.clock.install()
     await page.clock.pauseAt(new Date(Date.now() + 1000))
     await refresh.evaluate(button => button.click())
     await page.clock.runFor(30)
-    const busy = header.getByRole('button', { name: '正在刷新知识' })
-    await expect(busy).toHaveAttribute('aria-busy', 'true')
-    await expect(busy).toHaveCSS('background-color', transparent)
+    await expect(refresh).toHaveAttribute('aria-busy', 'true')
     await page.clock.runFor(300)
     await expect(refresh).toBeEnabled()
   } finally {

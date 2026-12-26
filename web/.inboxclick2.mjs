@@ -1,0 +1,11 @@
+import { chromium } from '@playwright/test'
+const b = await chromium.launch()
+const p = await b.newPage({ viewport: { width: 1100, height: 800 } })
+await p.goto('http://localhost:4941/#/inbox'); await p.waitForTimeout(2000)
+const box = await p.locator('.inbox-card[data-mode=list]').first().boundingBox()
+console.log('box', JSON.stringify(box))
+await p.mouse.click(box.x + box.width / 2, box.y + box.height - 12); await p.waitForTimeout(600)
+console.log('sheet', await p.locator('.inbox-sheet').count())
+const sb = await p.locator('.inbox-sheet').boundingBox().catch(() => null); console.log('sheetbox', JSON.stringify(sb))
+await p.screenshot({ path: process.argv[2] })
+await b.close()
