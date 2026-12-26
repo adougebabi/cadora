@@ -12,11 +12,17 @@ export type SettingsScope = 'global' | 'project' | 'spaces'
  * 设置、项目设置和空间是「设置」一级页的三个范围（ui-spec.md §2）。手机页头右侧的「切换」在三者之间跳转，
  * 项目设置跟随当前项目；还没有项目时写明原因，不无声置灰（U-44）。
  */
-export function SettingsScopeSwitch({ scope, projectId }: { scope: SettingsScope; projectId?: string }) {
-  const navigate = useNavigate()
+/** The project 项目设置 follows: the current one, else the last visited, else the first. */
+export function useSettingsProject(projectId?: string) {
   const context = useContext(CurrentProject)
   const projects = useProjects()
-  const pid = projectId ?? context ?? readRecentProject() ?? projects.data?.[0]?.id
+  return projectId ?? context ?? readRecentProject() ?? projects.data?.[0]?.id
+}
+
+export function SettingsScopeSwitch({ scope, projectId }: { scope: SettingsScope; projectId?: string }) {
+  const navigate = useNavigate()
+  const projects = useProjects()
+  const pid = useSettingsProject(projectId)
   const project = projects.data?.find(item => item.id === pid)
   const projectLabel = project?.name ?? pid
 

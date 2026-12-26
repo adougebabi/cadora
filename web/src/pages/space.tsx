@@ -1,6 +1,7 @@
 import { PageTopBar } from '@/components/layout/page-top-bar'
 import { SettingsScopeSwitch } from '@/components/layout/settings-scope'
 import { PageContainer } from '@/components/layout/page-container'
+import { AdminShell } from '@/components/layout/admin-shell'
 import { CurrentProject, readRecentProject } from '@/lib/overview'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { BotSlots } from '@/components/space/bot-slots'
@@ -12,7 +13,7 @@ import { useContext, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { toast } from 'sonner'
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { Settings, Check, ChevronDown, Copy, Cpu, Lightbulb, MemoryStick, Plus, Trash2 } from 'lucide-react'
 import { CopyCommand, QueryView, useTimeAgo } from '@/components/common'
 import { MotionFold } from '@/components/common/motion-fold'
@@ -29,8 +30,17 @@ function SpaceUsagePlaceholder() {
 
 export default function SpacesPage() {
   const { t } = useTranslation()
-  const [joinOpen, setJoinOpen] = useState(false)
+  const [joinLocal, setJoinLocal] = useState(false)
+  const { join } = useSearch({ from: '/spaces' })
+  const navigate = useNavigate({ from: '/spaces' })
+  // 接入空间 in the admin directory opens the same dialog through ?join (Cadora Iris 管理目录).
+  const joinOpen = joinLocal || !!join
+  const setJoinOpen = (open: boolean) => {
+    setJoinLocal(open)
+    if (!open && join) void navigate({ search: {}, replace: true })
+  }
   const desktop = useIsDesktop('(min-width: 769px)')
+  const wide = useIsDesktop('(min-width: 1280px)')
   // Polled every 3 s so slot counts fall back within seconds of a run ending (same source as the sidebar).
   const spaces = useSlotSnapshot()
   const projects = useProjects()
@@ -68,7 +78,8 @@ export default function SpacesPage() {
         }
         mobileAction={<SettingsScopeSwitch scope="spaces" />}
       />
-      <PageContainer variant="wide" className="space-y-6">
+      <AdminShell wide={wide} place={{ scope: 'spaces', item: join ? 'join' : 'overview' }}>
+      <PageContainer variant={wide ? 'fluid' : 'wide'} padded={!wide} className={wide ? 'space-y-6 px-0 @4xl:px-0' : 'space-y-6'}>
         {spaces.data && <SpaceSummary spaces={spaces.data} />}
         <div className="space-y-2">
           {visible?.map(project => (
@@ -111,6 +122,7 @@ export default function SpacesPage() {
           )}
         </QueryView>
       </PageContainer>
+      </AdminShell>
     </div>
   )
 }
