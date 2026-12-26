@@ -1,7 +1,7 @@
 import { MotionFold } from '@/components/common/motion-fold'
 import { ApiError } from '@/lib/http'
 import { staggerItem } from '@/lib/motion'
-import { Chip } from '@/components/ui/chip'
+import { Tabs } from '@/components/ui/tabs'
 import { PageTopBar, PageTopBarAction } from '@/components/layout/page-top-bar'
 import { Action, ListRow, Text } from '@/components/patterns'
 import { Markdown } from '@/components/chat/markdown'
@@ -10,8 +10,8 @@ import { useQuotaResetAction } from '@/lib/use-quota-reset-action'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { Bell, Check, CheckCheck, ChevronDown, ChevronRight, CircleAlert, ClipboardCheck, GitMerge } from 'lucide-react'
+import { useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { Bell, Check, CheckCheck, ChevronDown, CircleAlert, ClipboardCheck, GitMerge } from 'lucide-react'
 import { EmptyState, ListSkeleton, QueryView, TimeAgo } from '@/components/common'
 import { decisionStepSkipError, useDecide, useInbox, useMarkInboxRead, useMessages, useProjects, useResolveInbox, useReviewProposal, useTaskAction } from '@/lib/queries'
 import { replaceUtcWithBeijing } from '@/lib/wait-reason'
@@ -190,7 +190,7 @@ export default function InboxPage() {
   const desktopHeader = useIsDesktop('(min-width: 769px)')
   const inbox = useInbox()
   const storedHistory = useHandled()
-  const { filter = 'all' } = useSearch({ from: '/inbox' })
+  const { filter = 'pending' } = useSearch({ from: '/inbox' })
   const navigate = useNavigate({ from: '/inbox' })
   // The chip switches at once; the URL filter follows only after fresh data arrives.
   const [requestedFilter, setRequestedFilter] = useState<InboxFilter>()
@@ -203,7 +203,6 @@ export default function InboxPage() {
   const [historyOpen, setHistoryOpen] = useState(true)
   const [noticesExpanded, setNoticesExpanded] = useState<boolean>()
   const filterRail = useRef<HTMLDivElement>(null)
-  const [moreFilters, setMoreFilters] = useState(false)
   const markRead = useMarkInboxRead()
   // Show the read mark immediately and remove it if the server rejects the write.
   const [marked, setMarked] = useState<ReadonlySet<string>>(() => new Set())
@@ -219,42 +218,28 @@ export default function InboxPage() {
     { id: 'decisions', title: '需你拍板 / 确认', items: decisions },
     { id: 'exceptions', title: '异常与卡住', items: exceptions },
   ] as const
-  // PC and phone share one filter set, so every group has an entry on both ends.
+  // Three tabs as in Cadora Iris: 待处理 (every group still waiting), 已处理, 全部. A single-group link
+  // (?filter=decisions …) still narrows the list and keeps 待处理 selected.
   const filters = [
-    { id: 'all', label: '全部', count: items.length + history.length },
-    { id: 'decisions', label: '需你拍板', count: decisions.length },
-    { id: 'exceptions', label: '异常与卡住', count: exceptions.length },
-    { id: 'notices', label: '其他通知', count: notices.length },
+    { id: 'pending', label: '待处理', count: items.length },
     { id: 'handled', label: '已处理', count: history.length },
+    { id: 'all', label: '全部', count: items.length + history.length },
   ] as const
-  const visibleGroups = groups.filter(group => (filter === 'all' || filter === group.id) && group.items.length > 0)
+  const tab: 'pending' | 'handled' | 'all' = filter === 'all' || filter === 'handled' ? filter : 'pending'
+  const broad = filter === 'all' || filter === 'pending'
+  const visibleGroups = groups.filter(group => (broad || filter === group.id) && group.items.length > 0)
   const noticesOpen = noticesExpanded ?? !desktop
-  const visibleNotices = (filter === 'notices' || (filter === 'all' && noticesOpen)) ? notices.length : 0
+  const showNotices = broad || filter === 'notices'
+  const visibleNotices = (filter === 'notices' || (broad && noticesOpen)) ? notices.length : 0
   const noticeOffset = visibleGroups.reduce((count, group) => count + group.items.length, 0)
-  const filterCount = filters.find(item => item.id === filter)?.count ?? 0
-  const showEmptyGroup = desktop && filter === 'all'
-    ? !visibleGroups.length && !history.length && !notices.length
+  const filterCount = filter === 'decisions' ? decisions.length : filter === 'exceptions' ? exceptions.length
+    : filter === 'notices' ? notices.length : filters.find(item => item.id === filter)?.count ?? 0
+  const showEmptyGroup = broad
+    ? !visibleGroups.length && !notices.length && (filter === 'pending' || !history.length)
     : filterCount === 0
-  const allCountDetail = `全部条目包含 ${history.length} 条已处理事项`
   const countsReady = inbox.data !== undefined
-  const countKey = filters.map(({ count }) => count).join()
   const isRead = (item: InboxItem) => !!item.read || marked.has(item.id)
   const unread = items.filter(item => !isRead(item))
-
-  useEffect(() => {
-    const rail = filterRail.current
-    const scroller = rail?.querySelector('[data-ui-chips]')
-    if (!scroller) return
-    const measure = () => setMoreFilters(scroller.scrollWidth - scroller.clientWidth - scroller.scrollLeft > 1)
-    const observer = new ResizeObserver(measure)
-    observer.observe(scroller)
-    scroller.addEventListener('scroll', measure, { passive: true })
-    measure()
-    return () => {
-      observer.disconnect()
-      scroller.removeEventListener('scroll', measure)
-    }
-  }, [countKey, countsReady])
 
   async function markAllRead() {
     const ids = unread.map(item => item.id)
@@ -279,7 +264,7 @@ export default function InboxPage() {
   }
 
   async function selectFilter(next: InboxFilter) {
-    if (selectedFilter === next) return
+    if (selectedFilter === next || (next === 'pending' && tab === 'pending' && !requestedFilter)) return
     const request = ++filterRequest.current
     if (next === filter) {
       setRequestedFilter(undefined)
@@ -293,23 +278,23 @@ export default function InboxPage() {
       toast.error('无法获取筛选结果，请稍后再试')
       return
     }
-    void navigate({ search: { filter: next === 'all' ? undefined : next }, replace: true })
+    void navigate({ search: { filter: next === 'pending' ? undefined : next }, replace: true })
     filterRail.current?.closest('main')?.scrollTo({ top: 0 })
   }
 
   const markReadAction = (
     <PageTopBarAction disabled={!unread.length || marked.size > 0} aria-busy={marked.size > 0} onClick={markAllRead}>
-      {desktopHeader ? '全部标为已读' : <><CheckCheck aria-hidden />全部已读</>}
+      <CheckCheck aria-hidden />全部已读
     </PageTopBarAction>
   )
+  const selectedTab: 'pending' | 'handled' | 'all' = selectedFilter === 'all' || selectedFilter === 'handled' ? selectedFilter : 'pending'
 
-  const filterChips = (
-    <Chip fill className="inbox-filters lg:reading-width" label="筛选收件箱" value={selectedFilter} onChange={selectFilter}
+  const filterTabs = (
+    <Tabs className="inbox-filters lg:reading-width" label="筛选收件箱" value={selectedTab} onChange={selectFilter}
       items={filters.map(({ id, label, count }) => ({
         value: id,
-        label: <>{label}{countsReady && ` (${count})`}{id === 'all' && !desktop && countsReady && <span className="inbox-count-note">含已处理</span>}</>,
-        title: id === 'all' && countsReady ? allCountDetail : undefined,
-        'aria-description': id === 'all' && countsReady ? allCountDetail : undefined,
+        label: <>{label}{countsReady && <span className="inbox-tab-count">{count}</span>}</>,
+        accessibleLabel: countsReady ? `${label} ${count}` : label,
       }))} />
   )
 
@@ -319,15 +304,13 @@ export default function InboxPage() {
         <PageTopBar
           desktop={desktopHeader}
           testId="inbox-bar"
-          title="公共收件箱"
-          subtitle="跨项目待你决策、验收与处理的事项"
+          title="收件箱"
+          subtitle={countsReady ? `${items.length} 项待处理 · ${history.length} 项已处理` : '跨项目待你决策、验收与处理的事项'}
           back="home"
           action={markReadAction}
         />
-        <div ref={filterRail} className="inbox-filter-rail" data-more-filters={moreFilters}>
-          {filterChips}
-          {/* Cue that more filters sit past the right edge; it goes away once the row is scrolled to its end. */}
-          {moreFilters && <span className="inbox-filter-more" data-scroll-hint="right" aria-hidden><ChevronRight /></span>}
+        <div ref={filterRail} className="inbox-filter-rail">
+          {filterTabs}
         </div>
       </div>
 
@@ -344,11 +327,11 @@ export default function InboxPage() {
             <>
               {visibleGroups.map((group, groupIndex) => (
                 <section key={group.id} aria-labelledby={`inbox-group-${group.id}`} className="inbox-group">
-                  <h2 id={`inbox-group-${group.id}`}>{group.title} <span>({group.items.length})</span></h2>
+                  <h2 id={`inbox-group-${group.id}`}>{group.title} <span>{group.items.length}</span></h2>
                   <ul>
                     {group.items.map((item, index) => (
                       <li key={item.id} {...staggerItem(index + visibleGroups.slice(0, groupIndex).reduce((count, previous) => count + previous.items.length, 0))}>
-                        <InboxCard item={item} unread={!isRead(item)} desktop={desktop} alignActionsToEnd={desktopHeader} />
+                        <InboxCard item={item} unread={!isRead(item)} alignActionsToEnd={desktopHeader} />
                       </li>
                     ))}
                   </ul>
@@ -357,15 +340,15 @@ export default function InboxPage() {
               {showEmptyGroup && (
                 <EmptyState icon={<CheckCheck />} title="这组没有待处理事项" />
               )}
-              {(filter === 'all' || filter === 'notices') && notices.length > 0 && (
+              {showNotices && notices.length > 0 && (
                 <section aria-label="其他通知" className="inbox-group" data-testid="inbox-notices">
                   <InboxSectionTitle title="其他通知" count={notices.length} open={noticesOpen}
-                    onToggle={filter === 'all' ? () => setNoticesExpanded(!noticesOpen) : undefined} />
+                    onToggle={broad ? () => setNoticesExpanded(!noticesOpen) : undefined} />
                   <MotionFold open={filter === 'notices' || noticesOpen}>
                     <ul>
                       {notices.map((item, index) => (
                         <li key={item.id} {...staggerItem(visibleNotices ? noticeOffset + index : Infinity)}>
-                          <InboxCard item={item} unread={!isRead(item)} desktop={desktop} alignActionsToEnd={desktopHeader} />
+                          <InboxCard item={item} unread={!isRead(item)} alignActionsToEnd={desktopHeader} />
                         </li>
                       ))}
                     </ul>
@@ -383,12 +366,12 @@ export default function InboxPage() {
 }
 
 function InboxSectionTitle({ title, count, open, onToggle }: { title: string; count: number; open: boolean; onToggle?: () => void }) {
-  if (!onToggle) return <h2>{title} <span>({count})</span></h2>
+  if (!onToggle) return <h2>{title} <span>{count}</span></h2>
   return (
     <h2>
       <button type="button" aria-expanded={open} onClick={onToggle} className="inbox-history-toggle">
         <span>{title}</span>
-        <span className="tabular-nums">({count})</span>
+        <span className="tabular-nums">{count}</span>
         <ChevronDown aria-hidden className="inbox-history-chevron" />
       </button>
     </h2>
@@ -473,7 +456,7 @@ function MobileCardHeading({ title, project, summary, status, at, unread, icon }
   )
 }
 
-function InboxCard({ item, unread, desktop, alignActionsToEnd }: { item: InboxItem; unread: boolean; desktop: boolean; alignActionsToEnd: boolean }) {
+function InboxCard({ item, unread, alignActionsToEnd }: { item: InboxItem; unread: boolean; alignActionsToEnd: boolean }) {
   const { t } = useTranslation()
   const projects = useProjects()
   const navigate = useNavigate()
@@ -594,23 +577,19 @@ function InboxCard({ item, unread, desktop, alignActionsToEnd }: { item: InboxIt
 
   return (
     <article className="inbox-card" data-tone={tone} data-read={!unread} aria-busy={busy || reset.busy || undefined}>
-      {desktop ? (
-        <>
-          <div className="inbox-card-meta">
-            {projectName && <span className="inbox-project" title={projectName}>{projectName}</span>}
-            {status && <span className="inbox-status"><Icon aria-hidden />{status}</span>}
-            <div className="inbox-card-time">
-              {validTime(item.at) && <TimeAgo at={item.at} />}
-            </div>
-          </div>
-          <InboxCardTitle title={title || '有一项需要查看的事项'} unread={unread} />
-        </>
-      ) : (
-        <MobileCardHeading title={title || '有一项需要查看的事项'} project={source}
-          summary={summary} status={status} at={item.at} unread={unread} icon={<Icon />} />
-      )}
+      {/* Cadora Iris card: kind icon in a square, then source · time, title, one-line summary, and a foot row
+          with the status label and the actions. Same structure on every width. */}
+      <span className="inbox-card-icon" aria-hidden><Icon /></span>
+      <div className="inbox-card-meta">
+        {source && <span className="inbox-project" title={source}>{source}</span>}
+        <div className="inbox-card-time">
+          {validTime(item.at) && <TimeAgo at={item.at} />}
+        </div>
+      </div>
+      <InboxCardTitle title={title || '有一项需要查看的事项'} unread={unread} />
+      {summary && <p className="inbox-card-summary" title={summary}>{summary}</p>}
       <div className="inbox-card-end">
-        {desktop && summary && <p className="inbox-card-summary" title={summary}>{summary}</p>}
+        {status && <span className="inbox-status">{status}</span>}
         {investigationProposal && proposalActions ? (
           <div className="inbox-card-actions" data-proposal-align={alignActionsToEnd ? 'end' : 'start'}>
             {proposalActions.map(action => {

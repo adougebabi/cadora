@@ -34,41 +34,20 @@
     border-block-end: 1px solid var(--ui-seam);
   }
 
-  /* The row shows compact 32px capsules; touch-sized chips keep their 44px hit box, which hangs below
-     the row instead of growing it. Only the chips take taps, not the empty strip under the row. */
-  .inbox-filters {
-    margin-inline: max(var(--ui-space-24), (100% - var(--ui-card-w-wide)) / 2);
-    padding-block: calc((var(--inbox-filter-row) - var(--ui-control-h-compact)) / 2);
-    pointer-events: none;
-  }
-
-  .inbox-filters [data-ui-chip] {
-    align-items: flex-start;
-    pointer-events: auto;
-  }
-
-  .dark .inbox-filters [data-ui-chip][aria-pressed="false"] [data-ui-chip-capsule] {
-    border-color: var(--ui-border-control);
-    background: var(--ui-field-surface);
-  }
-
-  .inbox-filter-more {
-    position: absolute;
-    inset-block: 0;
-    inset-inline-end: 0;
+  /* Underline tabs sit on the rail's bottom seam (Cadora Iris inbox). */
+  .inbox-filter-rail {
     display: flex;
-    inline-size: var(--ui-control-h-touch);
-    align-items: center;
-    justify-content: flex-end;
-    padding-inline-end: var(--ui-space-4);
-    background: linear-gradient(to left, var(--ui-surface-1) 45%, var(--ui-transparent));
-    color: var(--ui-ink-2);
-    pointer-events: none;
+    align-items: flex-end;
+    padding-inline: max(var(--ui-space-24), (100% - var(--ui-card-w-wide)) / 2);
   }
 
-  .inbox-filter-more svg {
-    inline-size: var(--ui-space-16);
-    block-size: var(--ui-space-16);
+  .inbox-filters [data-ui-tabs] {
+    border-block-end: 0;
+  }
+
+  .inbox-tab-count {
+    margin-inline-start: var(--ui-space-4);
+    font-variant-numeric: tabular-nums;
   }
 
   .inbox-history-toggle:focus-visible,
@@ -88,9 +67,10 @@
   }
 
   @media (min-width: 64rem) {
-    .inbox-filters {
-      margin-inline: auto;
+    .inbox-filter-rail {
+      padding-inline: 0;
     }
+
 
     .inbox-content {
       padding-inline: 0;
@@ -105,9 +85,15 @@
 
   .inbox-group h2,
   .inbox-history-toggle {
-    color: var(--ui-ink-2);
-    font-size: var(--ui-text-3);
-    font-weight: 500;
+    color: var(--ui-ink-1);
+    font-size: var(--ui-text-chat);
+    font-weight: 600;
+  }
+
+  .inbox-group h2 > span,
+  .inbox-history-toggle > span + span {
+    margin-inline-start: var(--ui-space-4);
+    font-variant-numeric: tabular-nums;
   }
 
   .inbox-group ul:not(.inbox-history) {
@@ -120,55 +106,52 @@
   }
 
   .inbox-card {
-    --inbox-status-accent: var(--ui-ink-3);
-    --inbox-accent-block-inset: var(--ui-space-12);
-    --inbox-accent-height: var(--ui-control-h-compact);
-    --inbox-card-padding-inline: var(--ui-space-16);
+    --inbox-icon-box: calc(var(--ui-space-12) * 3);
+    --inbox-status-ink: var(--ui-primary-ink);
     position: relative;
     display: grid;
+    grid-template-columns: var(--inbox-icon-box) minmax(0, 1fr);
     min-inline-size: 0;
-    min-block-size: calc(var(--inbox-accent-height) + 2 * var(--inbox-accent-block-inset));
-    gap: var(--ui-space-4);
-    padding-block: var(--ui-space-12);
-    padding-inline: max(var(--inbox-card-padding-inline), var(--ui-space-4) + var(--ui-card-accent-width) + var(--ui-space-4)) var(--inbox-card-padding-inline);
+    column-gap: var(--ui-space-12);
+    row-gap: var(--ui-space-4);
+    padding: var(--ui-space-12) var(--ui-space-16) var(--ui-space-12) var(--ui-space-12);
     border: 1px solid var(--ui-border-card);
     border-radius: var(--ui-radius-card);
     background: var(--ui-surface-2);
+    box-shadow: var(--ui-shadow-card);
   }
 
-  .inbox-card::before {
-    content: "";
-    position: absolute;
-    inset-block-start: var(--inbox-accent-block-inset);
-    inset-inline-start: var(--ui-space-4);
-    block-size: var(--inbox-accent-height);
-    inline-size: var(--ui-card-accent-width);
-    border-radius: 0;
-    background: var(--inbox-status-accent);
-    pointer-events: none;
+  .inbox-card > :not(.inbox-card-icon) {
+    grid-column: 2;
   }
 
-  .inbox-card[data-tone="warning"] {
-    --inbox-status-accent: var(--ui-warning);
+  .inbox-card > .inbox-card-heading {
+    grid-column: 1 / -1;
   }
 
-  .inbox-card[data-tone="success"] {
-    --inbox-status-accent: var(--ui-success);
+  .inbox-card-icon {
+    grid-row: 1 / span 3;
+    display: grid;
+    inline-size: var(--inbox-icon-box);
+    block-size: var(--inbox-icon-box);
+    place-items: center;
+    border-radius: var(--ui-radius-inset);
+    background: var(--ui-surface-3);
+    color: var(--inbox-status-ink);
   }
 
-  .inbox-card[data-tone="danger"] {
-    --inbox-status-accent: var(--ui-danger);
+  .inbox-card-icon svg {
+    inline-size: calc(var(--ui-space-16) * 1.125);
+    block-size: calc(var(--ui-space-16) * 1.125);
   }
+
+  .inbox-card[data-tone="warning"] { --inbox-status-ink: var(--ui-warning-ink); }
+  .inbox-card[data-tone="success"] { --inbox-status-ink: var(--ui-success-ink); }
+  .inbox-card[data-tone="danger"] { --inbox-status-ink: var(--ui-danger-ink); }
 
   .inbox-card[data-read="true"] .inbox-card-title {
     color: var(--ui-ink-2);
     font-weight: 500;
-  }
-
-  .inbox-card[data-read="true"] .inbox-project,
-  .inbox-card[data-read="true"] .inbox-status,
-  .inbox-card[data-read="true"] .inbox-card-summary {
-    opacity: 0.78;
   }
 
   .inbox-card-meta,
@@ -192,63 +175,52 @@
   }
 
   .inbox-project,
-  .inbox-status {
-    color: var(--ui-ink-2);
+  .inbox-card-time {
+    color: var(--ui-ink-3);
     font-size: var(--ui-text-3);
   }
-
-  .inbox-status {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--ui-space-4);
-    flex: none;
-    white-space: nowrap;
-    font-weight: 600;
-  }
-
-  .inbox-status svg {
-    inline-size: var(--ui-space-12);
-    block-size: var(--ui-space-12);
-  }
-
-  .inbox-card[data-tone="warning"] :is(.inbox-status, .inbox-mobile-status) { color: var(--ui-warning-ink); }
-  .inbox-card[data-tone="success"] :is(.inbox-status, .inbox-mobile-status) { color: var(--ui-success-ink); }
-  .inbox-card[data-tone="danger"] :is(.inbox-status, .inbox-mobile-status) { color: var(--ui-danger-ink); }
 
   .inbox-card-time {
     flex: none;
     margin-inline-start: auto;
   }
 
-  .inbox-unread {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--ui-space-4);
+  .inbox-status {
     flex: none;
-    color: var(--ui-primary-ink);
+    color: var(--inbox-status-ink);
+    font-size: var(--ui-text-3);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  /* Unread: a dot after the title; the word stays for screen readers. */
+  .inbox-unread {
+    position: relative;
+    flex: none;
+    inline-size: var(--ui-space-8);
+    block-size: var(--ui-space-8);
+    overflow: hidden;
+    border-radius: var(--ui-radius-pill);
+    background: var(--ui-primary-ink);
+    color: var(--ui-transparent);
     font-size: var(--ui-text-compact-meta);
   }
 
-  .inbox-unread::before {
-    content: "";
-    inline-size: var(--ui-space-4);
-    block-size: var(--ui-space-4);
-    border-radius: var(--ui-radius-pill);
-    background: var(--ui-primary-ink);
-  }
-
   .inbox-card-title {
-    font-size: var(--ui-text-2);
-    font-weight: 600;
-  }
-
-  .inbox-card[data-read="false"] .inbox-card-title {
     color: var(--ui-ink-1);
+    font-size: var(--ui-text-card);
+    font-weight: 600;
+    line-height: 1.5;
   }
 
   .inbox-card-summary {
     color: var(--ui-ink-2);
-    font-size: var(--ui-text-3);
+    font-size: var(--ui-text-detail);
+  }
+
+  .inbox-card-end {
+    flex-wrap: wrap;
+    margin-block-start: var(--ui-space-4);
   }
 
   .inbox-card-actions {
@@ -323,28 +295,13 @@
 
   /* At 768px the shared shell still uses its tablet frame. */
   @media (width: 768px) {
-    .inbox-filters {
-      margin-inline: var(--ui-space-12);
+    .inbox-filter-rail {
+      padding-inline: var(--ui-space-12);
     }
 
     .inbox-content {
       gap: var(--ui-space-20);
       padding: var(--ui-space-12) var(--ui-space-12) var(--ui-space-24);
-    }
-
-    .inbox-card {
-      --inbox-card-padding-inline: var(--ui-space-12);
-    }
-
-    .inbox-card-end {
-      flex-direction: column;
-      align-items: stretch;
-      gap: var(--ui-space-4);
-    }
-
-    .inbox-card-actions {
-      justify-content: flex-start;
-      margin-inline-start: 0;
     }
 
     .tab-shell:has(> main > .inbox-page) > .tab-bar {
@@ -370,12 +327,6 @@
       border-block-end: 1px solid var(--ui-transparent);
     }
 
-    .inbox-filters {
-      margin: 0;
-      padding-inline: var(--ui-space-16);
-      scroll-padding-inline: var(--ui-space-16);
-    }
-
     .inbox-count-note {
       color: var(--ui-ink-2);
       font-size: var(--ui-text-compact-meta);
@@ -390,12 +341,15 @@
       gap: var(--ui-space-8);
     }
 
+    .inbox-filter-rail {
+      padding-inline: var(--ui-space-16);
+    }
+
     .inbox-card {
-      --inbox-card-padding-inline: var(--ui-space-12);
       --inbox-icon-width: var(--ui-space-16);
       --inbox-status-width: calc(5 * var(--ui-text-compact-meta));
       --inbox-column-gap: var(--ui-space-4);
-      gap: var(--ui-space-4);
+      row-gap: var(--ui-space-4);
     }
 
     .inbox-card-heading {
@@ -405,13 +359,17 @@
       gap: var(--inbox-column-gap);
     }
 
-    .inbox-card-icon {
+    .inbox-card-heading .inbox-card-icon {
+      display: block;
       flex: 0 0 var(--inbox-icon-width);
+      inline-size: auto;
+      block-size: auto;
       padding-block-start: var(--ui-space-4);
+      background: none;
       color: var(--ui-ink-2);
     }
 
-    .inbox-card-icon svg {
+    .inbox-card-heading .inbox-card-icon svg {
       inline-size: var(--inbox-icon-width);
       block-size: var(--inbox-icon-width);
     }
@@ -458,15 +416,6 @@
       overflow: hidden;
       text-overflow: ellipsis;
       font-size: var(--ui-text-compact-meta);
-    }
-
-    .inbox-card-end {
-      display: contents;
-    }
-
-    .inbox-card-actions {
-      margin-inline-start: calc(var(--inbox-icon-width) + var(--inbox-column-gap));
-      justify-content: flex-start;
     }
 
     .inbox-history-toggle {
