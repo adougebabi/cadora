@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Ban, Bot, CornerDownRight, Ellipsis, Pause, Play, RotateCcw, RotateCw, ScrollText, SkipForward, UserRoundCog } from 'lucide-react'
+import { Ban, Bot, CornerDownRight, Ellipsis, GitBranch, Pause, Play, RotateCcw, RotateCw, ScrollText, SkipForward, UserRoundCog } from 'lucide-react'
 import { Action, Control, Field, FormOverlay, Inset, ModalDialog } from '@/components/patterns'
 import { Combobox } from '@/components/ui/combobox'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -25,6 +25,7 @@ export function TaskToolbar({ projectName, task, pid, latest }: { projectName: s
   const act = useTaskAction()
   const [dialog, setDialog] = useState<'assign' | 'trace' | 'cancel' | null>(null)
   const [reason, setReason] = useState('')
+  const [sheet, setSheet] = useState(false)
   const trace = task.execution?.trace
   const log = useRunLog(dialog === 'trace' && !trace && latest ? latest.id : null, latest?.state === 'running' || latest?.state === 'queued')
   const paused = task.state === 'paused'
@@ -45,6 +46,33 @@ export function TaskToolbar({ projectName, task, pid, latest }: { projectName: s
   const desktop = useIsDesktop('(min-width: 769px)')
   // What the task needs now sits at the foot of the work record (TaskBody); everything else lives in this
   // menu, with the destructive item last and set apart (A-01, design Cadora Iris D 01).
+  // Cadora Iris B 08 更多操作: on phones the same actions open as a sheet of rows, destructive last in red.
+  const pick = (run: () => void) => () => { setSheet(false); run() }
+  const rows: { key: string; icon: React.ReactNode; label: string; run: () => void; danger?: boolean; hide?: boolean }[] = [
+    { key: 'trace', icon: <ScrollText />, label: '运行记录', run: () => setDialog('trace') },
+    { key: 'branch', icon: <GitBranch />, label: '复制分支名', hide: !task.branch, run: () => { void navigator.clipboard?.writeText(task.branch ?? '').then(() => toast.success('已复制分支名')) } },
+    { key: 'reopen', icon: <RotateCcw />, label: '重新打开', hide: !reopenable, run: () => action('reopen') },
+    { key: 'assign', icon: <UserRoundCog />, label: '重新指派', hide: !assignable, run: () => setDialog('assign') },
+    { key: 'pause', icon: paused ? <Play /> : <Pause />, label: paused ? '恢复运行' : '暂停运行', hide: !(running || paused), run: () => action(paused ? 'resume' : 'pause') },
+    { key: 'retry', icon: <RotateCw />, label: t('task.actions.retry'), hide: done || paused, run: () => action('retry') },
+    { key: 'skip', icon: <SkipForward />, label: t('task.actions.skip'), hide: done || !task.canSkip, run: () => action('skip') },
+    { key: 'cancel', icon: <Ban />, label: '取消任务', danger: true, hide: done || task.state === 'canceled', run: () => setDialog('cancel') },
+  ]
+  const phoneMenu = (
+    <>
+      <Action variant="ghost" iconOnly aria-label="更多操作" onClick={() => setSheet(true)}><Ellipsis /></Action>
+      <FormOverlay mode="sheet" open={sheet} onOpenChange={setSheet} title="更多操作" description={`${task.id} · ${task.title}`}>
+        <div data-more-sheet className="grid">
+          {rows.filter(r => !r.hide).map(r => (
+            <button key={r.key} type="button" disabled={act.isPending && r.key !== 'trace'} data-danger={r.danger || undefined} onClick={pick(r.run)} className="iris-sheet-row">
+              <span className="iris-sheet-row-icon" aria-hidden>{r.icon}</span>
+              <span className="min-w-0 flex-1 truncate">{r.label}</span>
+            </button>
+          ))}
+        </div>
+      </FormOverlay>
+    </>
+  )
   const menu = (
     <DropdownMenu>
       <DropdownMenuTrigger render={<Action variant="ghost" iconOnly aria-label="更多操作" />}><Ellipsis /></DropdownMenuTrigger>
@@ -82,7 +110,7 @@ export function TaskToolbar({ projectName, task, pid, latest }: { projectName: s
         mobileSubtitle={undefined}
         back={{ label: '返回任务看板', onClick: () => navigate({ to: '/p/$pid/group', params: { pid }, search: { tab: 'board' } }) }}
         action={menu}
-        mobileAction={menu}
+        mobileAction={phoneMenu}
       />
       <TraceOverlay
         title={`${task.id} · Trace 日志`}

@@ -99,3 +99,29 @@
 :is(.form-popup-sheet, .form-popup-dialog) [data-pattern-field] > label { font-size: var(--ui-text-3); font-weight: 400; color: var(--ui-ink-2); }
 :is(.form-popup-sheet, .form-popup-dialog) [data-pattern-field] > :is(input, [role=combobox], button[aria-haspopup], [data-slot=select-trigger]) { inline-size: 100%; min-block-size: var(--ui-control-h-field); border-radius: var(--ui-radius-control); font-size: var(--ui-text-2); }
 :is(.form-popup-sheet, .form-popup-dialog) [data-pattern-field] > textarea { border-radius: var(--ui-radius-control); font-size: var(--ui-text-2); padding: var(--ui-space-12); }
+
+/* Cadora Iris B 08: a sheet of action rows — icon tile, label, hairline between rows, destructive row in red. */
+.iris-sheet-row { display: flex; align-items: center; gap: var(--ui-space-12); min-block-size: var(--ui-row-h-lg); border-block-end: 1px solid var(--ui-border-card); text-align: start; font-size: var(--ui-text-2); color: var(--ui-ink-1); }
+.iris-sheet-row:last-child { border-block-end: 0; }
+.iris-sheet-row:disabled { opacity: .5; }
+.iris-sheet-row-icon { display: grid; place-items: center; inline-size: var(--ui-control-h-icon); block-size: var(--ui-control-h-icon); border-radius: var(--ui-radius-control); background: var(--ui-surface-3); color: var(--ui-ink-2); flex: none; }
+.iris-sheet-row-icon svg { inline-size: var(--ui-icon-sm); block-size: var(--ui-icon-sm); }
+.iris-sheet-row[data-danger] { color: var(--ui-danger-text); }
+.iris-sheet-row[data-danger] .iris-sheet-row-icon { background: var(--ui-danger-soft); color: var(--ui-danger-text); }
+
+/* Cadora Iris segmented control in forms (B 05, B 12): grey track, equal segments, the chosen one a white pill in primary ink. */
+:is(.form-popup-sheet, .form-popup-dialog) [data-pattern-segmented] { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--ui-space-4); padding: var(--ui-space-4); border: 0; border-radius: var(--ui-radius-control); background: var(--ui-surface-3); inline-size: 100%; }
+:is(.form-popup-sheet, .form-popup-dialog) [data-pattern-segmented] > button { min-block-size: var(--ui-space-36); border: 0; border-radius: var(--ui-radius-control); background: transparent; box-shadow: none; color: var(--ui-ink-2); font-size: var(--ui-text-3); justify-content: center; }
+:is(.form-popup-sheet, .form-popup-dialog) [data-pattern-segmented] > button[aria-checked=true] { background: var(--ui-surface-1); color: var(--ui-primary-ink); font-weight: 600; box-shadow: 0 1px 2px rgb(30 31 51 / 0.06); }
+:is(.form-popup-sheet, .form-popup-dialog) [data-pattern-switch-field] { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-12); }
+:is(.form-popup-sheet, .form-popup-dialog) [data-pattern-switch-field] label { font-size: var(--ui-text-2); color: var(--ui-ink-1); }
+/* An ActionRow passed as a sheet footer pairs up like the plain footer buttons. */
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] > div { flex: 1 1 auto; min-inline-size: 0; }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] [data-pattern-action-layout],
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] [data-pattern-action-group] { display: flex; flex: 1 1 auto; gap: var(--ui-space-12); }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] [data-pattern-action-group] > [data-slot=button] { flex: 1 1 0; block-size: var(--ui-control-h-touch); border-radius: var(--ui-radius-control); font-size: var(--ui-text-chat); font-weight: 500; }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] [data-pattern-action-group] > [data-button-variant=primary] { flex-grow: 1.6; background: var(--ui-preview-accent); }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] [data-pattern-action-group] > [data-button-variant=secondary] { background: var(--ui-surface-2); box-shadow: inset 0 0 0 1px var(--ui-border-card); color: var(--ui-ink-1); }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] [data-pattern-action-layout] { flex-direction: row; align-items: stretch; }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] [data-pattern-action-group] { flex-wrap: nowrap; align-self: stretch; max-inline-size: none; }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] [data-pattern-action-group] > [data-pattern-action=primary] { order: 1; }

@@ -41,7 +41,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { Action, Badge, Card, Control, EmptyState, ListRow } from '@/components/patterns'
+import { Action, Badge, Card, Control, EmptyState, Field, FormOverlay, ListRow, Segmented, SwitchField } from '@/components/patterns'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Pill, TaskStateBadge, TimeAgo } from '@/components/common'
 import { distinctLabels, labelKey } from '@/lib/labels'
@@ -644,6 +644,61 @@ function LabelFilterButton({ labels, label, onChange }: { labels: string[]; labe
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+/** Cadora Iris B 05 筛选任务: the phone board's filters as one sheet, applied together. */
+function BoardFilterSheet({ open, onOpenChange, query, filter, label, labels, counts, runningCount, showDone, onToggleDone, onApply }: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  query: string
+  filter: BoardStatusFilterKey
+  label?: string
+  labels: string[]
+  counts: BoardCounts
+  runningCount?: number
+  showDone: boolean
+  onToggleDone: () => void
+  onApply: (next: { q: string; status: BoardStatusFilterKey; label?: string }) => void
+}) {
+  const [q, setQ] = useState(query)
+  const [status, setStatus] = useState(filter)
+  const [tag, setTag] = useState(label ?? '')
+  const [done, setDone] = useState(showDone)
+  const choices = distinctLabels(label ? [...labels, label] : labels)
+  const reset = (next: boolean) => {
+    if (next) { setQ(query); setStatus(filter); setTag(label ?? ''); setDone(showDone) }
+    onOpenChange(next)
+  }
+  return (
+    <FormOverlay mode="sheet" open={open} onOpenChange={reset} title="筛选任务"
+      footer={<>
+        <Action variant="secondary" size="responsive" onClick={() => { setQ(''); setStatus('all'); setTag(''); setDone(false) }}>重置</Action>
+        <Action variant="primary" size="responsive" data-testid="board-filter-apply" onClick={() => {
+          onApply({ q: q.trim(), status, label: choices.find(c => labelKey(c) === labelKey(tag)) })
+          if (done !== showDone) onToggleDone()
+          onOpenChange(false)
+        }}>应用筛选</Action>
+      </>}>
+      <div data-testid="mobile-filter-toolbar" className="grid gap-(--ui-space-20)">
+        <Field id="board-search" label="搜索">
+          <Control kind="input" type="search" placeholder="任务、负责人或标签" value={q} onChange={e => setQ(e.target.value)} />
+        </Field>
+        <section className="grid gap-(--ui-space-12)">
+          <h3 className="text-(length:--ui-text-2) font-bold text-(--ui-ink-1)">任务状态</h3>
+          <Segmented label="任务状态" value={status} onChange={setStatus}
+            options={statusFilters.map(({ key, label }) => ({ value: key, label: <>{label}<span className="sr-only"> {key === 'running' ? runningLabel(runningCount) : statusFilterCount(counts, key)}</span></>, dataAttributes: { 'data-status-filter': key } }))} />
+        </section>
+        {choices.length > 0 && (
+          <section className="grid gap-(--ui-space-12)">
+            <h3 className="text-(length:--ui-text-2) font-bold text-(--ui-ink-1)">标签</h3>
+            <Segmented label="标签" value={tag ? labelKey(tag) : ''} onChange={setTag}
+              options={[{ value: '', label: '不限' }, ...choices.slice(0, 3).map(c => ({ value: labelKey(c), label: c }))]} />
+          </section>
+        )}
+        <SwitchField id="board-show-done" label="显示已完成的列" checked={done} onCheckedChange={setDone} />
+      </div>
+    </FormOverlay>
   )
 }
 
@@ -1605,20 +1660,11 @@ export function TaskBoard({
           <div className="px-3 pt-2">
             <Control kind="input" autoFocus id="board-search" type="search" aria-label="搜索任务" placeholder="搜索任务、负责人或标签" value={query} onChange={e => setQuery(e.target.value)} />
           </div>
-        ) : toolbar === 'filter' && (
-          <div role="toolbar" aria-label="筛选看板" data-testid="mobile-filter-toolbar" className="flex flex-wrap items-center gap-2 px-3 pt-2">
-            <div role="group" aria-label="筛选任务" className="flex min-w-0 max-w-full flex-nowrap gap-(--ui-space-8) overflow-x-auto no-scrollbar">
-              {statusFilters.map(({ key, label }) => (
-                <ChipButton key={label} data-status-filter={key} pressed={filter === key} onPressedChange={() => setFilter(key)}>
-                  {label}
-                  <span data-testid={`status-filter-count-${key}`}>({key === 'running' ? runningLabel(runs?.length) : statusFilterCount(boardCounts, key)})</span>
-                </ChipButton>
-              ))}
-            </div>
-            <LabelFilterButton labels={labels} label={label} onChange={setLabel} />
-            <Action variant="ghost" size="compact" onClick={resetFilters}>清除筛选</Action>
-          </div>
-        )}
+        ) : null}
+        {!desktop && <BoardFilterSheet open={toolbar === 'filter'} onOpenChange={open => onToolbarChange?.(open ? 'filter' : undefined)}
+          query={query} filter={filter} label={label} labels={labels} counts={boardCounts} runningCount={runs?.length}
+          showDone={laneVisibility.done} onToggleDone={() => toggleLane('done')}
+          onApply={next => onFiltersChange({ q: next.q || undefined, status: next.status === 'all' ? undefined : next.status, label: next.label })} />}
         {!desktop && <LaneSwitcher showCanceled={activeKey === 'canceled'} onToggleCanceled={() => {
           const open = activeKey !== 'canceled'
           if (open !== laneVisibility.canceled) toggleLane('canceled')
