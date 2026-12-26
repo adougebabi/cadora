@@ -71,3 +71,9 @@
 /* References inside an eyebrow read as plain text of the same line (no chip box, no status dot). */
 .iris-card-eyebrow :is(span, button, a):not(.sr-only) { border: 0; background: none; box-shadow: none; padding: 0; min-block-size: 0; font: inherit; color: inherit; }
 .iris-card-eyebrow span:empty { display: none; }
+
+/* Composer quote (F 09 消息引用): a soft panel above the composer — 引用 who, the excerpt, a close X. */
+[data-testid=composer-quote] { margin-block-end: var(--ui-space-12); padding: var(--ui-space-10) var(--ui-space-8) var(--ui-space-12) var(--ui-space-16); border: 0; border-radius: var(--ui-radius-card); background: var(--ui-surface-3); gap: var(--ui-space-8); }
+[data-testid=composer-quote] > svg:first-child { display: none; }
+[data-testid=composer-quote] #composer-quote > span:last-child { margin-block-start: var(--ui-space-6); font-size: var(--ui-text-2); line-height: 1.5; color: var(--ui-ink-1); }
+[data-testid=composer-quote] #composer-quote { font-size: var(--ui-text-detail); color: var(--iris-muted); }

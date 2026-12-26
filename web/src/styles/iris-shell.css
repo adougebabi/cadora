@@ -81,3 +81,12 @@
 [data-slot=dialog-content] [data-pattern-action-group] [data-slot=button] { min-block-size: var(--ui-control-h-touch); border-radius: var(--ui-radius-control); padding-inline: var(--ui-space-24); font-size: var(--ui-text-2); font-weight: 500; }
 [data-slot=dialog-content] [data-pattern-action-group] [data-button-variant=primary] { background: var(--ui-preview-accent); }
 [data-slot=dialog-content] [data-pattern-action-group] [data-button-variant=secondary] { background: var(--ui-surface-2); box-shadow: inset 0 0 0 1px var(--ui-border-card); color: var(--ui-ink-1); }
+
+/* ---- Cadora Iris empty states (B 24 / E 10 / F 29): text only — bold title, one muted line, a soft action. ---- */
+[data-pattern-empty-state]:not([data-pattern-empty-state=rail]) [data-pattern-empty-icon] { display: none; }
+[data-pattern-empty-title] { font-size: var(--ui-text-1); line-height: 1.5; font-weight: 700; color: var(--ui-ink-1); }
+[data-pattern-empty-detail] { margin-block-start: var(--ui-space-12); font-size: var(--ui-text-detail); line-height: 1.6; color: var(--ui-ink-2); }
+[data-pattern-empty-state] [data-slot=button][data-button-variant=secondary], [data-pattern-empty-state] [data-slot=button][data-button-variant=ghost] {
+  min-block-size: var(--ui-control-h-touch); border-radius: var(--ui-radius-control); padding-inline: var(--ui-space-24);
+  background: var(--ui-user-bubble); box-shadow: none; border-color: transparent; color: var(--ui-primary-ink); font-weight: 500;
+}
