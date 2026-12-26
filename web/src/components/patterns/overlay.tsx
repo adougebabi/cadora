@@ -243,7 +243,8 @@ export function FormOverlay({
         </div>
         {footer && (
           <div
-            className="flex shrink-0 flex-col-reverse gap-2 border-t border-border/60 px-5 pt-3 [&>button]:w-full sm:flex-row sm:justify-end sm:[&>button]:w-auto"
+            data-slot="sheet-footer"
+            className="flex shrink-0 flex-row gap-(--ui-space-12) px-5 pt-3"
             style={{ paddingBottom: 'max(var(--ui-space-12), env(safe-area-inset-bottom))' }}
           >
             {footer}

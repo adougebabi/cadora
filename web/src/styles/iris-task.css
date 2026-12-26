@@ -31,3 +31,14 @@
 }
 .iris-callout[data-tone=danger] { background: var(--ui-danger-soft); }
 .iris-callout[data-tone=danger] .iris-callout-title { color: var(--ui-danger-ink); }
+
+/* Cadora Iris B 02: "+ 添加另一条意见" — a soft full-width add button under a repeatable form block. */
+.iris-soft-add {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--ui-space-6);
+  min-height: var(--ui-control-h-field); width: 100%;
+  border-radius: var(--ui-radius-control, 10px);
+  background: color-mix(in oklab, var(--ui-primary) 10%, transparent); color: var(--ui-primary-ink);
+  font-size: var(--ui-text-2);
+}
+.iris-soft-add svg { width: var(--ui-icon-sm); height: var(--ui-icon-sm); }
+.iris-soft-add:disabled { opacity: .5; }

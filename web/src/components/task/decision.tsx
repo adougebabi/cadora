@@ -5,12 +5,12 @@ import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { Check, ChevronDown, Circle, CircleCheck, Plus, Trash2 } from 'lucide-react'
-import { Action, Chip, Control, Field, FormOverlay } from '@/components/patterns'
+import { Action, Control, Field, FormOverlay } from '@/components/patterns'
 import { Combobox } from '@/components/ui/combobox'
 import { InlineMarkdown } from '@/components/chat/markdown'
 import { TimeAgo } from '@/components/common'
 import { api } from '@/lib/backend'
-import { useReject, useRejectWithPMReview, useRejections } from '@/lib/queries'
+import { useBots, useReject, useRejectWithPMReview, useRejections } from '@/lib/queries'
 import { hasValue } from '@/lib/task-detail'
 import { cn } from '@/lib/utils'
 import type { Criterion, PrototypeInfo, RejectCategory, RejectNote, Task, Verification } from '@/lib/types'
@@ -208,6 +208,10 @@ export function RejectDialog({ task, open, onOpenChange, prototype }: { task: Ta
   const [notes, setNotes] = useState<Draft[]>([{ category: 'visual', text: '', criterion: '' }])
   const criteria = (task.criteria ?? []).filter(c => hasValue(c.text))
   const ready = notes.filter(n => n.text.trim())
+  const bots = useBots(task.projectId)
+  const owner = bots.data?.find(b => b.id === task.botId)?.name
+  const round = (useRejections(task.id).data?.length ?? 0) + 1
+  const formId = `reject-${task.id}`
   const set = (i: number, patch: Partial<Draft>) => setNotes(list => list.map((n, j) => j === i ? { ...n, ...patch } : n))
   const send = () => {
     const payload: RejectNote[] = ready.map(n => ({
@@ -228,41 +232,49 @@ export function RejectDialog({ task, open, onOpenChange, prototype }: { task: Ta
       open={open}
       onOpenChange={onOpenChange}
       size="md"
-      title={`${prototype ? '提修改意见' : '打回修改'} · ${task.id}`}
-      description="一次写全，下一轮会逐条处理并逐条回应。不指向验收标准的意见会变成新的验收标准，下次验收逐条核对。"
+      title={prototype ? '提修改意见' : '打回修改'}
+      description={<span data-reject-context>{task.id} · {owner ? `交回 ${owner} ` : '交回负责人'}进行第 {round} 轮修改</span>}
+      footer={<>
+        <Action variant="secondary" size="responsive" disabled={reject.isPending} onClick={() => onOpenChange(false)}>取消</Action>
+        <Action variant="primary" size="responsive" type="submit" form={formId} busy={reject.isPending} disabled={!ready.length}>
+          {prototype ? '发送修改意见' : '确认打回'}{ready.length > 1 ? `（${ready.length} 条）` : ''}
+        </Action>
+      </>}
     >
-      <form className="grid gap-4" onSubmit={e => { e.preventDefault(); if (ready.length) send() }}>
+      <form id={formId} className="grid gap-(--ui-space-16)" onSubmit={e => { e.preventDefault(); if (ready.length) send() }}>
         {notes.map((n, i) => (
-          <fieldset key={i} data-reject-note className="grid gap-2 rounded-xl border p-3">
-            <div className="flex items-center justify-between">
-              <legend className="text-xs font-medium">第 {i + 1} 条</legend>
-              {notes.length > 1 && <Action size="compact" variant="ghost" iconOnly className="ms-auto text-(--ui-danger-text)" aria-label={`删除第 ${i + 1} 条`} onClick={() => setNotes(list => list.filter((_, j) => j !== i))}><Trash2 /></Action>}
-            </div>
-            <div role="group" aria-label="问题类型" className="flex flex-wrap gap-1.5">
-              {rejectCategories.map(c => <Chip key={c.value} pressed={n.category === c.value} onPressedChange={() => set(i, { category: c.value })}>{c.label}</Chip>)}
-            </div>
+          <fieldset key={i} data-reject-note className="grid gap-(--ui-space-16) border-t border-(--ui-border-card) pt-(--ui-space-16) first:border-t-0 first:pt-0">
+            {notes.length > 1 && (
+              <div className="flex items-center justify-between">
+                <legend className="text-(length:--ui-text-3) text-(--iris-muted)">第 {i + 1} 条</legend>
+                <Action size="compact" variant="ghost" iconOnly className="ms-auto text-(--ui-danger-text)" aria-label={`删除第 ${i + 1} 条`} onClick={() => setNotes(list => list.filter((_, j) => j !== i))}><Trash2 /></Action>
+              </div>
+            )}
+            <Field id={`reject-category-${i}`} label="问题类型">
+              <Combobox id={`reject-category-${i}`} value={n.category} onChange={category => set(i, { category: category as RejectCategory })}
+                options={rejectCategories.map(c => ({ value: c.value, label: c.label }))} />
+            </Field>
             <Field id={`reject-note-${i}`} label="哪里不对、改成什么">
-              <Control kind="textarea" value={n.text} rows={2} onChange={e => set(i, { text: e.target.value })} placeholder="比如：375px 下插图压住了登记按钮，按钮要始终可点" />
+              <Control kind="textarea" value={n.text} rows={3} onChange={e => set(i, { text: e.target.value })} placeholder="比如：375px 下插图压住了登记按钮，按钮要始终可点" />
             </Field>
             {criteria.length > 0 && (
-              <Field id={`reject-criterion-${i}`} label="针对哪条验收标准（选填）">
+              <Field id={`reject-criterion-${i}`} label="验收标准（选填）">
                 <Combobox
                   id={`reject-criterion-${i}`}
                   value={n.criterion}
                   onChange={criterion => set(i, { criterion })}
                   options={[
                     { value: '', label: '不针对某一条' },
-                    ...criteria.map(c => ({ value: c.id, label: `${c.id} ${c.text.slice(0, 40)}`, keywords: c.text })),
+                    ...criteria.map(c => ({ value: c.id, label: `${c.id} · ${c.text.slice(0, 40)}`, keywords: c.text })),
                   ]}
                 />
               </Field>
             )}
           </fieldset>
         ))}
-        <Action size="responsive" onClick={() => setNotes(list => [...list, { category: 'visual', text: '', criterion: '' }])} disabled={notes.length >= 20}><Plus />再加一条</Action>
-        <Action variant="primary" type="submit" busy={reject.isPending} disabled={!ready.length}>
-          {prototype ? '提修改意见' : '打回'}（{ready.length} 条）
-        </Action>
+        <button type="button" data-reject-add className="iris-soft-add" onClick={() => setNotes(list => [...list, { category: 'visual', text: '', criterion: '' }])} disabled={notes.length >= 20}>
+          <Plus aria-hidden />添加另一条意见
+        </button>
       </form>
     </FormOverlay>
   )
