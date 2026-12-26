@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button'
 import { BotAvatar } from '@/components/bot/avatar'
 import { useAllBots, useMentionCandidates } from '@/lib/queries'
 import type { Bot, MentionCandidate } from '@/lib/types'
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { FormOverlay } from '@/components/patterns'
 import { useIsDesktop } from '@/lib/use-desktop'
 
 const TRIGGER = /(^|\s)@([^\s@]*)$/
@@ -281,12 +281,9 @@ export function MentionPanel({ picker, listId, anchor }: { picker: MentionPicker
   }
   // Cadora Iris 提及成员 (F 12): on phones the members open as a bottom sheet of rows.
   if (phone) return (
-    <Sheet open={picker.open} onOpenChange={next => { if (!next) picker.close() }}>
-      <SheetContent side="bottom" data-mention-sheet initialFocus={false} className="max-h-[80dvh]">
-        <SheetHeader><SheetTitle>提及成员</SheetTitle></SheetHeader>
-        <div className="min-h-0 overflow-y-auto px-(--ui-space-20) pb-(--ui-space-24)">{body}</div>
-      </SheetContent>
-    </Sheet>
+    <FormOverlay mode="sheet" open={picker.open} onOpenChange={next => { if (!next) picker.close() }} title="提及成员">
+      <div data-mention-sheet>{body}</div>
+    </FormOverlay>
   )
   return createPortal(
     <div
