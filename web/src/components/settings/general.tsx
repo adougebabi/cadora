@@ -186,7 +186,7 @@ export function GeneralSettings() {
         <div className="flex min-h-[68px] items-center gap-4 border-b border-(--iris-row-seam) pb-px">
           <label htmlFor="reduce-avatar-motion" className="grid min-w-0 flex-1 gap-[3px]">
             <span className={rowTitle}>减少动态效果</span>
-            <span className="text-[13px] leading-5 text-(--iris-muted)">{system ? '已跟随系统设置' : '开启后，所有头像保留表情，停止动作'}</span>
+            <span data-pattern-field-hint className="text-[13px] leading-5 text-(--iris-muted)">{system ? '已跟随系统设置' : '开启后，所有头像保留表情，停止动作'}</span>
           </label>
           <Switch id="reduce-avatar-motion" checked={reduced || system} disabled={system} onCheckedChange={setReduced} />
         </div>
