@@ -98,7 +98,7 @@ function App() {
         <AuthGate>
           <RouterProvider router={router} />
         </AuthGate>
-        <Toaster position="top-center" />
+        <Toaster position="bottom-center" />
       </TooltipProvider>
     </QueryClientProvider>
   )
