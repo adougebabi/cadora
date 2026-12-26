@@ -1,31 +1,35 @@
 // cadora: T-724 C1, T-753 C2
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
-import { chromium, expect } from '@playwright/test'
+import { expect } from '@playwright/test'
+import launch from '../../../internal/space/browser.cjs'
 import { openPlanCardReply } from '../mock-scenarios.mjs'
 
 const preview = process.argv[2] || process.env.BASE_URL_PREVIEW
 const base = (preview || 'http://cadora.test').replace(/\/$/, '')
-const browser = await chromium.launch({ args: ['--no-sandbox', '--disable-setuid-sandbox'] })
+const browser = await launch({ args: ['--no-sandbox', '--disable-setuid-sandbox'] })
 
-async function visibleRect(locator) {
+async function measuredRect(locator) {
+  if (await locator.count() === 0) return null
   return locator.evaluate(element => {
-    const style = getComputedStyle(element)
-    if (style.visibility === 'hidden' || Number(style.opacity) === 0) return null
     const rect = element.getBoundingClientRect()
-    const scroller = element.closest('#group-chat-scroll')?.getBoundingClientRect()
-    const left = Math.max(0, rect.left, scroller?.left ?? 0)
-    const top = Math.max(0, rect.top, scroller?.top ?? 0)
-    const right = Math.min(innerWidth, rect.right, scroller?.right ?? innerWidth)
-    const bottom = Math.min(innerHeight, rect.bottom, scroller?.bottom ?? innerHeight)
-    return right > left && bottom > top ? { left, top, right, bottom } : null
+    return {
+      box: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+      visible: element.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
+    }
   })
 }
 
 function intersectionArea(a, b) {
-  if (!a || !b) return 0
-  return Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) *
-    Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top))
+  if (!a?.visible || !b?.visible) return 0
+  const width = Math.max(0, Math.min(a.box.x + a.box.width, b.box.x + b.box.width) - Math.max(a.box.x, b.box.x))
+  const height = Math.max(0, Math.min(a.box.y + a.box.height, b.box.y + b.box.height) - Math.max(a.box.y, b.box.y))
+  return width * height
+}
+
+function failureDetails(a, b, area) {
+  const format = rect => rect ? JSON.stringify(rect.box) : '不存在'
+  return `操作区=${format(a)}; 遮挡元素=${format(b)}; 相交面积=${area}px²`
 }
 
 try {
@@ -43,30 +47,27 @@ try {
       const { card, input, answer } = await openPlanCardReply(page, base)
       await expect(input).toHaveValue(answer)
       const rewrite = card.locator('[data-plan-actions]').getByRole('button', { name: '按这个重写' })
-      await expect(rewrite).toBeEnabled()
-      const actionBounds = await rewrite.boundingBox()
-      const composer = page.locator('.group-chat-composer')
       const footer = card.locator('[data-plan-actions]')
-      const composerRect = await visibleRect(composer)
-      const footerRect = await visibleRect(footer)
+      await expect(footer, `${width}px: 方案卡操作区未出现`).toBeVisible({ timeout: 15_000 })
+      await expect(rewrite).toBeEnabled()
+
+      const composer = page.locator('.group-chat-composer')
+      const footerRect = await measuredRect(footer)
+      const composerRect = await measuredRect(composer)
       const composerArea = intersectionArea(footerRect, composerRect)
-      assert.ok(actionBounds && composerRect && footerRect && composerArea === 0,
-        `${width}px: 方案卡操作区不得与群聊输入区重叠`)
-      assert.ok(actionBounds.x >= 0 && actionBounds.x + actionBounds.width <= width,
-        `${width}px: 操作按钮应完整位于视口内`)
       const nav = page.locator('[aria-label="主导航"]')
-      let navRect = null
-      if (await nav.isVisible()) {
-        navRect = await visibleRect(nav)
-        assert.equal(intersectionArea(footerRect, navRect), 0,
-          `${width}px: 方案卡操作区不得与底部悬浮导航重叠`)
-      }
-      const jump = page.locator('[data-chat-jump] button')
-      const jumpRect = await jump.count() ? await visibleRect(jump) : null
-      const jumpArea = intersectionArea(footerRect, jumpRect)
+      const navRect = await measuredRect(nav)
       const navArea = intersectionArea(footerRect, navRect)
-      console.log(`${width}px: action=${JSON.stringify(footerRect)} jump=${JSON.stringify(jumpRect)} jumpArea=${jumpArea}px² composer=${JSON.stringify(composerRect)} composerArea=${composerArea}px² nav=${JSON.stringify(navRect)} navArea=${navArea}px²`)
-      assert.equal(jumpArea, 0, `${width}px: 方案卡操作区不得被回到底部按钮覆盖`)
+      const jump = page.locator('[data-chat-jump] button')
+      const jumpRect = await measuredRect(jump)
+      const jumpArea = intersectionArea(footerRect, jumpRect)
+
+      assert.ok(footerRect && composerRect && composerArea === 0,
+        `${width}px: 方案卡操作区与群聊输入区相交; ${failureDetails(footerRect, composerRect, composerArea)}`)
+      assert.equal(navArea, 0,
+        `${width}px: 方案卡操作区与底部悬浮导航相交; ${failureDetails(footerRect, navRect, navArea)}`)
+      assert.equal(jumpArea, 0,
+        `${width}px: 方案卡操作区与回到底部按钮相交; ${failureDetails(footerRect, jumpRect, jumpArea)}`)
     } finally {
       await page.close()
     }

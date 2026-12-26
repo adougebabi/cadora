@@ -132,7 +132,7 @@ export function PlanCard({ m, task, version, onTaskClick }: {
   }
 
   return (
-    <ChatCard className="w-full scroll-my-(--ui-space-8) gap-(--ui-space-8) max-md:px-(--ui-space-16) max-md:py-(--ui-space-8) md:gap-(--ui-space-12)">
+    <ChatCard className="chat-plan-card w-full scroll-my-(--ui-space-8) gap-(--ui-space-8) max-md:px-(--ui-space-16) max-md:py-(--ui-space-8) md:gap-(--ui-space-12)">
       <ChatCardText>
         <ChatCardMeta className="min-w-0 justify-between gap-x-(--ui-space-4) text-(--ui-ink-2)">
           <div className="flex min-w-0 flex-wrap items-center gap-(--ui-space-4)">
@@ -203,7 +203,7 @@ export function PlanCard({ m, task, version, onTaskClick }: {
               >
                 <Control
                   kind="textarea"
-                  className="box-border w-full min-h-(--ui-control-h-touch)"
+                  className="chat-plan-answer-input box-border w-full min-h-(--ui-control-h-touch)"
                   rows={2}
                   value={draft}
                   readOnly={rewrite.isPending}

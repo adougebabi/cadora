@@ -30,6 +30,7 @@ main:has(> [data-group-chat-page]) {
       max-inline-size: var(--ui-card-w-wide);
       margin-inline: auto;
     }
+
   }
 
   .group-chat-scroll,
@@ -48,6 +49,13 @@ main:has(> [data-group-chat-page]) {
     padding-block-start: var(--ui-space-12);
     scroll-padding-block: var(--ui-space-12);
     overscroll-behavior-block: contain;
+  }
+
+  @media (width < 64rem) {
+    .group-chat-scroll {
+      padding-block-end: calc(var(--chat-bottom-obstruction, 0px) + var(--ui-space-16));
+      scroll-padding-block-end: calc(var(--chat-bottom-obstruction, 0px) + var(--ui-space-16));
+    }
   }
 
   .group-chat-composer {
@@ -145,6 +153,18 @@ main:has(> [data-group-chat-page]) {
   [data-chat-layout="group"] [data-pattern-card][data-core-card].chat-card-compact {
     gap: var(--ui-space-8);
     padding-block: var(--ui-space-8);
+  }
+
+  /* Plan actions follow the card's available width: the copy and controls get separate rows when the card is narrow. */
+  @container (max-width: 32rem) {
+    .chat-plan-card .chat-plan-answer-input {
+      field-sizing: fixed !important;
+    }
+
+    .chat-plan-card [data-plan-actions] [data-pattern-action] {
+      flex: none;
+      white-space: nowrap;
+    }
   }
 
   @media (max-width: 769px) {
