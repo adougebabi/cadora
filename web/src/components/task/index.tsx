@@ -1,6 +1,6 @@
 import { motionStaggerLimit, staggerItem } from '@/lib/motion'
 import { MotionFold } from '@/components/common/motion-fold'
-import { ChipButton } from '@/components/ui/chip'
+import { Chip, ChipButton } from '@/components/ui/chip'
 import { Tabs } from '@/components/ui/tabs'
 import { collectLimitedEngineImpacts } from '@/lib/engine-impact'
 import { BotSlots } from '@/components/space/bot-slots'
@@ -41,7 +41,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { Action, Badge, Card, Control, EmptyState, Field, FormOverlay, ListRow, Segmented, SwitchField } from '@/components/patterns'
+import { Action, Badge, Card, Control, EmptyState, Field, FormOverlay, ListRow, SwitchField } from '@/components/patterns'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Pill, TaskStateBadge, TimeAgo } from '@/components/common'
 import { distinctLabels, labelKey } from '@/lib/labels'
@@ -686,14 +686,14 @@ function BoardFilterSheet({ open, onOpenChange, query, filter, label, labels, co
         </Field>
         <section className="grid gap-(--ui-space-12)">
           <h3 className="text-(length:--ui-text-2) font-bold text-(--ui-ink-1)">任务状态</h3>
-          <Segmented label="任务状态" value={status} onChange={setStatus}
-            options={statusFilters.map(({ key, label }) => ({ value: key, label: <>{label}<span className="sr-only"> {key === 'running' ? runningLabel(runningCount) : statusFilterCount(counts, key)}</span></>, dataAttributes: { 'data-status-filter': key } }))} />
+          <Chip label="任务状态" className="iris-seg" value={status} onChange={setStatus}
+            items={statusFilters.map(({ key, label }) => ({ value: key, label: <>{label}<span className="sr-only"> {key === 'running' ? runningLabel(runningCount) : statusFilterCount(counts, key)}</span></>, dataAttributes: { 'data-status-filter': key } }))} />
         </section>
         {choices.length > 0 && (
           <section className="grid gap-(--ui-space-12)">
             <h3 className="text-(length:--ui-text-2) font-bold text-(--ui-ink-1)">标签</h3>
-            <Segmented label="标签" value={tag ? labelKey(tag) : ''} onChange={setTag}
-              options={[{ value: '', label: '不限' }, ...choices.slice(0, 3).map(c => ({ value: labelKey(c), label: c }))]} />
+            <Chip label="标签" className="iris-seg" value={tag ? labelKey(tag) : ''} onChange={setTag}
+              items={[{ value: '', label: '不限' }, ...choices.slice(0, 3).map(c => ({ value: labelKey(c), label: c }))]} />
           </section>
         )}
         <SwitchField id="board-show-done" label="显示已完成的列" checked={done} onCheckedChange={setDone} />

@@ -1,7 +1,8 @@
 import { useId, useRef, useState, type FormEvent, type ReactElement } from 'react'
 import { CircleAlert } from 'lucide-react'
 import { toast } from 'sonner'
-import { Action, Control, Field, FormOverlay, Segmented, SwitchField } from '@/components/patterns'
+import { Action, Control, Field, FormOverlay, SwitchField } from '@/components/patterns'
+import { Chip } from '@/components/ui/chip'
 import { Select, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
 import { ApiError } from '@/lib/http'
 import { useCreateAutomation, useUpdateAutomation } from '@/lib/queries'
@@ -120,8 +121,8 @@ export function AutomationForm({ projectId, item, trigger }: { projectId: string
         <Field id={`${formId}-name`} label="名称" error={errors.name && <ErrorMessage>{errors.name}</ErrorMessage>}>
           <Control kind="input" ref={nameInput} required value={draft.name} onChange={e => change('name', e.target.value)} />
         </Field>
-        <Segmented<Draft['kind']> label="周期" value={draft.kind} onChange={value => change('kind', value)}
-          options={Object.entries(periods).map(([value, label]) => ({ value: value as Draft['kind'], label }))} />
+        <Chip<Draft['kind']> label="周期" className="iris-seg" value={draft.kind} onChange={value => change('kind', value)}
+          items={Object.entries(periods).map(([value, label]) => ({ value: value as Draft['kind'], label }))} />
         {draft.kind === 'weekly' && <fieldset className="min-w-0">
           <legend className="sr-only">星期</legend>
           <div data-weekday-picker className="flex flex-wrap gap-(--ui-space-4)">

@@ -109,10 +109,11 @@
 .iris-sheet-row[data-danger] { color: var(--ui-danger-text); }
 .iris-sheet-row[data-danger] .iris-sheet-row-icon { background: var(--ui-danger-soft); color: var(--ui-danger-text); }
 
-/* Cadora Iris segmented control in forms (B 05, B 12): grey track, equal segments, the chosen one a white pill in primary ink. */
-:is(.form-popup-sheet, .form-popup-dialog) [data-pattern-segmented] { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--ui-space-4); padding: var(--ui-space-4); border: 0; border-radius: var(--ui-radius-control); background: var(--ui-surface-3); inline-size: 100%; }
-:is(.form-popup-sheet, .form-popup-dialog) [data-pattern-segmented] > button { min-block-size: var(--ui-space-36); border: 0; border-radius: var(--ui-radius-control); background: transparent; box-shadow: none; color: var(--ui-ink-2); font-size: var(--ui-text-3); justify-content: center; }
-:is(.form-popup-sheet, .form-popup-dialog) [data-pattern-segmented] > button[aria-checked=true] { background: var(--ui-surface-1); color: var(--ui-primary-ink); font-weight: 600; box-shadow: 0 1px 2px rgb(30 31 51 / 0.06); }
+/* Cadora Iris segmented choice in forms (B 05, B 12): a Chip group drawn as a grey track of equal segments, the chosen one a white pill in primary ink. */
+.iris-seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--ui-space-4); padding: var(--ui-space-4); border-radius: var(--ui-radius-control); background: var(--ui-surface-3); inline-size: 100%; overflow: visible; }
+.iris-seg > [data-ui-chip] { min-inline-size: 0; inline-size: 100%; }
+.iris-seg [data-ui-chip-capsule] { inline-size: 100%; min-block-size: var(--ui-space-36); justify-content: center; border: 0; border-radius: var(--ui-radius-control); background: transparent; color: var(--ui-ink-2); font-size: var(--ui-text-3); }
+.iris-seg > [data-ui-chip][aria-pressed=true] [data-ui-chip-capsule] { background: var(--ui-surface-1); color: var(--ui-primary-ink); font-weight: 600; box-shadow: 0 1px 2px rgb(30 31 51 / 0.06); }
 :is(.form-popup-sheet, .form-popup-dialog) [data-pattern-switch-field] { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-12); }
 :is(.form-popup-sheet, .form-popup-dialog) [data-pattern-switch-field] label { font-size: var(--ui-text-2); color: var(--ui-ink-1); }
 /* An ActionRow passed as a sheet footer pairs up like the plain footer buttons. */
