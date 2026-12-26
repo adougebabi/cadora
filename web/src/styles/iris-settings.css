@@ -15,3 +15,6 @@
   .iris-admin-tabs [role=tab][data-active] { font-weight: 700; color: var(--ui-primary-ink); }
   .iris-admin-tabs [data-ui-tab-indicator] { height: 3px; border-radius: 1.5px; background: var(--ui-primary); }
 }
+.iris-tier-form label, .iris-tier-form [data-field-label] { font-size: 13px; color: var(--ui-ink-2); font-weight: 400; }
+.iris-tier-form :is([data-slot=select-trigger], [role=combobox], input) { height: 46px; border-radius: 10px; border-color: var(--ui-border-card); font-size: 14px; }
+.iris-tier-form fieldset { row-gap: 10px; column-gap: 14px; }

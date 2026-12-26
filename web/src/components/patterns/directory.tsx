@@ -48,7 +48,7 @@ export function DirectoryRow({ icon, title, detail, end, static: still, render, 
       'data-static': still || undefined,
       children: (
         <>
-          <span data-directory-row-icon="" aria-hidden>{icon}</span>
+          {icon != null && <span data-directory-row-icon="" aria-hidden>{icon}</span>}
           <span data-directory-row-body="">
             <span data-directory-row-copy="">
               <span data-directory-row-title="">{title}</span>
