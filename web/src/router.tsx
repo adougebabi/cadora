@@ -10,7 +10,7 @@ import { groups } from '@/components/knowledge/rules'
 
 export type BoardFilters = { status?: Exclude<BoardStatusFilterKey, 'all'>; q?: string; label?: string }
 export type GroupChatFilters = { thread?: string; message?: string }
-export type InboxFilter = 'all' | 'decisions' | 'exceptions' | 'notices' | 'handled'
+export type InboxFilter = 'pending' | 'all' | 'decisions' | 'exceptions' | 'notices' | 'handled'
 export type KnowledgeFilter = 'all' | 'pending' | typeof groups[number][0] | 'archive'
 
 const searchText = (value: unknown) => typeof value === 'string' && value ? value : undefined
@@ -31,8 +31,9 @@ const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: '/',
   validateSearch: (s): { q?: string } => ({ q: searchText(s.q) }),
   component: lazyRouteComponent(pageChunks.home) })
 const inboxRoute = createRoute({ getParentRoute: () => rootRoute, path: '/inbox',
-  validateSearch: (s): { filter?: Exclude<InboxFilter, 'all'> } => ({
-    filter: s.filter === 'decisions' || s.filter === 'exceptions' || s.filter === 'notices' || s.filter === 'handled'
+  // No filter means 待处理 (the default tab); one group alone stays reachable by its old link.
+  validateSearch: (s): { filter?: Exclude<InboxFilter, 'pending'> } => ({
+    filter: s.filter === 'all' || s.filter === 'decisions' || s.filter === 'exceptions' || s.filter === 'notices' || s.filter === 'handled'
       ? s.filter : undefined,
   }), component: lazyRouteComponent(pageChunks.inbox) })
 const legacyInboxRoute = createRoute({

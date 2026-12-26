@@ -10,7 +10,7 @@ const preview = process.env.BASE_URL_PREVIEW
 const base = preview ?? 'http://cadora.test'
 const pages = [
   { path: '/', title: /工作台$/ },
-  { path: '/#/inbox', title: /^公共收件箱$/ },
+  { path: '/#/inbox', title: /^收件箱$/ },
   { path: '/#/settings', title: /设置$/ },
 ]
 const projectViews = [
@@ -125,7 +125,7 @@ for (const width of [375, 390, 500, 768, 1024, 1280, 1440]) {
           await expect(header.getByRole('button')).toHaveCount(index === 0 ? 1 : 2)
         }
         if (index === 1) {
-          const firstFilter = page.getByRole('button', { name: /^全部 \(/ }).first()
+          const firstFilter = page.getByRole('tab', { name: /^待处理/ }).first()
           const firstCard = page.getByRole('region', { name: /^需你拍板/ }).getByRole('listitem').first()
           await expect(firstCard).toBeVisible()
           const filter = await firstFilter.boundingBox()
