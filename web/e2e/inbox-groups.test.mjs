@@ -11,6 +11,7 @@ import { createInboxHistory, emptyInbox } from '../src/mock/inbox.ts'
 
 const page = readFileSync(new URL('../src/pages/inbox.tsx', import.meta.url), 'utf8')
 const styles = readFileSync(new URL('../src/pages/inbox.css', import.meta.url), 'utf8')
+const grouping = readFileSync(new URL('../src/lib/inbox-groups.ts', import.meta.url), 'utf8')
 const queries = readFileSync(new URL('../src/lib/queries.ts', import.meta.url), 'utf8')
 const http = readFileSync(new URL('../src/lib/http.ts', import.meta.url), 'utf8')
 const mock = readFileSync(new URL('../src/mock/api.ts', import.meta.url), 'utf8')
@@ -75,13 +76,13 @@ test('semantic tone: amber pending, green merge, red exceptions, shown by the ic
   assert.match(styles, /\.inbox-card\[data-tone="success"\] \{ --inbox-status-ink: var\(--ui-success-ink\); \}/)
   assert.match(styles, /\.inbox-card\[data-tone="danger"\] \{ --inbox-status-ink: var\(--ui-danger-ink\); \}/)
   for (const label of ['原型待确认', '待合并', '待拍板', '提案待审', '额度受限', '重试上限', '已回退', '任务卡住']) {
-    assert.ok(page.includes(`'${label}'`), label)
+    assert.ok((page + grouping).includes(`'${label}'`), label)
   }
 })
 
 test('groups hold only what the spec defines; offline nodes, budget and debt sit under 其他通知', () => {
-  assert.match(page, /const decisionKinds = new Set<InboxKind>\(\['prototype', 'merge', 'decision', 'knowledge'\]\)/)
-  assert.match(page, /const exceptionKinds = new Set<InboxKind>\(\['failure', 'quota'\]\)/)
+  assert.match(grouping, /const decisionKinds = new Set<InboxKind>\(\['prototype', 'merge', 'decision', 'knowledge'\]\)/)
+  assert.match(grouping, /const exceptionKinds = new Set<InboxKind>\(\['failure', 'quota'\]\)/)
   assert.match(page, /const notices = items\.filter\(item => !inboxGroup\(item\)\)/)
   assert.match(page, /const showNotices = broad \|\| filter === 'notices'/)
   assert.match(page, /showNotices && notices\.length > 0 && \([\s\S]*?aria-label="其他通知"/)
