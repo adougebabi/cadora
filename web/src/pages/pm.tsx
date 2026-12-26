@@ -1,3 +1,4 @@
+import { MemberAvatar } from '@/components/bot/avatar'
 import { Action, EmptyState } from '@/components/patterns'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { PageTopBar } from '@/components/layout/page-top-bar'
@@ -95,6 +96,8 @@ function PmBar({ name, pm, loading, error }: { name: string; pm?: Bot; loading: 
       className="lg:static"
       testId="pm-bar"
       project={name || pid}
+      leading={pm && <MemberAvatar bot={pm} size={44} />}
+      heading={pm?.name}
       title="PM 直连"
       mobileTitle={`${name || pid} · PM 直连`}
       subtitle={status}

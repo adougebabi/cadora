@@ -738,8 +738,8 @@ function MessageRow({
   if (m.kind === 'progress') return <ThinkingLine group={group} step={currentThinkingStep(m)} bot={headerBot} name={headerBot?.name ?? name} />
   return (
     <div className={group ? 'chat-bot-row flex' : 'flex gap-2.5'}>
-      <div className={cn('w-8 shrink-0', group && 'chat-bot-avatar')}>{head && !decisionResult && <div className={acceptance ? 'relative flex w-fit' : 'contents'}>
-        <AuthorAvatar author={m.author} bot={headerBot} completed={!acceptance && task?.state === 'done' && task.botId === headerBot?.id} size={group ? 30 : 32} />
+      <div className={group ? 'chat-bot-avatar shrink-0' : 'w-8 shrink-0'}>{head && !decisionResult && <div className={acceptance ? 'relative flex w-fit' : 'contents'}>
+        <AuthorAvatar author={m.author} bot={headerBot} completed={!acceptance && task?.state === 'done' && task.botId === headerBot?.id} size={group ? 40 : 32} />
         {(acceptance === 'passed' || acceptance === 'failed') && (
           <span role="img" aria-label={acceptance === 'passed' ? '验收通过' : '验收未通过'} className={cn('pointer-events-none absolute -right-0.5 -bottom-0.5 grid size-3.5 place-items-center rounded-full text-[11px] leading-none font-bold ring-2 ring-background',
             acceptance === 'passed' ? 'bg-success text-success-foreground' : 'bg-warning text-warning-foreground')}>
@@ -872,8 +872,9 @@ function MetaLine({ text, at, icon }: { text?: string; at: number; icon?: ReactN
   )
 }
 
+// Cadora Iris: bot speech is a white bubble with a hairline frame, sized to its text.
 function BotBubble({ children }: { children: ReactNode }) {
-  return <div className="w-fit max-w-full rounded-2xl rounded-es-md bg-muted px-3.5 py-2 text-[15px] [overflow-wrap:anywhere] [&_[data-inline-ref]:not([data-bubble-ref])]:bg-card">{children}</div>
+  return <div className="w-fit max-w-full rounded-(--ui-radius-card) border border-(--ui-border-card) bg-card px-(--ui-space-16) py-(--ui-space-12) text-(length:--ui-text-chat) [overflow-wrap:anywhere] [&_[data-inline-ref]:not([data-bubble-ref])]:bg-(--ui-surface-3)">{children}</div>
 }
 
 function MessageBody({ message, children, compact }: { message: TextMessage; children: ReactNode; compact?: boolean }) {
@@ -981,7 +982,7 @@ function TextBubble({ m, task, lookup, onTaskClick, compact, highlighted }: Mess
       data-decision-card={draftCardId}
       data-draft-highlighted={highlighted || undefined}
       className={cn(
-        compact ? 'rounded-none border-0 bg-transparent text-(length:--ui-text-2) overflow-visible' : 'rounded-2xl rounded-es-md border-0 bg-muted text-(length:--ui-text-2)',
+        compact ? 'rounded-none border-0 bg-transparent text-(length:--ui-text-2) overflow-visible' : 'rounded-(--ui-radius-card) border border-(--ui-border-card) bg-card text-(length:--ui-text-2)',
         m.conversationId.startsWith('group:') && '[&_[data-task-chip]]:border [&_[data-task-chip]]:border-border [&_[data-task-chip]]:bg-accent [&_ul]:pl-2 [&_ul>li>span:first-child]:text-center [&_ul>li>span:first-child]:text-foreground',
         draftCardId && draftHighlightBase,
         highlighted && cn('rounded-2xl', draftHighlightActive),
