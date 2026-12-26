@@ -4,3 +4,5 @@
 
 .dark {
 }
+[data-directory-row-icon]:has(> [data-space-state=online]) { color: var(--ui-success-ink); }
+[data-directory-row-icon]:has(> [data-space-state=limited]) { color: var(--ui-warning-ink); }
