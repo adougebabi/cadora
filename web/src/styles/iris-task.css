@@ -4,3 +4,28 @@
 
 .dark {
 }
+
+/* ---- Cadora Iris 1:1 (D 01 任务详情) ---- */
+.iris-state-pill [data-slot=badge], .iris-state-pill > * { height: 24px; border-radius: 6px; padding-inline: 8px; font-size: 12px; font-weight: 500; border: 0; box-shadow: none; }
+.iris-state-pill[data-tone=warning] > * { background: var(--ui-pill-warning-bg); color: var(--ui-warning-ink); }
+.iris-state-pill[data-tone=success] > * { background: var(--ui-pill-success-bg); color: var(--ui-success-ink); }
+.iris-state-pill > * svg { display: none; }
+.iris-callout { border-radius: 14px; padding: 14px 16px 16px; background: var(--ui-pill-warning-bg); }
+.iris-callout[data-tone=success] { background: var(--ui-pill-success-bg); }
+.iris-callout-title { display: flex; align-items: center; gap: 9px; font-size: 16px; line-height: 24px; font-weight: 700; color: var(--ui-warning-ink); }
+.iris-callout[data-tone=success] .iris-callout-title { color: var(--ui-success-ink); }
+.iris-callout-title > svg { width: 17px; height: 17px; stroke-width: 1.75; flex: none; }
+.iris-callout-detail { margin-block-start: 9px; font-size: 13px; line-height: 20px; color: var(--ui-ink-2); }
+.iris-timeline { position: relative; display: grid; gap: 26px; }
+.iris-timeline-row { position: relative; display: flex; align-items: flex-start; gap: 12px; }
+.iris-timeline-dot { width: 9px; height: 9px; margin-block-start: 6px; border-radius: 50%; background: var(--ui-success-ink); flex: none; }
+.iris-timeline-row:not(:last-child)::before { content: ""; position: absolute; inset-inline-start: 4px; top: 16px; bottom: -24px; width: 1px; background: var(--ui-warning); opacity: .6; }
+.iris-timeline-row[data-tone=warning] .iris-timeline-dot { background: var(--ui-warning-ink); }
+.iris-timeline-row[data-tone=running] .iris-timeline-dot { background: var(--ui-running); }
+.iris-timeline-row[data-tone=neutral] .iris-timeline-dot { background: var(--iris-muted); }
+@media (min-width: 769px) {
+  [data-task-document] { border-radius: 18px !important; border-color: var(--iris-admin-border) !important; box-shadow: none !important; padding: 18px 26px 32px 27px !important; }
+  [data-task-document] > * + * { margin-block-start: 34px !important; }
+  [data-task-record] { border-radius: 18px !important; border-color: var(--iris-admin-border) !important; box-shadow: none !important; padding: 28px 19px 26px 26px !important; gap: 44px !important; }
+  [data-task-record] h2, [data-task-record] [data-detail-card-title] { font-size: 16px; line-height: 24px; font-weight: 700; color: var(--ui-ink-1); }
+}
