@@ -698,7 +698,7 @@ function BoardHeader({
           </ChipButton>
         ))}
       </div>
-      <label className="board-search relative ms-auto min-w-0 flex-[1_1_9rem] @min-[66rem]:min-w-40 @min-[66rem]:max-w-60">
+      <label className="board-search relative ms-auto min-w-0 flex-[1_1_9rem] lg:max-w-60">
         <Search aria-hidden className="pointer-events-none absolute start-(--ui-space-8) top-1/2 size-(--ui-space-16) -translate-y-1/2 text-(--ui-ink-3)" />
         <Control kind="input" id="board-search" aria-label="筛选任务、负责人或标签" type="search" placeholder="搜索任务" value={query} disabled={!onQuery} onChange={e => onQuery?.(e.target.value)} />
       </label>

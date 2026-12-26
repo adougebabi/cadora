@@ -5,7 +5,8 @@ import { Link } from '@tanstack/react-router'
 import { Sparkles } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { Action, Control, DirectoryRow, Field, PanelSection, Segmented, SideSheet } from '@/components/patterns'
+import { Action, Control, DirectoryRow, Field, PanelSection, SideSheet } from '@/components/patterns'
+import { Tabs } from '@/components/ui/tabs'
 import { useApiEngines, useEngines, useProvider, useSaveAssist } from '@/lib/queries'
 import { useGlobalTiers, useSaveGlobalTiers, type GlobalTiers } from '@/lib/model-tiers'
 import type { TaskSize } from '@/lib/types'
@@ -92,8 +93,7 @@ export function ModelTiersSettings() {
     <div className="grid gap-(--ui-space-24)">
       <PanelSection aria-labelledby="model-defaults" title={<span id="model-defaults">全局默认档位</span>}>
         <p className="-mt-(--ui-space-4) text-(length:--ui-text-detail) text-(--ui-ink-3)">项目内选择「默认」时，按任务难度使用以下配置。项目内可单独覆盖。</p>
-        <Segmented label="模型系列" value={family} onChange={setFamily} options={families}
-          className="grid w-full grid-cols-3 rounded-(--ui-radius-inset) [&>button]:justify-center" />
+        <Tabs label="模型系列" value={family} onChange={setFamily} fill items={families.map(({ value, label }) => ({ value, label }))} />
         <form onSubmit={event => {
           event.preventDefault()
           if (busy) return

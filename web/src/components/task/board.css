@@ -20,3 +20,32 @@
 
 /* Pressed feedback on board buttons; the press scale comes from the shared motion styles. */
 .board-btn:active { background: var(--muted); }
+/* Cadora Iris board toolbar: status filters read as text tabs, search sits borderless with its icon. */
+.board-toolbar [data-status-filter] [data-ui-chip-capsule] {
+  border-color: transparent;
+  background: transparent;
+  padding-inline: var(--ui-space-8);
+  color: var(--ui-ink-2);
+  font-size: var(--ui-text-chat);
+  font-weight: 400;
+}
+
+.board-toolbar [data-status-filter] svg { display: none; }
+
+.board-toolbar [data-status-filter][aria-pressed="true"] [data-ui-chip-capsule] {
+  border-color: transparent;
+  color: var(--ui-primary-ink);
+  font-weight: 700;
+}
+
+.board-search [data-pattern-control] {
+  padding-inline-start: calc(var(--ui-space-8) + var(--ui-space-24));
+  border-color: transparent;
+  background: transparent;
+}
+
+.board-search [data-pattern-control]:hover,
+.board-search [data-pattern-control]:focus-visible {
+  border-color: var(--ui-border-control);
+  background: var(--ui-field-surface);
+}
