@@ -48,8 +48,8 @@
     padding-inline: 0.3125rem;
     border-radius: 999px;
     border: 1.5px solid var(--ui-surface-1);
-    background: var(--ui-warning);
-    color: var(--ui-on-warning);
+    background: var(--ui-preview-accent);
+    color: var(--ui-white);
     font-size: 0.625rem;
     font-weight: 600;
     line-height: 1;
