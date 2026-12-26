@@ -115,6 +115,7 @@
   --ui-layout-reading: 640px;
   --ui-layout-form: 782px;
   --ui-layout-chat: 936px;
+  --ui-layout-chat-card: 676px; /* Cards in a chat column. */
   --ui-layout-max: 1136px;
 
   --ui-white: #ffffff;

@@ -63,13 +63,30 @@ export function ChatStatusHead({ avatar, name, at, label, icon, tone }: {
       {Number.isFinite(at) && <span className="ms-auto whitespace-nowrap text-(length:--ui-text-3)"><TimeAgo at={at} /></span>}
     </header>
   )
+  // Cadora Iris: one eyebrow line — who, what happened, when.
   return (
-    <header className="chat-card-summary">
-      {avatar && <span className="shrink-0">{avatar}</span>}
-      <span className="chat-card-summary-main truncate font-semibold text-foreground" title={name}>{name}</span>
-      <Pill className="shrink-0" tone={tone} icon={icon}>{label}</Pill>
-      {Number.isFinite(at) && <span className="chat-card-summary-meta text-(length:--ui-text-3)"><TimeAgo at={at} /></span>}
+    <header>
+      <ChatCardEyebrow icon={icon} tone={tone === 'success' ? 'primary' : 'danger'}>
+        {name} · {label}{Number.isFinite(at) && <> · <TimeAgo at={at} /></>}
+      </ChatCardEyebrow>
     </header>
+  )
+}
+
+/**
+ * Cadora Iris card eyebrow (群聊宽版「来源与状态」): a 16px icon and one line of 12px text — the task or source, then
+ * its state — tinted by tone. Replaces the id chip + status pill row.
+ */
+export function ChatCardEyebrow({ icon: Icon, tone = 'neutral', children }: {
+  icon: LucideIcon
+  tone?: 'neutral' | 'primary' | 'warning' | 'danger' | 'success'
+  children: ReactNode
+}) {
+  return (
+    <p data-card-eyebrow={tone} className="iris-card-eyebrow">
+      <Icon aria-hidden />
+      <span className="min-w-0 truncate">{children}</span>
+    </p>
   )
 }
 

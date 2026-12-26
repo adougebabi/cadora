@@ -8,7 +8,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { AtSign, Bell, Settings, Wrench, AlertCircle, ArrowDown, CornerDownRight, CodeXml, Plus, Send, Crown, Check, ChevronDown, ChevronRight, CircleHelp, FileCheck2, UsersRound, ImageIcon, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
+import { AtSign, Bell, BookOpen, MessageSquare, Settings, Wrench, AlertCircle, ArrowDown, CornerDownRight, CodeXml, Plus, Send, Check, ChevronDown, ClipboardCheck, GitBranch, TriangleAlert, ChevronRight, CircleHelp, FileCheck2, ImageIcon, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
 import { groupTaskLabel, taskStateMeta } from '@/lib/status'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -26,7 +26,6 @@ import { CommitCard, DevelopmentCard } from './replies'
 import { AcceptanceProgress, StructuredAcceptanceCard } from './acceptance-card'
 import { isMergeConfirmation, MergeConfirmationCard } from './merge-confirmation-card'
 import { acceptanceDecision, eligibleAcceptanceDecision, readAcceptance } from '@/lib/acceptance'
-import { DispatchAssignee } from './dispatch-assignee'
 import { eventBubble, groupStatusUpdate, isUpdate, readableSpace, sameGroupStatusUpdates, sameUpdates } from './group-message'
 import { GroupStatusUpdates } from './status-updates'
 import { formatChatStatusText, replaceUtcWithBeijing } from '@/lib/wait-reason'
@@ -37,7 +36,7 @@ import { currentThinkingStep, isThinking } from '@/lib/chat-progress'
 import { MentionChip, mentionCapsule, messageReferences, useFreshReferences, type ReferenceContext } from './references'
 import { InvestigationCard } from './investigation'
 import { PlanCard } from './plan-card'
-import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskCardHead, TaskRef, TaskRefChip, cardRowClass, chatCardMaxWidth, GroupChatLayout } from './card'
+import { ChatCard, ChatCardActions, ChatCardEyebrow, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskCardHead, TaskRef, TaskRefChip, cardRowClass, chatCardMaxWidth, GroupChatLayout } from './card'
 import { AttachNoticeBar, AttachTray, BubbleImages } from './images'
 import { MentionCapsule, MentionPanel, useMentionListId, useMentionPicker } from './mention-picker'
 import { canQuote, ComposerQuote, excerptKey, firstCoreSentence, messagePlainText, QuoteSource, SentQuote, quotePreview, useQuoteDrafts, useQuoteNavigation } from './quote'
@@ -762,10 +761,10 @@ function MessageRow({
               {headerBot && <span data-role-tag={headerBot.role} className="iris-role-tag">{headerBot.role === 'pm' ? '需求统筹' : t(`role.${headerBot.role}`)}</span>}
               {task && <span className="max-w-[12em] truncate text-(length:--ui-text-3) leading-[18px] text-(--iris-muted)" title={task.title}>·&nbsp;&nbsp;{task.title}</span>}
             </> : acceptance ? <span className="text-xs text-muted-foreground">验收智能体 ·</span> : pmHead && !mergeConfirmation ? <span data-role-tag="pm" className="iris-role-tag">需求统筹</span> : mergeConfirmation || pmHead ? <span className="text-xs text-muted-foreground">· 需求统筹{(!compact || framed || mergeConfirmation) && ' ·'}</span> : !compact && (dispatch ? (
-              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Crown className="size-3.5 text-warning-ink" aria-hidden />需求统筹 ·</span>
+              <span data-role-tag="pm" className="iris-role-tag">需求统筹</span>
             ) : !group && bot && <Pill className="h-5" tone={bot.role === 'verify' ? 'success' : bot.role === 'dev' ? 'info' : 'primary'}>{t(`role.${bot.role}`)}</Pill>)}
-            {reportRole && <span className="text-xs text-muted-foreground">· {reportRole} ·</span>}
-            {!quota && (!compact || framed || !!acceptance || !!development || groupText || mergeConfirmation || reportRole) && <TimeAgo at={m.at} className={group && hasCard ? 'ms-auto whitespace-nowrap' : undefined} />}
+            {reportRole && <span data-role-tag={m.kind === 'investigation' ? 'verify' : 'pm'} className="iris-role-tag">{reportRole}</span>}
+            {!quota && (!compact || framed || !!acceptance || !!development || groupText || mergeConfirmation || reportRole) && <TimeAgo at={m.at} className={group ? 'whitespace-nowrap text-(length:--ui-text-3) text-(--iris-muted)' : undefined} />}
           </div>
         )}
         {quote}
@@ -1060,8 +1059,7 @@ function Assignment({ item, lookup }: Pick<MessageLinks, 'lookup'> & { item: Dis
   )
 }
 
-function DispatchCard({ group, items, taskById, lookup, onTaskClick }: MessageLinks & { group: boolean; items: DispatchItem[]; taskById: Map<string, Task> }) {
-  const [open, setOpen] = useState(true)
+function DispatchCard({ items, taskById, lookup, onTaskClick }: MessageLinks & { group: boolean; items: DispatchItem[]; taskById: Map<string, Task> }) {
   const [details, setDetails] = useState(false)
   const panelId = useId()
   const { t } = useTranslation()
@@ -1081,54 +1079,41 @@ function DispatchCard({ group, items, taskById, lookup, onTaskClick }: MessageLi
   const total = items.every(item => item.estimatedMinutes != null && item.estimatedMinutes > 0)
     ? items.reduce((sum, item) => sum + (item.estimatedMinutes ?? 0), 0)
     : undefined
+  const count = items.length
   return (
     <div>
       <ChatCard>
-        <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(v => !v)}
-          className="flex min-h-11 w-full items-center gap-2 rounded-lg text-start focus-visible:ring-2 focus-visible:ring-ring @sm:gap-3">
-          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary-ink"><UsersRound className="size-5" /></span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-(length:--ui-text-chat) font-semibold">本批派工 · {items.length} 个任务</span>
-            <span className="block text-xs leading-5 text-muted-foreground text-pretty">全部已入队，按依赖顺序自动调度</span>
-          </span>
-          <span className="flex shrink-0 items-center gap-1 text-(length:--ui-text-detail) text-muted-foreground">
-            {open ? '收起' : '展开'}<ChevronDown className={cn('size-4', open && 'rotate-180')} />
-          </span>
-        </button>
-        <MotionFold open={open} id={panelId} gap="var(--ui-space-16)">
-        <div className="mt-3 text-(length:--ui-text-detail) [overflow-wrap:anywhere]">
-          <ul className={cn('divide-y', !group && 'overflow-hidden rounded-lg border divide-y-0')}>
-            {rows.map(({ item, label, dot }) => {
+        <ChatCardEyebrow icon={MessageSquare}>项目组 · {count} 项</ChatCardEyebrow>
+        <ChatCardTitle>{count === 1 ? '任务已入队' : `${count === 2 ? '两' : count} 项任务已入队`}</ChatCardTitle>
+        <ChatCardBody>
+          {count === 1 && (items[0].failure || items[0].note)
+            ? <>{items[0].failure && <span className="text-destructive">{items[0].failure} · </span>}{items[0].note}</>
+            : '全部已入队，按依赖顺序自动调度'}
+        </ChatCardBody>
+        <ChatCardInset>
+          <ul id={panelId} className="grid gap-(--ui-space-8)">
+            {rows.map(({ item, label }) => {
               const to = item.reassignedTo || item.to
+              const bot = lookup(to)
               return (
-                <li key={item.taskId} className={cn('relative flex items-center gap-1 px-1.5 @md:gap-2 @md:px-2.5', !group && 'border-b bg-card last:border-b-0')}>
-                  <button type="button" onClick={() => onTaskClick?.(item.taskId)} title={label}
-                    className="flex min-h-11 min-w-0 flex-1 items-center gap-1.5 py-2 text-start text-(length:--ui-text-detail) after:absolute after:inset-0 max-lg:leading-snug @md:gap-2 @md:text-sm">
-                    <TaskCardHead row={{ gap: 'gap-1.5 @md:gap-2', title: 'font-normal @md:ms-2' }}
-                      chip={<>{dot}<span className="shrink-0 tabular-nums text-muted-foreground">{item.taskId}</span><span className="sr-only">{label}</span></>}>{item.title}</TaskCardHead>
+                <li key={item.taskId} className="flex min-w-0 items-center gap-(--ui-space-8) text-(length:--ui-text-detail) text-(--ui-ink-2) before:size-(--ui-space-4) before:shrink-0 before:rounded-full before:bg-current">
+                  <button type="button" onClick={() => onTaskClick?.(item.taskId)} title={`${item.taskId} · ${label}`} className="min-w-0 truncate text-start hover:text-(--ui-ink-1)">
+                    {item.title} · {bot?.name?.replace(/ Bot$/, '') ?? to}
+                    <span className="sr-only"> · {item.taskId} · {label}</span>
                   </button>
-                  <div className="relative flex max-w-[40%] shrink-0 items-center @md:max-w-[35%]">
-                    <DispatchAssignee bot={lookup(to)} fallback={to} />
-                  </div>
-                  <ChevronRight className="pointer-events-none ms-auto size-4 shrink-0 text-muted-foreground" aria-hidden />
                 </li>
               )
             })}
           </ul>
-          {items.length === 1 && (items[0].failure || items[0].note) && (
-            <div className="mt-2 leading-5">
-              {items[0].failure && <span className="text-destructive">{items[0].failure} · </span>}
-              {items[0].note}
-            </div>
-          )}
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 text-xs">
-            <Action variant="ghost" size="compact"
-              aria-expanded={details} onClick={() => setDetails(v => !v)}>
-              {details ? '收起派工及依赖链' : '查看全部派工及依赖链'}
-              <ChevronRight className={cn('size-3.5', details && 'rotate-90')} />
-            </Action>
-            <span className="text-muted-foreground">预计总耗时 {total ? `~${total}m` : '未知'}</span>
-          </div>
+        </ChatCardInset>
+        <div className="flex flex-wrap items-center justify-between gap-x-(--ui-space-8) text-(length:--ui-text-3) text-(--iris-muted)">
+          <button type="button" aria-expanded={details} onClick={() => setDetails(v => !v)} className="inline-flex items-center gap-(--ui-space-4) hover:text-(--ui-ink-1)">
+            {details ? '收起派工及依赖链' : '查看全部派工及依赖链'}
+            <ChevronRight className={cn('size-(--ui-icon-sm)', details && 'rotate-90')} aria-hidden />
+          </button>
+          <span>预计总耗时 {total ? `~${total}m` : '未知'}</span>
+        </div>
+        <div className="text-(length:--ui-text-detail) [overflow-wrap:anywhere]">
           {details && rows.map(({ item, task, label }) => {
             const checklist = item.checklist?.length ? item.checklist : task?.criteria.map(c => c.text)
             return (
@@ -1147,7 +1132,6 @@ function DispatchCard({ group, items, taskById, lookup, onTaskClick }: MessageLi
             )
           })}
         </div>
-        </MotionFold>
       </ChatCard>
     </div>
   )
@@ -1214,27 +1198,14 @@ function GeneralResult({ m, planTitle, onTaskClick }: { m: ResultCardMessage; pl
   return (
     <ChatCard busy={act.isPending}>
       <ChatCardText>
-        <ChatCardMeta>
-          <TaskRefChip dot="bg-primary">
-            <TaskRef id={m.taskId} title={planTitle} onClick={onTaskClick} />
-          </TaskRefChip>
-          {m.phase !== 'result' && <Pill tone="neutral">{m.phase === 'ack' ? t('chat.phaseAck') : t('chat.phaseProgress')}</Pill>}
-          {m.outcome === 'pass' && (m.unverified ?? 0) > 0 && (
-            <Pill tone="warning">
-              {t('chat.outcomeUnverified', { count: m.unverified })}
-            </Pill>
-          )}
-          {m.outcome === 'pass' && !((m.unverified ?? 0) > 0) && (
-            <Pill tone="success">
-              {t('chat.outcomePass')}
-            </Pill>
-          )}
-          {m.outcome === 'fail' && (
-            <Pill tone="destructive">
-              {t('chat.outcomeFail')}
-            </Pill>
-          )}
-        </ChatCardMeta>
+        {(() => {
+          const unverified = m.outcome === 'pass' && (m.unverified ?? 0) > 0
+          const state = m.phase !== 'result' ? (m.phase === 'ack' ? t('chat.phaseAck') : t('chat.phaseProgress'))
+            : m.outcome === 'fail' ? t('chat.outcomeFail') : unverified ? t('chat.outcomeUnverified', { count: m.unverified }) : m.outcome === 'pass' ? t('chat.outcomePass') : undefined
+          const tone = m.phase !== 'result' ? 'neutral' : m.outcome === 'fail' ? 'danger' : unverified ? 'warning' : m.outcome === 'pass' ? 'primary' : 'neutral'
+          const icon = m.phase !== 'result' ? GitBranch : m.outcome === 'fail' || unverified ? TriangleAlert : m.outcome === 'pass' ? ClipboardCheck : GitBranch
+          return <ChatCardEyebrow icon={icon} tone={tone}><TaskRef id={m.taskId} title={planTitle} onClick={onTaskClick} />{state && <> · {state}</>}</ChatCardEyebrow>
+        })()}
         <ChatCardTitle>{planTitle || headline}</ChatCardTitle>
         {planTitle && <ChatCardBody>{headline}</ChatCardBody>}
         {m.detail && (m.conversationId?.startsWith('group:') ? <ChatCardBody detail={replaceUtcWithBeijing(m.detail)} /> : <ChatCardBody>{replaceUtcWithBeijing(m.detail)}</ChatCardBody>)}
@@ -1391,12 +1362,10 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
             </MotionFold>}
           </ChatCardInset>
         </>}
-        <div className={cn('flex flex-wrap items-center gap-2', draft && 'flex-col items-start')}>
-          {/* Below lg the chip and question share a head row with the pill after it; on PC `lg:order-1` keeps chip → pill → question. */}
-          <TaskCardHead title="lg:order-1"
-            chip={m.taskId && <TaskRefChip dot="bg-primary"><TaskRef id={m.taskId} onClick={onTaskClick} /></TaskRefChip>}>{m.question}</TaskCardHead>
-          <Pill tone="warning" icon={CircleHelp}>{t('chat.decisionPending')}</Pill>
-        </div>
+        {draft
+          ? <ChatCardEyebrow icon={BookOpen} tone="primary">PM 草案 · {draft.tasks.length} 项</ChatCardEyebrow>
+          : <ChatCardEyebrow icon={CircleHelp} tone="primary">{m.taskId && <><TaskRef id={m.taskId} onClick={onTaskClick} /> · </>}{t('chat.decisionPending')}</ChatCardEyebrow>}
+        <ChatCardTitle>{m.question}</ChatCardTitle>
         {created.length > 0 && <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
           已派工
           {created.map(task => <TaskRef key={task.id} id={task.id} onClick={onTaskClick} />)}
