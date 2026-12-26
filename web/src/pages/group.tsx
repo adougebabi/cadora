@@ -254,7 +254,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
               aboveComposer={bots.data?.length ? <MembersPill team={bots.data} onClick={() => openMembers(pid)} /> : undefined}
               topSlot={
                 <>
-                  {desktop && (filtering || current || dispatched.length > 0) && <SubHeaderBar pinned={false} id="group-chat-filter" className="flex min-w-0 shrink-0 items-center gap-2 no-scrollbar overflow-x-auto px-3 py-2 sm:px-5 lg:reading-width lg:px-0" role="group" aria-label="筛选群聊">
+                  {desktop && (filtering || current) && <SubHeaderBar pinned={false} id="group-chat-filter" className="flex min-w-0 shrink-0 items-center gap-2 no-scrollbar overflow-x-auto px-3 py-2 sm:px-5 lg:reading-width lg:px-0" role="group" aria-label="筛选群聊">
                     {renderFilterChips(filtering ? threads : threads.filter((task, i) => i < 3 || task === current))}
                   </SubHeaderBar>}
                   {desktop && (filtering || query) && <div id="group-chat-search" className="shrink-0 px-3 py-2 sm:px-5 lg:reading-width lg:px-0">

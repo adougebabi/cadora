@@ -1,6 +1,48 @@
 /* Cadora Iris 1:1 — chat area tokens. Values copied from the Figma design; light in :root, dark in .dark. */
 :root {
+  --iris-role-pm-bg: #f0eafe; --iris-role-pm-ink: #7653bb;
+  --iris-role-design-bg: #fce9f0; --iris-role-design-ink: #b54e70;
+  --iris-role-dev-bg: #e4efff; --iris-role-dev-ink: #3a6cb2;
+  --iris-role-verify-bg: #e3f6ef; --iris-role-verify-ink: #16765e;
 }
 
 .dark {
+  --iris-role-pm-bg: #302942; --iris-role-pm-ink: #c9b7fe;
+  --iris-role-design-bg: #41242c; --iris-role-design-ink: #fba9bf;
+  --iris-role-dev-bg: #1f2e44; --iris-role-dev-ink: #9ac7ff;
+  --iris-role-verify-bg: #1a3533; --iris-role-verify-ink: #71d3b2;
+}
+
+/* Role tag next to a group-chat author (设计 / 开发 / 需求统筹 / 验收) and the avatar status dot. */
+.iris-role-tag { display: inline-flex; align-items: center; height: 19px; padding-inline: 7px; border-radius: 6px; font-size: 11px; line-height: 16px; background: var(--iris-tag-bg); color: var(--iris-tag-ink); white-space: nowrap; }
+.iris-role-tag[data-role-tag=pm] { --iris-tag-bg: var(--iris-role-pm-bg); --iris-tag-ink: var(--iris-role-pm-ink); }
+.iris-role-tag[data-role-tag=design] { --iris-tag-bg: var(--iris-role-design-bg); --iris-tag-ink: var(--iris-role-design-ink); }
+.iris-role-tag[data-role-tag=dev] { --iris-tag-bg: var(--iris-role-dev-bg); --iris-tag-ink: var(--iris-role-dev-ink); }
+.iris-role-tag[data-role-tag=verify] { --iris-tag-bg: var(--iris-role-verify-bg); --iris-tag-ink: var(--iris-role-verify-ink); }
+.iris-status-dot { position: absolute; inset-inline-start: 32px; inset-block-start: 31px; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--ui-surface-1); background: var(--ui-success); box-sizing: border-box; }
+.iris-status-dot[data-status-dot=working] { background: var(--ui-running); }
+.iris-status-dot[data-status-dot=waiting] { background: var(--ui-warning); }
+.iris-status-dot[data-status-dot=stuck] { background: var(--ui-danger); }
+.iris-status-dot[data-status-dot=offline] { background: var(--iris-muted); }
+
+/* Composer (撰写消息): one white pill — attach, text, @ (group), send. Desktop 70px, phone 58px. */
+.iris-composer { border-radius: 25px; background: var(--ui-surface-2); box-shadow: inset 0 0 0 1px var(--ui-border-card); padding: 15px 15px 14px 16px; transition: box-shadow 150ms; }
+.iris-composer:focus-within { box-shadow: inset 0 0 0 1px var(--ui-border-primary), 0 0 0 3px color-mix(in oklab, var(--ui-primary) 18%, transparent); }
+.iris-composer-attach { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--ui-surface-3); color: var(--ui-ink-2); flex: none; margin-block-end: 3px; }
+.iris-composer-attach > svg { width: 22px; height: 22px; stroke-width: 1.6; }
+.iris-composer-tool { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; color: var(--ui-ink-2); flex: none; margin-block-end: 3px; }
+.iris-composer-tool > svg { width: 19px; height: 19px; stroke-width: 1.75; }
+.iris-composer-send { display: grid; place-items: center; width: 41px; height: 41px; border-radius: 50%; background: var(--ui-preview-accent); color: var(--ui-white); flex: none; }
+.iris-composer-send > svg { width: 20px; height: 20px; stroke-width: 1.75; translate: -1px 1px; }
+.iris-composer-send[aria-disabled=true] { opacity: 1; }
+@media (max-width: 768px) {
+  .iris-composer { border-radius: 22px; padding: 8px 8px 8px 10px; }
+  .iris-composer-attach { margin-block-end: 0; }
+  .iris-composer-send { width: 34px; height: 34px; }
+  .iris-composer-send > svg { width: 18px; height: 18px; }
+}
+
+/* Group chat column: 904px on desktop (936px pane minus 16px gutters). */
+@media (min-width: 1024px) {
+  .group-chat-column { inline-size: min(904px, calc(100% - 32px)) !important; max-inline-size: none !important; margin-inline: auto !important; }
 }
