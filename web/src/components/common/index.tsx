@@ -2,7 +2,7 @@ import { NavigationMenu } from '@/components/layout/menu'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useRouter } from '@tanstack/react-router'
-import { AlertTriangle, ChevronLeft, RotateCw, type LucideIcon } from 'lucide-react'
+import { ChevronLeft, Circle, RotateCw, type LucideIcon } from 'lucide-react'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
 import {
@@ -156,13 +156,13 @@ export function EmptyState({ title, detail, action, icon }: { title: string; det
 export function ErrorState({ onRetry, title, detail, retry }: { onRetry: () => void; title?: string; detail?: string; retry?: string }) {
   const { t } = useTranslation()
   return (
-    <div role="alert" className="flex flex-col items-center px-6 py-14 text-center">
-      <div className="mb-3 flex size-12 items-center justify-center rounded-full bg-destructive/12 text-destructive">
-        <AlertTriangle className="size-5" />
+    // Cadora Iris 读取异常 (E 09): a danger callout, then the retry action.
+    <div role="alert" className="grid gap-(--ui-space-24) px-(--ui-space-4) py-(--ui-space-20)">
+      <div className="iris-callout" data-tone="danger">
+        <p className="iris-callout-title"><Circle aria-hidden />{title ?? t('state.errorTitle')}</p>
+        <p className="iris-callout-detail">{detail ?? t('state.errorDetail')}</p>
       </div>
-      <p className="text-[15px] font-medium">{title ?? t('state.errorTitle')}</p>
-      <p className="mt-1 max-w-xs text-[13px] text-muted-foreground">{detail ?? t('state.errorDetail')}</p>
-      <Action variant="secondary" className="mt-4" onClick={onRetry}>
+      <Action variant="primary" className="justify-self-end" onClick={onRetry}>
         <RotateCw />
         {retry ?? t('state.retry')}
       </Action>

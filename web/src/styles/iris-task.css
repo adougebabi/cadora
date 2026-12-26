@@ -29,3 +29,5 @@
   [data-task-record] { border-radius: var(--ui-radius-card-lg); border-color: var(--iris-admin-border); box-shadow: none; padding: var(--ui-space-28) var(--ui-space-20) var(--ui-space-24) var(--ui-space-24); gap: var(--ui-space-40); }
   [data-task-record] h2, [data-task-record] [data-detail-card-title] { font-size: var(--ui-text-card); line-height: 24px; font-weight: 700; color: var(--ui-ink-1); }
 }
+.iris-callout[data-tone=danger] { background: var(--ui-danger-soft); }
+.iris-callout[data-tone=danger] .iris-callout-title { color: var(--ui-danger-ink); }

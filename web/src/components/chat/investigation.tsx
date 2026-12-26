@@ -1,10 +1,9 @@
 import { Action, Text } from '@/components/patterns'
 import { useTranslation } from 'react-i18next'
-import { CircleCheck, FileText, Hourglass, MessageSquareWarning, Search, TriangleAlert } from 'lucide-react'
-import { Pill } from '@/components/common'
+import { CircleCheck, FileText, Hourglass, CircleHelp, MessageSquareWarning, TriangleAlert } from 'lucide-react'
 import { api } from '@/lib/backend'
 import type { InvestigationMessage, Task } from '@/lib/types'
-import { ChatCardBody, ChatCardMeta, ChatCardText, ChatCardTitle, ReportCard, SourceTaskRef, useGroupChatLayout } from './card'
+import { ChatCardBody, ChatCardEyebrow, ChatCardText, ChatCardTitle, ReportCard, SourceTaskRef, useGroupChatLayout } from './card'
 import { Markdown } from './markdown'
 
 /** The card's processing state: always a word plus an icon, never colour alone (C2). */
@@ -42,16 +41,15 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
   return (
     <ReportCard>
       <ChatCardText>
-        <ChatCardMeta className="min-w-0 justify-between">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+        <div className="flex min-w-0 items-center gap-(--ui-space-8)">
+          <ChatCardEyebrow icon={CircleHelp} tone={status.tone === 'warning' ? 'warning' : status.tone === 'success' ? 'success' : 'primary'}>
             {m.taskId
               ? <SourceTaskRef id={m.taskId} task={taskById.get(m.taskId)} title={title} onClick={onTaskClick} />
-              : <span>结论未关联调查任务</span>}
-            <Pill tone="neutral" icon={Search}>{t('investigation.title')}</Pill>
-            <Pill tone={status.tone} icon={status.icon} data-investigation-status="">{status.label}</Pill>
-          </div>
-          <span className="ms-auto">{level || '证据来源：结论未注明证据类型'}</span>
-        </ChatCardMeta>
+              : '结论未关联调查任务'}
+            {' · '}{t('investigation.title')} · <span data-investigation-status="">{status.label}</span>
+          </ChatCardEyebrow>
+          <span className="ms-auto shrink-0 text-(length:--ui-text-3) text-(--iris-muted)">{level || '证据来源：结论未注明证据类型'}</span>
+        </div>
         <ChatCardTitle>{title}</ChatCardTitle>
         <ChatCardBody className={group ? '[&>*]:[--md-sunken:var(--ui-surface-2)]!' : undefined}>
           {r?.conclusion?.trim() ? <Markdown text={r.conclusion} /> : '本次调查未提供结论摘要。'}

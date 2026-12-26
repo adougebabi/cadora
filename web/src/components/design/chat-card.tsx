@@ -2,13 +2,12 @@ import { Action } from '@/components/patterns'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { ChevronDown, ChevronRight, ChevronUp, Check, CornerDownRight, GitBranch, Hourglass, Image as ImageIcon, Loader2, MousePointerClick, XCircle } from 'lucide-react'
+import { ChevronDown, ChevronRight, ChevronUp, ClipboardList, CornerDownRight, GitBranch, Hourglass, Loader2, MousePointerClick } from 'lucide-react'
 import { CardLabels } from '@/components/task/labels'
-import { Pill } from '@/components/common'
 import { api } from '@/lib/backend'
 import { useTaskAction } from '@/lib/queries'
 import { cn } from '@/lib/utils'
-import { ChatCard, ChatCardActions, ChatCardInset, ChatCardMeta, ChatCardText, cardRowClass, useGroupChatLayout } from '@/components/chat/card'
+import { ChatCard, ChatCardActions, ChatCardBody, ChatCardEyebrow, ChatCardInset, ChatCardText, ChatCardTitle, cardRowClass, useGroupChatLayout } from '@/components/chat/card'
 import { FeedbackSheet, MiddleTruncate, ScreenshotLightbox, shortSha } from '@/components/design/card'
 import type { PrototypeScreenshot } from '@/lib/types'
 
@@ -121,7 +120,6 @@ export function DesignChatCard({
   const preview = onOpenPreview ?? (shots.length ? () => setPreviewIdx(0) : undefined)
   const commitShort = shortSha(commitSha)
   const showActions = state === 'draft' && !supersededBy
-  const pillTone = state === 'approved' ? 'success' : state === 'draft' ? 'warning' : 'neutral'
   const pillLabel =
     state === 'approved'
       ? t('chat.approved')
@@ -162,43 +160,29 @@ export function DesignChatCard({
   return (
     <ChatCard busy={act.isPending}>
       <ChatCardText>
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-          <div className="min-w-0 flex-1 basis-72">
-            <ChatCardMeta>
-              <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground [&_button]:font-sans [&_button]:text-sm [&_button]:text-foreground">
-                <span className="size-2 shrink-0 rounded-full bg-primary" aria-hidden />
-                {headerStart}
-                {(delivery || state === 'draft') && t('design.delivered')}
-              </span>
-              <Pill tone={pillTone} icon={state === 'approved' ? Check : state === 'rejected' ? XCircle : state === 'skipped' ? ImageIcon : undefined}>
-                {pillLabel}
-              </Pill>
-              <span className="tabular-nums">{versionLabel}</span>
-              {supersededBy && <span className="tabular-nums">{t('design.superseded', { v: supersededBy })}</span>}
-              <CardLabels labels={labels} variant="chat" />
-            </ChatCardMeta>
-          </div>
-          <div className="ms-auto flex min-w-0 max-w-full items-center gap-1 text-xs text-muted-foreground">
-            <GitBranch className="size-3.5 shrink-0" aria-hidden />
-            <MiddleTruncate value={branch || '分支未知'} /> ·
-            {commitUrl && commitShort ? (
-              <a href={commitUrl} target="_blank" rel="noopener noreferrer" title={commitSha} className="shrink-0 hover:text-primary-ink hover:underline">{commitShort}</a>
-            ) : (
-              <button type="button" className="shrink-0 enabled:hover:underline" title={commitSha} disabled={!onReview} onClick={onReview}>{commitShort || '提交未知'}</button>
-            )}
-          </div>
+        <div className="flex min-w-0 items-start gap-3">
+          <ChatCardEyebrow icon={ClipboardList} tone={state === 'rejected' ? 'danger' : state === 'approved' ? 'success' : 'primary'}>
+            {headerStart} · {versionLabel} · {pillLabel}{supersededBy ? ` · ${t('design.superseded', { v: supersededBy })}` : ''}
+          </ChatCardEyebrow>
+          <CardLabels labels={labels} variant="chat" />
           {supersededBy && (
-            <Action variant="ghost" aria-expanded onClick={() => setUnfolded(false)}>
+            <Action variant="ghost" className="ms-auto" aria-expanded onClick={() => setUnfolded(false)}>
               {t('chat.cardCollapse')}
               <ChevronUp data-icon="inline-end" aria-hidden />
             </Action>
           )}
         </div>
-        {note && (
-          <p title={note} className="line-clamp-2 min-w-0 text-[15px] leading-snug text-foreground [overflow-wrap:anywhere]">
-            {note}
-          </p>
-        )}
+        <ChatCardTitle>{delivery || state === 'draft' ? t('design.delivered') : pillLabel}</ChatCardTitle>
+        {note && <ChatCardBody className="line-clamp-2">{note}</ChatCardBody>}
+        <p className="flex min-w-0 items-center gap-1 text-(length:--ui-text-3) text-(--iris-muted)">
+          <GitBranch className="size-(--ui-icon-sm) shrink-0" aria-hidden />
+          <MiddleTruncate value={branch || '分支未知'} /> ·
+          {commitUrl && commitShort ? (
+            <a href={commitUrl} target="_blank" rel="noopener noreferrer" title={commitSha} className="shrink-0 hover:text-primary-ink hover:underline">{commitShort}</a>
+          ) : (
+            <button type="button" className="shrink-0 enabled:hover:underline" title={commitSha} disabled={!onReview} onClick={onReview}>{commitShort || '提交未知'}</button>
+          )}
+        </p>
       </ChatCardText>
 
       {(preview || shots.length > 0) && (

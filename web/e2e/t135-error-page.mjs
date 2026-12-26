@@ -218,8 +218,8 @@ try {
     state.crash = 'chunk'
     await page.goto(origin + '/#/settings')
     const card = page.getByTestId('content-error')
-    await expect(card.getByRole('heading')).toHaveText('页面已更新，刷新一下就好', { timeout: 15000 })
-    await expect(card.getByRole('button', { name: '刷新' })).toBeVisible()
+    await expect(card.getByRole('heading')).toHaveText('页面已更新', { timeout: 15000 })
+    await expect(card.getByRole('button', { name: '刷新并恢复' })).toBeVisible()
     await context.close()
   }
   for (const width of [375, 1440]) {

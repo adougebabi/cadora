@@ -38,3 +38,56 @@
 [data-slot=dialog-footer] [data-button-variant=primary] { background: var(--ui-preview-accent); min-width: calc(var(--ui-control-h) * 4.8); }
 [data-slot=dialog-content] > .form-popup-body { padding: 0; }
 [data-slot=dialog-content]:has(> .form-popup-body) { padding: var(--ui-space-24); }
+
+/* ---- Cadora Iris toasts (G 33–G 47) ---- */
+:root { --iris-toast-bg: #202236; --iris-toast-ink: #ffffff; --iris-toast-w: 426px; --iris-toast-offset: 76px; --iris-toast-offset-mobile: 106px; --iris-toast-action: #b5adff; }
+.dark { --iris-toast-bg: #35364b; --iris-toast-ink: #f3f2fa; }
+[data-sonner-toast].cn-toast { min-block-size: var(--ui-row-h); padding-inline: var(--ui-space-16) var(--ui-space-20); gap: var(--ui-space-14); font-size: var(--ui-text-chat); box-shadow: 0 10px 30px rgb(32 34 54 / 0.22); }
+[data-sonner-toast].cn-toast [data-icon] { color: var(--iris-toast-ink); }
+[data-sonner-toast].cn-toast [data-description] { color: color-mix(in oklab, var(--iris-toast-ink) 72%, transparent); }
+[data-sonner-toast].cn-toast [data-button] { background: transparent; color: var(--iris-toast-action); font-weight: 500; }
+
+/* ---- Cadora Iris phone sheets (B 01–B 29 手机): 24px top corners, a grab handle, 20px title, paired actions. ---- */
+[data-slot=sheet-content][data-side=bottom] { border: 0; border-start-start-radius: var(--ui-space-24); border-start-end-radius: var(--ui-space-24); padding-block-start: var(--ui-space-12); background: var(--ui-surface-1); }
+[data-slot=sheet-content][data-side=bottom]::before { content: ""; align-self: center; inline-size: var(--ui-space-40); block-size: var(--ui-space-4); border-radius: var(--ui-radius-pill); background: var(--ui-border-card); flex: none; }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-header] { border: 0; padding-block: var(--ui-space-12) 0; }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-title] { font-size: var(--ui-text-1); line-height: 1.5; font-weight: 700; color: var(--ui-ink-1); }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-close] { inset-block-start: var(--ui-space-24); inset-inline-end: var(--ui-space-12); color: var(--ui-ink-2); }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] { flex-direction: row; gap: var(--ui-space-12); border: 0; background: transparent; }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] > [data-slot=button] { flex: 1 1 0; block-size: var(--ui-control-h-touch); border-radius: var(--ui-radius-control); font-size: var(--ui-text-chat); font-weight: 500; }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] > [data-button-variant=primary] { flex-grow: 1.6; background: var(--ui-preview-accent); }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] > :is([data-button-variant=secondary], [data-button-variant=ghost]) { background: var(--ui-surface-2); box-shadow: inset 0 0 0 1px var(--ui-border-card); color: var(--ui-ink-1); }
+
+/* Phone confirm dialogs (G 01 / G 24): centred card, paired outline + filled actions. */
+@media (max-width: 768px) {
+  [data-slot=dialog-content] { inline-size: calc(100% - var(--ui-space-40)); }
+  [data-slot=dialog-footer] { flex-direction: row; gap: var(--ui-space-12); }
+  [data-slot=dialog-footer] [data-slot=button] { flex: 1 1 0; min-inline-size: 0; }
+  [data-slot=dialog-footer] [data-button-variant=primary], [data-slot=dialog-footer] [data-button-variant=destructive] { flex-grow: 1.6; }
+  [data-slot=dialog-footer] [data-button-variant=secondary] { background: var(--ui-surface-2); box-shadow: inset 0 0 0 1px var(--ui-border-card); color: var(--ui-ink-1); }
+}
+[data-slot=dialog-footer] [data-button-variant=destructive] { background: var(--ui-danger); color: var(--ui-white); }
+[data-sonner-toast].cn-toast:not([data-type]):not(:has([data-icon]))::before {
+  content: ""; inline-size: var(--ui-icon-md); block-size: var(--ui-icon-md); flex: none; background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+@media (min-width: 769px) {
+  /* Centre over the content pane, not the window (the 304px project rail sits on the left). */
+  html body [data-sonner-toaster][data-x-position=center] { left: calc(50% + var(--iris-rail-w) / 2); }
+}
+:root { --iris-rail-w: 304px; }
+/* Confirmations (G 01): the keep / cancel action is an outlined button beside the filled one. */
+[data-slot=dialog-content][role=alertdialog] [data-slot=dialog-footer] [data-button-variant=secondary] { background: var(--ui-surface-2); box-shadow: inset 0 0 0 1px var(--ui-border-card); color: var(--ui-ink-1); }
+[data-slot=dialog-content] [data-pattern-action-group] [data-slot=button] { min-block-size: var(--ui-control-h-touch); border-radius: var(--ui-radius-control); padding-inline: var(--ui-space-24); font-size: var(--ui-text-2); font-weight: 500; }
+[data-slot=dialog-content] [data-pattern-action-group] [data-button-variant=primary] { background: var(--ui-preview-accent); }
+[data-slot=dialog-content] [data-pattern-action-group] [data-button-variant=secondary] { background: var(--ui-surface-2); box-shadow: inset 0 0 0 1px var(--ui-border-card); color: var(--ui-ink-1); }
+
+/* ---- Cadora Iris empty states (B 24 / E 10 / F 29): text only — bold title, one muted line, a soft action. ---- */
+[data-pattern-empty-state]:not([data-pattern-empty-state=rail]) [data-pattern-empty-icon] { display: none; }
+[data-pattern-empty-title] { font-size: var(--ui-text-1); line-height: 1.5; font-weight: 700; color: var(--ui-ink-1); }
+[data-pattern-empty-detail] { margin-block-start: var(--ui-space-12); font-size: var(--ui-text-detail); line-height: 1.6; color: var(--ui-ink-2); }
+[data-pattern-empty-state] [data-slot=button][data-button-variant=secondary], [data-pattern-empty-state] [data-slot=button][data-button-variant=ghost] {
+  min-block-size: var(--ui-control-h-touch); border-radius: var(--ui-radius-control); padding-inline: var(--ui-space-24);
+  background: var(--ui-user-bubble); box-shadow: none; border-color: transparent; color: var(--ui-primary-ink); font-weight: 500;
+}
+[data-slot=sheet-overlay] { backdrop-filter: none; background: rgb(30 31 51 / 0.32); }
