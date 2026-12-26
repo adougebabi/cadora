@@ -55,6 +55,10 @@ export function TaskToolbar({ projectName, task, pid, latest, decide }: { projec
     <div role="group" aria-label="任务操作" className={desktop
       ? 'flex min-w-0 flex-wrap items-center gap-2 py-1'
       : 'fixed inset-x-0 bottom-0 z-20 flex flex-wrap items-center gap-2 border-t border-border/50 bg-card px-3 pt-2 pb-[calc(.75rem+env(safe-area-inset-bottom))]'}>
+      {/* Destructive goes on the opposite edge of the right-aligned group, away from the primary (A-01, one-primary rule). */}
+      {desktop && !done && task.state !== 'canceled' && (
+        <Action variant="destructive" className="me-3" onClick={() => setDialog('cancel')}>取消任务</Action>
+      )}
       {reopenable && <Action size="responsive" busy={act.isPending} onClick={() => action('reopen')}>重新打开</Action>}
       {assignable && (desktop || !decide) && <Action size="responsive" onClick={() => setDialog('assign')}>重新指派</Action>}
       {desktop && (running || paused) && <Action busy={act.isPending} onClick={() => action(paused ? 'resume' : 'pause')}>
@@ -71,9 +75,6 @@ export function TaskToolbar({ projectName, task, pid, latest, decide }: { projec
         </Inset>
       </TraceOverlay>
       {decide}
-      {desktop && !done && task.state !== 'canceled' && (
-        <Action variant="destructive" className="ms-3" onClick={() => setDialog('cancel')}>取消任务</Action>
-      )}
       {!desktop && !done && (
         <TaskDrawer trigger={<Action size="responsive">更多</Action>} title="更多操作">
           <div className="flex flex-col gap-2 overflow-y-auto overscroll-contain p-1">
