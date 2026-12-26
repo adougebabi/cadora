@@ -35,7 +35,7 @@ test('C1、C3–C5 当仅一个子任务匹配标签时，应显示完整父卡�
   await server.ssrLoadModule('/src/i18n.ts')
   const { TaskBoard } = await server.ssrLoadModule('/src/components/task/index.tsx')
   const tasks = fixture.map(task => task.state === 'done' ? { ...task, labels: ['收藏'] } : task)
-  const root = createRootRoute({ component: () => h(TaskBoard, { tasks, projectId: 'cc', bots: [], label: '收藏' }) })
+  const root = createRootRoute({ component: () => h(TaskBoard, { tasks, projectId: 'cc', bots: [], filters: { label: '收藏' }, onFiltersChange: () => {} }) })
   const router = createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ['/'] }) })
   await router.load()
   globalThis.sessionStorage = { getItem: () => 'open' }
