@@ -125,3 +125,12 @@
   .board-m-lane-head .board-m-lane-title { padding: 0; margin: 0; }
   .board-m-lane-head > span::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-inline: 10px 4px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; rotate: 45deg; translate: 0 -3px; }
 }
+/* Narrower desktop boards (769–1279): the same toolbar, tighter, wrapping instead of overflowing. */
+@media (min-width: 769px) and (max-width: 1279px) {
+  .board-iris-head { padding-inline: 24px; }
+  .board-iris-toolbar { flex-wrap: wrap; row-gap: 10px; }
+  .board-iris-tabs { gap: 24px; }
+  .board-iris-search { width: 120px; }
+  .board-iris-action { margin-inline-start: 24px; }
+  [data-testid=kanban-board] { padding-inline: 24px !important; }
+}
