@@ -437,7 +437,7 @@ function HandledRow({ item, outcome, at, motion }: { item: InboxItem; outcome: s
     </span>
     <ChevronRight aria-hidden className="size-(--ui-icon-sm) shrink-0 text-(--ui-ink-3)" />
   </>
-  const className = 'flex min-h-(--ui-row-h-lg) items-center gap-(--ui-space-12) border-b border-(--iris-row-seam) outline-offset-[-2px] focus-visible:outline-2 focus-visible:outline-(--ui-focus)'
+  const className = 'flex min-h-(--ui-row-h-xl) items-center gap-(--ui-space-12) border-b border-(--iris-row-seam) outline-offset-[-2px] focus-visible:outline-2 focus-visible:outline-(--ui-focus)'
   return (
     <li {...motion}>
       {item.kind === 'prototype' && item.prototypeId

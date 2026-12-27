@@ -394,7 +394,7 @@ function ReadError({ path, error, onBack, onReload, reloading }: { path: string;
       </div>
       {error && (
         <PanelSection title="错误详情">
-          <div className="grid gap-(--ui-space-8) rounded-(--ui-radius-inset) bg-(--ui-surface-2) p-(--ui-space-16) font-mono text-(length:--ui-text-3) text-(--ui-ink-2) [overflow-wrap:anywhere]">
+          <div className="grid gap-(--ui-space-8) rounded-(--ui-radius-inset) bg-(--ui-surface-2) p-(--ui-space-16) text-(length:--ui-text-3) text-(--ui-ink-2) [overflow-wrap:anywhere]">
             <p>{[issue.format, issue.reason].filter(Boolean).join(' · ')}</p>
             <p>{path.split('/').pop()}{issue.line && ` · 第 ${issue.line} 行`}</p>
           </div>
@@ -442,7 +442,7 @@ function DocDetail({ doc, k, error, backLabel, onBack, onReload, reloading }: {
           <RuleText text={doc.body.replace(/^#\s+.*\n*/, '') || doc.body} />
         </div>
       )}
-      <PanelSection title="来源与历史">
+      {!missing && <PanelSection title="来源与历史">
         <ul>
           {doc.taskId && <li><TaskRow id={doc.taskId} detail="来源任务" /></li>}
           <li>
@@ -450,7 +450,7 @@ function DocDetail({ doc, k, error, backLabel, onBack, onReload, reloading }: {
               onClick={() => setHistoryOpen(true)} />
           </li>
         </ul>
-      </PanelSection>
+      </PanelSection>}
       <ModalDialog open={historyOpen} onOpenChange={setHistoryOpen} title="版本历史" description={`${doc.path} 的已批准提案`}>
         {!versions.length && <p className={meta}>没有可查看的审批记录</p>}
         {versions.map(p => (
