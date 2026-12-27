@@ -1,4 +1,5 @@
 import { PageTopBar } from '@/components/layout/page-top-bar'
+import { RunRecordSheet } from './run-record'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { useState } from 'react'
@@ -24,6 +25,8 @@ export function TaskToolbar({ projectName, task, pid, latest }: { projectName: s
   const navigate = useNavigate()
   const act = useTaskAction()
   const [dialog, setDialog] = useState<'assign' | 'trace' | 'cancel' | null>(null)
+  // Cadora Iris 任务运行记录 (B 20): the phone menu opens the run steps; the Trace is one tap further.
+  const [recordOpen, setRecordOpen] = useState(false)
   const [reason, setReason] = useState('')
   const [sheet, setSheet] = useState(false)
   const trace = task.execution?.trace
@@ -49,7 +52,7 @@ export function TaskToolbar({ projectName, task, pid, latest }: { projectName: s
   // Cadora Iris B 08 更多操作: on phones the same actions open as a sheet of rows, destructive last in red.
   const pick = (run: () => void) => () => { setSheet(false); run() }
   const rows: { key: string; icon: React.ReactNode; label: string; run: () => void; danger?: boolean; hide?: boolean }[] = [
-    { key: 'trace', icon: <ScrollText />, label: '运行记录', run: () => setDialog('trace') },
+    { key: 'trace', icon: <ScrollText />, label: '运行记录', run: () => setRecordOpen(true) },
     { key: 'branch', icon: <GitBranch />, label: '复制分支名', hide: !task.branch, run: () => { void navigator.clipboard?.writeText(task.branch ?? '').then(() => toast.success('已复制分支名')) } },
     { key: 'reopen', icon: <RotateCcw />, label: '重新打开', hide: !reopenable, run: () => action('reopen') },
     { key: 'assign', icon: <UserRoundCog />, label: '重新指派', hide: !assignable, run: () => setDialog('assign') },
@@ -112,6 +115,7 @@ export function TaskToolbar({ projectName, task, pid, latest }: { projectName: s
         action={menu}
         mobileAction={phoneMenu}
       />
+      <RunRecordSheet task={task} open={recordOpen} onOpenChange={setRecordOpen} />
       <TraceOverlay
         title={`${task.id} · Trace 日志`}
         trigger={<span hidden />}

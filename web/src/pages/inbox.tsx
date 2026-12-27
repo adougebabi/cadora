@@ -3,7 +3,7 @@ import { ApiError } from '@/lib/http'
 import { staggerItem } from '@/lib/motion'
 import { Tabs } from '@/components/ui/tabs'
 import { PageTopBar } from '@/components/layout/page-top-bar'
-import { Action, ListRow, Text } from '@/components/patterns'
+import { Action, DirectoryRow, ListRow, Text } from '@/components/patterns'
 import { Markdown } from '@/components/chat/markdown'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { useQuotaResetAction } from '@/lib/use-quota-reset-action'
@@ -11,9 +11,11 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { useId, useRef, useState, useSyncExternalStore } from 'react'
-import { Bell, Check, CheckCheck, ChevronDown, ChevronRight, CircleAlert, ClipboardCheck, GitMerge, Zap } from 'lucide-react'
+import { Bell, Check, CheckCheck, ChevronDown, ChevronRight, CircleAlert, ClipboardCheck, GitMerge, ListChecks, Zap } from 'lucide-react'
+import { ShotCompare } from '@/components/task/decision'
+import { RunRecordSheet } from '@/components/task/run-record'
 import { EmptyState, ListSkeleton, QueryView, TimeAgo } from '@/components/common'
-import { decisionStepSkipError, useAllBots, useBots, useDecide, useInbox, useTask, useMarkInboxRead, useMessages, useProjects, useResolveInbox, useReviewProposal, useTaskAction } from '@/lib/queries'
+import { decisionStepSkipError, useAllBots, useBots, useDecide, useInbox, useTask, useVerification, useMarkInboxRead, useMessages, useProjects, useResolveInbox, useReviewProposal, useTaskAction } from '@/lib/queries'
 import { replaceUtcWithBeijing } from '@/lib/wait-reason'
 import type { InboxItem, InboxKind, Message } from '@/lib/types'
 import { inboxHistoryStorageKey } from '@/mock/config'
@@ -667,6 +669,7 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
           </div>
         )}
         {item.taskId && <InboxTaskCriteria taskId={item.taskId} />}
+        {item.taskId && <InboxTaskEvidence taskId={item.taskId} />}
         <footer className="inbox-detail-actions">
           {allActions.map(action => (
             <Action key={action.id} variant={action.variant} disabled={action.id !== 'view' && busy} onClick={() => run(action.id)}>{action.label}</Action>
@@ -776,6 +779,21 @@ function InboxTaskMeta({ taskId, projectId }: { taskId: string; projectId?: stri
       {[bot?.name, attempt ? `第 ${attempt} 次运行` : undefined].filter(Boolean).join(' · ')}
       {task.data.updatedAt > 0 && <>{bot || attempt ? ' · ' : ''}<TimeAgo at={task.data.updatedAt} />更新</>}
     </p>
+  )
+}
+
+/** Cadora Iris 验收详情: before/after screenshots (改动对比) and the run steps behind the verdict (B 20). */
+function InboxTaskEvidence({ taskId }: { taskId: string }) {
+  const task = useTask(taskId)
+  const verification = useVerification(taskId)
+  const [open, setOpen] = useState(false)
+  if (!task.data) return null
+  return (
+    <>
+      {verification.data && <div className="inbox-detail-section"><ShotCompare verification={verification.data} /></div>}
+      <DirectoryRow icon={<ListChecks />} title="查看已验证项与运行记录" aria-haspopup="dialog" onClick={() => setOpen(true)} />
+      <RunRecordSheet task={task.data} open={open} onOpenChange={setOpen} />
+    </>
   )
 }
 
