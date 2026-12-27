@@ -378,7 +378,7 @@ const zh = {
     sendWhenUploaded: '等图片传完后发送',
     noVision: '当前模型不支持图片（或还没开启看图片），消息没有发出，文字已保留。模型支持图片的话，到「设置 → 引擎」给 PM 用的 API 引擎打开「能看图片」',
     openModelSettings: '去设置',
-    backToEdit: '退回编辑',
+    backToEdit: '返回编辑',
     sendTextOnly: '仅发文字',
     retrySendFull: '重试发送',
     imagesKeptTitle: '文字已发出，图片没有发',

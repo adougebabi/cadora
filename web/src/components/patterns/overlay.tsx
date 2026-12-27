@@ -266,12 +266,15 @@ export function SideSheet({
   overlayClassName,
   className,
   children,
+  footer,
 }: {
   open?: boolean
   onOpenChange?: (open: boolean) => void
   trigger?: ReactElement
   title: ReactNode
   description?: ReactNode
+  /** Actions pinned under the scrolling body (Cadora Iris B 25). */
+  footer?: ReactNode
   side?: 'right' | 'bottom'
   modal?: boolean | 'trap-focus'
   overlayClassName?: string
@@ -307,6 +310,12 @@ export function SideSheet({
         >
           {children}
         </div>
+        {footer && (
+          <div data-slot="sheet-footer" className="flex shrink-0 gap-(--ui-space-12) px-5 pt-(--ui-space-12)"
+            style={{ paddingBottom: 'max(var(--ui-space-16), env(safe-area-inset-bottom))' }}>
+            {footer}
+          </div>
+        )}
       </SheetContent>
     </Sheet>
   )

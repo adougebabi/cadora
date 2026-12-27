@@ -1,5 +1,6 @@
 import { Fragment, useState } from 'react'
-import { Check, TriangleAlert } from 'lucide-react'
+import { Check, ChevronRight, Clock, TriangleAlert } from 'lucide-react'
+import { Action, SideSheet } from '@/components/patterns'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { TimeAgo } from '@/components/common'
 import { useInbox, useResetQuota, useResolveInbox, useRuns, useSpaces } from '@/lib/queries'
@@ -46,6 +47,7 @@ export function QuotaCard({ quota, detail, at, bot, tasks, onTaskClick }: {
   const reset = useResetQuota()
   const wait = useResolveInbox()
   const [open, setOpen] = useState(false)
+  const [sheet, setSheet] = useState(false)
   const busy = reset.isPending || wait.isPending
   const title = `${space?.name ?? target.spaceId} · ${target.name}`
   const until = quota.manualOnly ? undefined : engine?.until
@@ -89,7 +91,7 @@ export function QuotaCard({ quota, detail, at, bot, tasks, onTaskClick }: {
           {quota.window && ` · ${quota.window === 'five_hour' ? '5 小时' : quota.window === 'seven_day' ? '7 天' : quota.window}窗口`}
           {!!waitMinutes && ` · 本地规则等待 ${waitMinutes % 60 ? waitMinutes + ' 分钟' : waitMinutes / 60 + 'h'}`}
           {` · 剩余${amount(quota.remaining)}${quota.limit != null ? ` / 上限 ${amount(quota.limit)}` : ''}`}
-          {' · '}<button type="button" {...toggle} className="text-(--ui-primary-ink) hover:underline">{open ? '收起' : '查看'} {runId} 日志</button>
+          {' · '}<button type="button" aria-haspopup="dialog" onClick={() => setSheet(true)} className="text-(--ui-primary-ink) hover:underline">查看详情</button>
           <span className="sr-only"><TimeAgo at={at} /></span>
         </span>
       </ChatCardBody>
@@ -123,6 +125,54 @@ export function QuotaCard({ quota, detail, at, bot, tasks, onTaskClick }: {
       />
       {(reset.error || wait.error || (reset.isSuccess && engine?.state === 'limited')) &&
         <p role="alert" className="mt-2 text-xs text-destructive">{reset.error?.message ?? wait.error?.message ?? '重试后仍受限，任务继续挂起'}</p>}
+      {/* Cadora Iris 额度限制 (B 25): why it paused, when it retries, what waits, and the two choices. */}
+      <SideSheet open={sheet} onOpenChange={setSheet} title="额度限制"
+        footer={<>
+          <Action variant="secondary" busy={wait.isPending} disabled={reset.isPending || waiting}
+            onClick={() => wait.mutate(quota.reminderId, { onSuccess: () => setSheet(false) })}>{waiting ? '等待恢复中' : '等它恢复'}</Action>
+          <Action variant="primary" busy={reset.isPending} disabled={wait.isPending || engine?.state !== 'limited'}
+            onClick={() => reset.mutate({ id: target.spaceId, engine: target.instanceId ?? target.name })}>解除暂停</Action>
+        </>}>
+        <div className="grid gap-(--ui-space-20)" data-testid="quota-sheet">
+          <div className="grid gap-(--ui-space-12)">
+            <h3 className="text-(length:--ui-text-card) font-bold text-(--ui-ink-1)">
+              {accountWide ? '该账号下所有 Bot 暂停派工' : `${bot?.name ?? engine?.limitBotName ?? quota.botId} 暂停派工`}
+            </h3>
+            <p className="text-(length:--ui-text-chat) leading-relaxed text-(--ui-ink-2)">
+              {quota.reason.replace(/[。.]$/, '')}。{accountWide ? '同一账号的成员都要等额度恢复。' : '其他成员仍可接收新任务。'}
+            </p>
+            <p className="text-(length:--ui-text-3) text-(--iris-muted)">
+              {title}
+              {quota.window && ` · ${quota.window === 'five_hour' ? '5 小时' : quota.window === 'seven_day' ? '7 天' : quota.window}窗口`}
+              {` · 剩余${amount(quota.remaining)}${quota.limit != null ? ` / 上限 ${amount(quota.limit)}` : ''}`}
+            </p>
+          </div>
+          <div className="iris-callout">
+            <p className="iris-callout-title"><Clock aria-hidden />
+              {quota.manualOnly ? '需要手动解除' : until ? `预计 ${formatBeijingTime(until)} 自动重试` : '等待额度恢复后自动重试'}
+            </p>
+            <p className="iris-callout-detail">{quota.manualOnly ? '这类限制不会自动恢复，确认额度后点「解除暂停」。' : '每分钟重新探测，无需手动刷新。'}</p>
+          </div>
+          {(taskIds.length ? taskIds : [undefined]).map(id => (
+            <div key={id ?? 'none'} className="border-b border-(--iris-row-seam) pb-(--ui-space-12)">
+              <div className="flex items-center gap-(--ui-space-12)">
+                {id
+                  ? <button type="button" onClick={() => { setSheet(false); onTaskClick?.(id) }} className="grid min-w-0 flex-1 gap-(--ui-space-4) text-start">
+                      <span className="text-(length:--ui-text-2) font-medium text-(--ui-ink-1)">{id} · 挂起</span>
+                      <span className="truncate text-(length:--ui-text-detail) text-(--iris-muted)">{tasks.get(id)?.title ?? '任务详情'}</span>
+                    </button>
+                  : <span className="min-w-0 flex-1 text-(length:--ui-text-2) text-(--ui-ink-2)">没有挂起的任务</span>}
+                {id && <button type="button" {...toggle} className="inline-flex shrink-0 items-center gap-(--ui-space-4) text-(length:--ui-text-2) text-(--ui-ink-2) hover:text-(--ui-ink-1)">
+                  {open ? '收起日志' : '看日志'}<ChevronRight aria-hidden className="size-(--ui-icon-sm)" />
+                </button>}
+              </div>
+              {id === (taskIds[0]) && log}
+            </div>
+          ))}
+          {(reset.error || (reset.isSuccess && engine?.state === 'limited')) &&
+            <p role="alert" className="text-(length:--ui-text-3) text-destructive">{reset.error?.message ?? '重试后仍受限，任务继续挂起'}</p>}
+        </div>
+      </SideSheet>
     </ChatCard>
   )
 }

@@ -93,6 +93,7 @@
   --ui-space-48: 48px;
   --ui-space-56: 56px;
   --ui-space-64: 64px;
+  --ui-space-96: 96px; /* Retained attachment thumbnails (B 22). */
   --ui-text-display: 26px; /* Task title in the task document. */
   --ui-radius-bar: 3px;
   --ui-radius-bubble: 14px;

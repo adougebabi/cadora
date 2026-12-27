@@ -1,6 +1,6 @@
 import { MotionFold } from '@/components/common/motion-fold'
 import './layout.css'
-import { Action } from '@/components/patterns'
+import { Action, ModalDialog } from '@/components/patterns'
 import { QuotaCard } from './quota-card'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { Component, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -811,9 +811,15 @@ function focusComposer() {
  * The model cannot read images (design t-13): text and thumbnails stay in the failed bubble (U-70); the alert says
  * why and that the text is kept; actions right-aligned light → heavy (A-01).
  */
+/** Failed sends already shown as the 发送失败 dialog, so a re-render or remount does not ask again. */
+const noVisionAsked = new Set<string>()
+
 function NoVisionActions({ m, onRetry }: { m: TextMessage; onRetry?: RetryFn }) {
   const { t } = useTranslation()
   const images = m.images ?? []
+  // Cadora Iris 发送失败 (B 22): a send the engine refused for its images asks right away; the inline actions stay.
+  const [asking, setAsking] = useState(() => !noVisionAsked.has(m.id) && Date.now() - m.at < 60_000)
+  useEffect(() => { noVisionAsked.add(m.id) }, [m.id])
   const backToEdit = () => {
     if (restoredImageCount(m.conversationId, images) > MAX_IMAGES) {
       useAttachments.getState().setNotice(m.conversationId, {
@@ -841,6 +847,20 @@ function NoVisionActions({ m, onRetry }: { m: TextMessage; onRetry?: RetryFn }) 
   }
   return (
     <div className="flex max-w-[86%] flex-col items-end gap-1.5 sm:max-w-[80%] lg:max-w-xl">
+      <ModalDialog open={asking} onOpenChange={setAsking} role="alertdialog" size="sm" title="发送失败"
+        description={`当前引擎不支持图片，文字和 ${images.length} 张附件已保留。`}
+        footer={<>
+          <Action variant={m.text.trim() ? 'secondary' : 'primary'} onClick={() => { setAsking(false); backToEdit() }}>{t('chat.backToEdit')}</Action>
+          {m.text.trim() && <Action variant="primary" onClick={() => { setAsking(false); textOnly() }}>{t('chat.sendTextOnly')}</Action>}
+        </>}>
+        <ul aria-label="已保留的附件" className="flex flex-wrap gap-(--ui-space-12)" data-testid="no-vision-images">
+          {images.map(image => (
+            <li key={image.id}>
+              <img src={api.imageUrl(image.id)} alt={image.name} className="aspect-[4/3] w-(--ui-space-96) rounded-(--ui-radius-control) border border-(--ui-border-card) object-cover" />
+            </li>
+          ))}
+        </ul>
+      </ModalDialog>
       <p role="alert" className="flex items-start gap-1 text-end text-xs text-destructive">
         <AlertCircle className="mt-px size-3.5 shrink-0" aria-hidden />
         <span>{m.localError || t('chat.noVision')}</span>
