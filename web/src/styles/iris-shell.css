@@ -132,3 +132,38 @@
 .iris-weekday { min-inline-size: var(--ui-space-40); min-block-size: var(--ui-space-32); padding-inline: var(--ui-space-6); border-radius: var(--ui-radius-control); font-size: var(--ui-text-3); color: var(--ui-ink-2); }
 .iris-weekday[aria-pressed=true] { background: color-mix(in oklab, var(--ui-primary) 12%, transparent); color: var(--ui-primary-ink); font-weight: 600; }
 .iris-weekday[aria-invalid=true] { box-shadow: inset 0 0 0 1px var(--ui-danger-ink); }
+
+/* Cadora Iris 步进器 (G 14) */
+.iris-stepper {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-12);
+  min-block-size: var(--ui-row-h);
+}
+.iris-stepper-label {
+  flex: 1;
+  min-inline-size: 0;
+  font-size: var(--ui-text-chat);
+  color: var(--ui-ink-1);
+}
+.iris-stepper button {
+  display: grid;
+  place-items: center;
+  inline-size: var(--ui-space-40);
+  block-size: var(--ui-space-40);
+  border: 1px solid var(--ui-border-card);
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-surface-1);
+  color: var(--ui-ink-2);
+}
+.iris-stepper button svg { inline-size: var(--ui-icon-sm); block-size: var(--ui-icon-sm); }
+.iris-stepper button:disabled { opacity: 0.4; }
+.iris-stepper button:not(:disabled):hover { background: var(--press-bg-subtle); }
+.iris-stepper button:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.iris-stepper output {
+  min-inline-size: var(--ui-space-32);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--ui-text-2);
+  color: var(--ui-ink-1);
+}

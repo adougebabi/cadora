@@ -1,4 +1,5 @@
 import { motionStaggerLimit, staggerItem } from '@/lib/motion'
+import { ReorderSheet } from './reorder-sheet'
 import { MotionFold } from '@/components/common/motion-fold'
 import { Chip, ChipButton } from '@/components/ui/chip'
 import { Tabs } from '@/components/ui/tabs'
@@ -1601,6 +1602,9 @@ export function TaskBoard({
     }
   }
 
+  // Cadora Iris 调整待办顺序 (F 19): phones reorder the to-do lane in a sheet.
+  const [reordering, setReordering] = useState(false)
+  const reorderable = lanesMap.todo.filter(task => !task.queueWait && task.kind !== 'parent').length
   const [pinnedId, setPinnedId] = useState<string>()
   const activePinId = orderPending && orderChange?.top ? orderChange.taskId : pinnedId
   const handlePin = (laneKey: BoardLaneKey, task: Task, buttonEl: HTMLButtonElement) => {
@@ -1667,12 +1671,14 @@ export function TaskBoard({
           query={query} filter={filter} label={label} labels={labels} counts={boardCounts} runningCount={runs?.length}
           showDone={laneVisibility.done} onToggleDone={() => toggleLane('done')}
           onApply={next => onFiltersChange({ q: next.q || undefined, status: next.status === 'all' ? undefined : next.status, label: next.label })} />}
+        {!desktop && <ReorderSheet projectId={projectId} tasks={tasks} open={reordering} onOpenChange={setReordering} />}
         {!desktop && <LaneSwitcher showCanceled={activeKey === 'canceled'} onToggleCanceled={() => {
           const open = activeKey !== 'canceled'
           if (open !== laneVisibility.canceled) toggleLane('canceled')
           handleSelectMobileTab(open ? 'canceled' : 'todo')
         }} tabs={lanesMap} counts={boardCounts} active={activeKey} onSelect={handleSelectMobileTab} subtasks={subtasks} limitNotice={limitNotice}
           extra={<>
+            {activeKey === 'todo' && reorderable > 1 && <button type="button" className="board-m-filter" aria-label="调整待办顺序" aria-haspopup="dialog" onClick={() => setReordering(true)}><ArrowUpDown aria-hidden /></button>}
             <button type="button" className="board-m-filter" aria-label="筛选任务" aria-expanded={toolbar === 'filter'} onClick={() => onToolbarChange?.(toolbar === 'filter' ? undefined : 'filter')}><ListFilter aria-hidden /></button>
             {headerAction && <span className="board-m-add">{headerAction}</span>}
           </>} />}

@@ -5,7 +5,7 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { UsersRound, ChevronDown, ChevronRight, Inbox, Search, SquarePen } from 'lucide-react'
 import { PageTopBar } from '@/components/layout/page-top-bar'
 import { ListSkeleton, ErrorState } from '@/components/common'
-import { Action, Control, EmptyState } from '@/components/patterns'
+import { Control, EmptyState, Field, FormOverlay, SwitchField } from '@/components/patterns'
 import { BotAvatar, MemberAvatar, TeamAvatar } from '@/components/bot/avatar'
 import { useAllBots, useConversations, useInbox, useProjects } from '@/lib/queries'
 import { useUi } from '@/store/ui'
@@ -126,14 +126,12 @@ function Workbench({ desktop, sidebar, wide }: { desktop: boolean; sidebar: bool
   const bots = useAllBots().data?.filter(b => !b.deleted)
   const { q: query = '' } = useSearch({ from: '/' })
   const navigate = useNavigate({ from: '/' })
+  // Cadora Iris 搜索项目与消息 (F 17/F 18/F 29): the search opens as a sheet; ?q opens it with that keyword.
   const [searchOpen, setSearching] = useState(false)
   const searching = searchOpen || Boolean(query)
   const setQuery = (q: string) => {
     void navigate({ search: { q: q || undefined }, replace: true })
   }
-  const searchInput = useRef<HTMLInputElement>(null)
-  const desktopSearchButton = useRef<HTMLButtonElement>(null)
-  const restoreMenuFocus = useRef(false)
   const [collapsed, setCollapsed] = useState(readCollapsed)
 
   function toggle(pid: string) {
@@ -142,8 +140,6 @@ function Workbench({ desktop, sidebar, wide }: { desktop: boolean; sidebar: bool
     try { localStorage.setItem(collapsedKey, JSON.stringify(next)) } catch { /* Private browsing */ }
   }
   function closeSearch() {
-    restoreMenuFocus.current = true
-    if (desktop) desktopSearchButton.current?.focus()
     setSearching(false)
     setQuery('')
   }
@@ -151,20 +147,14 @@ function Workbench({ desktop, sidebar, wide }: { desktop: boolean; sidebar: bool
   const list = conversations.data ?? []
   const groups = list.filter(c => c.kind === 'group' && c.projectId)
   const slots = useSlotSnapshot()
-  const term = query.trim().toLowerCase()
   const projects = groups.map(group => {
     const pid = group.projectId!
     return { pid, name: group.title.split(' · ')[0], group, pm: list.find(c => c.kind === 'pm' && c.projectId === pid) }
-  }).filter(p => !term || [p.name, p.group.preview, p.pm?.preview ?? ''].join(' ').toLowerCase().includes(term))
+  })
 
-  const search = searching && (
-    <Control kind="input" ref={searchInput} autoFocus type="search" className="max-w-sm" aria-label="搜索项目或消息" placeholder="搜索项目或消息"
-      value={query} onChange={event => { setSearching(true); setQuery(event.target.value) }}
-      onKeyDown={event => { if (event.key === 'Escape') closeSearch() }} />
-  )
-  const actions = searching && !desktop ? <button type="button" className="iris-icon-btn w-auto! px-2 text-(length:--ui-text-2)" onClick={closeSearch}>取消</button> : (
+  const actions = (
     <div className={cn('flex items-center', desktop ? 'gap-4' : 'gap-2')}>
-      <button ref={desktopSearchButton} type="button" className="iris-icon-btn" aria-label="搜索" onClick={() => setSearching(true)}><Search aria-hidden /></button>
+      <button type="button" className="iris-icon-btn" aria-label="搜索" aria-haspopup="dialog" onClick={() => setSearching(true)}><Search aria-hidden /></button>
       <Link className="iris-icon-btn" aria-label="新建项目" to="/projects/new"><SquarePen aria-hidden className="size-(--ui-icon-lg)!" /></Link>
     </div>
   )
@@ -172,11 +162,8 @@ function Workbench({ desktop, sidebar, wide }: { desktop: boolean; sidebar: bool
   return (
     <div className="workbench min-h-svh lg:min-h-full">
       <div className={desktop ? 'sticky top-0 z-20' : undefined}>
-        <PageTopBar desktop={desktop || sidebar} title="工作台" action={actions} search={desktop || sidebar ? undefined : search} className={desktop ? 'lg:bg-(--iris-header-bg)! lg:[&_h1]:text-(length:--ui-text-1)!' : undefined} />
-        {desktop && searching && <div className="flex items-center gap-2 border-b border-(--ui-border-card) bg-(--iris-header-bg) px-(--ui-space-56) py-2">
-          {search}
-          <Action variant="ghost" size="compact" onClick={closeSearch}>取消</Action>
-        </div>}
+        <PageTopBar desktop={desktop || sidebar} title="工作台" action={actions} className={desktop ? 'lg:bg-(--iris-header-bg)! lg:[&_h1]:text-(length:--ui-text-1)!' : undefined} />
+        <ProjectSearch open={searching} query={query} onQuery={setQuery} onClose={closeSearch} onPick={() => setSearching(false)} projects={projects} />
       </div>
       <div className={cn(wide ? 'mx-auto grid max-w-(--ui-layout-max) grid-cols-[minmax(0,552fr)_minmax(0,409fr)] items-start gap-(--ui-space-64) px-(--ui-space-56) pt-(--ui-space-32) pb-10' : desktop ? 'mx-auto max-w-(--ui-layout-reading) px-8 pt-6 pb-10' : 'px-4 pb-6')}>
       <div className="grid content-start gap-4">
@@ -190,11 +177,9 @@ function Workbench({ desktop, sidebar, wide }: { desktop: boolean; sidebar: bool
         {conversations.data && !groups.length &&
           <EmptyState scope="section" reason="new" title="还没有项目"
             action={{ render: <Link to="/projects/new" />, nativeButton: false, children: '新建项目' }} />}
-        {!!groups.length && !projects.length && <EmptyState scope="section" reason="filtered" title="没有匹配的项目或消息"
-          action={{ onClick: () => { setQuery(''); searchInput.current?.focus() }, children: '清除搜索' }} />}
         {projects.map(({ pid, name, group, pm }, index) => {
           const quiet = !group.preview?.trim() && !pm?.preview?.trim()
-          const open = !!term || (!quiet && !collapsed.includes(pid))
+          const open = !quiet && !collapsed.includes(pid)
           const team = bots?.filter(b => b.projectId === pid)
           const pmBot = team?.find(b => b.role === 'pm')
           const { running, queued } = projectSlots(slots.data, bots ?? [], pid)
@@ -224,6 +209,79 @@ function Workbench({ desktop, sidebar, wide }: { desktop: boolean; sidebar: bool
       {wide && <TodayDesk />}
       </div>
     </div>
+  )
+}
+
+type WorkbenchProject = { pid: string; name: string; group: Conversation; pm?: Conversation }
+
+function ProjectSearch({ open, query, onQuery, onClose, onPick, projects }: {
+  open: boolean
+  query: string
+  onQuery: (q: string) => void
+  onClose: () => void
+  /** Following a result leaves the page; only close the sheet so the router owns the next URL. */
+  onPick: () => void
+  projects: WorkbenchProject[]
+}) {
+  const bots = useAllBots().data?.filter(b => !b.deleted)
+  const slots = useSlotSnapshot()
+  const [runningOnly, setRunningOnly] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
+  const term = query.trim().toLowerCase()
+  const matches = projects.filter(p => {
+    if (runningOnly && !projectSlots(slots.data, bots ?? [], p.pid).running) return false
+    return !term || [p.name, p.group.preview, p.pm?.preview ?? ''].join(' ').toLowerCase().includes(term)
+  })
+  const filtering = !!term || runningOnly
+  return (
+    <FormOverlay open={open} onOpenChange={next => { if (!next) onClose() }} title="搜索项目与消息" size="md">
+      <Field id="workbench-search" label="关键词">
+        <Control kind="input" ref={input} autoFocus type="search" aria-label="搜索项目或消息" placeholder="项目名或消息内容"
+          value={query} onChange={event => onQuery(event.target.value)} />
+      </Field>
+      <SwitchField id="workbench-running-only" label="只看运行中的项目" checked={runningOnly} onCheckedChange={setRunningOnly} />
+      {filtering && !matches.length
+        ? <div className="grid justify-items-center gap-(--ui-space-24) py-(--ui-space-32)" role="status">
+            <p className="text-(length:--ui-text-chat) font-bold text-(--ui-ink-1)">没有匹配的项目或消息</p>
+            <button type="button" className="iris-soft-add w-full justify-center" onClick={() => { onQuery(''); setRunningOnly(false); input.current?.focus() }}>清除搜索</button>
+          </div>
+        : filtering && <div className="grid gap-(--ui-space-16)" data-testid="workbench-search-results">
+            {matches.map(({ pid, name, group, pm }) => {
+              const team = bots?.filter(b => b.projectId === pid)
+              const pmBot = team?.find(b => b.role === 'pm')
+              return (
+                <section key={pid} aria-label={name}>
+                  <h3 className="py-(--ui-space-8) text-(length:--ui-text-chat) font-bold text-(--ui-ink-1)">{name}</h3>
+                  <ul>
+                    <SearchResultRow to="pm" pid={pid} title={pmBot?.name || 'PM'} preview={pm?.preview} onPick={onPick}
+                      avatar={pmBot ? <MemberAvatar bot={pmBot} size={36} /> : <BotAvatar role="pm" seed={7} shape="squircle" size={36} />} />
+                    <SearchResultRow to="group" pid={pid} title="项目组" preview={group.preview} onPick={onPick}
+                      avatar={team?.length ? <TeamAvatar team={team} size={36} /> : <UsersRound aria-hidden="true" className="size-9 rounded-full bg-muted p-2 text-muted-foreground" />} />
+                  </ul>
+                </section>
+              )
+            })}
+          </div>}
+    </FormOverlay>
+  )
+}
+
+function SearchResultRow({ to, pid, title, preview, avatar, onPick }: { to: 'pm' | 'group'; pid: string; title: string; preview?: string; avatar: ReactNode; onPick: () => void }) {
+  const className = 'flex min-h-(--ui-row-h-lg) items-center gap-(--ui-space-12) border-b border-(--iris-row-seam) outline-offset-[-2px] hover:bg-(--press-bg-subtle) focus-visible:outline-2 focus-visible:outline-(--ui-focus)'
+  const body = <>
+    <span className="flex shrink-0">{avatar}</span>
+    <span className="grid min-w-0 flex-1 gap-(--ui-space-4)">
+      <span className="truncate text-(length:--ui-text-2) font-medium text-(--ui-ink-1)">{title}</span>
+      <span className="truncate text-(length:--ui-text-detail) text-(--iris-muted)">{preview?.trim() || '还没有消息'}</span>
+    </span>
+    <ChevronRight aria-hidden className="size-(--ui-icon-sm) shrink-0 text-(--ui-ink-2)" />
+  </>
+  return (
+    <li>
+      {to === 'pm'
+        ? <Link to="/p/$pid/pm" params={{ pid }} onClick={onPick} className={className}>{body}</Link>
+        : <Link to="/p/$pid/group" params={{ pid }} search={{}} onClick={onPick} className={className}>{body}</Link>}
+    </li>
   )
 }
 

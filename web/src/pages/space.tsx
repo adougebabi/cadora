@@ -13,13 +13,12 @@ import { SpaceEngineBindings } from '@/components/space/engine-bindings'
 import { EngineImpact, EngineLimit, EngineLog } from '@/components/engine-limit'
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { TFunction } from 'i18next'
 import { toast } from 'sonner'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { Check, ChevronDown, Copy, Cpu, HardDrive, Lightbulb, MemoryStick, Plus, Server, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { CopyCommand, QueryView, useTimeAgo } from '@/components/common'
 import { MotionFold } from '@/components/common/motion-fold'
-import { Action, ActionRow, Badge, Card, ConfirmDialog, ContentPanel, Control, DirectoryRow, EmptyState, Field, FormOverlay, ListRow, PanelSection, SideSheet, Text } from '@/components/patterns'
+import { Action, Badge, Card, ConfirmDialog, ContentPanel, DirectoryRow, EmptyState, FormOverlay, ListRow, PanelSection, SideSheet, Stepper, Text } from '@/components/patterns'
 import { ButtonPreview } from '@/components/patterns/button-preview'
 import { useCreateInvite, useDeleteSpace, useProjects, useSetHeavyRuns, useSetSlots, useAllBots } from '@/lib/queries'
 import { formatBytes, hasByteCount } from '@/lib/utils'
@@ -139,8 +138,7 @@ export default function SpacesPage() {
                   {sheet?.kind === 'concurrency' && list.map(space => (
                     <section key={space.id} className="grid gap-(--ui-space-12) [&+section]:mt-(--ui-space-24)">
                       <h3 className="text-(length:--ui-text-card) font-semibold text-(--ui-ink-1)">{space.name}</h3>
-                      <SlotsEditor space={space} />
-                      <HeavyRunsEditor space={space} />
+                      <ConcurrencyRow space={space} />
                     </section>
                   ))}
                   {sheet?.kind === 'concurrency' && (
@@ -334,8 +332,7 @@ function SpaceCard({ space, projects, currentProject, bots, botsError, buttonPre
           <dd className="min-w-0 [overflow-wrap:anywhere]">{space.projects.length ? space.projects.map((id) => projects?.find((p) => p.id === id)?.name ?? id).join('、') : '—'}</dd>
         </div>
       </dl>
-      <SlotsEditor space={space} />
-      <HeavyRunsEditor space={space} />
+      <ConcurrencyRow space={space} />
       <Text kind="meta" render={<p />}>{t('spaces.dataDir')}</Text>
       <RemoveSpace space={space} />
       {buttonPreview && <ButtonPreview variants={['danger']} />}
@@ -468,159 +465,66 @@ function SlotList({ space, projects, currentProject }: { space: Space; projects?
 }
 
 /** The range a slot count may take, and a message when the value is outside it ('' when it is fine). */
-function slotsProblem(value: string, maxSlots: number, t: TFunction) {
-  const n = Number(value)
-  if (value.trim() === '' || !Number.isInteger(n) || n < 1) return t('spaces.slotsRange', { max: maxSlots })
-  if (n > maxSlots) return t('spaces.slotsTooMany', { max: maxSlots })
-  return ''
+/** Cadora Iris 调整并发 (G 14): the current numbers in a row; 调整 opens steppers for slots and concurrent checks. */
+function ConcurrencyRow({ space }: { space: Space }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const heavy = space.heavyRuns || defaultHeavyRuns(space.slots)
+  return (
+    <>
+      <ListRow
+        leading={<Text kind="meta">并发</Text>}
+        label={<Text kind="body" numeric>{`${t('spaces.slotsLabel')} ${space.slots} · ${t('spaces.heavyLabel')} ${heavy}`}</Text>}
+        actions={<Action variant="ghost" size="compact" aria-haspopup="dialog" onClick={() => setOpen(true)}>调整</Action>}
+      />
+      {open && <ConcurrencyOverlay space={space} onClose={() => setOpen(false)} />}
+    </>
+  )
 }
 
-function SlotsEditor({ space }: { space: Space }) {
+function ConcurrencyOverlay({ space, onClose }: { space: Space; onClose: () => void }) {
   const { t } = useTranslation()
   const setSlots = useSetSlots()
-  const [value, setValue] = useState<string | null>(null)
-  const editButton = useRef<HTMLButtonElement>(null)
-  const restoreFocus = useRef(false)
+  const setHeavy = useSetHeavyRuns()
   const maxSlots = space.maxSlots ?? 16
-  const recommended = space.recommendedSlots ?? 1
-  useLayoutEffect(() => {
-    if (value === null && restoreFocus.current) {
-      restoreFocus.current = false
-      editButton.current?.focus({ preventScroll: true })
+  const recommended = Math.min(space.recommendedSlots ?? 1, maxSlots)
+  const [slots, setSlotCount] = useState(Math.min(space.slots, maxSlots) || 1)
+  // 0 follows the default (half the slots); a number is set by hand.
+  const [heavy, setHeavyCount] = useState(space.heavyRuns ?? 0)
+  const shownHeavy = Math.min(heavy || defaultHeavyRuns(slots), slots)
+  const busy = setSlots.isPending || setHeavy.isPending
+
+  async function save() {
+    try {
+      if (slots !== space.slots) await setSlots.mutateAsync({ id: space.id, slots })
+      const nextHeavy = heavy === 0 ? 0 : shownHeavy
+      if (nextHeavy !== (space.heavyRuns ?? 0)) await setHeavy.mutateAsync({ id: space.id, heavyRuns: nextHeavy })
+      toast.success(`${space.name} 并发已更新，空间下次心跳（约 30 秒内）生效`)
+      onClose()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err))
     }
-  }, [value])
-
-  function closeEditor() {
-    restoreFocus.current = true
-    setValue(null)
   }
 
-  if (value === null) {
-    return (
-      <ListRow
-        leading={<Text kind="meta">{t('spaces.slotsLabel')}</Text>}
-        label={<Text kind="body" numeric>{space.slots}</Text>}
-        actions={<Action ref={editButton} variant="ghost" size="compact" onClick={() => setValue(String(space.slots))}>{t('spaces.slotsEdit')}</Action>}
-      />
-    )
-  }
-  const problem = slotsProblem(value, maxSlots, t)
   return (
-    <form
-      className="space-y-3"
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (problem || setSlots.isPending) return
-        setSlots.mutate(
-          { id: space.id, slots: Number(value) },
-          {
-            onSuccess: () => {
-              toast.success(t('spaces.slotsSaved', { name: space.name, slots: Number(value) }))
-              closeEditor()
-            },
-            onError: (err) => toast.error(err.message),
-          },
-        )
-      }}
-    >
-      <Field
-        id={`slots-${space.id}`}
-        label={t('spaces.slotsLabel')}
-        hint={t('spaces.slotsHint', { reco: recommended, max: maxSlots, cpu: space.cpu || '—', memory: space.memory || '—' })}
-        error={problem || undefined}
-      >
-        <Control
-          kind="input"
-          type="number"
-          inputMode="numeric"
-          min={1}
-          max={maxSlots}
-          step={1}
-          autoFocus
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-        />
-      </Field>
-      {recommended !== Number(value) && (
-        <Action variant="ghost" size="compact" onClick={() => setValue(String(recommended))}>{t('spaces.slotsUseReco')}</Action>
-      )}
-      <ActionRow
-        primary={{ type: 'submit', disabled: !!problem, busy: setSlots.isPending, children: t('spaces.slotsSave') }}
-        others={[{ variant: 'ghost', size: 'responsive', onClick: closeEditor, children: t('spaces.keep') }]}
-      />
-    </form>
+    <FormOverlay open onOpenChange={next => { if (!next) onClose() }} title="调整并发" description={space.name} size="sm"
+      footer={<>
+        <Action variant="secondary" disabled={busy} onClick={() => { setSlotCount(recommended); setHeavyCount(0) }}>{t('spaces.heavyUseDefault')}</Action>
+        <Action variant="primary" busy={busy} onClick={() => void save()}>保存设置</Action>
+      </>}>
+      <div className="grid gap-(--ui-space-8)" data-testid="concurrency-steppers">
+        <Stepper label={`Bot ${t('spaces.slotsLabel')}`} value={slots} max={maxSlots} onChange={setSlotCount} />
+        <Stepper label={t('spaces.heavyLabel')} value={shownHeavy} max={slots} onChange={setHeavyCount} />
+        <p className="text-(length:--ui-text-3) leading-relaxed text-(--ui-ink-3)">
+          节点上限为 {maxSlots}，建议 {recommended}。默认同时验收数取总槽位的一半，向上取整。
+        </p>
+      </div>
+    </FormOverlay>
   )
 }
 
 /** The space's default heavy limit: half its slots, at least one (space/heavy.go). */
 const defaultHeavyRuns = (slots: number) => Math.max(1, Math.ceil(slots / 2))
-
-function HeavyRunsEditor({ space }: { space: Space }) {
-  const { t } = useTranslation()
-  const setHeavy = useSetHeavyRuns()
-  const [value, setValue] = useState<string | null>(null)
-  const editButton = useRef<HTMLButtonElement>(null)
-  const restoreFocus = useRef(false)
-  const max = Math.max(space.slots, 1)
-  const def = defaultHeavyRuns(space.slots)
-  const current = space.heavyRuns ?? 0
-  useLayoutEffect(() => {
-    if (value === null && restoreFocus.current) {
-      restoreFocus.current = false
-      editButton.current?.focus({ preventScroll: true })
-    }
-  }, [value])
-
-  function closeEditor() {
-    restoreFocus.current = true
-    setValue(null)
-  }
-  function save(n: number) {
-    setHeavy.mutate(
-      { id: space.id, heavyRuns: n },
-      {
-        onSuccess: () => {
-          toast.success(n === 0 ? t('spaces.heavyDefaultSaved', { name: space.name }) : t('spaces.heavySaved', { name: space.name, n }))
-          closeEditor()
-        },
-        onError: (err) => toast.error(err.message),
-      },
-    )
-  }
-
-  if (value === null) {
-    return (
-      <ListRow
-        leading={<Text kind="meta">{t('spaces.heavyLabel')}</Text>}
-        label={<Text kind="body" numeric>{current > 0 ? current : t('spaces.heavyDefault', { n: def })}</Text>}
-        actions={<Action ref={editButton} variant="ghost" size="compact" onClick={() => setValue(String(current > 0 ? current : def))}>{t('spaces.slotsEdit')}</Action>}
-      />
-    )
-  }
-  const n = Number(value)
-  const problem = value.trim() === '' || !Number.isInteger(n) || n < 1 || n > max ? t('spaces.heavyRange', { max }) : ''
-  return (
-    <form
-      className="space-y-3"
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (problem || setHeavy.isPending) return
-        save(n)
-      }}
-    >
-      <Field id={`heavy-${space.id}`} label={t('spaces.heavyLabel')} hint={t('spaces.heavyHint', { max, def })} error={problem || undefined}>
-        <Control kind="input" type="number" inputMode="numeric" min={1} max={max} step={1} autoFocus value={value} onChange={(e) => setValue(e.target.value)} />
-      </Field>
-      {current > 0 && (
-        <Action variant="ghost" size="compact" disabled={setHeavy.isPending} onClick={() => save(0)}>{t('spaces.heavyUseDefault')}</Action>
-      )}
-      <ActionRow
-        primary={{ type: 'submit', disabled: !!problem, busy: setHeavy.isPending, children: t('spaces.slotsSave') }}
-        others={[{ variant: 'ghost', size: 'responsive', onClick: closeEditor, children: t('spaces.keep') }]}
-      />
-    </form>
-  )
-}
 
 function RemoveSpace({ space }: { space: Space }) {
   const { t } = useTranslation()
