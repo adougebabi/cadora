@@ -6,7 +6,7 @@ import { unproven } from '@/lib/criteria'
 import { formatBeijingTime } from '@/lib/wait-reason'
 import type { Run, Task } from '@/lib/types'
 
-type Step = { title: string; detail: string; tone: 'done' | 'waiting' | 'failed'; logRun?: string }
+type Step = { title: string; detail: string; tone: 'done' | 'waiting' | 'next' | 'failed'; logRun?: string }
 
 /**
  * Cadora Iris 任务运行记录 (B 20): the latest run as steps (received, checks, what needs a person, the decision),
@@ -50,11 +50,11 @@ export function RunRecordSheet({ task, open, onOpenChange }: { task: Task; open:
     const manual = unproven(task.criteria ?? [])
     if (manual.length) steps.push({ title: `${manual.length} 项需要人工确认`, detail: [at(verification.data?.at), manual.map(c => c.id).join('、')].filter(Boolean).join(' · '), tone: 'waiting' })
     if (task.state === 'awaiting_merge' || task.state === 'awaiting_approval') {
-      steps.push({ title: '等待你的决定', detail: [at(verification.data?.at), verification.data?.screenshots.length ? '预览已生成' : ''].filter(Boolean).join(' · '), tone: 'waiting' })
+      steps.push({ title: '等待你的决定', detail: [at(verification.data?.at), verification.data?.screenshots.length ? '预览已生成' : ''].filter(Boolean).join(' · '), tone: 'next' })
     }
   }
 
-  const Icon = { done: Check, waiting: Clock, failed: X }
+  const Icon = { done: Check, waiting: Clock, next: Clock, failed: X }
   return (
     <SideSheet open={open} onOpenChange={onOpenChange} title="任务运行记录"
       description={`${task.id}${list.length ? ` · 第 ${list.length} 次运行` : ''}`}
