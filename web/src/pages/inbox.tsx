@@ -10,7 +10,7 @@ import { useQuotaResetAction } from '@/lib/use-quota-reset-action'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useId, useRef, useState, useSyncExternalStore } from 'react'
 import { Bell, Check, CheckCheck, ChevronDown, ChevronRight, CircleAlert, ClipboardCheck, GitMerge, Zap } from 'lucide-react'
 import { EmptyState, ListSkeleton, QueryView, TimeAgo } from '@/components/common'
 import { decisionStepSkipError, useAllBots, useBots, useDecide, useInbox, useTask, useMarkInboxRead, useMessages, useProjects, useResolveInbox, useReviewProposal, useTaskAction } from '@/lib/queries'
@@ -402,13 +402,8 @@ function HandledSection({ entries, desktop, open, onToggle, staggerOffset }: { e
           {entries.map(({ item, outcome, at }, index) => {
             const motion = staggerItem(!onToggle || open ? staggerOffset + index : Infinity)
             const project = projects.data?.find(p => p.id === item.projectId)
-            if (!desktop) return (
-              <li key={item.id} {...motion}>
-                <article className="inbox-card" data-tone="neutral" data-read="true">
-                  <MobileCardHeading title={item.title} project={project?.name} summary={item.detail?.trim().split(/\r?\n/, 1)[0]} status={outcome} at={at} icon={<Check />} />
-                </article>
-              </li>
-            )
+            // Cadora Iris 处理历史 (F 16): avatar, title, when and how it was handled, and a way back to it.
+            if (!desktop) return <HandledRow key={item.id} motion={motion} item={item} outcome={outcome} at={at} />
             return (
               <ListRow
                 as="li"
@@ -431,38 +426,36 @@ function HandledSection({ entries, desktop, open, onToggle, staggerOffset }: { e
   )
 }
 
+function HandledRow({ item, outcome, at, motion }: { item: InboxItem; outcome: string; at: number; motion: ReturnType<typeof staggerItem> }) {
+  const allBots = useAllBots().data
+  const owner = allBots?.find(bot => !!item.taskId && bot.currentTaskId === item.taskId) ?? allBots?.find(bot => bot.projectId === item.projectId && bot.role === 'pm')
+  const body = <>
+    <span className="flex shrink-0" aria-hidden>{owner ? <MemberAvatar bot={owner} size={36} still /> : <Check className="size-(--ui-icon-md) text-(--ui-ink-3)" />}</span>
+    <span className="grid min-w-0 flex-1 gap-(--ui-space-4)">
+      <span className="truncate text-(length:--ui-text-2) font-medium text-(--ui-ink-1)" title={item.title}>{item.title}</span>
+      <span className="truncate text-(length:--ui-text-3) text-(--iris-muted)">{validTime(at) && <><TimeAgo at={at} /> · </>}{outcome}</span>
+    </span>
+    <ChevronRight aria-hidden className="size-(--ui-icon-sm) shrink-0 text-(--ui-ink-3)" />
+  </>
+  const className = 'flex min-h-(--ui-row-h-lg) items-center gap-(--ui-space-12) border-b border-(--iris-row-seam) outline-offset-[-2px] focus-visible:outline-2 focus-visible:outline-(--ui-focus)'
+  return (
+    <li {...motion}>
+      {item.kind === 'prototype' && item.prototypeId
+        ? <Link to="/proto/$protoId" params={{ protoId: item.prototypeId }} search={{ task: item.taskId }} className={className}>{body}</Link>
+        : item.taskId && item.projectId
+          ? <Link to="/p/$pid/task/$tid" params={{ pid: item.projectId, tid: item.taskId }} className={className}>{body}</Link>
+          : item.projectId && item.kind === 'knowledge'
+            ? <Link to="/p/$pid/knowledge" params={{ pid: item.projectId }} className={className}>{body}</Link>
+            : <div className={className}>{body}</div>}
+    </li>
+  )
+}
+
 function InboxCardTitle({ title, unread }: { title: string; unread?: boolean }) {
   return (
     <div className="inbox-card-title-row">
       <h3 className="inbox-card-title" title={title}>{title}</h3>
       {unread && <span className="inbox-unread">未读</span>}
-    </div>
-  )
-}
-
-function MobileCardHeading({ title, project, summary, status, at, unread, icon }: {
-  title: string
-  project?: string
-  summary?: string
-  status?: string
-  at: number
-  unread?: boolean
-  icon: ReactNode
-}) {
-  return (
-    <div className="inbox-card-heading">
-      <span className="inbox-card-icon" aria-hidden>{icon}</span>
-      <div className="inbox-card-copy">
-        <InboxCardTitle title={title} unread={unread} />
-        {project && <p className="inbox-card-source" title={project}>{project}</p>}
-        {summary && <p className="inbox-card-summary" title={summary}>{summary}</p>}
-      </div>
-      <div className="inbox-card-status">
-        {status && <span title={status} className="inbox-mobile-status">{status}</span>}
-        <div className="inbox-card-time">
-          {validTime(at) && <TimeAgo at={at} />}
-        </div>
-      </div>
     </div>
   )
 }
@@ -482,6 +475,8 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
   const act = useTaskAction(item.projectId)
   const decide = useDecide(item.projectId, item.taskId)
   const resolve = useResolveInbox()
+  // Cadora Iris 待办已处理 (B 29): the toast says how many are still waiting.
+  const waitingCount = useInbox().data?.length ?? 0
   const review = useReviewProposal()
   const affected = item.affectedTasks ?? []
   const firstTask = affected[0]
@@ -535,6 +530,8 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
 
   const label = (actionId: string) => options.find(a => a.id === actionId)?.label
   const run = async (actionId: string) => {
+    const remaining = Math.max(0, waitingCount - 1)
+    const handledNotice = remaining ? `已处理，收件箱还剩 ${remaining} 项` : '已处理，收件箱已清空'
     if (actionId === 'view' && inlineView) {
       setDetailsOpen(open => !open)
       return
@@ -570,7 +567,7 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
       } else if (item.kind === 'failure' && actionId === 'retry' && item.taskId) {
         await act.mutateAsync({ taskId: item.taskId, action: 'retry' })
         recordHandled(displayItem, '已重试')
-        toast.success(t('toast.done'))
+        toast.success(handledNotice)
       } else if (item.kind === 'merge' && actionId === 'merge' && item.taskId) {
         await act.mutateAsync({ taskId: item.taskId, action: 'merge' })
         recordHandled(displayItem, '已合并')
@@ -584,12 +581,12 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
         const result = await decide.mutateAsync({ decisionId: item.id.replace(/^decision:/, ''), optionId: actionId, label: optionLabel })
         const outcome = `已选择：${optionLabel ?? actionId}`
         recordHandled(displayItem, outcome)
-        if (!result?.stepSkip) toast.success(investigationProposal ? outcome : t('toast.done'))
+        if (!result?.stepSkip) toast.success(investigationProposal ? outcome : handledNotice)
       } else {
         await resolve.mutateAsync(item.id)
         // Quota reminders move to 等待中 instead of going away.
         if (item.kind !== 'quota') recordHandled(displayItem, '已忽略')
-        toast(item.kind === 'quota' ? '已移到等待中' : t('toast.done'))
+        toast(item.kind === 'quota' ? '已移到等待中' : handledNotice)
       }
     } catch (error) {
       if (item.kind !== 'decision' || !decisionStepSkipError(error)) toast.error('处理未成功，请重试')
