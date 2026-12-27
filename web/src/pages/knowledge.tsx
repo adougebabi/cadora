@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { ArrowLeft, BookOpen, ClipboardCheck, Clock, History, RefreshCw, Search, Tag } from 'lucide-react'
+import { ArrowLeft, BookOpen, Check, CircleAlert, ClipboardCheck, Clock, GitCompare, History, RefreshCw, Search, Tag } from 'lucide-react'
 import { PageContainer } from '@/components/layout/page-container'
 import { ListSkeleton, TimeAgo } from '@/components/common'
 import { Action, Badge, ContentPanel, Control, DirectoryRow, EmptyState, Inset, ModalDialog, PanelSection } from '@/components/patterns'
@@ -47,7 +47,8 @@ export default function KnowledgePanel({ pid, toolbar, scrollInMain }: {
   const archivedDocs = allRules?.filter(archived)
 
   const activeDoc = docId && allRules?.find(d => d.id === docId)
-  const activeProposal = !activeDoc && docId ? pending?.find(p => p.id === docId) : undefined
+  // Any state: a proposal just written stays open on its 审核完成 state (Cadora Iris E 13).
+  const activeProposal = !activeDoc && docId ? k?.proposals.find(p => p.id === docId) : undefined
   const term = search.trim().toLowerCase()
 
   function setSearch(q: string) {
@@ -154,9 +155,11 @@ export default function KnowledgePanel({ pid, toolbar, scrollInMain }: {
               error={k.issues.find(i => i.path === activeDoc.path)?.message}
               backLabel={filter === 'all' ? '项目知识' : directoryTitle ?? '项目知识'}
               onBack={closeDetail}
+              onReload={() => void query.refetch()}
+              reloading={query.isFetching}
             />
           ) : activeProposal ? (
-            <ProposalDetail proposal={activeProposal} onBack={closeDetail} />
+            <ProposalDetail proposal={activeProposal} current={k.docs.find(d => d.path === activeProposal.path)} onBack={closeDetail} />
           ) : filter === 'all' && !term ? (
             <>
               {searchField}
@@ -275,10 +278,16 @@ function TaskRow({ id, detail }: { id?: string; detail: string }) {
   )
 }
 
-function ProposalDetail({ proposal: p, onBack }: { proposal: Proposal; onBack: () => void }) {
+function ProposalDetail({ proposal: p, current, onBack }: { proposal: Proposal; current?: KnowledgeDoc; onBack: () => void }) {
   const review = useReviewProposal()
-  const act = (verdict: 'approve' | 'reject') => review.mutate({ id: p.id, verdict }, { onSuccess: onBack })
+  const [diffOpen, setDiffOpen] = useState(false)
+  const act = (verdict: 'approve' | 'reject') => review.mutate({ id: p.id, verdict }, { onSuccess: () => { if (verdict === 'reject') onBack() } })
   const reviewing = review.isPending ? review.variables?.verdict : undefined
+  // Cadora Iris 写入失败 (E 07) / 写入成功 (E 13): the result of 写入仓库 stays on this page.
+  const writeFailed = review.isError && review.variables?.verdict === 'approve'
+  const written = p.state === 'approved' || p.state === 'applied'
+  const justWritten = written && review.isSuccess && review.variables?.verdict === 'approve'
+  const body = p.content.replace(/^#\s+.*\n*/, '') || p.content
 
   return (
     <article className="grid gap-(--ui-space-24)">
@@ -286,35 +295,127 @@ function ProposalDetail({ proposal: p, onBack }: { proposal: Proposal; onBack: (
         <DetailBack label="项目知识" onBack={onBack} />
         <div className="flex flex-wrap items-start justify-between gap-(--ui-space-12)">
           <h2 className="text-(length:--ui-text-1) font-bold text-balance text-(--ui-ink-1)">{p.title}</h2>
-          <Badge tone="warning">待审核</Badge>
+          {written ? <Badge tone="success">已写入</Badge> : p.state === 'rejected' ? <Badge tone="neutral">已忽略</Badge> : <Badge tone="warning">待审核</Badge>}
         </div>
         <p className={meta}>{p.id} · {sourceName[p.source]}提议 · {p.kind} · {shortPath(p.path)}{!!p.created && <> · <TimeAgo at={p.created} /></>}</p>
       </div>
-      {p.reason && (
+      {writeFailed ? (
+        <div className="iris-callout" data-tone="danger" role="alert">
+          <p className="iris-callout-title"><CircleAlert aria-hidden />暂时写入失败</p>
+          <p className="iris-callout-detail">意见和提案已保留，请重试。{review.error.message && <span className="text-(--ui-ink-3)">（{review.error.message}）</span>}</p>
+        </div>
+      ) : justWritten ? (
+        <div className="iris-callout" data-tone="success" role="status">
+          <p className="iris-callout-title"><Check aria-hidden />审核完成</p>
+          <p className="iris-callout-detail">新规则已保存，可回到项目知识查看。</p>
+        </div>
+      ) : p.reason && (
         <div className="grid gap-(--ui-space-8) rounded-(--ui-radius-inset) bg-(--ui-user-bubble) p-(--ui-space-16)">
           <p className="flex items-center gap-(--ui-space-8) text-(length:--ui-text-chat) font-bold text-(--ui-primary-ink)"><BookOpen aria-hidden className="size-(--ui-space-16)" />为什么提出这项修改</p>
           <p className="text-(length:--ui-text-detail) text-(--ui-ink-2)">{p.reason}</p>
         </div>
       )}
-      {review.isError && <p role="alert" className="text-destructive">{review.error.message}，请重试</p>}
+      {review.isError && !writeFailed && <p role="alert" className="text-destructive">{review.error.message}，请重试</p>}
       <PanelSection title="拟写入内容">
-        <div className={prose}><RuleText text={p.content.replace(/^#\s+.*\n*/, '') || p.content} /></div>
+        <div className={prose}><RuleText text={body} /></div>
       </PanelSection>
-      {p.originTaskId && <ul><li><TaskRow id={p.originTaskId} detail="关联任务" /></li></ul>}
-      <div className="flex flex-wrap items-center justify-between gap-(--ui-space-12)">
-        <Action variant="secondary" disabled={reviewing === 'approve'} busy={reviewing === 'reject'} onClick={() => act('reject')}>忽略</Action>
-        <Action variant="primary" className="min-w-(--ui-card-w-min)" disabled={reviewing === 'reject'} busy={reviewing === 'approve'} onClick={() => act('approve')}>写入仓库</Action>
-      </div>
+      <ul>
+        <li>
+          <DirectoryRow icon={<GitCompare />} title="查看版本差异" detail={current ? `对比 ${shortPath(p.path)} 的现有内容` : '新文件，没有旧版本'}
+            aria-haspopup="dialog" onClick={() => setDiffOpen(true)} />
+        </li>
+        {p.originTaskId && <li><TaskRow id={p.originTaskId} detail="关联任务" /></li>}
+      </ul>
+      <ModalDialog open={diffOpen} onOpenChange={setDiffOpen} title="版本差异" description={p.path} size="lg">
+        <LineDiff before={current?.body ?? ''} after={p.content} />
+      </ModalDialog>
+      {written || p.state === 'rejected' ? (
+        <Action variant="primary" className="w-full" onClick={onBack}>回到项目知识</Action>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-(--ui-space-12)">
+          <Action variant="secondary" disabled={reviewing === 'approve'} busy={reviewing === 'reject'} onClick={writeFailed ? onBack : () => act('reject')}>{writeFailed ? '稍后处理' : '忽略'}</Action>
+          <Action variant="primary" className="min-w-(--ui-card-w-min)" disabled={reviewing === 'reject'} busy={reviewing === 'approve'} onClick={() => act('approve')}>{writeFailed ? '重试写入' : '写入仓库'}</Action>
+        </div>
+      )}
     </article>
   )
 }
 
-function DocDetail({ doc, k, error, backLabel, onBack }: {
+/** Line-level diff (longest common subsequence); rules are short, so the quadratic table is fine. */
+function LineDiff({ before, after }: { before: string; after: string }) {
+  const a = before ? before.split('\n') : []
+  const b = after.split('\n')
+  const table = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0))
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--)
+    table[i][j] = a[i] === b[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1])
+  const rows: { sign: ' ' | '-' | '+'; text: string }[] = []
+  let i = 0, j = 0
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) { rows.push({ sign: ' ', text: a[i] }); i++; j++ }
+    else if (j < b.length && (i >= a.length || table[i][j + 1] >= table[i + 1][j])) rows.push({ sign: '+', text: b[j++] })
+    else rows.push({ sign: '-', text: a[i++] })
+  }
+  const added = rows.filter(r => r.sign === '+').length
+  const removed = rows.filter(r => r.sign === '-').length
+  return (
+    <div className="grid gap-(--ui-space-8)">
+      <p className={meta}>新增 {added} 行 · 删除 {removed} 行</p>
+      <pre data-testid="line-diff" className="max-h-[60dvh] overflow-auto rounded-(--ui-radius-inset) bg-(--ui-surface-2) py-(--ui-space-8) font-mono text-(length:--ui-text-3) leading-relaxed">
+        {rows.map((row, index) => (
+          <div key={index} data-sign={row.sign} className={cn('px-(--ui-space-12) whitespace-pre-wrap [overflow-wrap:anywhere]',
+            row.sign === '+' && 'bg-(--ui-pill-success-bg) text-(--ui-success-ink)', row.sign === '-' && 'bg-(--ui-danger-soft) text-(--ui-danger-ink) line-through')}>
+            <span aria-hidden className="me-(--ui-space-8) select-none">{row.sign}</span>
+            <span className="sr-only">{row.sign === '+' ? '新增：' : row.sign === '-' ? '删除：' : ''}</span>
+            {row.text || ' '}
+          </div>
+        ))}
+      </pre>
+    </div>
+  )
+}
+
+/** Turns `yaml: line 3: invalid indentation …` into a heading a person can act on. */
+function readIssue(error?: string) {
+  const match = error?.match(/^(\w+):\s*line (\d+):\s*(.+)$/i)
+  if (!match) return { title: error ? '文件格式有误' : '仓库没有返回文件内容', format: undefined, line: undefined, reason: error }
+  const [, format, line, reason] = match
+  const what = /indent/i.test(reason) ? '缩进有误' : /mapping|key/i.test(reason) ? '字段写法有误' : '格式有误'
+  return { title: `第 ${line} 行${what}`, format: format.toUpperCase(), line, reason: reason.replace(/\s+in .*$/, '') }
+}
+
+/** Cadora Iris 读取异常 (E 09): what is wrong, where, and the way out. */
+function ReadError({ path, error, onBack, onReload, reloading }: { path: string; error?: string; onBack: () => void; onReload: () => void; reloading: boolean }) {
+  const issue = readIssue(error)
+  return (
+    <div className="grid gap-(--ui-space-24)" data-testid="knowledge-read-error">
+      <div className="iris-callout" data-tone="danger" role="alert">
+        <p className="iris-callout-title"><CircleAlert aria-hidden />{issue.title}</p>
+        <p className="iris-callout-detail">{error ? '修复文件头后再重新读取。' : '请刷新知识或检查文件。'}</p>
+      </div>
+      {error && (
+        <PanelSection title="错误详情">
+          <div className="grid gap-(--ui-space-8) rounded-(--ui-radius-inset) bg-(--ui-surface-2) p-(--ui-space-16) font-mono text-(length:--ui-text-3) text-(--ui-ink-2) [overflow-wrap:anywhere]">
+            <p>{[issue.format, issue.reason].filter(Boolean).join(' · ')}</p>
+            <p>{path.split('/').pop()}{issue.line && ` · 第 ${issue.line} 行`}</p>
+          </div>
+        </PanelSection>
+      )}
+      <div className="flex items-center justify-between gap-(--ui-space-12)">
+        <Action variant="secondary" onClick={onBack}>返回目录</Action>
+        <Action variant="primary" className="min-w-(--ui-card-w-min)" busy={reloading} onClick={onReload}><RefreshCw />重新加载</Action>
+      </div>
+    </div>
+  )
+}
+
+function DocDetail({ doc, k, error, backLabel, onBack, onReload, reloading }: {
   doc: KnowledgeDoc
   k: KnowledgeView
   error?: string
   backLabel: string
   onBack: () => void
+  onReload: () => void
+  reloading: boolean
 }) {
   const [historyOpen, setHistoryOpen] = useState(false)
   const versions = k.proposals.filter(p => p.path === doc.path && (p.state === 'approved' || p.state === 'applied')).sort((a, b) => (b.reviewed ?? 0) - (a.reviewed ?? 0))
@@ -334,7 +435,7 @@ function DocDetail({ doc, k, error, backLabel, onBack }: {
         <Updated doc={doc} />
       </div>
       {missing ? (
-        <p role="alert" className="text-destructive">无法读取规则正文，{error || '仓库没有返回文件内容'}。请刷新知识或检查文件。</p>
+        <ReadError path={doc.path} error={error} onBack={onBack} onReload={onReload} reloading={reloading} />
       ) : (
         <div className={prose}>
           {doc.summary && <Inset><p>{doc.summary}</p></Inset>}
