@@ -847,7 +847,7 @@ function NoVisionActions({ m, onRetry }: { m: TextMessage; onRetry?: RetryFn }) 
   }
   return (
     <div className="flex max-w-[86%] flex-col items-end gap-1.5 sm:max-w-[80%] lg:max-w-xl">
-      <ModalDialog open={asking} onOpenChange={setAsking} role="alertdialog" size="sm" title="发送失败"
+      <ModalDialog open={asking} onOpenChange={setAsking} role="alertdialog" size="sm" showCloseButton={false} title="发送失败"
         description={`当前引擎不支持图片，文字和 ${images.length} 张附件已保留。`}
         footer={<>
           <Action variant={m.text.trim() ? 'secondary' : 'primary'} onClick={() => { setAsking(false); backToEdit() }}>{t('chat.backToEdit')}</Action>

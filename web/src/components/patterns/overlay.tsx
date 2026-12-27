@@ -311,7 +311,7 @@ export function SideSheet({
           {children}
         </div>
         {footer && (
-          <div data-slot="sheet-footer" className="flex shrink-0 gap-(--ui-space-12) px-5 pt-(--ui-space-12)"
+          <div data-slot="sheet-footer" className="flex shrink-0 justify-end gap-(--ui-space-12) px-5 pt-(--ui-space-12)"
             style={{ paddingBottom: 'max(var(--ui-space-16), env(safe-area-inset-bottom))' }}>
             {footer}
           </div>
