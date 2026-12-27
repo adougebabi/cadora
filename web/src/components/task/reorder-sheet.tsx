@@ -33,22 +33,25 @@ export function ReorderSheet({ projectId, tasks, open, onOpenChange }: { project
   const drag = useRef<{ id: string; from: string[]; pointer: number } | null>(null)
   const byId = new Map(latest.map(task => [task.id, task]))
 
-  // Opening starts from the queue as it is now.
+  // Opening starts from the queue as it is now; later, a queue that moved underneath (another person, the
+  // scheduler) replaces the staged order and says so (F 20).
+  const opened = useRef(false)
   useEffect(() => {
-    if (!open) return
-    setBase(latestKey)
-    setOrder(latestKey ? latestKey.split(',') : [])
-    setNotice(undefined)
-    setLifted(undefined)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open])
-  // The queue moved underneath (another person, the scheduler): take the new order and say so (F 20).
-  useEffect(() => {
-    if (!open || saving || latestKey === base) return
-    setBase(latestKey)
-    setOrder(latestKey ? latestKey.split(',') : [])
-    setLifted(undefined)
-    drag.current = null
+    if (!open) { opened.current = false; return }
+    const reset = () => {
+      setBase(latestKey)
+      setOrder(latestKey ? latestKey.split(',') : [])
+      setLifted(undefined)
+      drag.current = null
+    }
+    if (!opened.current) {
+      opened.current = true
+      reset()
+      setNotice(undefined)
+      return
+    }
+    if (saving || latestKey === base) return
+    reset()
     setNotice('conflict')
   }, [open, saving, latestKey, base])
 
@@ -113,6 +116,7 @@ export function ReorderSheet({ projectId, tasks, open, onOpenChange }: { project
         await mutateAsync({ taskId: order[i], ...payload })
         snapshot = applyMoveToTasks(snapshot, order[i], payload)
       }
+      setBase(movable(snapshot).map(task => task.id).join(','))
       toast.success('待办顺序已保存', { id: 'board-order' })
       onOpenChange(false)
     } catch {

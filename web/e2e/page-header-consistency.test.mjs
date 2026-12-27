@@ -185,12 +185,13 @@ test('390px: workbench search, mark read, and return links work', async () => {
     // Cadora Iris: search and 新建项目 sit in the bar as icons; there is no 操作 menu.
     await expect(workbench.getByRole('link', { name: '新建项目' })).toBeVisible()
     await workbench.getByRole('button', { name: '搜索', exact: true }).evaluate(button => button.click())
-    const search = workbench.getByRole('searchbox', { name: '搜索项目或消息' })
+    // Cadora Iris 搜索项目与消息 (F 17): the search opens in a sheet and leaves the bar as it is.
+    const search = page.getByRole('dialog', { name: '搜索项目与消息' }).getByRole('searchbox', { name: '搜索项目或消息' })
     await expect(search).toBeVisible()
-    assert.equal((await workbench.boundingBox()).height, 72)
     await search.dispatchEvent('keydown', { key: 'Escape', bubbles: true })
     await expect(search).toHaveCount(0)
     await expect(workbench.getByRole('button', { name: '搜索', exact: true })).toBeVisible()
+    assert.equal((await workbench.boundingBox()).height, 72)
 
     const inbox = await openPage(page, pages[1])
     const markRead = inbox.getByRole('button', { name: '全部已读', exact: true })

@@ -29,7 +29,7 @@ test('SpaceCard shares the same card and status markup on desktop and mobile', (
   assert.match(card, /<Badge tone=\{tone\} dot>\{t\(`spaceState\.\$\{space\.state\}`\)\}/)
   assert.match(card, /grid-cols-1[^"]*grid-cols-2[\s\S]*?<SpaceEngineBindings[\s\S]*?<SpaceResources/)
   assert.match(card, /space\.state === 'online' && <SlotList space=\{space\} projects=\{projects\} currentProject=\{currentProject\} \/>/)
-  assert.match(card, /<SpaceResources space=\{space\} \/>[\s\S]*?<SlotsEditor space=\{space\} \/>[\s\S]*?<RemoveSpace space=\{space\} \/>/)
+  assert.match(card, /<SpaceResources space=\{space\} \/>[\s\S]*?<ConcurrencyRow space=\{space\} \/>[\s\S]*?<RemoveSpace space=\{space\} \/>/)
   assert.doesNotMatch(card, /<details|<article\b|bg-card|<Pill\b/)
 })
 
@@ -41,21 +41,17 @@ test('SlotList keeps task links and distinguishes active, stalled and free slots
   assert.doesNotMatch(slots, /task-card|min-h-11|rounded-xl/)
 })
 
-test('SlotsEditor uses ghost actions for adjustments, Field for validation and ActionRow for save and cancel', () => {
-  const editor = component(space, 'SlotsEditor')
-  assert.match(editor, /<Action ref=\{editButton\} variant="ghost" size="compact" onClick=\{\(\) => setValue\(String\(space\.slots\)\)\}>/)
-  assert.match(editor, /<Action variant="ghost" size="compact" onClick=\{\(\) => setValue\(String\(recommended\)\)\}>/)
-  assert.match(editor, /<Field\s+id=\{`slots-\$\{space\.id\}`\}[\s\S]*?hint=\{t\('spaces\.slotsHint',[\s\S]*?error=\{problem \|\| undefined\}/)
-  assert.match(editor, /<Control\s+kind="input"\s+type="number"\s+inputMode="numeric"\s+min=\{1\}\s+max=\{maxSlots\}\s+step=\{1\}\s+autoFocus/)
-  assert.match(editor, /if \(problem \|\| setSlots\.isPending\) return\s+setSlots\.mutate\(\s*\{ id: space\.id, slots: Number\(value\) \}/)
-  assert.match(editor, /<ActionRow\s+primary=\{\{ type: 'submit', disabled: !!problem, busy: setSlots\.isPending, children: t\('spaces\.slotsSave'\) \}\}\s+others=\{\[\{ variant: 'ghost', size: 'responsive', onClick: closeEditor, children: t\('spaces\.keep'\) \}\]\}/)
-  assert.match(editor, /editButton\.current\?\.focus\(\{ preventScroll: true \}\)/)
-  const field = read('components/patterns/field.tsx')
-  assert.match(field, /<Label htmlFor=\{id\}>\{label\}<\/Label>/)
-  assert.match(field, /\[children\.props\['aria-describedby'\], hintId, errorId\]/)
-  assert.match(field, /cloneElement\(children, \{\s*id,\s*'aria-invalid': errorId \? true : children\.props\['aria-invalid'\],\s*'aria-describedby': descriptions/)
-  assert.match(field, /<div id=\{errorId\} data-pattern-field-error="" role="alert">\{error\}<\/div>/)
-  assert.doesNotMatch(editor, /<(?:input|Button|button|label)\b/)
+test('ConcurrencyOverlay adjusts slots and concurrent checks with steppers bounded by the space (Cadora Iris G 14)', () => {
+  const row = component(space, 'ConcurrencyRow')
+  assert.match(row, /<Action variant="ghost" size="compact" aria-haspopup="dialog" onClick=\{\(\) => onAdjust \? onAdjust\(\) : setOpen\(true\)\}>调整<\/Action>/)
+  const overlay = component(space, 'ConcurrencyOverlay')
+  assert.match(overlay, /<FormOverlay open[\s\S]*?title="调整并发"/)
+  assert.match(overlay, /<Stepper label=\{`Bot \$\{t\('spaces\.slotsLabel'\)\}`\} value=\{slots\} max=\{maxSlots\}/)
+  assert.match(overlay, /<Stepper label=\{t\('spaces\.heavyLabel'\)\} value=\{shownHeavy\} max=\{slots\}/)
+  assert.match(overlay, /if \(slots !== space\.slots\) await setSlots\.mutateAsync\(\{ id: space\.id, slots \}\)/)
+  assert.match(overlay, />保存设置<\/Action>/)
+  const stepper = read('components/patterns/stepper.tsx')
+  assert.match(stepper, /disabled=\{value <= min\}[\s\S]*?disabled=\{value >= max\}/)
 })
 
 test('RemoveSpace keeps cancel and delete focus anchors and uses the danger slot', () => {

@@ -54,6 +54,8 @@ export default function SpacesPage() {
   const visible = projects.data && [...projects.data].sort((a, b) => Number(b.id === current) - Number(a.id === current))
   const focusedSpace = useRef<{ id: string; index: number } | null>(null)
   const [sheet, setSheet] = useState<{ kind: 'space' | 'runs'; id: string } | { kind: 'storage' | 'concurrency' | 'projects' }>()
+  // 调整并发 opens on its own, not stacked on the side sheet it was started from.
+  const [adjusting, setAdjusting] = useState<string>()
   const sheetSpace = sheet && 'id' in sheet ? spaces.data?.find(space => space.id === sheet.id) : undefined
   useLayoutEffect(() => {
     const previous = focusedSpace.current
@@ -115,7 +117,7 @@ export default function SpacesPage() {
                 <PanelSection title="资源与分配">
                   <ul>
                     <li><DirectoryRow icon={<HardDrive />} title="存储与缓存" detail={diskSummary(list)} end="查看" aria-haspopup="dialog" onClick={() => setSheet({ kind: 'storage' })} /></li>
-                    <li><DirectoryRow icon={<SlidersHorizontal />} title="并发设置" detail="配置 Bot 槽位与同时验收数" end="调整" aria-haspopup="dialog" onClick={() => setSheet({ kind: 'concurrency' })} /></li>
+                    <li><DirectoryRow icon={<SlidersHorizontal />} title="并发设置" detail="配置 Bot 槽位与同时验收数" end="调整" aria-haspopup="dialog" onClick={() => list.length === 1 ? setAdjusting(list[0].id) : setSheet({ kind: 'concurrency' })} /></li>
                   </ul>
                 </PanelSection>
                 <p className="flex items-start gap-(--ui-space-8) text-(length:--ui-text-3) text-(--ui-ink-3)">
@@ -138,7 +140,7 @@ export default function SpacesPage() {
                   {sheet?.kind === 'concurrency' && list.map(space => (
                     <section key={space.id} className="grid gap-(--ui-space-12) [&+section]:mt-(--ui-space-24)">
                       <h3 className="text-(length:--ui-text-card) font-semibold text-(--ui-ink-1)">{space.name}</h3>
-                      <ConcurrencyRow space={space} />
+                      <ConcurrencyRow space={space} onAdjust={() => { setSheet(undefined); setAdjusting(space.id) }} />
                     </section>
                   ))}
                   {sheet?.kind === 'concurrency' && (
@@ -154,6 +156,10 @@ export default function SpacesPage() {
                     ))}
                   </div>}
                 </SideSheet>
+                {(() => {
+                  const space = list.find(s => s.id === adjusting)
+                  return space && <ConcurrencyOverlay key={space.id} space={space} onClose={() => setAdjusting(undefined)} />
+                })()}
               </>
             )}
           </QueryView>
@@ -466,7 +472,7 @@ function SlotList({ space, projects, currentProject }: { space: Space; projects?
 
 /** The range a slot count may take, and a message when the value is outside it ('' when it is fine). */
 /** Cadora Iris 调整并发 (G 14): the current numbers in a row; 调整 opens steppers for slots and concurrent checks. */
-function ConcurrencyRow({ space }: { space: Space }) {
+function ConcurrencyRow({ space, onAdjust }: { space: Space; onAdjust?: () => void }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const heavy = space.heavyRuns || defaultHeavyRuns(space.slots)
@@ -475,7 +481,7 @@ function ConcurrencyRow({ space }: { space: Space }) {
       <ListRow
         leading={<Text kind="meta">并发</Text>}
         label={<Text kind="body" numeric>{`${t('spaces.slotsLabel')} ${space.slots} · ${t('spaces.heavyLabel')} ${heavy}`}</Text>}
-        actions={<Action variant="ghost" size="compact" aria-haspopup="dialog" onClick={() => setOpen(true)}>调整</Action>}
+        actions={<Action variant="ghost" size="compact" aria-haspopup="dialog" onClick={() => onAdjust ? onAdjust() : setOpen(true)}>调整</Action>}
       />
       {open && <ConcurrencyOverlay space={space} onClose={() => setOpen(false)} />}
     </>
