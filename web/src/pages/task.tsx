@@ -1,4 +1,5 @@
 import { MotionFold } from '@/components/common/motion-fold'
+import { RelatedRules } from '@/components/task/related-rules'
 import { VerificationShots } from '@/components/task/verification-shots'
 import { unproven } from '@/lib/criteria'
 import { CriteriaGroups, DecisionBox, PMReviewCard, RejectDialog, RejectionHistory, ShotCompare, SteerDialog } from '@/components/task/decision'
@@ -216,6 +217,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
               </Section>
             )}
           <RejectionHistory task={task} />
+          <RelatedRules task={task} pid={pid} />
 
           {pairs.length > 0 && (
             <Section title={t('task.compare')}>

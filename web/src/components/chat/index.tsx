@@ -1,4 +1,5 @@
 import { MotionFold } from '@/components/common/motion-fold'
+import { EmojiButton } from './emoji-picker'
 import './layout.css'
 import { Action, ModalDialog } from '@/components/patterns'
 import { QuotaCard } from './quota-card'
@@ -1818,6 +1819,14 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
             onTextChange(el)
             mention.detect(el)
           }}><AtSign aria-hidden /></button>}
+          <EmojiButton onPick={emoji => {
+            const el = taRef.current
+            if (!el) return
+            const at = el.selectionStart ?? el.value.length
+            el.setRangeText(emoji, at, el.selectionEnd ?? at, 'end')
+            el.focus()
+            onTextChange(el)
+          }} />
           <Tooltip disabled={!isEmpty}>
             <TooltipTrigger
               render={

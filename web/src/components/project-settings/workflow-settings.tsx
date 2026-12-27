@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronRight, Minus, Plus, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
-import { Action, Chip, Control, Field, ModalDialog, SelectionCardGroup, SwitchField } from '@/components/patterns'
+import { Action, Chip, Control, Field, ModalDialog, SelectionCardGroup, SideSheet, SwitchField } from '@/components/patterns'
 import { Chip as ChipGroup } from '@/components/ui/chip'
 import { useDocsCheck, useSaveSettings, useSpaces, useSpend } from '@/lib/queries'
 import type { DesignMode, Project, ProjectSettings, Space } from '@/lib/types'
@@ -60,31 +60,7 @@ export function WorkflowSettings({ project }: { project: Project }) {
           <SettingRow label={t('settings.budget')} value={s.dailyBudget > 0 ? `$${s.dailyBudget.toFixed(2)}` : t('settings.noLimit')}>
             <BudgetField project={project} onSave={set} />
           </SettingRow>
-          <SettingRow label="其他策略">
-            <div className="grid gap-4">
-              <PolicyRow label={t('settings.humanWip')}>
-                <Stepper label={t('settings.humanWip')} value={s.humanWipCap} onChange={v => set({ humanWipCap: v })} />
-              </PolicyRow>
-              <SwitchField id="auto-dispatch" label="自动派工" hint="暂不可单独设置" checked={false} disabled onCheckedChange={() => {}} />
-              <PolicyRow label={t('settings.verifySpaces')} hint={!s.verifySpaces.length ? t('settings.sameAsDev') : undefined}>
-                {spacePicker('verifySpaces')}
-              </PolicyRow>
-              <DesignModeField projectId={project.id} value={s.designMode} onChange={designMode => set({ designMode })} />
-              <PolicyRow label={t('settings.approvalTimeout')}>
-                <ChipGroup label={t('settings.approvalTimeout')} value={s.approvalTimeout}
-                  onChange={value => set({ approvalTimeout: value })}
-                  items={[
-                    { value: 'wait', label: t('settings.timeoutWait') },
-                    { value: 'recommended', label: t('settings.timeoutRecommended') },
-                    { value: 'cancel', label: t('settings.timeoutCancel') },
-                  ]}
-                />
-              </PolicyRow>
-              <PolicyRow label={t('settings.taskMaxRuns')} hint={t('settings.taskMaxRunsHint')}>
-                <Stepper label={t('settings.taskMaxRuns')} value={s.taskMaxRuns || 8} max={20} onChange={v => set({ taskMaxRuns: v })} />
-              </PolicyRow>
-            </div>
-          </SettingRow>
+          <OtherPolicies project={project} spaces={spaces.data ?? []} spacesState={spaces.isPending ? '正在加载空间' : spaces.isError ? '暂时无法读取空间' : '暂无接入空间'} />
         </ul>
       </section>
     </div>
@@ -103,6 +79,68 @@ export function SettingRow({ label, value, children }: { label: string; value?: 
         <ChevronRight aria-hidden className="size-(--ui-icon-md) shrink-0 text-(--ui-ink-2)" />
       </button>
       <ModalDialog open={open} onOpenChange={setOpen} title={label}>{children}</ModalDialog>
+    </li>
+  )
+}
+
+type PolicyDraft = Pick<ProjectSettings, 'humanWipCap' | 'verifySpaces' | 'designMode' | 'approvalTimeout' | 'taskMaxRuns'>
+
+/** Cadora Iris 其他策略 (G 20): the less-used policies are staged in a sheet and saved together with 保存策略. */
+function OtherPolicies({ project, spaces, spacesState }: { project: Project; spaces: Space[]; spacesState: string }) {
+  const { t } = useTranslation()
+  const save = useSaveSettings(project.id)
+  const s = project.settings
+  const initial = (): PolicyDraft => ({ humanWipCap: s.humanWipCap, verifySpaces: s.verifySpaces, designMode: s.designMode, approvalTimeout: s.approvalTimeout, taskMaxRuns: s.taskMaxRuns || 8 })
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState<PolicyDraft>(initial)
+  const set = (patch: Partial<PolicyDraft>) => setDraft(current => ({ ...current, ...patch }))
+  const changed = (Object.keys(draft) as (keyof PolicyDraft)[]).filter(key => JSON.stringify(draft[key]) !== JSON.stringify(initial()[key]))
+  function openSheet() { setDraft(initial()); setOpen(true) }
+  function commit() {
+    if (!changed.length) { setOpen(false); return }
+    const patch = Object.fromEntries(changed.map(key => [key, draft[key]])) as Partial<ProjectSettings>
+    save.mutate(patch, {
+      onSuccess: () => { toast(t('settings.saved')); setOpen(false) },
+      onError: () => toast.error(t('settings.saveFailed')),
+    })
+  }
+  return (
+    <li>
+      <button type="button" aria-haspopup="dialog" onClick={openSheet}
+        className="flex min-h-(--ui-row-h) w-full items-center gap-3 border-b border-(--iris-row-seam) text-start outline-offset-[-2px] focus-visible:outline-2 focus-visible:outline-(--ui-focus)">
+        <span className="min-w-0 flex-1 truncate text-(length:--ui-text-chat) leading-[23px] text-(--ui-ink-1)">其他策略</span>
+        <ChevronRight aria-hidden className="size-(--ui-icon-md) shrink-0 text-(--ui-ink-2)" />
+      </button>
+      <SideSheet open={open} onOpenChange={setOpen} title="其他策略"
+        footer={<>
+          <Action variant="secondary" disabled={save.isPending} onClick={() => setOpen(false)}>取消</Action>
+          <Action variant="primary" busy={save.isPending} onClick={commit}>保存策略</Action>
+        </>}>
+        <div className="grid gap-(--ui-space-20)" data-testid="other-policies">
+          <PolicyRow label={t('settings.humanWip')}>
+            <Stepper label={t('settings.humanWip')} value={draft.humanWipCap} onChange={v => set({ humanWipCap: v })} />
+          </PolicyRow>
+          <SwitchField id="auto-dispatch" label="自动派工" hint="暂不可单独设置" checked={false} disabled onCheckedChange={() => {}} />
+          <PolicyRow label={t('settings.verifySpaces')} hint={!draft.verifySpaces.length ? t('settings.sameAsDev') : undefined}>
+            <SpacePicker spaces={spaces} selected={draft.verifySpaces} label={t('settings.verifySpaces')} empty={spacesState} onChange={ids => set({ verifySpaces: ids })} />
+          </PolicyRow>
+          <DesignModeField projectId={project.id} value={draft.designMode} onChange={designMode => set({ designMode })} />
+          <PolicyRow label={t('settings.approvalTimeout')}>
+            <ChipGroup label={t('settings.approvalTimeout')} value={draft.approvalTimeout}
+              onChange={value => set({ approvalTimeout: value })}
+              items={[
+                { value: 'wait', label: t('settings.timeoutWait') },
+                { value: 'recommended', label: t('settings.timeoutRecommended') },
+                { value: 'cancel', label: t('settings.timeoutCancel') },
+              ]}
+            />
+          </PolicyRow>
+          <PolicyRow label={t('settings.taskMaxRuns')} hint={t('settings.taskMaxRunsHint')}>
+            <Stepper label={t('settings.taskMaxRuns')} value={draft.taskMaxRuns ?? 8} max={20} onChange={v => set({ taskMaxRuns: v })} />
+          </PolicyRow>
+          {changed.length > 0 && <p className="text-(length:--ui-text-3) text-(--iris-muted)" role="status">{changed.length} 项修改，保存后生效</p>}
+        </div>
+      </SideSheet>
     </li>
   )
 }
