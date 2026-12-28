@@ -56,10 +56,10 @@ function TodayDesk() {
                 <Link to="/inbox" search={{ filter: 'decisions' }} className="relative flex min-h-(--ui-row-h-lg) items-start gap-3.5 rounded-(--ui-radius-bubble) bg-(--ui-surface-2) py-(--ui-space-14) ps-(--ui-space-14) pe-10 outline-offset-2 hover:bg-(--press-bg-subtle) focus-visible:outline-2 focus-visible:outline-(--ui-focus)">
                   <span className="mt-(--ui-space-6) flex shrink-0">{owner ? <MemberAvatar bot={owner} size={32} still /> : <BotAvatar role="pm" seed={7} shape="squircle" size={32} />}</span>
                   <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-(--ui-space-2)">
-                    <span className="truncate text-(length:--ui-text-2) leading-[21px] font-bold text-(--ui-ink-1)" title={item.title}>{item.title}</span>
-                    <span className="truncate text-(length:--ui-text-detail) leading-[21px] text-(--iris-muted)">{summary}</span>
+                    <span className="truncate text-(length:--ui-text-2) leading-5 font-bold text-(--ui-ink-1)" title={item.title}>{item.title}</span>
+                    <span className="truncate text-(length:--ui-text-detail) leading-5 text-(--iris-muted)">{summary}</span>
                   </span>
-                  <ChevronRight aria-hidden className="absolute end-[15px] top-[15px] size-4 text-(--ui-ink-2)" />
+                  <ChevronRight aria-hidden className="absolute end-(--ui-space-14) top-(--ui-space-14) size-4 text-(--ui-ink-2)" />
                 </Link>
               </li>
             )
