@@ -2224,7 +2224,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		}
 		switch kind {
 		case "investigate":
-			return f.finishInvestigation(outcome, r, botID, summary, &after)
+			return f.finishInvestigation(runID, outcome, r, botID, summary, &after)
 		case "plan":
 			if outcome == "succeeded" {
 				// The model and effort it ran with: the bot's large rung (RunTier), or the engine's default.

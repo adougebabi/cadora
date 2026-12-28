@@ -13,7 +13,7 @@ import (
 	"cadora/internal/store"
 )
 
-const TargetRepo = "adougebabi/cadora"
+const TargetRepo = store.CadoraRepo
 
 type Service struct {
 	Store    *store.Store
@@ -31,11 +31,15 @@ type Input struct {
 	Fields  map[string]string `json:"fields"`
 	SameAs  []string          `json:"same_as"`
 	NotSame []string          `json:"not_same"`
+	// NoNew: only link to or retry an existing record; result "limited" when a new one would be needed.
+	NoNew bool `json:"-"`
 }
 type Result struct {
 	Result   string             `json:"result"`
 	Issue    *model.CadoraIssue `json:"issue,omitempty"`
 	Findings []Finding          `json:"findings,omitempty"`
+	// New: this call made a new record (sent or not), rather than linking to or retrying one.
+	New bool `json:"-"`
 }
 
 func (s *Service) Submit(ctx context.Context, projectID string, in Input) (*Result, error) {
@@ -81,29 +85,43 @@ func (s *Service) Submit(ctx context.Context, projectID string, in Input) (*Resu
 
 func (s *Service) reviewUnavailable(ctx context.Context, projectID string, in Input, rendered Rendered) (*Result, error) {
 	fields, _ := json.Marshal(in.Fields)
-	result, issue, _, err := s.Store.BeginCadoraIssue(projectID, store.CadoraIssueInput{Kind: string(in.Kind), Area: string(in.Area), Title: rendered.Title, Body: rendered.Body, Fields: string(fields), TaskID: in.TaskID, Source: in.Source, Repo: TargetRepo, Reviewed: false, SameAs: in.SameAs, NotSame: in.NotSame})
-	if err != nil {
-		return nil, err
-	}
-	if result == "linked" || result == "pending" {
-		return &Result{Result: result, Issue: issue}, nil
-	}
-	issue, _ = s.Store.FailCadoraIssue(projectID, issue.ID, "REVIEW_UNAVAILABLE", "模型复核不可用，内容已保存，稍后可重试", "")
-	return &Result{Result: "failed", Issue: issue}, nil
-}
-
-func (s *Service) beginAndSend(ctx context.Context, projectID string, in Input, rendered Rendered, reviewed bool) (*Result, error) {
-	fields, _ := json.Marshal(in.Fields)
-	result, issue, similar, err := s.Store.BeginCadoraIssue(projectID, store.CadoraIssueInput{Kind: string(in.Kind), Area: string(in.Area), Title: rendered.Title, Body: rendered.Body, Fields: string(fields), TaskID: in.TaskID, Source: in.Source, Repo: TargetRepo, Reviewed: reviewed, SameAs: in.SameAs, NotSame: in.NotSame})
+	result, issue, similar, err := s.Store.BeginCadoraIssue(projectID, store.CadoraIssueInput{Kind: string(in.Kind), Area: string(in.Area), Title: rendered.Title, Body: rendered.Body, Fields: string(fields), TaskID: in.TaskID, Source: in.Source, Repo: TargetRepo, Reviewed: false, SameAs: in.SameAs, NotSame: in.NotSame, NoNew: in.NoNew})
 	if err != nil {
 		return nil, err
 	}
 	if result == "similar" {
 		return &Result{Result: result, Issue: nil, Findings: similarFindings(similar)}, nil
 	}
+	if result == "limited" {
+		return &Result{Result: result}, nil
+	}
 	if result == "linked" || result == "pending" {
 		return &Result{Result: result, Issue: issue}, nil
 	}
+	issue, _ = s.Store.FailCadoraIssue(projectID, issue.ID, "REVIEW_UNAVAILABLE", "模型复核不可用，内容已保存，稍后可重试", "")
+	return &Result{Result: "failed", Issue: issue, New: result == "created"}, nil
+}
+
+func (s *Service) beginAndSend(ctx context.Context, projectID string, in Input, rendered Rendered, reviewed bool) (out *Result, err error) {
+	fields, _ := json.Marshal(in.Fields)
+	result, issue, similar, err := s.Store.BeginCadoraIssue(projectID, store.CadoraIssueInput{Kind: string(in.Kind), Area: string(in.Area), Title: rendered.Title, Body: rendered.Body, Fields: string(fields), TaskID: in.TaskID, Source: in.Source, Repo: TargetRepo, Reviewed: reviewed, SameAs: in.SameAs, NotSame: in.NotSame, NoNew: in.NoNew})
+	if err != nil {
+		return nil, err
+	}
+	if result == "similar" {
+		return &Result{Result: result, Issue: nil, Findings: similarFindings(similar)}, nil
+	}
+	if result == "limited" {
+		return &Result{Result: result}, nil
+	}
+	if result == "linked" || result == "pending" {
+		return &Result{Result: result, Issue: issue}, nil
+	}
+	defer func() {
+		if out != nil {
+			out.New = result == "created"
+		}
+	}()
 	token, _, err := s.Store.CadoraIssueToken()
 	if err != nil {
 		return nil, err
