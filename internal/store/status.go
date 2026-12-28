@@ -28,9 +28,10 @@ type ProjectStatus struct {
 }
 
 type StatusSpace struct {
-	Name  string `json:"name"`
-	State string `json:"state"`
-	Slots int    `json:"slots"`
+	Name      string `json:"name"`
+	State     string `json:"state"`
+	Slots     int    `json:"slots"`
+	Available *int   `json:"available"` // 当前可用
 	// Running lists this project's runs on the space only (T-744). Worker slots the space shares with
 	// other projects are counted apart: ProjectSlots says how many are this project's, how many other
 	// projects occupy, and how many runs cannot be told apart (their runs are in OtherRuns).
@@ -119,6 +120,9 @@ func (s DBReader) Status(projectID string) (*ProjectStatus, error) {
 		}
 		ss := StatusSpace{Name: sp.Name, State: sp.State, Slots: sp.Slots, Running: []StatusRunning{}, Engines: []string{},
 			ProjectSlots: sp.SlotsFor(projectID)}
+		if share := projectShareOnSpace(sp, projectID); share != nil {
+			ss.Available = &share.Available
+		}
 		for _, r := range sp.Running {
 			run := StatusRunning{Project: r.ProjectID, Task: r.TaskID, Title: r.Title, Kind: r.Kind,
 				Minutes: int((now - r.StartedAt) / 60_000), QuietMins: int((now - r.LastActivity) / 60_000), MaybeStuck: r.Stalled}
@@ -289,7 +293,9 @@ func OtherProjectsNote(ps model.SpaceProjectSlots) string {
 // servesProject: the space is assigned to the project, named in its dev/verify spaces, or is running its
 // work right now (T-232: PM saw no spaces while runs had just started).
 func servesProject(sp model.Space, p *model.Project, projectID string) bool {
-	mine := contains(sp.Projects, projectID) || contains(p.Settings.DevSpaces, sp.ID) || contains(p.Settings.VerifySpaces, sp.ID)
+	st := p.Settings
+	assigned := contains(sp.Projects, projectID)
+	mine := projectShareOnSpace(sp, projectID) != nil || contains(st.DevSpaces, sp.ID) || contains(st.VerifySpaces, sp.ID) || assigned && len(st.DevSpaces) == 0
 	for _, r := range sp.Running {
 		mine = mine || r.ProjectKnown && r.ProjectID == projectID
 	}

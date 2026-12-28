@@ -210,7 +210,7 @@ func TestSchedulerRetiresStaleRunsForTasksWaitingOnPeople(t *testing.T) {
 // T-100 C1–C5: only queued tasks count, and a move updates every read path.
 func TestQueueRankRefresh(t *testing.T) {
 	s, sp := schedSetup(t, "medium", "medium", "medium", "medium")
-	if task, err := s.Task("T-4"); err != nil || task.QueueRank != 4 || task.Waiting != "槽位已用 0/1，前面的任务预计占用 1 个，等待槽位空出" {
+	if task, err := s.Task("T-4"); err != nil || task.QueueRank != 4 || task.Waiting != "槽位已用（0/1）：本项目在 VPS 占 0 个，其他项目占 0 个，下一个空槽先给本项目队列更靠前的任务" {
 		t.Fatalf("before dispatch: %+v, %v", task, err)
 	}
 	run, err := s.NextRun(sp)
@@ -237,16 +237,15 @@ func TestQueueRankRefresh(t *testing.T) {
 		}
 		t.Fatalf("missing %s", id)
 	}
-	const full = "槽位已满（1/1），等待槽位空出"
-	const first = "槽位已满（1/1），等 T-1 运行结束释放槽位"
-	check("T-2", 1, first)
+	const full = "槽位已满（1/1）：本项目在 VPS 占 1 个，其他项目占 0 个，空出后按队列顺序安排"
+	check("T-2", 1, full)
 	check("T-1", 0, "")
 	check("T-4", 3, full)
 	queue, err := s.MoveTask("T-4", 1)
-	if err != nil || queue[0].QueueRank != 1 || queue[0].Waiting != first {
+	if err != nil || queue[0].QueueRank != 1 || queue[0].Waiting != full {
 		t.Fatalf("move: %+v, %v", queue, err)
 	}
-	check("T-4", 1, first)
+	check("T-4", 1, full)
 	check("T-2", 2, full)
 }
 
