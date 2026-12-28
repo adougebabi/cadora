@@ -30,6 +30,7 @@
   .iris-composer-send, .iris-composer-attach, .iris-composer-tool { width: var(--ui-control-h-touch); height: var(--ui-control-h-touch); margin-block-end: 0; }
   .iris-composer-tool[data-desktop-only] { display: none; }
   .iris-composer textarea { min-height: var(--ui-control-h-touch); }
+  .iris-composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .iris-composer-send > svg { width: var(--ui-icon-md); height: var(--ui-icon-md); }
 }
 
