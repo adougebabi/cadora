@@ -1,4 +1,5 @@
 import { MotionFold } from '@/components/common/motion-fold'
+import { RecipeSetupLink } from '@/components/task/recipe-setup'
 import { RelatedRules } from '@/components/task/related-rules'
 import { VerificationShots } from '@/components/task/verification-shots'
 import { unproven } from '@/lib/criteria'
@@ -546,6 +547,9 @@ function ParkedReasonBox({ task }: { task: Task }) {
       <CircleAlert className="mt-0.5 size-4 shrink-0" />
       <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
         <p className={expandable ? 'font-medium' : undefined}>{expandable ? brief : full}</p>
+        {task.kind === 'design' && raw.startsWith('项目没有可预览的服务') && (
+          <div className="mt-(--ui-space-8)"><RecipeSetupLink projectId={task.projectId} /></div>
+        )}
         {expandable && (
           <details data-reason-detail className="group mt-1.5">
             <summary className="inline-flex min-h-9 cursor-pointer list-none items-center gap-1 rounded-md text-xs font-medium text-warning-ink/90 select-none hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-fine:min-h-7">
