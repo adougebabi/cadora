@@ -115,7 +115,7 @@ export function QuotaCard({ quota, detail, at, bot, tasks, onTaskClick }: {
           </ChatCardInset>
         )}
         <div className="flex justify-end">
-          <Action variant="secondary" size="compact" className="iris-running-action" busy={wait.isPending} disabled={reset.isPending || waiting}
+          <Action variant="secondary" className="iris-running-action" busy={wait.isPending} disabled={reset.isPending || waiting}
             onClick={() => wait.mutate(quota.reminderId)}>{waiting ? '等待恢复中' : '等它恢复'}</Action>
         </div>
       </>}

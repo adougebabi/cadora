@@ -68,7 +68,7 @@ export function DesignProgress({ at, eyebrow, title, description, onProgress }: 
   )
   return (
     <RunningCard icon={ClipboardList} startedAt={at} eyebrow={eyebrow} title={title} description={description}
-      action={onProgress && <Action variant="secondary" size="compact" className="iris-running-action" onClick={onProgress}>看进度</Action>} />
+      action={onProgress && <Action variant="secondary" className="iris-running-action" onClick={onProgress}>看进度</Action>} />
   )
 }
 
@@ -147,7 +147,7 @@ export function DesignChatCard({
   if (!supersededBy && state === 'skipped') return short('success', '已转开发', '已跳过原型环节', note || '开发按现有样式继续。')
   if (!supersededBy && state === 'approved') {
     const reviewAction = (review || onReview) && (
-      <Action variant="secondary" size="compact" className="iris-running-action" aria-expanded={review ? showReview : undefined} onClick={review ? () => setShowReview(!showReview) : onReview}>看评审</Action>
+      <Action variant="secondary" className="iris-running-action" aria-expanded={review ? showReview : undefined} onClick={review ? () => setShowReview(!showReview) : onReview}>看评审</Action>
     )
     return short('success', `${versionLabel} · 已通过`, delivery ? '原型已交给开发' : '原型已通过',
       recipient ? <>已移交给 {recipient}{branch ? `，基于 ${branch} 开始开发` : ''}。</> : note,

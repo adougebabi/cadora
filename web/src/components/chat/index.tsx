@@ -1492,16 +1492,9 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
         </>}
       </ChatCardText> : (
       <ChatCardText>
-        <ChatCardMeta>
-          {m.taskId && <TaskRef id={m.taskId} onClick={onTaskClick} />}
-          {m.resolved ? (
-            <Pill tone="success">{t('chat.resolved')}</Pill>
-          ) : !chosen && (
-            <Pill tone="warning" icon={CircleHelp}>
-              {t('chat.decisionPending')}
-            </Pill>
-          )}
-        </ChatCardMeta>
+        <ChatCardEyebrow icon={m.resolved ? Check : CircleHelp} tone={m.resolved ? 'success' : 'warning'}>
+          {m.taskId && <><TaskRef id={m.taskId} onClick={onTaskClick} /> · </>}{m.resolved ? t('chat.resolved') : chosen ? t('chat.chosen') : t('chat.decisionPending')}
+        </ChatCardEyebrow>
         <ChatCardTitle>{m.question}</ChatCardTitle>
       </ChatCardText>)}
       {!chosen && !m.resolved && plainOptions && (

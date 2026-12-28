@@ -17,7 +17,7 @@ export function CardActions({ actions, className }: { actions: CardAction[]; cla
   const more = rest.slice(shown.length)
   if (!actions.length) return null
   const button = (action: CardAction) => (
-    <Action key={action.key} size="compact" variant={action.tone === 'primary' ? 'primary' : action.tone === 'danger' ? 'destructive' : 'secondary'}
+    <Action key={action.key} variant={action.tone === 'primary' ? 'primary' : action.tone === 'danger' ? 'destructive' : 'secondary'}
       busy={action.busy} disabled={action.disabled} onClick={action.onClick}>{action.label}</Action>
   )
   return (
