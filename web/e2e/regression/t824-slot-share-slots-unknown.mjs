@@ -29,7 +29,7 @@ async function checkScenario(shape) {
     }
     // The mock fixture reads hash scenarios once during module startup.
     await page.goto('about:blank')
-    await page.goto(`${base}/demo.html#/spaces?mock-slot-shares=slots-${shape}`)
+    await page.goto(`${base}/demo.html#/spaces?mock-slot-shares=unknown&mock-slot-count=${shape}`)
     await page.getByRole('button', { name: /并发设置/ }).click({ timeout: 15_000 })
     const spaceSheet = page.getByRole('dialog', { name: '并发设置' })
     await spaceSheet.getByRole('heading', { name: '项目槽位' }).waitFor({ state: 'visible', timeout: 15_000 })
@@ -38,7 +38,7 @@ async function checkScenario(shape) {
     await expectUnknown(spacePanel, `空间页，slots ${shape}`)
 
     await page.goto('about:blank')
-    await page.goto(`${base}/demo.html#/p/mist-tide/group?tab=board&mock-slot-shares=slots-${shape}`)
+    await page.goto(`${base}/demo.html#/p/mist-tide/group?tab=board&mock-slot-shares=unknown&mock-slot-count=${shape}`)
     const boardPanel = page.getByRole('region', { name: 'Bot 槽位', exact: true })
     await boardPanel.waitFor({ state: 'visible', timeout: 15_000 })
     await boardPanel.getByRole('button', { name: /^Bot 槽位/ }).click()

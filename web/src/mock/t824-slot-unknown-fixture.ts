@@ -1,12 +1,15 @@
 import type { Space } from '@/lib/types'
 
-/** T-824 variants of the T-816 unknown-share mock scenario. */
+/** T-824 slots variants layered onto T-816's `mock-slot-shares=unknown` scenario. */
 export type SlotUnknownShape = 'missing' | 'null'
 
 export function slotUnknownShape(): SlotUnknownShape | undefined {
   const query = globalThis.location?.hash.split('?')[1]
-  const value = query ? new URLSearchParams(query).get('mock-slot-shares') : null
-  return value === 'slots-missing' || value === 'slots-null' ? value.slice('slots-'.length) as SlotUnknownShape : undefined
+  if (!query) return undefined
+  const params = new URLSearchParams(query)
+  if (params.get('mock-slot-shares') !== 'unknown') return undefined
+  const shape = params.get('mock-slot-count')
+  return shape === 'missing' || shape === 'null' ? shape : undefined
 }
 
 export function withUnknownSlots(spaces: Space[], shape = slotUnknownShape()): Space[] {
