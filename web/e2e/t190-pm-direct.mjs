@@ -62,10 +62,10 @@ try {
     const lastLi = await page.locator('[role=log] > li').last().getByTestId('thinking-line').count()
     if (!lastLi) throw new Error(`${width}: thinking line is not under the newest message`)
 
-    // C3: user bubble is Indigo #4F46E5 and carries no name.
+    // C3: user bubble uses the primary color and carries no name.
     const bubble = page.locator('[role=log] > li').filter({ hasText: '签到页的头像在手机上不显示' }).last()
     const bg = await bubble.locator('[data-slot=message-bubble]').evaluate(el => getComputedStyle(el).backgroundColor)
-    if (!/rgb\(79, 70, 229\)|#4f46e5|oklch\(0\.51/i.test(bg)) throw new Error(`${width}: user bubble is ${bg}`)
+    if (!/rgb\(97, 86, 215\)|#6156d7|rgb\(100, 86, 220\)/i.test(bg)) throw new Error(`${width}: user bubble is ${bg}`)
     await expect(bubble).not.toContainText(/\(me\)|我：/)
     if (out) await page.screenshot({ path: `${out}/pm-thinking-${width}.png` })
 

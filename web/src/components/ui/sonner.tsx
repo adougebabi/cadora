@@ -1,6 +1,6 @@
 import { useUi } from "@/store/ui"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
-import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon } from "lucide-react"
+import { CheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon } from "lucide-react"
 
 const Toaster = ({ ...props }: ToasterProps) => {
   const theme = useUi((s) => s.theme)
@@ -9,9 +9,11 @@ const Toaster = ({ ...props }: ToasterProps) => {
     <Sonner
       theme={theme as ToasterProps["theme"]}
       className="toaster group"
+      offset={{ bottom: "var(--iris-toast-offset)" }}
+      mobileOffset={{ bottom: "var(--iris-toast-offset-mobile)", left: "var(--ui-space-20)", right: "var(--ui-space-20)" }}
       icons={{
         success: (
-          <CircleCheckIcon className="size-4" />
+          <CheckIcon className="size-(--ui-icon-md)" />
         ),
         info: (
           <InfoIcon className="size-4" />
@@ -28,10 +30,12 @@ const Toaster = ({ ...props }: ToasterProps) => {
       }}
       style={
         {
-          "--normal-bg": "var(--popover)",
-          "--normal-text": "var(--popover-foreground)",
-          "--normal-border": "var(--border)",
-          "--border-radius": "var(--radius)",
+          // Cadora Iris toast: one dark strip with a check, bottom centre (above the phone tab bar).
+          "--normal-bg": "var(--iris-toast-bg)",
+          "--normal-text": "var(--iris-toast-ink)",
+          "--normal-border": "transparent",
+          "--border-radius": "var(--ui-radius-inset)",
+          "--width": "var(--iris-toast-w)",
         } as React.CSSProperties
       }
       toastOptions={{

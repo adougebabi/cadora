@@ -1,11 +1,11 @@
 import { Check, CornerUpLeft, Loader2, TriangleAlert } from 'lucide-react'
-import { Pill, TimeAgo } from '@/components/common'
+import { TimeAgo } from '@/components/common'
 import { Action, ModalDialog, Text } from '@/components/patterns'
 import { readAcceptance, unverifiedItems } from '@/lib/acceptance'
 import { useTaskAction } from '@/lib/queries'
 import type { AcceptanceItem, ResultCardMessage, Task } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { ChatCard, ChatCardActions, ChatCardInset, ChatCardText, ChatCardTitle, TaskRef, TaskRefChip } from './card'
+import { ChatCard, ChatCardActions, ChatCardBody, ChatCardEyebrow, ChatCardInset, ChatCardText, ChatCardTitle, TaskRef } from './card'
 
 export function isMergeConfirmation(m: ResultCardMessage) {
   return m.conversationId.startsWith('group:') && m.phase === 'result' && (
@@ -117,14 +117,9 @@ export function MergeConfirmationCard({ m, task, onTaskClick }: {
   return (
     <ChatCard busy={act.isPending}>
       <ChatCardText>
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
-          <TaskRefChip dot="bg-primary" className="rounded-full bg-muted/60 px-2 py-1 [&_button]:text-foreground">{taskRef}</TaskRefChip>
-          <Pill tone="warning" icon={TriangleAlert}>{count} 条未验证 · 待确认合并</Pill>
-          <span className="ms-auto min-w-0 text-end text-xs text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
-            {passed ?? '未知'}/{total ?? '未知'} 项已通过 · {branch || '分支未知'}
-          </span>
-        </div>
+        <ChatCardEyebrow icon={TriangleAlert} tone="warning">{taskRef} · {count} 条未验证 · 待确认合并</ChatCardEyebrow>
         <ChatCardTitle>{title} 还有几项没验到，先等你拍板</ChatCardTitle>
+        <ChatCardBody>{passed ?? '未知'}/{total ?? '未知'} 项已通过 · {branch || '分支未知'}</ChatCardBody>
       </ChatCardText>
       <ChatCardInset>
         <div className="min-w-0 space-y-1">

@@ -1,14 +1,13 @@
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
 import { Action, Text } from '@/components/patterns'
 import { useEffect, useId, useState, type ReactNode } from 'react'
-import { FileText, GitBranch, GitCommitHorizontal, ChevronRight, ShieldCheck, CornerDownRight, Hourglass, TriangleAlert, CircleCheck } from 'lucide-react'
-import { Pill } from '@/components/common'
+import { FileText, GitBranch, GitCommitHorizontal, ChevronRight, ShieldCheck, CornerDownRight, Hourglass, TriangleAlert } from 'lucide-react'
 import { ModalDialog } from '@/components/patterns'
 import { DialogTrigger } from '@/components/ui/dialog'
 import { useUi } from '@/store/ui'
 import { useTaskAction, useRunLog } from '@/lib/queries'
 import type { Bot, CommitSummary, ResultCardMessage } from '@/lib/types'
-import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, TaskCardHead, TaskRef, useGroupChatLayout } from './card'
+import { ChatCard, ChatCardActions, ChatCardBody, ChatCardEyebrow, ChatCardInset, ChatCardText, ChatCardTitle, TaskRef, useGroupChatLayout } from './card'
 
 type ReplyProps = { m: ResultCardMessage; onTaskClick?: (id: string) => void }
 const footer = 'flex flex-wrap items-center justify-between gap-2'
@@ -16,17 +15,15 @@ const footer = 'flex flex-wrap items-center justify-between gap-2'
 function ReplyHeader({ m, onTaskClick, title, children }: ReplyProps & { title: string; children?: ReactNode }) {
   const stopped = m.development?.state === 'stopped'
   return (
-    <ChatCardMeta className={useGroupChatLayout() ? 'gap-x-(--ui-space-8)' : undefined}>
-      <TaskCardHead chip={
-        <Pill tone={stopped ? 'destructive' : 'success'} dot className="rounded-full [&_button]:text-inherit">
-          <TaskRef id={m.taskId} title={title} onClick={onTaskClick} />
-        </Pill>
-      }>{title}</TaskCardHead>
-      <Pill tone={stopped ? 'destructive' : 'success'} icon={stopped ? TriangleAlert : CircleCheck} className="rounded-full">
-        {stopped ? '需处理' : '成功提交'}
-      </Pill>
-      {children}
-    </ChatCardMeta>
+    <>
+      <div className="flex min-w-0 items-center gap-(--ui-space-8)">
+        <ChatCardEyebrow icon={stopped ? TriangleAlert : GitBranch} tone={stopped ? 'danger' : 'success'}>
+          <TaskRef id={m.taskId} title={title} onClick={onTaskClick} /> · {stopped ? '需处理' : '成功提交'}
+        </ChatCardEyebrow>
+        {children}
+      </div>
+      <ChatCardTitle>{title}</ChatCardTitle>
+    </>
   )
 }
 

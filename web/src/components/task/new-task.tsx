@@ -1,13 +1,12 @@
 import { useDraft, useUi } from '@/store/ui'
-import { InstanceOptions } from '@/components/api-engines'
+import { Combobox } from '@/components/ui/combobox'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Plus } from 'lucide-react'
-import { Action, Chip, Control, Field, FormOverlay } from '@/components/patterns'
-import { MemberAvatar } from '@/components/bot/avatar'
-import { useCreateTask } from '@/lib/queries'
-import type { Bot } from '@/lib/types'
+import { Action, Control, Field, FormOverlay } from '@/components/patterns'
+import { useCreateTask, useEngines } from '@/lib/queries'
+import { instanceStatus, unavailable, type Bot } from '@/lib/types'
 
 const NEW_TASK_EVENT = 'cadora:new-task'
 
@@ -33,6 +32,9 @@ export function NewTaskButton({ projectId, bots, iconOnly = false, headless }: {
   const [bot, setBot] = useState<string>('')
   const [instanceId, setInstance] = useState('')
   const create = useCreateTask(projectId)
+  const engines = useEngines()
+  const apis = (engines.data ?? []).filter(e => e.instance)
+  const formId = `new-task-${projectId}`
   // '' (the default) hands the task to the bot pool.
   const chosen = bot
   const triggerIcon = iconOnly ? { iconOnly: true, 'aria-label': t('group.newTask') } as const : {}
@@ -51,7 +53,10 @@ export function NewTaskButton({ projectId, bots, iconOnly = false, headless }: {
       open={open}
       onOpenChange={setOpen}
       title={t('group.newTask')}
-      description={t('group.newTaskHint')}
+      footer={devs.length === 0 ? undefined : <>
+        <Action variant="secondary" size="responsive" onClick={() => setOpen(false)}>取消</Action>
+        <Action type="submit" form={formId} variant="primary" size="responsive" disabled={!title.trim()} busy={create.isPending}>{t('group.create')}</Action>
+      </>}
       trigger={headless ? undefined : (
         <Action variant="primary" {...triggerIcon}>
           <Plus />
@@ -60,7 +65,8 @@ export function NewTaskButton({ projectId, bots, iconOnly = false, headless }: {
       )}
     >
       <form
-        className="flex flex-col gap-5"
+        id={formId}
+        className="flex flex-col gap-(--ui-space-16)"
         onSubmit={(e) => {
           e.preventDefault()
           if (create.isPending || !title.trim()) return
@@ -83,33 +89,24 @@ export function NewTaskButton({ projectId, bots, iconOnly = false, headless }: {
           <p className="text-sm text-muted-foreground">{t('group.noDevBot')}</p>
         ) : (
           <>
-            <div>
-              <Field id="task-title" label={t('group.taskTitle')}>
+            <div className="grid gap-(--ui-space-16)">
+              <Field id="task-title" label="任务标题">
                 <Control kind="input" required maxLength={120} value={title} onChange={e => setTitle(e.target.value)} />
               </Field>
-              <Field id="task-brief" label={t('group.taskBrief')} hint={t('group.taskBriefHint')}>
-                <Control kind="textarea" rows={4} value={brief} onChange={e => setBrief(e.target.value)} />
+              <Field id="task-brief" label={t('group.taskBrief')}>
+                <Control kind="textarea" rows={3} placeholder={t('group.taskBriefHint')} value={brief} onChange={e => setBrief(e.target.value)} />
               </Field>
             </div>
-            <fieldset className="space-y-2">
-              <legend className="text-xs text-muted-foreground">{t('group.taskBot')}</legend>
-              <div className="flex flex-wrap gap-2">
-                <Chip pressed={chosen === ''} onPressedChange={() => setBot('')}>
-                  {t('group.taskBotAuto')}
-                </Chip>
-                {devs.map((b) => (
-                  <Chip key={b.id} pressed={chosen === b.id} onPressedChange={() => setBot(b.id)}>
-                    <MemberAvatar bot={b} size={30} />
-                    {b.name} · {b.engine}
-                  </Chip>
-                ))}
-              </div>
-              {chosen === '' && <p className="text-xs text-muted-foreground">{t('group.taskBotAuto')}：{t('group.taskBotAutoHint')}</p>}
-            </fieldset>
-            <InstanceOptions value={instanceId} select={id => setInstance(id === instanceId ? '' : id)} />
-            <Action type="submit" variant="primary" disabled={!title.trim()} busy={create.isPending}>
-              {t('group.create')}
-            </Action>
+            <Field id={`task-bot-${projectId}`} label={t('group.taskBot')}>
+              <Combobox id={`task-bot-${projectId}`} value={chosen || 'auto'} onChange={v => setBot(v === 'auto' ? '' : v)}
+                options={[{ value: 'auto', label: '自动分配 · 开发成员' }, ...devs.map(b => ({ value: b.id, label: `${b.name} · ${b.engine}` }))]} />
+            </Field>
+            {apis.length > 0 && (
+              <Field id={`task-instance-${projectId}`} label="引擎实例">
+                <Combobox id={`task-instance-${projectId}`} value={instanceId || 'default'} onChange={v => setInstance(v === 'default' ? '' : v)}
+                  options={[{ value: 'default', label: '跟随成员默认值' }, ...apis.map(e => ({ value: e.key, label: unavailable(e) ? `${e.label} · ${instanceStatus(e)}` : e.label }))]} />
+              </Field>
+            )}
           </>
         )}
       </form>

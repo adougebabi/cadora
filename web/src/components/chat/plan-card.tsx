@@ -2,13 +2,12 @@ import { Link } from '@tanstack/react-router'
 import { Check, ChevronRight, CircleCheck, FileText, Hourglass, TriangleAlert } from 'lucide-react'
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Pill } from '@/components/common'
 import { Action, Control, Field, Text } from '@/components/patterns'
 import { planRejection } from '@/lib/plan-rejection'
 import { useFeedback, useTask } from '@/lib/queries'
 import type { ResultCardMessage, Task, TechPlan } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { ChatCard, ChatCardBody, ChatCardMeta, ChatCardText, ChatCardTitle, SourceTaskRef } from './card'
+import { ChatCard, ChatCardBody, ChatCardEyebrow, ChatCardText, ChatCardTitle, SourceTaskRef } from './card'
 import { InlineMarkdown } from './markdown'
 
 function PlanQuestions({ questions, answer, showRewriteProgress, children }: {
@@ -134,18 +133,11 @@ export function PlanCard({ m, task, version, onTaskClick }: {
   return (
     <ChatCard className="w-full scroll-my-(--ui-space-8) gap-(--ui-space-8) max-md:px-(--ui-space-16) max-md:py-(--ui-space-8) md:gap-(--ui-space-12)">
       <ChatCardText>
-        <ChatCardMeta className="min-w-0 justify-between gap-x-(--ui-space-4) text-(--ui-ink-2)">
-          <div className="flex min-w-0 flex-wrap items-center gap-(--ui-space-4)">
+        <div className="flex min-w-0 items-center gap-(--ui-space-8)">
+          <ChatCardEyebrow icon={created ? CircleCheck : rejection ? TriangleAlert : FileText} tone={created ? 'success' : rejection ? 'warning' : 'primary'}>
             <SourceTaskRef id={m.taskId} task={detail.data ?? task} onClick={onTaskClick} />
-            <Pill tone="neutral" className="tabular-nums text-(--ui-ink-2)">{version == null ? '版本未知' : `v${version}`}</Pill>
-            <Pill
-              tone={created ? 'success' : pendingApproval || rejection ? 'warning' : 'neutral'}
-              icon={created ? CircleCheck : rejection ? TriangleAlert : pendingApproval || rewriting ? Hourglass : FileText}
-              className={cn(!created && !pendingApproval && !rejection && 'text-(--ui-ink-2)')}
-            >
-              {status}
-            </Pill>
-          </div>
+            {' · '}{version == null ? '版本未知' : `v${version}`} · {status}
+          </ChatCardEyebrow>
           <Link
             {...taskRoute}
             hash={latest ? 'technical-plan' : undefined}
@@ -154,7 +146,7 @@ export function PlanCard({ m, task, version, onTaskClick }: {
           >
             {current ? '方案文档' : documentLabel} <ChevronRight className="size-(--ui-space-16) shrink-0" aria-hidden />
           </Link>
-        </ChatCardMeta>
+        </div>
         {rejection && (
           <Text kind="meta" role="status" className="min-w-0 whitespace-pre-wrap text-(--ui-ink-2) [overflow-wrap:anywhere]">
             {rejection.reason}

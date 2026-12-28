@@ -116,13 +116,13 @@ try {
     expect(last.y + last.height).toBeLessThanOrEqual(barTop)
     if (out) await page.screenshot({ path: join(out, `workbench-${width}-bottom.png`) })
 
-    // Search opens in place and filters.
+    // Search opens in a sheet (Cadora Iris F 17/F 29) and filters.
     await page.reload()
     await page.getByRole('button', { name: '搜索' }).click()
     await expect(page.getByRole('searchbox', { name: '搜索项目或消息' })).toBeFocused()
     await page.keyboard.type('zzzz-不存在')
     await expect(page.getByText('没有匹配的项目或消息')).toBeVisible()
-    await page.getByRole('button', { name: '取消' }).click()
+    await page.keyboard.press('Escape')
     await expect(rows.first()).toBeVisible()
 
     // Tabs navigate; project pages do not show the capsule.

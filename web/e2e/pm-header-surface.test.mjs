@@ -22,8 +22,9 @@ test('T-621 C1: the desktop PM header separates its title from the moving feed',
         if (!viewport) throw new Error('Expected an overflowing PM message feed')
 
         const probe = document.createElement('span')
-        probe.style.backgroundColor = 'var(--bg-surface)'
-        probe.style.borderBottomColor = 'var(--border-default)'
+        // Cadora Iris 项目页头: the tinted header surface with the card-border divider.
+        probe.style.backgroundColor = 'var(--iris-header-bg)'
+        probe.style.borderBottomColor = 'var(--ui-border-card)'
         el.append(probe)
         const expected = {
           background: getComputedStyle(probe).backgroundColor,

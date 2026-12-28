@@ -1,21 +1,24 @@
 import { PageTopBar } from '@/components/layout/page-top-bar'
+import { TabsList, TabsRoot } from '@/components/ui/tabs'
+import { SettingsScopeSwitch } from '@/components/layout/settings-scope'
 import { PageContainer } from '@/components/layout/page-container'
+import { AdminShell } from '@/components/layout/admin-shell'
 import { CurrentProject, readRecentProject } from '@/lib/overview'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { BotSlots } from '@/components/space/bot-slots'
+import { MemberAvatar } from '@/components/bot/avatar'
 import { countProjectRuns, hasUnknownRunOwners, runProjectLabel, slotRunProjectId, spaceProjectRunCount, useSlotSnapshot } from '@/lib/slots'
 import { SpaceResources } from '@/components/space/resources'
 import { SpaceEngineBindings } from '@/components/space/engine-bindings'
 import { EngineImpact, EngineLimit, EngineLog } from '@/components/engine-limit'
-import { useContext, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { TFunction } from 'i18next'
 import { toast } from 'sonner'
-import { Link } from '@tanstack/react-router'
-import { Settings, Check, ChevronDown, Copy, Cpu, Lightbulb, MemoryStick, Plus, Trash2 } from 'lucide-react'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
+import { Check, ChevronDown, Copy, Cpu, HardDrive, Lightbulb, MemoryStick, Plus, Server, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { CopyCommand, QueryView, useTimeAgo } from '@/components/common'
 import { MotionFold } from '@/components/common/motion-fold'
-import { Action, ActionRow, Badge, Card, ConfirmDialog, Control, EmptyState, Field, ListRow, ModalDialog, Text } from '@/components/patterns'
+import { Action, Badge, Card, ConfirmDialog, ContentPanel, DirectoryRow, EmptyState, FormOverlay, ListRow, PanelSection, SideSheet, Stepper, Text } from '@/components/patterns'
 import { ButtonPreview } from '@/components/patterns/button-preview'
 import { useCreateInvite, useDeleteSpace, useProjects, useSetHeavyRuns, useSetSlots, useAllBots } from '@/lib/queries'
 import { formatBytes, hasByteCount } from '@/lib/utils'
@@ -28,8 +31,17 @@ function SpaceUsagePlaceholder() {
 
 export default function SpacesPage() {
   const { t } = useTranslation()
-  const [joinOpen, setJoinOpen] = useState(false)
+  const [joinLocal, setJoinLocal] = useState(false)
+  const { join } = useSearch({ from: '/spaces' })
+  const navigate = useNavigate({ from: '/spaces' })
+  // 接入空间 in the admin directory opens the same dialog through ?join (Cadora Iris 管理目录).
+  const joinOpen = joinLocal || !!join
+  const setJoinOpen = (open: boolean) => {
+    setJoinLocal(open)
+    if (!open && join) void navigate({ search: {}, replace: true })
+  }
   const desktop = useIsDesktop('(min-width: 769px)')
+  const wide = useIsDesktop('(min-width: 1280px)')
   // Polled every 3 s so slot counts fall back within seconds of a run ending (same source as the sidebar).
   const spaces = useSlotSnapshot()
   const projects = useProjects()
@@ -41,6 +53,10 @@ export default function SpacesPage() {
   const current = currentProject?.id
   const visible = projects.data && [...projects.data].sort((a, b) => Number(b.id === current) - Number(a.id === current))
   const focusedSpace = useRef<{ id: string; index: number } | null>(null)
+  const [sheet, setSheet] = useState<{ kind: 'space' | 'runs'; id: string } | { kind: 'storage' | 'concurrency' | 'projects' }>()
+  // 调整并发 opens on its own, not stacked on the side sheet it was started from.
+  const [adjusting, setAdjusting] = useState<string>()
+  const sheetSpace = sheet && 'id' in sheet ? spaces.data?.find(space => space.id === sheet.id) : undefined
   useLayoutEffect(() => {
     const previous = focusedSpace.current
     if (!previous || !spaces.data || spaces.data.some(s => s.id === previous.id)) return
@@ -56,92 +72,198 @@ export default function SpacesPage() {
         desktop={desktop}
         project="cadora"
         title={t('spaces.title')}
-        mobileTitle={`cadora · ${t('spaces.title')}`}
-        subtitle="智能体槽位与空间资源"
-        mobileSubtitle={spaces.data ? `${spaces.data.length} 个空间` : spaces.isError ? '读取空间失败' : '正在读取空间…'}
+        mobileTitle={t('spaces.title')}
+        subtitle={spaces.data ? `全部项目 · ${spaces.data.length} 个空间` : '全部项目'}
+        mobileSubtitle={spaces.data ? `全部项目 · ${spaces.data.length} 个空间` : spaces.isError ? '读取空间失败' : '正在读取空间…'}
         back="previous"
-        action={
-          <Action variant="ghost" iconOnly nativeButton={false} aria-label="用户设置" render={<Link to="/settings" />}>
-            <Settings />
-          </Action>
-        }
+        mobileAction={<SettingsScopeSwitch scope="spaces" />}
       />
-      <PageContainer variant="wide" className="space-y-6">
-        {spaces.data && <SpaceSummary spaces={spaces.data} />}
-        <div className="space-y-2">
-          {visible?.map(project => (
-            <BotSlots updatedAt={spaces.dataUpdatedAt} key={project.id} spaces={spaces.data} bots={bots.data} pid={project.id} title={project.name}
-              runningCount={countProjectRuns(spaces.data, project.id)} />
-          ))}
-        </div>
-        <QueryView
-          query={spaces}
-          loading={<SpaceUsagePlaceholder />}
-          empty={<JoinCommand empty />}
-        >
-          {(list) => (
-            <>
-              <ul className="space-y-5">
-                {list.map((s, index) => (
-                  <li key={s.id} onFocusCapture={() => { focusedSpace.current = { id: s.id, index } }}>
-                    <SpaceCard space={s} projects={projects.data} currentProject={currentProject} bots={bots.data} botsError={bots.isError} buttonPreview={index === 0} />
-                  </li>
-                ))}
-              </ul>
-              <aside className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-(--ui-radius-control) border border-dashed bg-card px-3 py-2">
-                <p className="flex min-w-0 flex-1 items-start gap-2 text-sm text-muted-foreground">
-                  <Lightbulb className="mt-1 size-4 shrink-0 text-warning-ink" aria-hidden />
-                  <span>系统定期为空间体检，统计磁盘资源与工作目录用量。</span>
+      {!wide && (
+        <TabsRoot value={join ? 'join' : 'overview'} onValueChange={value => {
+          if (value === 'join') setJoinOpen(true)
+          else if (value === 'runs') { const online = spaces.data?.find(space => space.state === 'online'); if (online) setSheet({ kind: 'runs', id: online.id }) }
+        }} className="gap-0">
+          <TabsList label="空间" value={join ? 'join' : 'overview'} fill className="iris-admin-tabs iris-admin-tabs-even"
+            items={[{ value: 'overview', label: '空间概况' }, { value: 'runs', label: '运行明细' }, { value: 'join', label: '接入空间' }]} />
+        </TabsRoot>
+      )}
+      <AdminShell wide={wide} place={{ scope: 'spaces', item: join ? 'join' : 'overview' }}>
+      <PageContainer variant={wide ? 'fluid' : 'wide'} padded={!wide} className={wide ? 'px-0 @4xl:px-0' : undefined}>
+        <ContentPanel aria-label="空间概况" data-spaces-panel className={wide ? 'max-w-none border-0 p-0 shadow-none' : undefined}>
+          <QueryView
+            query={spaces}
+            loading={<SpaceUsagePlaceholder />}
+            empty={<JoinCommand empty />}
+          >
+            {(list) => (
+              <>
+                <PanelSection title="已接入空间" end={<span className="text-(--ui-primary-ink)">{list.length} 个空间</span>}>
+                  <ul>
+                    {list.map((s, index) => (
+                      <li key={s.id} onFocusCapture={() => { focusedSpace.current = { id: s.id, index } }} className="grid gap-(--ui-space-12) [&+li]:mt-(--ui-space-4)">
+                        <DirectoryRow icon={<Server data-space-state={s.state === 'online' && s.engines.some(e => e.state === 'limited') ? 'limited' : s.state} />} title={s.name} detail={spaceDetail(s, id => projects.data?.find(project => project.id === id)?.name)}
+                          end={<span className={stateInk[s.state === 'online' && s.engines.some(e => e.state === 'limited') ? 'limited' : s.state]}>
+                            {s.state === 'online' && s.engines.some(e => e.state === 'limited') ? '受限' : t(`spaceState.${s.state}`)}
+                          </span>}
+                          aria-haspopup="dialog" onClick={() => setSheet({ kind: 'space', id: s.id })} />
+                        {s.state === 'online' && <RunInset space={s} onDetails={() => setSheet({ kind: 'runs', id: s.id })} />}
+                      </li>
+                    ))}
+                    <li className="hidden">
+                      <DirectoryRow id="join-space" icon={<Plus />} title={t('spaces.join')} detail="在服务器上运行一条命令接入" aria-haspopup="dialog" onClick={() => setJoinOpen(true)} />
+                    </li>
+                  </ul>
+                </PanelSection>
+                <PanelSection title="资源与分配">
+                  <ul>
+                    <li><DirectoryRow icon={<HardDrive />} title="存储与缓存" detail={diskSummary(list)} end="查看" aria-haspopup="dialog" onClick={() => setSheet({ kind: 'storage' })} /></li>
+                    <li><DirectoryRow icon={<SlidersHorizontal />} title="并发设置" detail="配置 Bot 槽位与同时验收数" end="调整" aria-haspopup="dialog" onClick={() => list.length === 1 ? setAdjusting(list[0].id) : setSheet({ kind: 'concurrency' })} /></li>
+                  </ul>
+                </PanelSection>
+                <p className="flex items-start gap-(--ui-space-8) text-(length:--ui-text-3) text-(--ui-ink-3)">
+                  <Lightbulb className="size-(--ui-space-16) shrink-0 text-warning-ink" aria-hidden />
+                  系统定期为空间体检，统计磁盘资源与工作目录用量。
                 </p>
-                <Action variant="ghost" size="compact" onClick={() => setJoinOpen(true)}>
-                  {t('spaces.join')}
-                </Action>
-                <ModalDialog
-                  open={joinOpen}
-                  onOpenChange={setJoinOpen}
-                  title={t('spaces.join')}
-                  size="md"
-                >
-                  <JoinCommand />
-                </ModalDialog>
-              </aside>
-            </>
-          )}
-        </QueryView>
+                <SideSheet open={!!sheet} onOpenChange={open => { if (!open) setSheet(undefined) }} className="data-[side=right]:sm:max-w-(--ui-card-w-standard)"
+                  title={sheet?.kind === 'runs' ? '运行明细' : sheet?.kind === 'storage' ? '存储与缓存' : sheet?.kind === 'concurrency' ? '并发设置' : sheet?.kind === 'projects' ? '项目槽位' : sheetSpace?.name ?? '空间'}
+                  description={sheet?.kind === 'runs' && sheetSpace ? `${sheetSpace.name} · ${sheetSpace.running?.length ?? 0} 个槽位使用中` : undefined}>
+                  {sheet?.kind === 'space' && sheetSpace && (
+                    <SpaceCard space={sheetSpace} projects={projects.data} currentProject={currentProject} bots={bots.data} botsError={bots.isError} buttonPreview={false} />
+                  )}
+                  {sheet?.kind === 'runs' && sheetSpace && <RunRows space={sheetSpace} bots={bots.data} projectName={id => projects.data?.find(project => project.id === id)?.name} />}
+                  {sheet?.kind === 'storage' && list.map(space => (
+                    <section key={space.id} className="grid gap-(--ui-space-12) [&+section]:mt-(--ui-space-24)">
+                      <h3 className="text-(length:--ui-text-card) font-semibold text-(--ui-ink-1)">{space.name}</h3>
+                      <SpaceResources space={space} />
+                    </section>
+                  ))}
+                  {sheet?.kind === 'concurrency' && list.map(space => (
+                    <section key={space.id} className="grid gap-(--ui-space-12) [&+section]:mt-(--ui-space-24)">
+                      <h3 className="text-(length:--ui-text-card) font-semibold text-(--ui-ink-1)">{space.name}</h3>
+                      <ConcurrencyRow space={space} onAdjust={() => { setSheet(undefined); setAdjusting(space.id) }} />
+                    </section>
+                  ))}
+                  {sheet?.kind === 'concurrency' && (
+                    <section className="mt-(--ui-space-24) grid gap-(--ui-space-12)">
+                      <h3 className="text-(length:--ui-text-card) font-semibold text-(--ui-ink-1)">项目槽位</h3>
+                      <p className="text-(length:--ui-text-detail) text-(--ui-ink-3)">各项目的 Bot 占用哪些空间</p>
+                    </section>
+                  )}
+                  {(sheet?.kind === 'projects' || sheet?.kind === 'concurrency') && <div className="grid gap-(--ui-space-8)">
+                    {visible?.map(project => (
+                      <BotSlots updatedAt={spaces.dataUpdatedAt} key={project.id} spaces={spaces.data} bots={bots.data} pid={project.id} title={project.name}
+                        runningCount={countProjectRuns(spaces.data, project.id)} />
+                    ))}
+                  </div>}
+                </SideSheet>
+                {(() => {
+                  const space = list.find(s => s.id === adjusting)
+                  return space && <ConcurrencyOverlay key={space.id} space={space} onClose={() => setAdjusting(undefined)} />
+                })()}
+              </>
+            )}
+          </QueryView>
+          <FormOverlay
+            open={joinOpen}
+            onOpenChange={setJoinOpen}
+            title={t('spaces.join')}
+            size="md"
+          >
+            <JoinCommand sheet />
+          </FormOverlay>
+        </ContentPanel>
       </PageContainer>
+      </AdminShell>
     </div>
   )
 }
 
-function spaceActivity(space: Space) {
-  if (space.state !== 'online') return undefined
-  if (space.running?.length || space.slotsUsed > 0) return 'running'
-  if (space.running || space.slotsUsed === 0) return 'idle'
+const stateInk = {
+  online: 'text-(--ui-success-ink)',
+  limited: 'text-(--ui-warning-ink)',
+  offline: 'text-(--ui-ink-3)',
+  disabled: 'text-(--ui-ink-3)',
+} as const
+
+/** The row's second line: what the space serves and how much room it has, or why it is held back. */
+function spaceDetail(space: Space, projectName: (id: string) => string | undefined) {
+  const limited = space.engines.filter(engine => engine.state === 'limited').length
+  if (space.state === 'online' && limited) return `${limited} 个引擎暂停派工`
+  const projects = space.projects.map(id => projectName(id) ?? id).join('、') || '未分配项目'
+  if (space.state !== 'online') return projects
+  return hasByteCount(space.diskFreeBytes) ? `${projects} · 剩余 ${formatBytes(space.diskFreeBytes)}` : projects
 }
 
-function SpaceSummary({ spaces }: { spaces: Space[] }) {
-  const online = spaces.filter(space => space.state === 'online')
-  const activity = online.map(spaceActivity)
-  const running = activity.filter(state => state === 'running').length
-  const idle = activity.filter(state => state === 'idle').length
-  const activityReported = running + idle === online.length
-  const reported = online.flatMap(space => hasByteCount(space.diskFreeBytes) ? [space.diskFreeBytes] : [])
-  const free = reported.reduce((total, bytes) => total + bytes, 0)
+function diskSummary(spaces: Space[]) {
+  const reported = spaces.filter(space => space.state === 'online').flatMap(space => hasByteCount(space.diskFreeBytes) ? [space.diskFreeBytes] : [])
+  return reported.length ? `在线空间共剩余 ${formatBytes(reported.reduce((total, bytes) => total + bytes, 0))}` : '查看占用目录，清理闲置缓存'
+}
 
+/** 运行情况：Bot 槽位一格一段，合并槽位一句话，运行明细打开侧栏。 */
+function RunInset({ space, onDetails }: { space: Space; onDetails: () => void }) {
+  const known = space.slots != null && space.slotsUsed != null
+  const merge = space.mergeSlots
+  const mergeText = merge?.used == null ? '合并槽位未上报' : merge.used === 0 ? '合并槽位空闲'
+    : `合并槽位 ${merge.used}${merge.limit != null ? ` / ${merge.limit}` : ''}${merge.queued ? ` · 排队 ${merge.queued}` : ''}`
   return (
-    <dl aria-label="空间概况" className="flex flex-wrap items-baseline gap-x-5 gap-y-1 text-sm text-muted-foreground tabular-nums">
-      <div className="flex items-baseline gap-1">
-        <dt>有运行的空间（全部项目）</dt><dd className="font-medium text-foreground">{activityReported ? `${running} 个` : '未知（等待槽位上报）'}</dd>
+    <div data-space-run-inset className="grid gap-(--ui-space-12) rounded-(--ui-radius-inset) bg-(--ui-surface-3) p-(--ui-space-16) tabular-nums">
+      <div className="flex items-baseline justify-between gap-(--ui-space-12)">
+        <span className="text-(length:--ui-text-2) font-medium text-(--ui-ink-1)">Bot 槽位</span>
+        <span className="text-(length:--ui-text-3) text-(--ui-ink-3)">{known ? `已用 ${space.slotsUsed} / ${space.slots}` : '占用未知'}</span>
       </div>
-      <div className="flex items-baseline gap-1">
-        <dt>空闲空间</dt><dd className="font-medium text-foreground">{activityReported ? `${idle} 个` : '未知（等待槽位上报）'}</dd>
+      {known && space.slots > 0 && (
+        <div role="img" aria-label={`Bot 槽位已用 ${space.slotsUsed} / ${space.slots}`} className="flex gap-(--ui-space-4)">
+          {Array.from({ length: space.slots }, (_, i) => (
+            <span key={i} className={`h-(--ui-space-8) flex-1 rounded-(--ui-radius-pill) ${i < space.slotsUsed ? 'bg-(--ui-primary)' : 'bg-(--ui-surface-4)'}`} />
+          ))}
+        </div>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-x-(--ui-space-12)">
+        <span className="text-(length:--ui-text-detail) text-(--ui-ink-2)">{mergeText}</span>
+        <Action variant="ghost" aria-haspopup="dialog" onClick={onDetails}
+          className="-my-(--ui-space-12) min-h-(--ui-control-h-touch) px-0 text-(length:--ui-text-detail) font-medium text-(--ui-primary-ink) [--button-background:var(--ui-transparent)] [--button-hover:var(--ui-transparent)] hover:underline">
+          运行明细
+        </Action>
       </div>
-      <div className="flex flex-wrap items-baseline gap-1">
-        <dt>磁盘剩余</dt>
-        <dd className="font-medium text-foreground">{reported.length ? formatBytes(free) : online.length ? '尚未收到上报' : '暂无在线空间'}</dd>
-        {reported.length > 0 && reported.length < online.length && <dd className="text-xs">（{reported.length} 个空间已上报）</dd>}
-      </div>
-    </dl>
+    </div>
+  )
+}
+
+/** 运行明细侧栏：每个占用槽位的 Bot 一行，点进任务；末尾是合并槽位。 */
+function RunRows({ space, bots, projectName }: { space: Space; bots?: Bot[]; projectName: ProjectName }) {
+  const { t } = useTranslation()
+  const ago = useTimeAgo()
+  const running = space.running ?? []
+  const merge = space.mergeSlots
+  return (
+    <div className="grid gap-(--ui-space-16)">
+      {running.length ? (
+        <ul aria-label="运行明细">
+          {running.map(r => {
+            const pid = slotRunProjectId(r)
+            const bot = bots?.find(item => item.id === r.botId)
+            return (
+              <li key={r.runId}>
+                <DirectoryRow static={!pid}
+                  render={pid ? <Link to="/p/$pid/task/$tid" params={{ pid, tid: r.taskId }} /> : undefined}
+                  icon={bot ? <MemberAvatar bot={bot} size={36} still /> : <Server />}
+                  title={bot?.name ?? r.bot ?? r.title ?? r.taskId}
+                  detail={<>
+                    {(bot || r.bot) && <>{r.title || r.taskId} · </>}{runProjectLabel(r, projectName)} · {r.stalled ? t('spaces.slotStalled', { time: ago(r.lastActivity) }) : t('spaces.slotActive', { time: ago(r.lastActivity) })}
+                  </>}
+                  end={pid ? '看任务' : undefined} />
+              </li>
+            )
+          })}
+        </ul>
+      ) : <p className="text-(length:--ui-text-2) text-(--ui-ink-3)">没有占用中的槽位</p>}
+      <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-(--ui-space-12) gap-y-(--ui-space-8) border-t border-(--ui-seam) pt-(--ui-space-12) text-(length:--ui-text-detail) tabular-nums">
+        <dt className="text-(--ui-ink-2)">同时验收（合并槽位）</dt>
+        <dd className="font-medium text-(--ui-ink-1)">{merge?.used != null && merge.limit != null ? `${merge.used} / ${merge.limit}` : '未知'}</dd>
+        <dt className="text-(--ui-ink-2)">排队合并</dt>
+        <dd className="font-medium text-(--ui-ink-1)">{merge?.queued ?? '未知'}</dd>
+      </dl>
+    </div>
   )
 }
 
@@ -173,6 +295,7 @@ function SpaceCard({ space, projects, currentProject, bots, botsError, buttonPre
     <Card
       width="wide"
       heading={<span className="[overflow-wrap:anywhere]">{space.name}</span>}
+      className="@container border-0 bg-transparent p-0 shadow-none"
       meta={
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Badge tone={tone} dot>{t(`spaceState.${space.state}`)}</Badge>
@@ -186,9 +309,9 @@ function SpaceCard({ space, projects, currentProject, bots, botsError, buttonPre
     >
       <SpaceSlots space={space} projectName={projectName} />
       {space.state === 'online' && <SlotList space={space} projects={projects} currentProject={currentProject} />}
-      <div className="grid min-w-0 grid-cols-1 gap-5 border-t pt-4 min-[900px]:grid-cols-2">
+      <div className="grid min-w-0 grid-cols-1 gap-5 border-t pt-4 @xl:grid-cols-2">
         <SpaceEngineBindings space={space} bots={bots} botsError={botsError} />
-        <div className="min-w-0 space-y-3 border-t pt-4 min-[900px]:border-t-0 min-[900px]:pt-0">
+        <div className="min-w-0 space-y-3 border-t pt-4 @xl:border-t-0 @xl:pt-0">
           <SpaceResources space={space} />
         </div>
       </div>
@@ -215,8 +338,7 @@ function SpaceCard({ space, projects, currentProject, bots, botsError, buttonPre
           <dd className="min-w-0 [overflow-wrap:anywhere]">{space.projects.length ? space.projects.map((id) => projects?.find((p) => p.id === id)?.name ?? id).join('、') : '—'}</dd>
         </div>
       </dl>
-      <SlotsEditor space={space} />
-      <HeavyRunsEditor space={space} />
+      <ConcurrencyRow space={space} />
       <Text kind="meta" render={<p />}>{t('spaces.dataDir')}</Text>
       <RemoveSpace space={space} />
       {buttonPreview && <ButtonPreview variants={['danger']} />}
@@ -349,159 +471,66 @@ function SlotList({ space, projects, currentProject }: { space: Space; projects?
 }
 
 /** The range a slot count may take, and a message when the value is outside it ('' when it is fine). */
-function slotsProblem(value: string, maxSlots: number, t: TFunction) {
-  const n = Number(value)
-  if (value.trim() === '' || !Number.isInteger(n) || n < 1) return t('spaces.slotsRange', { max: maxSlots })
-  if (n > maxSlots) return t('spaces.slotsTooMany', { max: maxSlots })
-  return ''
+/** Cadora Iris 调整并发 (G 14): the current numbers in a row; 调整 opens steppers for slots and concurrent checks. */
+function ConcurrencyRow({ space, onAdjust }: { space: Space; onAdjust?: () => void }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const heavy = space.heavyRuns || defaultHeavyRuns(space.slots)
+  return (
+    <>
+      <ListRow
+        leading={<Text kind="meta">并发</Text>}
+        label={<Text kind="body" numeric>{`${t('spaces.slotsLabel')} ${space.slots} · ${t('spaces.heavyLabel')} ${heavy}`}</Text>}
+        actions={<Action variant="ghost" size="compact" aria-haspopup="dialog" onClick={() => onAdjust ? onAdjust() : setOpen(true)}>调整</Action>}
+      />
+      {open && <ConcurrencyOverlay space={space} onClose={() => setOpen(false)} />}
+    </>
+  )
 }
 
-function SlotsEditor({ space }: { space: Space }) {
+function ConcurrencyOverlay({ space, onClose }: { space: Space; onClose: () => void }) {
   const { t } = useTranslation()
   const setSlots = useSetSlots()
-  const [value, setValue] = useState<string | null>(null)
-  const editButton = useRef<HTMLButtonElement>(null)
-  const restoreFocus = useRef(false)
+  const setHeavy = useSetHeavyRuns()
   const maxSlots = space.maxSlots ?? 16
-  const recommended = space.recommendedSlots ?? 1
-  useLayoutEffect(() => {
-    if (value === null && restoreFocus.current) {
-      restoreFocus.current = false
-      editButton.current?.focus({ preventScroll: true })
+  const recommended = Math.min(space.recommendedSlots ?? 1, maxSlots)
+  const [slots, setSlotCount] = useState(Math.min(space.slots, maxSlots) || 1)
+  // 0 follows the default (half the slots); a number is set by hand.
+  const [heavy, setHeavyCount] = useState(space.heavyRuns ?? 0)
+  const shownHeavy = Math.min(heavy || defaultHeavyRuns(slots), slots)
+  const busy = setSlots.isPending || setHeavy.isPending
+
+  async function save() {
+    try {
+      if (slots !== space.slots) await setSlots.mutateAsync({ id: space.id, slots })
+      const nextHeavy = heavy === 0 ? 0 : shownHeavy
+      if (nextHeavy !== (space.heavyRuns ?? 0)) await setHeavy.mutateAsync({ id: space.id, heavyRuns: nextHeavy })
+      toast.success(`${space.name} 并发已更新，空间下次心跳（约 30 秒内）生效`)
+      onClose()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err))
     }
-  }, [value])
-
-  function closeEditor() {
-    restoreFocus.current = true
-    setValue(null)
   }
 
-  if (value === null) {
-    return (
-      <ListRow
-        leading={<Text kind="meta">{t('spaces.slotsLabel')}</Text>}
-        label={<Text kind="body" numeric>{space.slots}</Text>}
-        actions={<Action ref={editButton} variant="ghost" size="compact" onClick={() => setValue(String(space.slots))}>{t('spaces.slotsEdit')}</Action>}
-      />
-    )
-  }
-  const problem = slotsProblem(value, maxSlots, t)
   return (
-    <form
-      className="space-y-3"
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (problem || setSlots.isPending) return
-        setSlots.mutate(
-          { id: space.id, slots: Number(value) },
-          {
-            onSuccess: () => {
-              toast.success(t('spaces.slotsSaved', { name: space.name, slots: Number(value) }))
-              closeEditor()
-            },
-            onError: (err) => toast.error(err.message),
-          },
-        )
-      }}
-    >
-      <Field
-        id={`slots-${space.id}`}
-        label={t('spaces.slotsLabel')}
-        hint={t('spaces.slotsHint', { reco: recommended, max: maxSlots, cpu: space.cpu || '—', memory: space.memory || '—' })}
-        error={problem || undefined}
-      >
-        <Control
-          kind="input"
-          type="number"
-          inputMode="numeric"
-          min={1}
-          max={maxSlots}
-          step={1}
-          autoFocus
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-        />
-      </Field>
-      {recommended !== Number(value) && (
-        <Action variant="ghost" size="compact" onClick={() => setValue(String(recommended))}>{t('spaces.slotsUseReco')}</Action>
-      )}
-      <ActionRow
-        primary={{ type: 'submit', disabled: !!problem, busy: setSlots.isPending, children: t('spaces.slotsSave') }}
-        others={[{ variant: 'ghost', size: 'responsive', onClick: closeEditor, children: t('spaces.keep') }]}
-      />
-    </form>
+    <FormOverlay open onOpenChange={next => { if (!next) onClose() }} title="调整并发" description={space.name} size="sm"
+      footer={<>
+        <Action variant="secondary" disabled={busy} onClick={() => { setSlotCount(recommended); setHeavyCount(0) }}>{t('spaces.heavyUseDefault')}</Action>
+        <Action variant="primary" busy={busy} onClick={() => void save()}>保存设置</Action>
+      </>}>
+      <div className="grid gap-(--ui-space-8)" data-testid="concurrency-steppers">
+        <Stepper label={`Bot ${t('spaces.slotsLabel')}`} value={slots} max={maxSlots} onChange={setSlotCount} />
+        <Stepper label={t('spaces.heavyLabel')} value={shownHeavy} max={slots} onChange={setHeavyCount} />
+        <p className="text-(length:--ui-text-3) leading-relaxed text-(--ui-ink-3)">
+          节点上限为 {maxSlots}，建议 {recommended}。默认同时验收数取总槽位的一半，向上取整。
+        </p>
+      </div>
+    </FormOverlay>
   )
 }
 
 /** The space's default heavy limit: half its slots, at least one (space/heavy.go). */
 const defaultHeavyRuns = (slots: number) => Math.max(1, Math.ceil(slots / 2))
-
-function HeavyRunsEditor({ space }: { space: Space }) {
-  const { t } = useTranslation()
-  const setHeavy = useSetHeavyRuns()
-  const [value, setValue] = useState<string | null>(null)
-  const editButton = useRef<HTMLButtonElement>(null)
-  const restoreFocus = useRef(false)
-  const max = Math.max(space.slots, 1)
-  const def = defaultHeavyRuns(space.slots)
-  const current = space.heavyRuns ?? 0
-  useLayoutEffect(() => {
-    if (value === null && restoreFocus.current) {
-      restoreFocus.current = false
-      editButton.current?.focus({ preventScroll: true })
-    }
-  }, [value])
-
-  function closeEditor() {
-    restoreFocus.current = true
-    setValue(null)
-  }
-  function save(n: number) {
-    setHeavy.mutate(
-      { id: space.id, heavyRuns: n },
-      {
-        onSuccess: () => {
-          toast.success(n === 0 ? t('spaces.heavyDefaultSaved', { name: space.name }) : t('spaces.heavySaved', { name: space.name, n }))
-          closeEditor()
-        },
-        onError: (err) => toast.error(err.message),
-      },
-    )
-  }
-
-  if (value === null) {
-    return (
-      <ListRow
-        leading={<Text kind="meta">{t('spaces.heavyLabel')}</Text>}
-        label={<Text kind="body" numeric>{current > 0 ? current : t('spaces.heavyDefault', { n: def })}</Text>}
-        actions={<Action ref={editButton} variant="ghost" size="compact" onClick={() => setValue(String(current > 0 ? current : def))}>{t('spaces.slotsEdit')}</Action>}
-      />
-    )
-  }
-  const n = Number(value)
-  const problem = value.trim() === '' || !Number.isInteger(n) || n < 1 || n > max ? t('spaces.heavyRange', { max }) : ''
-  return (
-    <form
-      className="space-y-3"
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (problem || setHeavy.isPending) return
-        save(n)
-      }}
-    >
-      <Field id={`heavy-${space.id}`} label={t('spaces.heavyLabel')} hint={t('spaces.heavyHint', { max, def })} error={problem || undefined}>
-        <Control kind="input" type="number" inputMode="numeric" min={1} max={max} step={1} autoFocus value={value} onChange={(e) => setValue(e.target.value)} />
-      </Field>
-      {current > 0 && (
-        <Action variant="ghost" size="compact" disabled={setHeavy.isPending} onClick={() => save(0)}>{t('spaces.heavyUseDefault')}</Action>
-      )}
-      <ActionRow
-        primary={{ type: 'submit', disabled: !!problem, busy: setHeavy.isPending, children: t('spaces.slotsSave') }}
-        others={[{ variant: 'ghost', size: 'responsive', onClick: closeEditor, children: t('spaces.keep') }]}
-      />
-    </form>
-  )
-}
 
 function RemoveSpace({ space }: { space: Space }) {
   const { t } = useTranslation()
@@ -517,9 +546,9 @@ function RemoveSpace({ space }: { space: Space }) {
           {t('spaces.remove')}
         </Action>
       )}
-      title={t('spaces.removeTitle', { name: space.name })}
-      description={t('spaces.removeHint')}
-      cancelLabel={t('spaces.keep')}
+      title={t('spaces.remove')}
+      description={`确定删除「${space.name}」？`}
+      cancelLabel="保留空间"
       confirmLabel={t('spaces.removeConfirm')}
       busy={remove.isPending}
       onConfirm={() => remove.mutate(space.id, {
@@ -529,15 +558,37 @@ function RemoveSpace({ space }: { space: Space }) {
         },
         onError: (err) => toast.error(err.message),
       })}
-    />
+    >
+      <p className="text-(length:--ui-text-3) text-(--iris-muted)">{t('spaces.removeHint')}</p>
+    </ConfirmDialog>
   )
 }
 
-function JoinCommand({ empty = false }: { empty?: boolean }) {
+function JoinCommand({ empty = false, sheet = false }: { empty?: boolean; sheet?: boolean }) {
   const { t } = useTranslation()
   const invite = useCreateInvite()
   const [copied, setCopied] = useState(false)
   const cmd = invite.data?.command
+  // Cadora Iris B 21: the sheet makes the command as it opens and leads with copying it.
+  const started = useRef(false)
+  useEffect(() => {
+    if (!sheet || started.current) return
+    started.current = true
+    invite.mutate()
+  }, [sheet, invite])
+  const copy = async () => {
+    if (!cmd) return
+    try {
+      await navigator.clipboard.writeText(cmd)
+    } catch {
+      toast.error('复制失败，请手动选择并复制命令')
+      return
+    }
+    setCopied(true)
+    toast.success('已复制接入命令')
+    setTimeout(() => setCopied(false), 1800)
+  }
+
   const generate = {
     id: 'join-space',
     variant: 'primary' as const,
@@ -545,6 +596,29 @@ function JoinCommand({ empty = false }: { empty?: boolean }) {
     onClick: () => invite.mutate(),
     children: <><Plus />{t('spaces.makeInvite')}</>,
   }
+  if (sheet) return (
+    <div data-join-sheet className="grid min-w-0 gap-(--ui-space-16)">
+      <div className="grid gap-(--ui-space-8)">
+        <h3 className="text-(length:--ui-text-2) font-bold text-(--ui-ink-1)">在新机器上运行接入命令</h3>
+        <p className="text-(length:--ui-text-3) text-(--iris-muted)">{t('spaces.inviteHint')}。{t('spaces.joinHint')}</p>
+      </div>
+      {invite.isError && <p role="alert" className="text-(length:--ui-text-3) text-destructive">{invite.error.message}</p>}
+      <div className="grid gap-(--ui-space-8) rounded-(--ui-radius-control) bg-(--ui-surface-3) p-(--ui-space-16)">
+        <p className="text-(length:--ui-text-2) text-(--ui-ink-1)">{cmd ? '接入命令已生成' : invite.isPending ? '正在生成接入命令…' : '还没有生成接入命令'}</p>
+        {cmd && <code className="block min-w-0 overflow-x-auto font-mono text-(length:--ui-text-3) whitespace-nowrap text-(--ui-ink-2) select-text">{cmd}</code>}
+      </div>
+      {cmd
+        ? <Action id="join-space" variant="primary" onClick={copy}>{copied ? <Check /> : <Copy />}{copied ? t('spaces.copied') : '复制接入命令'}</Action>
+        : <Action {...generate} />}
+      {invite.data?.manual && (
+        <details className="text-(length:--ui-text-3) text-(--iris-muted)">
+          <summary>{t('spaces.thenRun')}</summary>
+          <code className="mt-(--ui-space-8) block overflow-x-auto rounded-(--ui-radius-control) bg-(--ui-surface-3) p-(--ui-space-12) font-mono whitespace-nowrap select-text">{invite.data.manual}</code>
+        </details>
+      )}
+      {cmd && <p role="status" className="text-center text-(length:--ui-text-3) text-(--iris-muted)">正在等待空间连接…</p>}
+    </div>
+  )
   return (
     <div className="min-w-0 space-y-3">
       {empty && <EmptyState scope="page" reason="new" title={t('spaces.empty')} detail={t('spaces.emptyDetail')} action={cmd ? undefined : generate} />}
@@ -553,7 +627,7 @@ function JoinCommand({ empty = false }: { empty?: boolean }) {
         !empty && <Action {...generate} />
       ) : (
         <>
-          <p className="text-[13px] text-muted-foreground">{t('spaces.joinHint')}</p>
+          <p className="text-(length:--ui-text-detail) text-muted-foreground">{t('spaces.joinHint')}</p>
           <div className="flex items-stretch gap-2">
             <code className="min-w-0 flex-1 overflow-x-auto rounded-md bg-muted px-3 py-2.5 font-mono text-xs whitespace-nowrap select-text">{cmd}</code>
             <Action
@@ -576,7 +650,7 @@ function JoinCommand({ empty = false }: { empty?: boolean }) {
           <p className="text-xs text-muted-foreground">{t('spaces.inviteHint')}</p>
           {invite.data?.manual && (
             <>
-              <p className="text-[13px] text-muted-foreground">{t('spaces.thenRun')}</p>
+              <p className="text-(length:--ui-text-detail) text-muted-foreground">{t('spaces.thenRun')}</p>
               <code className="block overflow-x-auto rounded-md bg-muted px-3 py-2.5 font-mono text-xs whitespace-nowrap select-text">{invite.data.manual}</code>
             </>
           )}

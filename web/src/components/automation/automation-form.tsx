@@ -1,6 +1,8 @@
 import { useId, useRef, useState, type FormEvent, type ReactElement } from 'react'
-import { Check, CircleAlert } from 'lucide-react'
-import { Action, Control, Field, ModalDialog } from '@/components/patterns'
+import { CircleAlert } from 'lucide-react'
+import { toast } from 'sonner'
+import { Action, Control, Field, FormOverlay, SwitchField } from '@/components/patterns'
+import { Chip } from '@/components/ui/chip'
 import { Select, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
 import { ApiError } from '@/lib/http'
 import { useCreateAutomation, useUpdateAutomation } from '@/lib/queries'
@@ -43,6 +45,17 @@ function toInput({ name, kind, at, weekdays, minutes, prompt, target, enabled }:
   const schedule: AutomationSchedule = kind === 'interval' ? { kind, minutes: Number(minutes) }
     : kind === 'weekly' ? { kind, at, weekdays } : { kind, at }
   return { name: name.trim(), schedule, prompt, target, enabled }
+}
+
+/** Cadora Iris B 26 计划已保存: say when it first runs. */
+function savedNotice(draft: Draft, editing: boolean) {
+  if (!draft.enabled) return editing ? '配置已更新，自动化已停用' : '已保存，自动化未启用'
+  if (draft.kind === 'interval') return `已保存，每隔 ${draft.minutes} 分钟运行`
+  if (draft.kind === 'weekly') return `已保存，每周${draft.weekdays.map(d => days[d - 1]?.slice(1)).join('、')} ${draft.at} 运行`
+  const [h, m] = draft.at.split(':').map(Number)
+  const now = new Date()
+  const today = h * 60 + m > now.getHours() * 60 + now.getMinutes()
+  return `已保存，${today ? '今天' : '明天'} ${draft.at} 开始运行`
 }
 
 function ErrorMessage({ children }: { children: string }) {
@@ -90,52 +103,40 @@ export function AutomationForm({ projectId, item, trigger }: { projectId: string
       document.getElementById(`${formId}-${firstError}`)?.focus()
       return
     }
-    save.mutate(toInput(draft), { onSuccess: () => setOpen(false) })
+    save.mutate(toInput(draft), { onSuccess: () => { setOpen(false); toast.success(savedNotice(draft, !!item)) } })
   }
 
-  return <ModalDialog
+  return <FormOverlay
     open={open}
     onOpenChange={changeOpen}
     trigger={trigger}
     title={item ? '编辑自动化' : '新建自动化'}
-    initialFocus={nameInput}
-    showCloseButton={false}
-    className="flex flex-col overflow-hidden"
-    bodyClassName="min-h-0 overflow-y-auto overscroll-contain p-(--ui-space-4)"
-    footer={<div className="flex shrink-0 justify-end gap-(--ui-space-8)">
-      <Action size="responsive" disabled={save.isPending} onClick={() => changeOpen(false)}>取消</Action>
+    footer={<>
+      <Action variant="secondary" size="responsive" disabled={save.isPending} onClick={() => changeOpen(false)}>取消</Action>
       <Action variant="primary" size="responsive" type="submit" form={formId} busy={save.isPending}>保存自动化</Action>
-    </div>}
+    </>}
   >
     <form id={formId} noValidate onSubmit={submit} aria-describedby={saveError ? `${formId}-save-error` : undefined}>
-      <fieldset disabled={save.isPending} className="grid min-w-0 gap-(--ui-space-12)">
-        <Field id={`${formId}-name`} label="名称" hint="最多 20 个字" error={errors.name && <ErrorMessage>{errors.name}</ErrorMessage>}>
+      <fieldset disabled={save.isPending} className="grid min-w-0 gap-(--ui-space-16)">
+        <Field id={`${formId}-name`} label="名称" error={errors.name && <ErrorMessage>{errors.name}</ErrorMessage>}>
           <Control kind="input" ref={nameInput} required value={draft.name} onChange={e => change('name', e.target.value)} />
         </Field>
-        <Select<Draft['kind']> value={draft.kind} disabled={save.isPending}
-          onValueChange={value => { if (value !== null) change('kind', value) }}>
-          <Field id={`${formId}-kind`} label="周期">
-            <Control kind="select"><SelectValue>{periods[draft.kind]}</SelectValue></Control>
-          </Field>
-          <SelectContent alignItemWithTrigger={false}>
-            {Object.entries(periods).map(([value, label]) => <SelectItem key={value} value={value}
-              className="min-h-(--ui-control-h-touch)">{label}</SelectItem>)}
-          </SelectContent>
-        </Select>
+        <Chip<Draft['kind']> label="周期" className="iris-seg" value={draft.kind} onChange={value => change('kind', value)}
+          items={Object.entries(periods).map(([value, label]) => ({ value: value as Draft['kind'], label }))} />
         {draft.kind === 'weekly' && <fieldset className="min-w-0">
-          <legend className="mb-(--ui-space-4) text-(length:--ui-text-2) font-medium">星期</legend>
-          <div className="flex flex-wrap gap-(--ui-space-4)">
+          <legend className="sr-only">星期</legend>
+          <div data-weekday-picker className="flex flex-wrap gap-(--ui-space-4)">
             {days.map((day, index) => {
               const weekday = index + 1
               const selected = draft.weekdays.includes(weekday)
-              return <Action key={day} id={index === 0 ? `${formId}-weekdays` : undefined} size="responsive"
+              return <button key={day} type="button" id={index === 0 ? `${formId}-weekdays` : undefined}
                 aria-pressed={selected} aria-invalid={errors.weekdays ? true : undefined}
                 aria-describedby={errors.weekdays ? `${formId}-weekdays-error` : undefined}
-                className="shrink-0 whitespace-nowrap aria-pressed:border-(--ui-border-primary) aria-pressed:bg-(--ui-surface-3) aria-invalid:border-(--ui-danger-ink)"
+                className="iris-weekday"
                 onClick={() => change('weekdays', selected
                   ? draft.weekdays.filter(value => value !== weekday)
                   : [...draft.weekdays, weekday])}
-              >{day}</Action>
+              >{day}</button>
             })}
           </div>
           {errors.weekdays && <div id={`${formId}-weekdays-error`} role="alert" data-pattern-field-error>
@@ -146,7 +147,7 @@ export function AutomationForm({ projectId, item, trigger }: { projectId: string
           error={errors.minutes && <ErrorMessage>{errors.minutes}</ErrorMessage>}>
           <Control kind="input" type="number" min={30} max={10080} step={1} required value={draft.minutes}
             onChange={e => change('minutes', e.target.value)} />
-        </Field> : <Field id={`${formId}-at`} label="时间" hint="HH:MM（北京时间）"
+        </Field> : <Field id={`${formId}-at`} label="北京时间"
           error={errors.at && <ErrorMessage>{errors.at}</ErrorMessage>}>
           <Control kind="input" required value={draft.at} onChange={e => change('at', e.target.value)} />
         </Field>}
@@ -164,18 +165,11 @@ export function AutomationForm({ projectId, item, trigger }: { projectId: string
               className="min-h-(--ui-control-h-touch)">{label}</SelectItem>)}
           </SelectContent>
         </Select>
-        <label className="relative flex w-fit min-h-(--ui-control-h-touch) min-w-(--ui-control-h-touch) cursor-pointer items-center gap-(--ui-space-8) text-(length:--ui-text-2)">
-          <input type="checkbox" checked={draft.enabled} onChange={e => change('enabled', e.target.checked)}
-            className="peer absolute inset-0 size-full cursor-pointer opacity-0" />
-          <span aria-hidden className="flex size-(--ui-space-20) items-center justify-center rounded-(--ui-radius-control) border border-(--ui-border-control) peer-checked:border-(--ui-border-primary) peer-checked:bg-(--ui-primary) peer-checked:text-(--ui-on-primary) peer-focus-visible:outline-solid peer-focus-visible:outline-(length:--ui-focus-width) peer-focus-visible:outline-offset-(--ui-focus-width) peer-focus-visible:outline-ring">
-            {draft.enabled && <Check className="size-(--ui-space-16)" />}
-          </span>
-          启用
-        </label>
+        <SwitchField id={`${formId}-enabled`} label="启用自动化" checked={draft.enabled} onCheckedChange={enabled => change('enabled', enabled)} />
       </fieldset>
       {saveError && <div id={`${formId}-save-error`} role="alert" data-pattern-field-error className="mt-(--ui-space-8)">
         <ErrorMessage>{saveError}</ErrorMessage>
       </div>}
     </form>
-  </ModalDialog>
+  </FormOverlay>
 }

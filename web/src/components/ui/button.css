@@ -89,10 +89,12 @@
     --button-ink: var(--ui-on-primary);
   }
 
+  /* Cadora Iris: secondary is a filled inset surface with a hairline that keeps it visible on inset areas. */
   [data-button-variant="secondary"] {
-    --button-background: var(--ui-surface-2);
+    --button-background: var(--ui-surface-3);
     --button-border: var(--ui-border-card);
-    --button-hover: color-mix(in oklch, var(--ui-surface-2), var(--ui-surface-3));
+    --button-ink: var(--ui-ink-2);
+    --button-hover: var(--ui-surface-4);
   }
 
   [data-button-variant="ghost"] {
@@ -100,12 +102,13 @@
     --button-ink: var(--ui-ink-2);
   }
 
+  /* Cadora Iris: destructive actions are solid. Still never next to the primary button (one-primary rule). */
   [data-button-variant="danger"] {
-    --button-background: var(--ui-surface-2);
-    --button-border: var(--ui-danger-text);
-    --button-ink: var(--ui-danger-text);
-    --button-hover: var(--ui-danger-soft);
-    --button-active: var(--ui-danger-active);
+    --button-background: var(--ui-danger);
+    --button-border: var(--ui-danger);
+    --button-ink: var(--ui-on-primary);
+    --button-hover: color-mix(in oklch, var(--ui-danger) 88%, var(--ui-scrim));
+    --button-active: color-mix(in oklch, var(--ui-danger) 78%, var(--ui-scrim));
   }
 
   @media (hover: hover) and (pointer: fine) {
@@ -119,7 +122,7 @@
   }
 
   [data-button-variant]:is(:disabled, [aria-disabled="true"]) {
-    --button-background: var(--ui-surface-4);
+    --button-background: var(--ui-surface-3);
     --button-border: var(--ui-transparent);
     --button-ink: var(--ui-ink-3);
     cursor: not-allowed;

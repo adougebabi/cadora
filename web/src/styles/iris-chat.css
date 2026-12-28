@@ -1,0 +1,84 @@
+/* Cadora Iris 1:1 — chat area tokens. Values copied from the Figma design; light in :root, dark in .dark. */
+:root {
+  --iris-role-pm-bg: #f0eafe; --iris-role-pm-ink: #7653bb;
+  --iris-role-design-bg: #fce9f0; --iris-role-design-ink: #b54e70;
+  --iris-role-dev-bg: #e4efff; --iris-role-dev-ink: #3a6cb2;
+  --iris-role-verify-bg: #e3f6ef; --iris-role-verify-ink: #16765e;
+}
+
+.dark {
+  --iris-role-pm-bg: #302942; --iris-role-pm-ink: #c9b7fe;
+  --iris-role-design-bg: #41242c; --iris-role-design-ink: #fba9bf;
+  --iris-role-dev-bg: #1f2e44; --iris-role-dev-ink: #9ac7ff;
+  --iris-role-verify-bg: #1a3533; --iris-role-verify-ink: #71d3b2;
+}
+
+/* Role tag next to a group-chat author (设计 / 开发 / 需求统筹 / 验收) and the avatar status dot. */
+.iris-role-tag { display: inline-flex; align-items: center; height: var(--ui-icon-md); padding-inline: var(--ui-space-6); border-radius: var(--ui-radius-tag); font-size: var(--ui-text-compact-meta); line-height: 16px; background: var(--iris-tag-bg); color: var(--iris-tag-ink); white-space: nowrap; }
+.iris-role-tag[data-role-tag=pm] { --iris-tag-bg: var(--iris-role-pm-bg); --iris-tag-ink: var(--iris-role-pm-ink); }
+.iris-role-tag[data-role-tag=design] { --iris-tag-bg: var(--iris-role-design-bg); --iris-tag-ink: var(--iris-role-design-ink); }
+.iris-role-tag[data-role-tag=dev] { --iris-tag-bg: var(--iris-role-dev-bg); --iris-tag-ink: var(--iris-role-dev-ink); }
+.iris-role-tag[data-role-tag=verify] { --iris-tag-bg: var(--iris-role-verify-bg); --iris-tag-ink: var(--iris-role-verify-ink); }
+.iris-status-dot { position: absolute; inset-inline-start: var(--ui-space-32); inset-block-start: var(--ui-space-32); width: var(--ui-space-14); height: var(--ui-space-14); border-radius: 50%; border: 2px solid var(--ui-surface-1); background: var(--ui-success); box-sizing: border-box; }
+.iris-status-dot[data-status-dot=working] { background: var(--ui-running); }
+.iris-status-dot[data-status-dot=waiting] { background: var(--ui-warning); }
+.iris-status-dot[data-status-dot=stuck] { background: var(--ui-danger); }
+.iris-status-dot[data-status-dot=offline] { background: var(--iris-muted); }
+
+/* Composer (撰写消息): one white pill — attach, text, @ (group), send. Desktop 70px, phone 58px. */
+.iris-composer { border-radius: var(--ui-radius-dialog); background: var(--ui-surface-2); box-shadow: inset 0 0 0 1px var(--ui-border-card); padding: var(--ui-space-14) var(--ui-space-14) var(--ui-space-14) var(--ui-space-16); transition: box-shadow var(--ui-motion-enter) var(--ui-motion-standard); }
+.iris-composer:focus-within { box-shadow: inset 0 0 0 1px var(--ui-border-primary), 0 0 0 3px color-mix(in oklab, var(--ui-primary) 18%, transparent); }
+.iris-composer-attach { display: grid; place-items: center; width: var(--ui-control-h-icon); height: var(--ui-control-h-icon); border-radius: 50%; background: var(--ui-surface-3); color: var(--ui-ink-2); flex: none; margin-block-end: var(--ui-space-2); }
+.iris-composer-attach > svg { width: var(--ui-icon-lg); height: var(--ui-icon-lg); stroke-width: 1.6; }
+.iris-composer-tool { display: grid; place-items: center; width: var(--ui-control-h-icon); height: var(--ui-control-h-icon); border-radius: var(--ui-radius-control); color: var(--ui-ink-2); flex: none; margin-block-end: var(--ui-space-2); }
+.iris-composer-tool > svg { width: var(--ui-icon-md); height: var(--ui-icon-md); stroke-width: 1.75; }
+.iris-composer-send { display: grid; place-items: center; width: var(--ui-control-h); height: var(--ui-control-h); border-radius: 50%; background: var(--ui-preview-accent); color: var(--ui-white); flex: none; }
+.iris-composer-send > svg { width: var(--ui-icon-md); height: var(--ui-icon-md); stroke-width: 1.75; translate: -1px 1px; }
+.iris-composer-send[aria-disabled=true] { opacity: 1; }
+@media (max-width: 768px) {
+  .iris-composer { border-radius: var(--ui-radius-dialog); padding: var(--ui-space-8) var(--ui-space-8) var(--ui-space-8) var(--ui-space-10); }
+  .iris-composer-attach { margin-block-end: 0; }
+  .iris-composer-send { width: var(--ui-control-h-icon); height: var(--ui-control-h-icon); }
+  .iris-composer-send > svg { width: var(--ui-icon-md); height: var(--ui-icon-md); }
+}
+
+/* Group chat column: 904px on desktop (936px pane minus 16px gutters). */
+@media (min-width: 1024px) {
+  .group-chat-column { inline-size: min(calc(var(--ui-layout-chat) - var(--ui-space-32)), calc(100% - var(--ui-space-32))); max-inline-size: none; margin-inline: auto; }
+}
+
+/* ---- Cadora Iris 1:1 chat cards (群聊宽版 / C 01–C 07) ---- */
+.iris-card-eyebrow { display: flex; align-items: center; gap: var(--ui-space-6); min-inline-size: 0; font-size: var(--ui-text-3); line-height: 1.5; font-weight: 500; color: var(--iris-muted); }
+.iris-card-eyebrow > svg { inline-size: var(--ui-icon-sm); block-size: var(--ui-icon-sm); flex: none; stroke-width: 1.75; }
+.iris-card-eyebrow[data-card-eyebrow=primary] { color: var(--ui-primary-ink); }
+.iris-card-eyebrow[data-card-eyebrow=warning] { color: var(--ui-warning-ink); }
+.iris-card-eyebrow[data-card-eyebrow=danger] { color: var(--ui-danger-ink); }
+.iris-card-eyebrow[data-card-eyebrow=success] { color: var(--ui-success-ink); }
+.iris-card-eyebrow [data-task-ref] { color: inherit; font-family: inherit; font-size: inherit; text-decoration: none; }
+
+[data-chat-layout] [data-pattern-card], [data-chat-layout] [data-pattern-card][data-core-card] {
+  inline-size: 100%; max-inline-size: var(--ui-layout-chat-card); padding: var(--ui-space-16); gap: var(--ui-space-10);
+  border: 1px solid var(--ui-border-card); border-radius: var(--ui-radius-card); background: var(--ui-surface-2); box-shadow: none;
+}
+[data-chat-layout] [data-pattern-card] [data-pattern-text="title"], [data-chat-layout] [data-pattern-card] p[data-pattern-text="title"] { font-size: var(--ui-text-card); line-height: 1.55; font-weight: 700; color: var(--ui-ink-1); }
+[data-chat-layout] [data-pattern-card] [data-pattern-text="body"] { font-size: var(--ui-text-2); line-height: 1.6; color: var(--ui-ink-2); }
+[data-chat-layout] [data-pattern-card] [data-pattern-inset] { padding: var(--ui-space-12); border-radius: var(--ui-radius-control); background: var(--ui-surface-3); }
+[data-chat-layout] [data-pattern-card] [data-pattern-action-group] { justify-content: flex-end; gap: var(--ui-space-8); border: 0; padding-block-start: 0; }
+[data-chat-layout] [data-pattern-card] [data-pattern-action-group] [data-slot=button] { min-block-size: var(--ui-control-h-touch); border-radius: var(--ui-radius-control); padding-inline: var(--ui-space-24); font-size: var(--ui-text-2); font-weight: 500; }
+[data-chat-layout] [data-pattern-card] [data-pattern-action-group] [data-button-variant=secondary] { background: transparent; box-shadow: none; border-color: transparent; color: var(--ui-ink-2); }
+[data-chat-layout] [data-pattern-card] [data-pattern-action-group] [data-button-variant=primary] { background: var(--ui-preview-accent); }
+[data-chat-layout] [data-pattern-card] [data-pattern-action-group] > [data-button-variant=primary]:only-child[data-soft] { background: var(--ui-user-bubble); color: var(--ui-primary-ink); }
+/* References inside an eyebrow read as plain text of the same line (no chip box, no status dot). */
+.iris-card-eyebrow :is(span, button, a):not(.sr-only) { border: 0; background: none; box-shadow: none; padding: 0; min-block-size: 0; font: inherit; color: inherit; }
+.iris-card-eyebrow span:empty { display: none; }
+
+/* Composer quote (F 09 消息引用): a soft panel above the composer — 引用 who, the excerpt, a close X. */
+[data-testid=composer-quote] { margin-block-end: var(--ui-space-12); padding: var(--ui-space-10) var(--ui-space-8) var(--ui-space-12) var(--ui-space-16); border: 0; border-radius: var(--ui-radius-card); background: var(--ui-surface-3); gap: var(--ui-space-8); }
+[data-testid=composer-quote] > svg:first-child { display: none; }
+[data-testid=composer-quote] #composer-quote > span:last-child { margin-block-start: var(--ui-space-6); font-size: var(--ui-text-2); line-height: 1.5; color: var(--ui-ink-1); }
+[data-testid=composer-quote] #composer-quote { font-size: var(--ui-text-detail); color: var(--iris-muted); }
+/* Phone mention sheet rows: avatar, name, role · engine, chevron, divider from the text. */
+[data-mention-sheet] [role=option] { min-block-size: var(--ui-row-h-lg); gap: var(--ui-space-14); padding-inline: 0; border-radius: 0; background: none; }
+[data-mention-sheet] [role=option] > span.min-w-0 { display: grid; gap: var(--ui-space-4); font-size: var(--ui-text-chat); border-block-end: 1px solid var(--iris-row-seam); padding-block: var(--ui-space-14); }
+[data-mention-sheet] [data-mention-role] { margin: 0; font-size: var(--ui-text-detail); color: var(--iris-muted); }
+[data-mention-sheet] [data-mention-status] { display: none; }

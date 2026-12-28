@@ -3,10 +3,18 @@ main:has(> [data-group-chat-page]) {
   overflow: clip;
 }
 
+/* Cadora Iris composer: a rounder frame on PC (phones already use the pill). Unlayered so it wins over the
+   frame's utility radius. */
+@media (min-width: 769px) {
+  [data-testid="composer-frame"] {
+    border-radius: calc(var(--ui-radius-card) + var(--ui-space-8));
+  }
+}
+
 @layer components {
   [data-chat-layout="group"] {
     --chat-gutter: var(--ui-space-16);
-    --chat-avatar-width: 2rem;
+    --chat-avatar-width: calc(var(--ui-space-20) * 2);
     --chat-row-gap: var(--ui-space-8);
   }
 

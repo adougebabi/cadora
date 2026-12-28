@@ -1,0 +1,174 @@
+/* Cadora Iris 1:1 — shell area tokens. Values copied from the Figma design; light in :root, dark in .dark. */
+:root {
+  --iris-muted: #676b85;
+  --iris-live: #24b284;
+  --iris-header-bg: #fbfbfe;
+}
+
+.dark {
+  --iris-muted: #a3a8c3;
+  --iris-live: #24b284;
+  --iris-header-bg: #1a1c2a;
+}
+:root { --iris-seam-soft: #eceef6; }
+.dark { --iris-seam-soft: #2c2f44; }
+:root { --iris-notice-border: #dfdcfc; }
+.dark { --iris-notice-border: #4a4475; }
+
+/* Shared 34px header icon button (Cadora Iris). */
+.iris-icon-btn { display: grid; place-items: center; width: var(--ui-control-h-icon); height: var(--ui-control-h-icon); border-radius: var(--ui-radius-control); color: var(--ui-ink-2); flex: none; }
+.iris-icon-btn > svg { width: var(--ui-icon-md); height: var(--ui-icon-md); stroke-width: 1.75; }
+@media (hover: hover) and (pointer: fine) { .iris-icon-btn:hover { background: color-mix(in oklab, var(--ui-ink-1) 6%, transparent); } }
+
+/* ---- Cadora Iris 1:1 dialogs (B 01–B 29): 22px radius, 26px padding, 20px bold title, dim overlay, no divider. ---- */
+[data-slot=dialog-overlay] { background: rgb(30 31 51 / 0.32); backdrop-filter: none; }
+[data-slot=dialog-content] { border-radius: var(--ui-radius-dialog); padding: var(--ui-space-24); gap: var(--ui-space-20); border: 0; box-shadow: 0 18px 50px rgb(32 34 54 / 0.18); }
+[data-slot=dialog-header] { border: 0; padding: 0; margin: 0; }
+[data-slot=dialog-title] { font-size: var(--ui-text-1); line-height: 30px; font-weight: 700; color: var(--ui-ink-1); }
+[data-slot=dialog-description] { margin-block-start: var(--ui-space-4); font-size: var(--ui-text-detail); color: var(--iris-muted); }
+[data-slot=dialog-content] > [data-slot=dialog-close] { inset-block-start: var(--ui-space-24); inset-inline-end: var(--ui-space-24); color: var(--ui-ink-2); }
+[data-slot=dialog-content] > [data-slot=dialog-close] svg { width: var(--ui-icon-lg); height: var(--ui-icon-lg); }
+[data-slot=dialog-content] label { font-size: var(--ui-text-detail); color: var(--ui-ink-2); }
+:is([data-slot=input], [data-slot=textarea], [data-slot=select-trigger]):not(.rail-search *, .board-iris-search *) { border-radius: var(--ui-radius-control); border-color: var(--ui-border-card); font-size: var(--ui-text-2); }
+:is([data-slot=input], [data-slot=select-trigger]):not(.rail-search *, .board-iris-search *) { min-height: var(--ui-control-h-field); }
+:is([data-slot=input], [data-slot=textarea], [data-slot=select-trigger]):not(.rail-search *, .board-iris-search *):focus-visible { border-color: var(--ui-primary); outline: 0; box-shadow: 0 0 0 1px var(--ui-primary); }
+[data-slot=dialog-footer] { border: 0; background: transparent; padding: 0; margin: 0; }
+[data-slot=dialog-footer] [data-slot=button] { height: var(--ui-control-h-touch); border-radius: var(--ui-radius-control); min-width: calc(var(--ui-control-h) * 3); font-size: var(--ui-text-2); font-weight: 500; }
+[data-slot=dialog-footer] [data-button-variant=secondary] { background: none; box-shadow: none; border: 0; color: var(--ui-ink-2); }
+[data-slot=dialog-footer] [data-button-variant=primary] { background: var(--ui-preview-accent); min-width: calc(var(--ui-control-h) * 4.8); }
+[data-slot=dialog-content] > .form-popup-body { padding: 0; }
+[data-slot=dialog-content]:has(> .form-popup-body) { padding: var(--ui-space-24); }
+
+/* ---- Cadora Iris toasts (G 33–G 47) ---- */
+:root { --iris-toast-bg: #202236; --iris-toast-ink: #ffffff; --iris-toast-w: 426px; --iris-toast-offset: 76px; --iris-toast-offset-mobile: 106px; --iris-toast-action: #b5adff; }
+.dark { --iris-toast-bg: #35364b; --iris-toast-ink: #f3f2fa; }
+[data-sonner-toast].cn-toast { min-block-size: var(--ui-row-h); padding-inline: var(--ui-space-16) var(--ui-space-20); gap: var(--ui-space-14); font-size: var(--ui-text-chat); box-shadow: 0 10px 30px rgb(32 34 54 / 0.22); }
+[data-sonner-toast].cn-toast [data-icon] { color: var(--iris-toast-ink); }
+[data-sonner-toast].cn-toast [data-description] { color: color-mix(in oklab, var(--iris-toast-ink) 72%, transparent); }
+[data-sonner-toast].cn-toast [data-button] { background: transparent; color: var(--iris-toast-action); font-weight: 500; }
+
+/* ---- Cadora Iris phone sheets (B 01–B 29 手机): 24px top corners, a grab handle, 20px title, paired actions. ---- */
+[data-slot=sheet-content][data-side=bottom] { border: 0; border-start-start-radius: var(--ui-space-24); border-start-end-radius: var(--ui-space-24); padding-block-start: var(--ui-space-12); background: var(--ui-surface-1); }
+[data-slot=sheet-content][data-side=bottom]::before { content: ""; align-self: center; inline-size: var(--ui-space-40); block-size: var(--ui-space-4); border-radius: var(--ui-radius-pill); background: var(--ui-border-card); flex: none; }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-header] { border: 0; padding-block: var(--ui-space-12) 0; }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-title] { font-size: var(--ui-text-1); line-height: 1.5; font-weight: 700; color: var(--ui-ink-1); }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-close] { inset-block-start: var(--ui-space-24); inset-inline-end: var(--ui-space-12); color: var(--ui-ink-2); }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] { flex-direction: row; gap: var(--ui-space-12); border: 0; background: transparent; }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] > [data-slot=button] { flex: 1 1 0; block-size: var(--ui-control-h-touch); border-radius: var(--ui-radius-control); font-size: var(--ui-text-chat); font-weight: 500; }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] > [data-button-variant=primary] { flex-grow: 1.6; background: var(--ui-preview-accent); }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] > :is([data-button-variant=secondary], [data-button-variant=ghost]) { background: var(--ui-surface-2); box-shadow: inset 0 0 0 1px var(--ui-border-card); color: var(--ui-ink-1); }
+
+/* Phone confirm dialogs (G 01 / G 24): centred card, paired outline + filled actions. */
+@media (max-width: 768px) {
+  [data-slot=dialog-content] { inline-size: calc(100% - var(--ui-space-40)); }
+  [data-slot=dialog-footer] { flex-direction: row; gap: var(--ui-space-12); }
+  [data-slot=dialog-footer] [data-slot=button] { flex: 1 1 0; min-inline-size: 0; }
+  [data-slot=dialog-footer] [data-button-variant=primary], [data-slot=dialog-footer] [data-button-variant=destructive] { flex-grow: 1.6; }
+  [data-slot=dialog-footer] [data-button-variant=secondary] { background: var(--ui-surface-2); box-shadow: inset 0 0 0 1px var(--ui-border-card); color: var(--ui-ink-1); }
+}
+[data-slot=dialog-footer] [data-button-variant=destructive] { background: var(--ui-danger); color: var(--ui-white); }
+[data-sonner-toast].cn-toast:not([data-type]):not(:has([data-icon]))::before {
+  content: ""; inline-size: var(--ui-icon-md); block-size: var(--ui-icon-md); flex: none; background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+@media (min-width: 769px) {
+  /* Centre over the content pane, not the window (the 304px project rail sits on the left). */
+  html body [data-sonner-toaster][data-x-position=center] { left: calc(50% + var(--iris-rail-w) / 2); }
+}
+:root { --iris-rail-w: 304px; }
+/* Confirmations (G 01): the keep / cancel action is an outlined button beside the filled one. */
+[data-slot=dialog-content][role=alertdialog] [data-slot=dialog-footer] [data-button-variant=secondary] { background: var(--ui-surface-2); box-shadow: inset 0 0 0 1px var(--ui-border-card); color: var(--ui-ink-1); }
+[data-slot=dialog-content] [data-pattern-action-group] [data-slot=button] { min-block-size: var(--ui-control-h-touch); border-radius: var(--ui-radius-control); padding-inline: var(--ui-space-24); font-size: var(--ui-text-2); font-weight: 500; }
+[data-slot=dialog-content] [data-pattern-action-group] [data-button-variant=primary] { background: var(--ui-preview-accent); }
+[data-slot=dialog-content] [data-pattern-action-group] [data-button-variant=secondary] { background: var(--ui-surface-2); box-shadow: inset 0 0 0 1px var(--ui-border-card); color: var(--ui-ink-1); }
+
+/* ---- Cadora Iris empty states (B 24 / E 10 / F 29): text only — bold title, one muted line, a soft action. ---- */
+[data-pattern-empty-state]:not([data-pattern-empty-state=rail]) [data-pattern-empty-icon] { display: none; }
+[data-pattern-empty-title] { font-size: var(--ui-text-1); line-height: 1.5; font-weight: 700; color: var(--ui-ink-1); }
+[data-pattern-empty-detail] { margin-block-start: var(--ui-space-12); font-size: var(--ui-text-detail); line-height: 1.6; color: var(--ui-ink-2); }
+[data-pattern-empty-state] [data-slot=button][data-button-variant=secondary], [data-pattern-empty-state] [data-slot=button][data-button-variant=ghost] {
+  min-block-size: var(--ui-control-h-touch); border-radius: var(--ui-radius-control); padding-inline: var(--ui-space-24);
+  background: var(--ui-user-bubble); box-shadow: none; border-color: transparent; color: var(--ui-primary-ink); font-weight: 500;
+}
+[data-slot=sheet-overlay] { backdrop-filter: none; background: rgb(30 31 51 / 0.32); }
+
+/* ---- Cadora Iris form overlays (B 01–B 29): 13px muted context line, label 12px with a 10px gap, 46px controls, full-width selects. ---- */
+:is(.form-popup-sheet, .form-popup-dialog) :is([data-slot=sheet-description], [data-slot=dialog-description]) { margin-block-start: var(--ui-space-8); font-size: var(--ui-text-3); color: var(--iris-muted); }
+:is(.form-popup-sheet, .form-popup-dialog) .form-popup-body { padding-block-start: var(--ui-space-20); }
+:is(.form-popup-sheet, .form-popup-dialog) [data-pattern-field] { display: grid; gap: var(--ui-space-10); inline-size: 100%; }
+:is(.form-popup-sheet, .form-popup-dialog) [data-pattern-field] > label { font-size: var(--ui-text-3); font-weight: 400; color: var(--ui-ink-2); }
+:is(.form-popup-sheet, .form-popup-dialog) [data-pattern-field] > :is(input, [role=combobox], button[aria-haspopup], [data-slot=select-trigger]) { inline-size: 100%; min-block-size: var(--ui-control-h-field); border-radius: var(--ui-radius-control); font-size: var(--ui-text-2); }
+:is(.form-popup-sheet, .form-popup-dialog) [data-pattern-field] > textarea { border-radius: var(--ui-radius-control); font-size: var(--ui-text-2); padding: var(--ui-space-12); }
+
+/* Cadora Iris B 08: a sheet of action rows — icon tile, label, hairline between rows, destructive row in red. */
+.iris-sheet-row { display: flex; align-items: center; gap: var(--ui-space-12); min-block-size: var(--ui-row-h-lg); border-block-end: 1px solid var(--ui-border-card); text-align: start; font-size: var(--ui-text-2); color: var(--ui-ink-1); }
+.iris-sheet-row:last-child { border-block-end: 0; }
+.iris-sheet-row:disabled { opacity: .5; }
+.iris-sheet-row-icon { display: grid; place-items: center; inline-size: var(--ui-control-h-icon); block-size: var(--ui-control-h-icon); border-radius: var(--ui-radius-control); background: var(--ui-surface-3); color: var(--ui-ink-2); flex: none; }
+.iris-sheet-row-icon svg { inline-size: var(--ui-icon-sm); block-size: var(--ui-icon-sm); }
+.iris-sheet-row[data-danger] { color: var(--ui-danger-text); }
+.iris-sheet-row[data-danger] .iris-sheet-row-icon { background: var(--ui-danger-soft); color: var(--ui-danger-text); }
+
+/* Cadora Iris segmented choice in forms (B 05, B 12): a Chip group drawn as a grey track of equal segments, the chosen one a white pill in primary ink. */
+.iris-seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--ui-space-4); padding: var(--ui-space-4); border-radius: var(--ui-radius-control); background: var(--ui-surface-3); inline-size: 100%; overflow: visible; }
+.iris-seg > [data-ui-chip] { min-inline-size: 0; inline-size: 100%; }
+.iris-seg [data-ui-chip-capsule] { inline-size: 100%; min-block-size: var(--ui-space-36); justify-content: center; border: 0; border-radius: var(--ui-radius-control); background: transparent; color: var(--ui-ink-2); font-size: var(--ui-text-3); }
+.iris-seg > [data-ui-chip][aria-pressed=true] [data-ui-chip-capsule] { background: var(--ui-surface-1); color: var(--ui-primary-ink); font-weight: 600; box-shadow: 0 1px 2px rgb(30 31 51 / 0.06); }
+:is(.form-popup-sheet, .form-popup-dialog) [data-pattern-switch-field] { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-12); }
+:is(.form-popup-sheet, .form-popup-dialog) [data-pattern-switch-field] label { font-size: var(--ui-text-2); color: var(--ui-ink-1); }
+/* An ActionRow passed as a sheet footer pairs up like the plain footer buttons. */
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] > div { flex: 1 1 auto; min-inline-size: 0; }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] [data-pattern-action-layout],
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] [data-pattern-action-group] { display: flex; flex: 1 1 auto; gap: var(--ui-space-12); }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] [data-pattern-action-group] > [data-slot=button] { flex: 1 1 0; block-size: var(--ui-control-h-touch); border-radius: var(--ui-radius-control); font-size: var(--ui-text-chat); font-weight: 500; }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] [data-pattern-action-group] > [data-button-variant=primary] { flex-grow: 1.6; background: var(--ui-preview-accent); }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] [data-pattern-action-group] > [data-button-variant=secondary] { background: var(--ui-surface-2); box-shadow: inset 0 0 0 1px var(--ui-border-card); color: var(--ui-ink-1); }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] [data-pattern-action-layout] { flex-direction: row; align-items: stretch; }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] [data-pattern-action-group] { flex-wrap: nowrap; align-self: stretch; max-inline-size: none; }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] [data-pattern-action-group] > [data-pattern-action=primary] { order: 1; }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-description] { margin-block-start: var(--ui-space-8); font-size: var(--ui-text-3); color: var(--iris-muted); }
+
+/* Cadora Iris G 16 每周自动化: weekdays as quiet text chips, the chosen ones on a soft primary pill. */
+.iris-weekday { min-inline-size: var(--ui-space-40); min-block-size: var(--ui-space-32); padding-inline: var(--ui-space-6); border-radius: var(--ui-radius-control); font-size: var(--ui-text-3); color: var(--ui-ink-2); }
+.iris-weekday[aria-pressed=true] { background: color-mix(in oklab, var(--ui-primary) 12%, transparent); color: var(--ui-primary-ink); font-weight: 600; }
+.iris-weekday[aria-invalid=true] { box-shadow: inset 0 0 0 1px var(--ui-danger-ink); }
+
+/* Cadora Iris 步进器 (G 14) */
+.iris-stepper {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-12);
+  min-block-size: var(--ui-row-h);
+}
+.iris-stepper-label {
+  flex: 1;
+  min-inline-size: 0;
+  font-size: var(--ui-text-chat);
+  color: var(--ui-ink-1);
+}
+.iris-stepper button {
+  display: grid;
+  place-items: center;
+  inline-size: var(--ui-space-40);
+  block-size: var(--ui-space-40);
+  border: 1px solid var(--ui-border-card);
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-surface-1);
+  color: var(--ui-ink-2);
+}
+.iris-stepper button svg { inline-size: var(--ui-icon-sm); block-size: var(--ui-icon-sm); }
+.iris-stepper button:disabled { opacity: 0.4; }
+.iris-stepper button:not(:disabled):hover { background: var(--press-bg-subtle); }
+.iris-stepper button:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.iris-stepper output {
+  min-inline-size: var(--ui-space-32);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--ui-text-2);
+  color: var(--ui-ink-1);
+}
+
+/* Cadora Iris 处理历史 (F 16): phone rows sit flat on the page, like the design's list. */
+@media (width < 768px) {
+  .inbox-history { border: 0; border-radius: 0; background: transparent; }
+}

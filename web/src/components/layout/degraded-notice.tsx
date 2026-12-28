@@ -1,8 +1,8 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
-import { Loader2, RotateCw, TriangleAlert } from 'lucide-react'
-import { Action } from '@/components/patterns'
+import { Loader2 } from 'lucide-react'
+import { Action, ModalDialog } from '@/components/patterns'
 import { isMock } from '@/lib/backend'
 import { DegradedTracker } from '@/lib/degraded'
 import { useLive } from '@/lib/live'
@@ -38,46 +38,24 @@ export function DegradedNotice() {
       ? t('state.retryAfter', { seconds: snap.cooldownSeconds })
       : t('state.retry')
 
+  // Cadora Iris 重连冷却 (G 24): a dialog — what happened, that the draft is safe, when it retries; 稍后 / 重新连接.
   return (
-    <div role="status" aria-live="polite" className={visible ? 'sticky top-0 z-30 shrink-0 bg-background/95 px-2 py-1.5 backdrop-blur-xs supports-[backdrop-filter]:bg-background/85 lg:static lg:bg-sidebar lg:px-3.5 lg:pt-2.5 lg:pb-0' : 'sr-only'}>
-      {visible && (
-        <div
-          data-testid="degraded-notice"
-          className="mx-auto flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 rounded-2xl border border-warning/35 bg-[color-mix(in_oklab,var(--pill-warning-bg)_65%,var(--card))] p-2 ps-3 text-[13px] text-foreground"
-        >
-          <div className="flex min-w-[13rem] flex-1 items-start gap-2 sm:items-center">
-            <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-(color:--pill-warning-fg) sm:mt-0" />
-            <p className="min-w-0 flex-1 leading-snug text-pretty">
-              <span className="font-medium">{headline}</span>
-              <span className="block text-xs text-muted-foreground sm:ms-1.5 sm:inline sm:text-[13px]">{t('state.overviewRetry')}</span>
-            </p>
-          </div>
-          <div className="ms-auto flex shrink-0 items-center gap-1.5">
-            <Action
-              variant="ghost"
-              size="compact"
-              onClick={tracker.collapse}
-            >
-              {t('state.collapse')}
-            </Action>
-            <Action
-              variant="secondary"
-              size="compact"
-              disabled={snap.cooldownSeconds > 0}
-              busy={snap.retrying}
-              className="tabular-nums"
-              onClick={() => void tracker.retry()}
-            >
-              {snap.retrying ? (
-                <Loader2 data-icon="inline-start" className="size-3.5 animate-spin" aria-hidden="true" />
-              ) : (
-                <RotateCw data-icon="inline-start" className="size-3.5" aria-hidden="true" />
-              )}
-              <span>{retryLabel}</span>
-            </Action>
-          </div>
+    <>
+      <p role="status" aria-live="polite" className="sr-only">{visible ? `${headline} ${retryLabel}` : ''}</p>
+      <ModalDialog open={visible} onOpenChange={open => { if (!open) tracker.collapse() }} role="alertdialog" title="连接中断"
+        className="[&_[data-slot=dialog-footer]]:mt-(--ui-space-8)"
+        footer={<>
+          <Action variant="secondary" onClick={tracker.collapse}>稍后</Action>
+          <Action variant="primary" disabled={snap.cooldownSeconds > 0} busy={snap.retrying} className="tabular-nums" onClick={() => void tracker.retry()}>
+            {snap.retrying ? <Loader2 data-icon="inline-start" className="animate-spin" aria-hidden="true" /> : null}
+            重新连接
+          </Action>
+        </>}>
+        <div data-testid="degraded-notice" className="grid gap-(--ui-space-20)">
+          <p className="text-(length:--ui-text-chat) leading-relaxed text-(--ui-ink-2)">{headline} 草稿已保留，连接恢复后可以继续编辑。</p>
+          <p className="text-(length:--ui-text-detail) text-(--iris-muted) tabular-nums">{snap.retrying ? t('state.retrying') : snap.cooldownSeconds > 0 ? `${snap.cooldownSeconds} 秒后再次尝试` : t('state.overviewRetry')}</p>
         </div>
-      )}
-    </div>
+      </ModalDialog>
+    </>
   )
 }
