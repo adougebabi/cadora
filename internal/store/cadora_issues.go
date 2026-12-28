@@ -128,7 +128,7 @@ func (s *Store) BeginCadoraIssue(projectID string, in CadoraIssueInput) (string,
 		// Explicit associations are accepted only for this project's open records.
 		for _, id := range in.SameAs {
 			var x model.CadoraIssue
-			e := scanCadoraIssue(tx.QueryRow(`SELECT `+cadoraIssueCols+` FROM cadora_issues WHERE id=? AND project_id=? AND issue_state!='closed'`, id, projectID))
+			x, e := scanCadoraIssue(tx.QueryRow(`SELECT `+cadoraIssueCols+` FROM cadora_issues WHERE id=? AND project_id=? AND issue_state!='closed'`, id, projectID))
 			if e != nil {
 				if errors.Is(e, sql.ErrNoRows) {
 					return notFound("cadora issue", id)
@@ -153,7 +153,7 @@ func (s *Store) BeginCadoraIssue(projectID string, in CadoraIssueInput) (string,
 			if e != nil {
 				return e
 			}
-			if contains(in.NotSame, x.ID) {
+			if containsIssueID(in.NotSame, x.ID) {
 				continue
 			}
 			if issueSimilar(in.Title, in.Area, x.Title, x.Area) {
@@ -195,7 +195,7 @@ func boolInt(v bool) int {
 	}
 	return 0
 }
-func contains(a []string, v string) bool {
+func containsIssueID(a []string, v string) bool {
 	for _, x := range a {
 		if x == v {
 			return true
