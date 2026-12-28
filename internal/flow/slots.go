@@ -47,7 +47,7 @@ type SpaceSlotShare struct {
 	Available int        `json:"available"`
 	Others    int        `json:"others"`
 	Reason    string     `json:"reason"`
-	Bots      []BotShare `json:"bots,omitempty"`
+	Bots      []BotShare `json:"bots"`
 }
 
 // PlanSlots computes entitlements, not dispatches. Occupied includes Running
