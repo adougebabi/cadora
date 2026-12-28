@@ -228,6 +228,10 @@ type GhostSlot struct {
 	Run   string `json:"run"`
 	Task  string `json:"task"`
 	Space string `json:"space"`
+	// Other: another project's run holds the slot; Run and Task are left out (T-801).
+	Other bool `json:"other,omitempty"`
+
+	project string
 }
 
 // DispatchDiagnosis is what PM found out about dispatch for one project, without changing anything.
@@ -354,6 +358,11 @@ func (s *Store) diagnoseTx(tx *sql.Tx, projectID string, now int64) (*DispatchDi
 		if err != nil {
 			return nil, err
 		}
+		for i := range g {
+			if g[i].project != projectID {
+				g[i] = GhostSlot{Space: g[i].Space, Other: true}
+			}
+		}
 		d.Ghosts = append(d.Ghosts, g...)
 	}
 
@@ -459,6 +468,10 @@ func (s *Store) diagnoseTx(tx *sql.Tx, projectID string, now int64) (*DispatchDi
 	if list := old(append(append([]queuedItem{}, startable...), slotsFull...)); len(list) > 0 && len(d.Ghosts) > 0 {
 		var ids []string
 		for _, g := range d.Ghosts {
+			if g.Other {
+				ids = append(ids, "其他项目的运行")
+				continue
+			}
 			ids = append(ids, g.Run+"（"+g.Task+"）")
 		}
 		d.Evidence = append(d.Evidence, "占着槽位但空间没在跑："+strings.Join(ids, "、"))
@@ -551,7 +564,8 @@ func ghostRuns(tx *sql.Tx, spaceID string, now int64) ([]GhostSlot, error) {
 	}
 	var reported []string
 	decodeJSON(running, &reported)
-	rows, err := tx.Query("SELECT id, task_id, started FROM runs WHERE space_id=? AND state='running' ORDER BY started, id", spaceID)
+	rows, err := tx.Query(`SELECT r.id, r.task_id, r.started, COALESCE(t.project_id,'') FROM runs r LEFT JOIN tasks t ON t.id=r.task_id
+		WHERE r.space_id=? AND r.state='running' ORDER BY r.started, r.id`, spaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -560,7 +574,7 @@ func ghostRuns(tx *sql.Tx, spaceID string, now int64) ([]GhostSlot, error) {
 	for rows.Next() {
 		var g GhostSlot
 		var started int64
-		if err := rows.Scan(&g.Run, &g.Task, &started); err != nil {
+		if err := rows.Scan(&g.Run, &g.Task, &started, &g.project); err != nil {
 			return nil, err
 		}
 		if !slices.Contains(reported, g.Run) && started < at-PatrolGrace.Milliseconds()/4 {
@@ -576,8 +590,11 @@ func ghostRuns(tx *sql.Tx, spaceID string, now int64) ([]GhostSlot, error) {
 // HealResult is what HealDispatch did.
 type HealResult struct {
 	Released []GhostSlot `json:"released"`
-	Requeued []string    `json:"requeued"` // ready tasks that had no run and got one
-	Text     string      `json:"text"`     // one first-person sentence about it ("" when nothing was done)
+	// ReleasedOther counts slots other projects' runs held on the shared spaces: released too (they block
+	// this project), told in the project they belong to and only counted here (T-801).
+	ReleasedOther int      `json:"releasedOther,omitempty"`
+	Requeued      []string `json:"requeued"` // ready tasks that had no run and got one
+	Text          string   `json:"text"`     // one first-person sentence about it ("" when nothing was done)
 }
 
 // HealDispatch releases the project's slots held by runs their space does not run (each run goes back
@@ -616,6 +633,9 @@ func (r *HealResult) detail() string {
 	}
 	for _, t := range r.Requeued {
 		lines = append(lines, t+" 在等开始却没有排着的运行，已补排")
+	}
+	if r.ReleasedOther > 0 {
+		lines = append(lines, fmt.Sprintf("另外释放了其他项目空占的 %d 个槽位", r.ReleasedOther))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -657,7 +677,18 @@ func (s *Store) healTx(tx *sql.Tx, projectID string, now int64) (*HealResult, er
 			if err := queueRun(tx, now, g.Task, kind, bot, attempt); err != nil {
 				return nil, err
 			}
-			res.Released = append(res.Released, g)
+			if g.project == projectID {
+				res.Released = append(res.Released, g)
+				continue
+			}
+			res.ReleasedOther++
+			if g.project != "" {
+				own := &HealResult{Released: []GhostSlot{g}}
+				own.Text = own.text()
+				if err := say(tx, now, g.project, "pm", chatLine{Text: own.Text, Detail: own.detail(), TaskID: g.Task}); err != nil {
+					return nil, err
+				}
+			}
 		}
 	}
 	orphans, err := readyWithoutRun(tx, projectID)
@@ -670,15 +701,23 @@ func (s *Store) healTx(tx *sql.Tx, projectID string, now int64) (*HealResult, er
 		}
 		res.Requeued = append(res.Requeued, o.id)
 	}
+	res.Text = res.text()
+	return res, nil
+}
+
+// text is the first-person sentence about what was done, "" when nothing was.
+func (res *HealResult) text() string {
 	switch {
 	case len(res.Released) > 0 && len(res.Requeued) > 0:
-		res.Text = fmt.Sprintf("我把 %d 个空占的槽位放出来了，%s 重新排上，另外给 %s 补排了运行", len(res.Released), joinTaskIDs(ghostTasks(res.Released)), joinTaskIDs(res.Requeued))
+		return fmt.Sprintf("我把 %d 个空占的槽位放出来了，%s 重新排上，另外给 %s 补排了运行", len(res.Released), joinTaskIDs(ghostTasks(res.Released)), joinTaskIDs(res.Requeued))
 	case len(res.Released) > 0:
-		res.Text = fmt.Sprintf("我把 %d 个空占的槽位放出来了，%s 重新排上，空间领到就会开始", len(res.Released), joinTaskIDs(ghostTasks(res.Released)))
+		return fmt.Sprintf("我把 %d 个空占的槽位放出来了，%s 重新排上，空间领到就会开始", len(res.Released), joinTaskIDs(ghostTasks(res.Released)))
 	case len(res.Requeued) > 0:
-		res.Text = fmt.Sprintf("%s 在等开始却没有排着的运行，我直接给补排上了", joinTaskIDs(res.Requeued))
+		return fmt.Sprintf("%s 在等开始却没有排着的运行，我直接给补排上了", joinTaskIDs(res.Requeued))
+	case res.ReleasedOther > 0:
+		return fmt.Sprintf("我把其他项目空占的 %d 个槽位放出来了，空间有空位就会接着派工", res.ReleasedOther)
 	}
-	return res, nil
+	return ""
 }
 
 func ghostTasks(gs []GhostSlot) []string {
@@ -696,7 +735,7 @@ func ghostTasks(gs []GhostSlot) []string {
 // WatchDispatch checks every project's dispatch once (each scheduler tick). It heals what PM may heal
 // itself, reports a stall once per cause, and says so when dispatch is back.
 func (s *Store) WatchDispatch() error {
-	rows, err := s.ReadDB(context.Background(), "sweep.dispatch_watch", "").query("SELECT id FROM projects ORDER BY id")
+	rows, err := s.ReadDB(context.Background(), "sweep.dispatch_watch", "").query("SELECT id FROM projects WHERE " + realProject + " ORDER BY id")
 	if err != nil {
 		return err
 	}
@@ -732,7 +771,7 @@ func (s *Store) watchProject(projectID string) error {
 			if err != nil {
 				return err
 			}
-			if len(h.Released) > 0 {
+			if len(h.Released)+h.ReleasedOther > 0 {
 				return say(tx, now, projectID, "pm", chatLine{Text: h.Text, Detail: h.detail(), TaskID: h.lead()})
 			}
 		}

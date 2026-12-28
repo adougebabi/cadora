@@ -96,9 +96,6 @@ func (s *Store) SaveSlotPolicy(projectFair bool) (SlotPolicy, error) {
 }
 
 func (s *Store) CreateSlotOverride(projectID, actor string, hours int) (SlotOverride, error) {
-	if hours == 0 {
-		hours = 4
-	}
 	if hours < 1 || hours > 24 {
 		return SlotOverride{}, fail(400, "INVALID", "hours must be between 1 and 24")
 	}
