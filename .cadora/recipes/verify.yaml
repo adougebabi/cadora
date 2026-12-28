@@ -18,11 +18,25 @@
 # 页面就绪：等入口 JS 返回 200，再等页面主体出现（群聊、私聊等 [data-message-id]），每个宽度都一样。
 # 左侧栏的 .rail-pm、.rail-team 只在宽度 ≥769px 时存在，五档截图里的 390、500、768 没有侧栏，不要拿它当就绪条件。
 setup:
-  - cd web && pnpm install --frozen-lockfile
+  # Each checkout (including the before preview) gets an isolated, writable store for setup.
+  - |
+    scratch=${CADORA_BASE_PREVIEW_PNPM_DIR:-}
+    if [ -z "$scratch" ]; then
+      scratch=$(mktemp -d "$PWD/.cadora-pnpm.XXXXXX") || exit
+      trap 'rm -rf "$scratch"' EXIT
+      trap 'exit 1' HUP INT TERM
+      mkdir "$scratch/store" || exit
+    fi
+    export XDG_RUNTIME_DIR="$scratch" PNPM_STORE_DIR="$scratch/store" npm_config_store_dir="$scratch/store"
+    cd web && pnpm install --frozen-lockfile --store-dir "$PNPM_STORE_DIR"
 
 services:
   - name: preview
-    start: cd web && VITE_DATA=mock pnpm build && pnpm exec vite preview --host 127.0.0.1 --port {{port}} --strictPort
+    start: >-
+      runtime=$(mktemp -d "$PWD/.cadora-pnpm.XXXXXX") &&
+      trap 'rm -rf "$runtime"' EXIT && trap 'exit 1' HUP INT TERM &&
+      export XDG_RUNTIME_DIR="$runtime" &&
+      cd web && VITE_DATA=mock pnpm build && pnpm exec vite preview --host 127.0.0.1 --port {{port}} --strictPort
     health: /
     timeout: 180
     # The mock build the preview serves: uploaded with a code-mode design so it can be clicked through.
@@ -49,11 +63,17 @@ checks:
     paths: ["*.go", go.mod, go.sum, internal/, cmd/, examples/]
     timeout: 1200
   - id: web-typecheck
-    run: cd web && pnpm exec tsc -b
+    run: >-
+      runtime=$(mktemp -d "$PWD/.cadora-pnpm.XXXXXX") &&
+      trap 'rm -rf "$runtime"' EXIT && trap 'exit 1' HUP INT TERM &&
+      cd web && XDG_RUNTIME_DIR="$runtime" pnpm exec tsc -b
     paths: [web/]
     timeout: 300
   - id: web-lint
-    run: cd web && pnpm lint
+    run: >-
+      runtime=$(mktemp -d "$PWD/.cadora-pnpm.XXXXXX") &&
+      trap 'rm -rf "$runtime"' EXIT && trap 'exit 1' HUP INT TERM &&
+      cd web && XDG_RUNTIME_DIR="$runtime" pnpm lint
     paths: [web/]
     timeout: 300
   - id: ui-tokens

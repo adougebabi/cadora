@@ -3,6 +3,7 @@ package space
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -35,9 +36,9 @@ var basePreviewLocks sync.Map // target commit -> *sync.Mutex
 func (n *Node) basePreviewRoot() string { return filepath.Join(n.Dir, "space", "base-preview") }
 
 // basePreview returns the address of the target branch's site build, building it first when this target commit
-// has none yet, and stop to call when the run is done. "" when the recipe has no site service or the build
-// failed: the verify bot then builds the before version itself, as before.
-func (n *Node) basePreview(ctx context.Context, spec store.RunSpec, r *Recipe, rep *reporter) (string, func()) {
+// has none yet, and stop to call when the run is done. An empty address with no error allows the
+// verify bot to build the before version when the recipe has no site service.
+func (n *Node) basePreview(ctx context.Context, spec store.RunSpec, r *Recipe, rep *reporter) (string, func(), error) {
 	nothing := func() {}
 	var svc *Service
 	for i := range r.Services {
@@ -47,13 +48,14 @@ func (n *Node) basePreview(ctx context.Context, spec store.RunSpec, r *Recipe, r
 		}
 	}
 	if svc == nil {
-		return "", nothing
+		return "", nothing, nil
 	}
 	bare := filepath.Join(n.reposRoot(), store.RepoCacheName(spec.Repo.URL))
-	sha := strings.TrimSpace(gitOr(ctx, bare, "rev-parse", "origin/"+spec.Repo.Target))
-	if len(sha) < 12 {
-		return "", nothing
+	raw, err := git(ctx, bare, "rev-parse", "--verify", "origin/"+spec.Repo.Target+"^{commit}")
+	if err != nil {
+		return "", nothing, err
 	}
+	sha := strings.TrimSpace(raw)
 	dir := filepath.Join(n.basePreviewRoot(), sha[:16])
 	lock, _ := basePreviewLocks.LoadOrStore(sha, &sync.Mutex{})
 	lock.(*sync.Mutex).Lock()
@@ -61,8 +63,7 @@ func (n *Node) basePreview(ctx context.Context, spec store.RunSpec, r *Recipe, r
 		rep.activity("构建改动前的预览（目标分支 " + sha[:7] + "，同一个 commit 只构建一次）")
 		if err := n.buildBasePreview(ctx, bare, sha, r, *svc, dir, rep); err != nil {
 			lock.(*sync.Mutex).Unlock()
-			rep.log("改动前的预览没构建出来，交给验收 bot 自己构建：" + err.Error())
-			return "", nothing
+			return "", nothing, err
 		}
 		n.pruneBasePreviews(dir)
 	} else {
@@ -71,20 +72,32 @@ func (n *Node) basePreview(ctx context.Context, spec store.RunSpec, r *Recipe, r
 	lock.(*sync.Mutex).Unlock()
 	url, stop, err := serveStatic(dir)
 	if err != nil {
-		rep.log("改动前的预览起不来：" + err.Error())
-		return "", nothing
+		return "", nothing, err
 	}
-	return url, stop
+	return url, stop, nil
 }
 
 // buildBasePreview runs the recipe's setup and site service on a worktree of the target commit and keeps the
 // static build it leaves (svc.Site) in dir.
 func (n *Node) buildBasePreview(ctx context.Context, bare, sha string, r *Recipe, svc Service, dir string, rep *reporter) error {
+	parent := filepath.Dir(dir)
+	if err := os.MkdirAll(parent, 0o700); err != nil {
+		return err
+	}
+	scratch, err := os.MkdirTemp(parent, ".cadora-pnpm.")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(scratch)
+	pnpmStore := filepath.Join(scratch, "store")
+	if err := os.Mkdir(pnpmStore, 0o700); err != nil {
+		return err
+	}
 	work := dir + ".work"
 	lock := n.repoLock(bare)
 	lock.Lock()
 	os.RemoveAll(work)
-	_, err := git(ctx, bare, "worktree", "add", "-q", "-f", "--detach", work, sha)
+	_, err = git(ctx, bare, "worktree", "add", "-q", "-f", "--detach", work, sha)
 	lock.Unlock()
 	if err != nil {
 		return err
@@ -95,19 +108,25 @@ func (n *Node) buildBasePreview(ctx context.Context, bare, sha string, r *Recipe
 		lock.Unlock()
 		os.RemoveAll(work)
 	}()
-	env, broken := startEnv(ctx, work, &Recipe{Setup: r.Setup, Services: []Service{svc}}, rep)
+	env, broken := startEnv(ctx, work, &Recipe{Setup: r.Setup, Services: []Service{svc}}, rep,
+		"CADORA_BASE_PREVIEW_PNPM_DIR="+scratch, "XDG_RUNTIME_DIR="+scratch, "npm_config_store_dir="+pnpmStore)
 	env.stop()
 	if broken != nil {
+		if broken.Output != "" {
+			return fmt.Errorf("%s\n%s", broken.Summary, broken.Output)
+		}
 		return errors.New(broken.Summary)
 	}
 	site := filepath.Join(work, filepath.Clean(svc.Site))
-	if st, err := os.Stat(filepath.Join(site, "index.html")); err != nil || st.IsDir() {
-		return errors.New(svc.Site + " 里没有 index.html")
-	}
-	os.RemoveAll(dir)
-	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+	index := filepath.Join(site, "index.html")
+	st, err := os.Stat(index)
+	if err != nil {
 		return err
 	}
+	if st.IsDir() {
+		return fmt.Errorf("%s 是目录", index)
+	}
+	os.RemoveAll(dir)
 	if out, err := exec.CommandContext(ctx, "cp", "-R", site, dir).CombinedOutput(); err != nil {
 		os.RemoveAll(dir)
 		return errors.New(strings.TrimSpace(string(out)) + " " + err.Error())

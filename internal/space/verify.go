@@ -158,9 +158,10 @@ type verifyEnv struct {
 	baseURL string
 	// ports: every service has a port of its own ({{port:<name>}}, $PORT_<NAME>, $BASE_URL_<NAME>), so a
 	// recipe can run, say, a mock-data preview and the real backend side by side.
-	ports map[string]int
-	names []string // service names in recipe order
-	procs []*serviceProc
+	ports    map[string]int
+	names    []string // service names in recipe order
+	procs    []*serviceProc
+	extraEnv []string
 }
 
 func freePort() int {
@@ -216,6 +217,7 @@ func (e *verifyEnv) url(pathOrURL string) string {
 
 func (e *verifyEnv) environ(ctx context.Context) []string {
 	env := append(dependencyEnviron(ctx), "CI=1")
+	env = append(env, e.extraEnv...)
 	for k, v := range e.serviceVars() {
 		env = append(env, k+"="+v)
 	}
@@ -223,8 +225,8 @@ func (e *verifyEnv) environ(ctx context.Context) []string {
 }
 
 // start runs setup commands and starts services. A failure comes back as a check result.
-func startEnv(ctx context.Context, work string, r *Recipe, rep *reporter) (*verifyEnv, *flow.CheckResult) {
-	e := &verifyEnv{work: work, port: freePort(), ports: map[string]int{}}
+func startEnv(ctx context.Context, work string, r *Recipe, rep *reporter, extraEnv ...string) (*verifyEnv, *flow.CheckResult) {
+	e := &verifyEnv{work: work, port: freePort(), ports: map[string]int{}, extraEnv: extraEnv}
 	e.baseURL = "http://127.0.0.1:" + strconv.Itoa(e.port)
 	for i, sv := range r.Services {
 		p := e.port
@@ -238,7 +240,7 @@ func startEnv(ctx context.Context, work string, r *Recipe, rep *reporter) (*veri
 		rep.activity("准备：" + shortCmd(cmd))
 		ok, tail, err := e.shell(ctx, cmd, 15*time.Minute, rep)
 		if err != nil || !ok {
-			return e, &flow.CheckResult{ID: fmt.Sprintf("setup-%d", i+1), Status: "error", Summary: "准备步骤失败：" + shortCmd(cmd), Output: firstNonEmptyStr(tail, errString(err))}
+			return e, &flow.CheckResult{ID: fmt.Sprintf("setup-%d", i+1), Status: "error", Cause: flow.CauseEnv, Summary: "环境问题，准备步骤失败：" + shortCmd(cmd), Output: firstNonEmptyStr(tail, errString(err))}
 		}
 	}
 	for _, sv := range r.Services {
@@ -802,20 +804,36 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 	}
 	ph.mark("regression")
 	var ai aiJudgement
+	var screenshotEnvIssue string
 	if broken == nil {
 		before := ""
+		var beforeErr error
 		if visual {
 			// The target branch's build for "before" screenshots, made once per target commit (basepreview.go).
 			var stop func()
-			before, stop = n.basePreview(ctx, spec, recipe, rep)
+			before, stop, beforeErr = n.basePreview(ctx, spec, recipe, rep)
 			defer stop()
+			if beforeErr != nil {
+				const summary = "环境问题，改动前预览准备失败"
+				screenshotEnvIssue = summary + "：\n" + beforeErr.Error()
+				rep.log(screenshotEnvIssue)
+				results = append(results, flow.CheckResult{ID: "before-preview", Status: "error", Cause: flow.CauseEnv, Summary: summary, Output: beforeErr.Error()})
+			}
 		}
 		// The verify bot judges the criteria no check covers, while the services are still up.
-		ai = n.judgeCriteria(ctx, spec, work, env, visual, rep, before)
+		ai = n.judgeCriteria(ctx, spec, work, env, visual, rep, before, beforeErr != nil)
 		results = append(results, ai.checks...)
+	} else if visual {
+		screenshotEnvIssue = "截图验收环境问题：\n" + firstNonEmptyStr(broken.Output, broken.Summary)
+		rep.log(screenshotEnvIssue)
 	}
 	ph.mark("judge")
-	if visual && len(ai.shots) == 0 && ai.issue == "" {
+	if screenshotEnvIssue != "" {
+		if ai.issue != "" {
+			screenshotEnvIssue += "\n" + ai.issue
+		}
+		ai.issue = screenshotEnvIssue
+	} else if visual && len(ai.shots) == 0 && ai.issue == "" {
 		ai.issue = "未截到改动位置"
 	}
 	env.stop()
