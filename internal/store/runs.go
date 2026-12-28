@@ -37,16 +37,18 @@ const (
 
 // RunSpec is everything a space needs to execute a run. It is the wire format of /space/v1/next.
 type RunSpec struct {
-	RunID      string     `json:"runId"`
-	Kind       string     `json:"kind"`
-	DesignMode string     `json:"designMode,omitempty"` // design runs: "code" or "prototype" (empty = prototype)
-	TaskID     string     `json:"taskId"`
-	ProjectID  string     `json:"projectId"`
-	Attempt    int        `json:"attempt"`
-	Repo       RepoSpec   `json:"repo"`
-	Engine     EngineSpec `json:"engine"`
-	Brief      string     `json:"brief"`
-	Title      string     `json:"title"`
+	RunID      string `json:"runId"`
+	Kind       string `json:"kind"`
+	DesignMode string `json:"designMode,omitempty"` // design runs: "code" or "prototype" (empty = prototype)
+	// DeliveredSHA is the commit of the task's latest recorded code-mode design ("" when none was recorded).
+	DeliveredSHA string     `json:"deliveredSha,omitempty"`
+	TaskID       string     `json:"taskId"`
+	ProjectID    string     `json:"projectId"`
+	Attempt      int        `json:"attempt"`
+	Repo         RepoSpec   `json:"repo"`
+	Engine       EngineSpec `json:"engine"`
+	Brief        string     `json:"brief"`
+	Title        string     `json:"title"`
 	// Keep (verify runs) is the criteria that must leave a regression test (see space/regression.go).
 	Keep []model.Criterion `json:"keep,omitempty"`
 	// Knowledge is which knowledge files the brief carried (server-side record for the rule checkup).
@@ -147,7 +149,7 @@ type Detected struct {
 // (how it runs work, what it reports, new RunSpec fields it must act on): a space with a lower revision is
 // offered this server's binary and updates itself. Server-only changes leave it alone, so deploying the
 // server does not restart every space.
-const SpaceRevision = 11
+const SpaceRevision = 12
 
 // Space program features, reported in Detected.Features.
 const (
@@ -260,12 +262,30 @@ type RunResult struct {
 	// SiteArtifact: a code-mode design's static build (.tar.gz), clickable like an HTML prototype.
 	SiteArtifact string `json:"siteArtifact,omitempty"`
 	NoRetry      bool   `json:"noRetry,omitempty"`
+	// PreviewFailure: what failed when a code-mode design's preview did not start.
+	PreviewFailure *PreviewFailure `json:"previewFailure,omitempty"`
 	// TimedOut: the run hit its single-run time limit (T-241); dev runs free their slot and requeue with
 	// their saved progress instead of counting as a rework or failure.
 	TimedOut bool `json:"timedOut,omitempty"`
 	// EngineFailure: why the model API stopped the run (engine.FailureAuth … FailureConfig), for the task's
 	// recovery panel; empty for every other result.
 	EngineFailure string `json:"engineFailure,omitempty"`
+}
+
+// PreviewFailure is a preview that did not start: the command as it ran and the first useful line of its output.
+// It is kept apart from the summary, whose words decide how a failure is classified (transient, environment).
+type PreviewFailure struct {
+	Command string `json:"command"`
+	Error   string `json:"error,omitempty"`
+}
+
+func (p PreviewFailure) text() string {
+	return "启动命令：" + truncate(p.Command, 4000) + "\n首个错误输出：" + truncate(firstNonEmpty(p.Error, "（没有输出）"), 600)
+}
+
+func (p PreviewFailure) markdown() string {
+	return "\n\n启动命令：\n\n```sh\n" + truncate(p.Command, 4000) + "\n```\n\n首个错误输出：\n\n```text\n" +
+		truncate(firstNonEmpty(p.Error, "（没有输出）"), 600) + "\n```"
 }
 
 // ---------- invites and joining ----------
@@ -999,7 +1019,7 @@ func (s *Store) NextRunContext(ctx context.Context, spaceID string) (*RunSpec, e
 		}
 		rows, err := tx.Query(`SELECT r.id, r.task_id, r.kind, r.bot_id, t.bot_id, r.attempt, r.repair, json_extract(nullif(r.result,''),'$.transientCount') IS NOT NULL, t.project_id, t.title, t.brief, t.branch, t.criteria, t.deps, t.areas, t.last_report, t.checks, t.prototype_id, t.size, t.changed_files, r.created,
 				COALESCE(b.name,''), COALESCE(b.engine,''), COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), COALESCE(b.model,''), p.repo, COALESCE(NULLIF(t.target_branch,''), p.target_branch), p.settings
-			FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id AND b.enabled AND NOT b.deleted JOIN projects p ON p.id=t.project_id
+			FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id AND b.enabled AND NOT b.deleted JOIN projects p ON p.id=t.project_id AND p.`+realProject+`
 			WHERE r.state='queued' AND r.cancel=0 AND coalesce(json_extract(nullif(r.result,''),'$.retryAt'),0)<=? AND (`+runnableTaskState+`)
 			AND CASE WHEN r.kind='integrate' THEN ? ELSE ? END
 			AND NOT EXISTS (SELECT 1 FROM runs active WHERE active.task_id=r.task_id AND active.state='running')
@@ -1320,9 +1340,10 @@ func (s *Store) NextRunContext(ctx context.Context, spaceID string) (*RunSpec, e
 				}
 			}
 			if c.kind == "design" {
-				prevHTML, prevBranch, _ := prototypeRef(tx, c.prototypeID)
+				prevHTML, prevBranch, prevCommit := prototypeRef(tx, c.prototypeID)
 				if designRunsInCode(tx, c.prototypeID, c.branch, st) {
 					sp.DesignMode = model.DesignModeCode
+					sp.DeliveredSHA = prevCommit
 					sp.Repo.Branch = firstNonEmpty(prevBranch, sp.Repo.Branch, brand.BranchPrefix+c.taskID)
 					step("write")
 					if _, err := tx.Exec("UPDATE tasks SET branch=? WHERE id=? AND branch=''", sp.Repo.Branch, c.taskID); err != nil {
@@ -2165,7 +2186,11 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			}
 			return nil
 		}
-		if _, err := tx.Exec("UPDATE runs SET state=?, ended=?, minutes=?, summary=?, result=?, cost=? WHERE id=?", outcome, now, minutes, summary, result, r.CostUSD, runID); err != nil {
+		runSummary := summary
+		if r.PreviewFailure != nil {
+			runSummary += "\n" + r.PreviewFailure.text()
+		}
+		if _, err := tx.Exec("UPDATE runs SET state=?, ended=?, minutes=?, summary=?, result=?, cost=? WHERE id=?", outcome, now, minutes, runSummary, result, r.CostUSD, runID); err != nil {
 			return err
 		}
 		// Statistics never decide the run: a failed write is undone and logged, the result still counts.
@@ -2204,7 +2229,9 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		if detail := envFailureOf(kind, r.Outcome, r); detail != "" && !devTimeout && outcome != "suspended" && transientCount < EnvRetries {
 			return f.retryEnv(runID, kind, botID, spaceID, detail, transientCount)
 		}
-		if agent && outcome != "suspended" && !devTimeout {
+		// The project's preview stopped the design, not the engine: a missing service or file, or a failed start.
+		previewStop := kind == "design" && outcome == "failed" && (r.PreviewFailure != nil || (r.NoRetry && r.EngineFailure == ""))
+		if agent && outcome != "suspended" && !devTimeout && !previewStop {
 			// Only unexplained fast failures contribute to the local pause counter.
 			quick := outcome == "failed" && r.Commits == 0 && r.Gate == nil && now-started < QuickFailure.Milliseconds()
 			if why, err := s.noteEngineResult(tx, spaceID, engine, botID, runID, quick, r.Summary); err != nil {
@@ -2343,10 +2370,14 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				}
 				return f.park(summary, "design_failed")
 			}
-			if _, err := insertMessage(tx, now, group, "bot:"+botID, "result", map[string]any{"taskId": taskID, "phase": "result", "outcome": "fail", "headline": "原型没做出来", "detail": summary}); err != nil {
+			detail := summary
+			if r.PreviewFailure != nil {
+				detail += r.PreviewFailure.markdown()
+			}
+			if _, err := insertMessage(tx, now, group, "bot:"+botID, "result", map[string]any{"taskId": taskID, "phase": "result", "outcome": "fail", "headline": "原型没做出来", "detail": detail}); err != nil {
 				return err
 			}
-			return f.rework("原型没做出来："+summary, "design")
+			return f.rework("原型没做出来："+detail, "design")
 		case "dev":
 			if devTimeout {
 				return f.requeueDevTimeout(runID, botID, r, summary)
