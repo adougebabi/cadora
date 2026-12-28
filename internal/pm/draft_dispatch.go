@@ -126,6 +126,7 @@ func dispatchRequirements(x dispatchTaskArgs, recent []string, linkedDeps map[st
 		x.Criteria[i] = strings.TrimSpace(text)
 	}
 	x.Areas, x.Deps = append([]string(nil), x.Areas...), append([]string(nil), x.Deps...)
+	x.Creates = append([]string(nil), x.Creates...)
 	useLinkedDependencies(x.Deps, linkedDeps)
 	x.Keep, x.Guard = append([]int(nil), x.Keep...), append([]int(nil), x.Guard...)
 	images := append([]string(nil), pickImages(x.Images, recent)...)
