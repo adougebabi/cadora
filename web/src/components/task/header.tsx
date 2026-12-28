@@ -20,7 +20,7 @@ import { hasValue } from '@/lib/task-detail'
 import { displayState } from '@/lib/queue'
 import { instanceStatus, unavailable } from '@/lib/types'
 
-export function TaskToolbar({ task, pid, latest }: { projectName?: string; task: Task; pid: string; latest?: Run }) {
+export function TaskToolbar({ task, pid, latest, reassignOpen, onReassignOpenChange }: { projectName?: string; task: Task; pid: string; latest?: Run; reassignOpen?: boolean; onReassignOpenChange?: (open: boolean) => void }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const act = useTaskAction()
@@ -150,7 +150,7 @@ export function TaskToolbar({ task, pid, latest }: { projectName?: string; task:
           </Field>
         </form>
       </ModalDialog>
-      <AssignOverlay task={task} pid={pid} open={dialog === 'assign'} onOpenChange={open => setDialog(open ? 'assign' : null)} />
+      <AssignOverlay task={task} pid={pid} open={Boolean(reassignOpen) || dialog === 'assign'} onOpenChange={open => { onReassignOpenChange?.(open); setDialog(open ? 'assign' : null) }} />
     </>
   )
 }
