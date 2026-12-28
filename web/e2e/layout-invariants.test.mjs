@@ -3,12 +3,12 @@
 // Build with VITE_DATA=mock in web, then run: node --test web/e2e/layout-invariants.test.mjs
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
-import { fileURLToPath } from 'node:url'
 import { chromium, expect } from '@playwright/test'
 import { registerInboxAndBoardRules } from './regression/t703-rule-coverage.mjs'
+import { previewBase } from './preview-base.mjs'
 
-const preview = process.env.BASE_URL_PREVIEW
-const base = preview ?? 'http://cadora.test'
+let preview
+let base
 
 const VIEWPORTS = [375, 768, 1024, 1280, 1440]
 const ROUTES = [
@@ -34,8 +34,15 @@ const SECONDARY_ROUTES = [
 ]
 
 let browser
-before(async () => { browser = await chromium.launch() })
-after(async () => { await browser?.close() })
+before(async () => {
+  preview = await previewBase(process.env.BASE_URL_PREVIEW, 4174)
+  base = preview.base
+  browser = await chromium.launch()
+})
+after(async () => {
+  await browser?.close()
+  preview?.close()
+})
 
 async function newPage(width, height = 900) {
   const page = await browser.newPage({
@@ -44,13 +51,6 @@ async function newPage(width, height = 900) {
     hasTouch: width <= 768,
     serviceWorkers: 'block',
   })
-  if (!preview) {
-    await page.route(`${base}/**`, route => {
-      const { pathname } = new URL(route.request().url())
-      const file = pathname === '/' ? 'index.html' : pathname.slice(1)
-      return route.fulfill({ path: fileURLToPath(new URL(`../dist/${file}`, import.meta.url)) })
-    })
-  }
   return page
 }
 

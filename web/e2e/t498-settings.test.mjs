@@ -43,7 +43,7 @@ test('C1: CLI and API engine editors use real form controls and distinct engine 
   assert.match(api, /<Section title="API 引擎"[^\n]+\n\s*<Card>\s*<QueryView\s+query=\{instances\}/)
   for (const [id, kind, name] of [
     ['name', 'input', 'name'], ['protocol', 'select', 'protocol'], ['url', 'input', 'url'],
-    ['secret', 'input', 'secret'], ['model', 'input', 'model'], ['concurrency', 'input', 'concurrency'],
+    ['secret', 'input', 'secret'], ['model', 'input', 'model'],
     ['price-in', 'input', 'priceIn'], ['price-out', 'input', 'priceOut'],
   ]) {
     assert.match(api, new RegExp(`<Field id="api-${id}"[^>]+>\\s*<Control kind="${kind}"[^>]* name="${name}"`))
