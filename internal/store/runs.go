@@ -2450,7 +2450,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			syncing := f.syncing()
 			// Unverified criteria wait for the person; a trusted category merges on its own (store/trust.go).
 			acc.AutoMerge = v.Verified() && (p.Settings.AutoMerge || trustedMerge(p.Settings, f.t, v)) && !f.repairing()
-			if !v.Passed && !syncing && !f.repairing() {
+			if !v.Passed && len(v.Env) == 0 && !syncing && !f.repairing() {
 				// It goes back to its dev bot (or to the person at the rework cap): say which round this is.
 				back, _ := flow.Rework(t.ReworkCount, p.Settings.ReworkCap)
 				acc.ReworkCount, acc.BotID, acc.Escalated = t.ReworkCount+1, t.BotID, !back
@@ -2524,16 +2524,15 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			}
 			if !v.Passed {
 				followUp = &explainJob{ProjectID: t.ProjectID, MessageID: card.ID, Report: v.Report}
+				if len(v.Env) > 0 {
+					// A dev round cannot fix verification infrastructure, including during merge repairs.
+					return f.park("验收环境或检查脚本出了问题，这一轮的结果不可信：\n"+strings.Join(v.Env, "\n")+"\n\n完整报告：\n"+v.Report, "verify_env")
+				}
 				if syncing && !f.repairing() {
 					return f.handBackConflict("有人在任务流程外推送了 "+f.target()+"，同步后检查没有通过。\n"+v.Report, "同步检查问题", nil, false)
 				}
 				if f.repairing() {
 					return f.repairFailed(v.Report)
-				}
-				if len(v.Env) > 0 {
-					// The verification itself broke (browser, services, a check that could not run): the other
-					// results cannot be trusted and a dev round would not help. PM decides (verify_env).
-					return f.park("验收环境或检查脚本出了问题，这一轮的结果不可信：\n"+strings.Join(v.Env, "\n")+"\n\n完整报告：\n"+v.Report, "verify_env")
 				}
 				if why := disputedFails(t.Summary, v.Criteria); why != "" && !f.triaged() {
 					// The dev bot said this criterion cannot be met: PM decides before another round (3c).
