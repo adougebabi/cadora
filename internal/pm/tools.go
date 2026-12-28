@@ -20,10 +20,14 @@ import (
 
 // tools are PM's only way to change anything (design §7.2).
 type tools struct {
-	st        *store.Store
-	issues    *cadoraissue.Service
-	projectID string
-	sourceMsg string
+	st     *store.Store
+	issues *cadoraissue.Service
+	// issueSource is the system notice this turn answers (investigation, triage, stall): such a turn makes at
+	// most one new cadora issue (issueMade). Empty in a chat, which has no limit.
+	issueSource string
+	issueMade   bool
+	projectID   string
+	sourceMsg   string
 	// conv is the conversation of sourceMsg: tasks PM creates remember it, so PM reports back there (§7.6).
 	conv string
 	// confirmed: create_tasks runs a draft the person agreed to (confirm_draft), so no draft gate.
@@ -177,7 +181,7 @@ func (t *tools) defs() []provider.Tool {
 	return []provider.Tool{
 		fn("report_cadora_issue", "把确认属于 Cadora 平台自身缺陷或缺少能力的问题提交到 Cadora 的公开反馈仓库。只用通用说法，不能写项目名、业务内容、文件名、地址、账号、任务编号、日志、代码、密钥等内部信息。被拒绝后按返回的字段、片段和改写建议重写再提。出现相似候选时先看候选，填 same_as 或 not_same 后再提交。项目本身就是 Cadora 时不要用这个工具。", obj(map[string]any{
 			"kind": map[string]any{"type": "string", "enum": []string{"bug", "improvement"}},
-			"area": map[string]any{"type": "string", "description": "涉及模块"}, "title": map[string]any{"type": "string"},
+			"area": map[string]any{"type": "string", "enum": cadoraissue.Areas(), "description": "涉及模块"}, "title": map[string]any{"type": "string"},
 			"scene": map[string]any{"type": "string"}, "symptom": map[string]any{"type": "string"}, "impact": map[string]any{"type": "string"}, "steps": map[string]any{"type": "string"}, "expected": map[string]any{"type": "string"}, "cause": map[string]any{"type": "string"},
 			"current": map[string]any{"type": "string"}, "wanted": map[string]any{"type": "string"}, "why": map[string]any{"type": "string"}, "task_id": map[string]any{"type": "string"}, "same_as": strArr, "not_same": strArr, "retry_id": map[string]any{"type": "string"},
 		})),

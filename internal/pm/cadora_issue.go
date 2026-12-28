@@ -40,7 +40,17 @@ func (t *tools) reportCadoraIssue(raw string) (string, string) {
 		r, err := t.issues.Retry(context.Background(), t.projectID, in.RetryID)
 		return t.issueResult(r, err)
 	}
-	r, err := t.issues.Submit(context.Background(), t.projectID, cadoraissue.Input{Report: cadoraissue.Report{Kind: in.Kind, Area: in.Area, Title: in.Title, Scene: in.Scene, Symptom: in.Symptom, Impact: in.Impact, Steps: in.Steps, Expected: in.Expected, Cause: in.Cause, Current: in.Current, Wanted: in.Wanted, Why: in.Why}, TaskID: in.TaskID, Source: "chat", SameAs: in.SameAs, NotSame: in.NotSame, Fields: map[string]string{"scene": in.Scene, "symptom": in.Symptom, "impact": in.Impact, "steps": in.Steps, "expected": in.Expected, "cause": in.Cause, "current": in.Current, "wanted": in.Wanted, "why": in.Why}})
+	source := t.issueSource
+	if source == "" {
+		source = "chat"
+	}
+	r, err := t.issues.Submit(context.Background(), t.projectID, cadoraissue.Input{Report: cadoraissue.Report{Kind: in.Kind, Area: in.Area, Title: in.Title, Scene: in.Scene, Symptom: in.Symptom, Impact: in.Impact, Steps: in.Steps, Expected: in.Expected, Cause: in.Cause, Current: in.Current, Wanted: in.Wanted, Why: in.Why}, TaskID: in.TaskID, Source: source, SameAs: in.SameAs, NotSame: in.NotSame, NoNew: t.issueSource != "" && t.issueMade, Fields: map[string]string{"scene": in.Scene, "symptom": in.Symptom, "impact": in.Impact, "steps": in.Steps, "expected": in.Expected, "cause": in.Cause, "current": in.Current, "wanted": in.Wanted, "why": in.Why}})
+	if r != nil && r.New {
+		t.issueMade = true
+	}
+	if r != nil && r.Result == "limited" {
+		return jsonText(map[string]any{"result": "rejected", "error": "系统通知触发的一轮最多新建 1 条 Cadora 问题，这一轮已经新建过了，这条没有提交。重试（retry_id）和关联已有问题（same_as）不受限；确实是另一个问题时，在回复里告诉他，由他在对话里让你再提。"}), ""
+	}
 	return t.issueResult(r, err)
 }
 func (t *tools) issueResult(r *cadoraissue.Result, err error) (string, string) {
