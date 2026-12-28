@@ -1,8 +1,8 @@
 import { Action } from '@/components/patterns'
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useId, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { ChevronDown, ChevronRight, ChevronUp, ClipboardList, CornerDownRight, GitBranch, Hourglass, Loader2, MousePointerClick } from 'lucide-react'
+import { ChevronDown, ChevronRight, ChevronUp, ClipboardList, CornerDownRight, GitBranch, Loader2, MousePointerClick } from 'lucide-react'
 import { CardLabels } from '@/components/task/labels'
 import { api } from '@/lib/backend'
 import { useTaskAction } from '@/lib/queries'
@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils'
 import { ChatCard, ChatCardActions, ChatCardBody, ChatCardEyebrow, ChatCardInset, ChatCardText, ChatCardTitle, cardRowClass, useGroupChatLayout } from '@/components/chat/card'
 import { FeedbackSheet, MiddleTruncate, ScreenshotLightbox, shortSha } from '@/components/design/card'
 import type { PrototypeScreenshot } from '@/lib/types'
+import { RunningCard, RunTimer } from '@/components/chat/running-card'
 
 export interface DesignChatCardProps {
   labels?: string[]
@@ -47,37 +48,27 @@ function pickPreview(shots: PrototypeScreenshot[]): number[] {
   return picks.sort((a, b) => (shots[a].viewport > 600 ? 1 : 0) - (shots[b].viewport > 600 ? 1 : 0))
 }
 
-export function DesignProgress({ at, children }: { at: number; children: ReactNode }) {
+/** 设计中 (16 对话卡片 · 设计中): the design in progress and 看进度 to its task. */
+export function DesignProgress({ at, eyebrow, title, description, onProgress }: {
+  at: number
+  eyebrow: ReactNode
+  title: ReactNode
+  description?: ReactNode
+  onProgress?: () => void
+}) {
   const group = useGroupChatLayout()
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(timer)
-  }, [])
-  const seconds = Math.max(0, Math.floor((now - at) / 1000))
   if (!group) return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-muted px-4 py-3 text-sm">
       <span className="min-w-0 flex-1 basis-72 [overflow-wrap:anywhere]">
         <span aria-hidden className="me-2 inline-block size-2 rounded-full bg-primary" />
-        正在设计 <span aria-hidden className="mx-1 inline-block size-2 rounded-full bg-primary" /> {children}
+        正在设计 {eyebrow} · {title}{description && <> · {description}</>}
       </span>
-      <span className="ms-auto inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
-        <Hourglass className="size-3.5" aria-hidden />已运行 {seconds >= 60 && Math.floor(seconds / 60) + '分'}{seconds % 60}秒
-      </span>
+      <RunTimer start={at} className="ms-auto" />
     </div>
   )
   return (
-    <ChatCard>
-      <div className="chat-card-summary">
-        <span className="chat-card-summary-main">
-          <span aria-hidden className="me-2 inline-block size-2 rounded-full bg-primary" />
-          正在设计 <span aria-hidden className="mx-1 inline-block size-2 rounded-full bg-primary" /> {children}
-        </span>
-        <span className="chat-card-summary-meta inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
-          <Hourglass className="size-3.5" aria-hidden />已运行 {seconds >= 60 && Math.floor(seconds / 60) + '分'}{seconds % 60}秒
-        </span>
-      </div>
-    </ChatCard>
+    <RunningCard icon={ClipboardList} startedAt={at} eyebrow={eyebrow} title={title} description={description}
+      action={onProgress && <Action variant="secondary" size="compact" className="iris-running-action" onClick={onProgress}>看进度</Action>} />
   )
 }
 

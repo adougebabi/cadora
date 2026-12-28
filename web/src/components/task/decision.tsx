@@ -280,7 +280,7 @@ export function RejectDialog({ task, open, onOpenChange, prototype }: { task: Ta
 }
 
 /** While a bot works on the task, what he adds reaches this run (Claude Code) or the next one. */
-export function SteerDialog({ task, botId, botName, open, onOpenChange }: { task: Task; botId: string; botName: string; open: boolean; onOpenChange: (open: boolean) => void }) {
+export function SteerDialog({ task, botId, botName, open, onOpenChange }: { task: Pick<Task, 'id' | 'projectId'>; botId: string; botName: string; open: boolean; onOpenChange: (open: boolean) => void }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const send = async () => {

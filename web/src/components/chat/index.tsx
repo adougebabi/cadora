@@ -785,10 +785,11 @@ function MessageRow({
         {m.kind === 'result' && (isPlanCard ? (
           <PlanCard key={`${m.taskId}:${planVersion}`} m={m} task={task} version={planVersion} onTaskClick={onTaskClick} />
         ) : group && m.phase === 'progress' && task?.state === 'designing' && (m.designVersion != null || bot?.role === 'design') ? (
-          <DesignProgress at={m.at}>
-            <TaskRef id={task.id} title={task.title} onClick={onTaskClick} /> {task.title}
-            （{m.designRuntime || `${bot?.engine || '未知'} @ ${bot?.spaceId || '未知'}`} · {m.designVersion == null ? '版本未知' : `第 ${m.designVersion} 版`}）{m.headline && ` · ${m.headline}`}
-          </DesignProgress>
+          <DesignProgress at={m.at}
+            eyebrow={<><TaskRef id={task.id} title={task.title} onClick={onTaskClick} /> · {bot?.name ?? '设计'} · {m.designVersion == null ? '版本未知' : `第 ${m.designVersion} 版`}</>}
+            title={`正在设计${task.title}`}
+            description={[m.headline?.replace(/[。.]$/, ''), m.designRuntime || `${bot?.engine || '未知'} @ ${bot?.spaceId || '未知'}`].filter(Boolean).join(' · ')}
+            onProgress={onTaskClick ? () => onTaskClick(task.id) : undefined} />
         ) : decisionResult ? <StructuredAcceptanceCard m={m} result={decisionResult} task={task} lookup={lookup} onTaskClick={onTaskClick}
           decisionAuthor={{ name: headerBot?.name ?? name, avatar: <AuthorAvatar author={m.author} bot={headerBot} size={24} /> }} />
           : <ResultCard detailed={group || (compact && direct)} m={m} task={task} lookup={lookup} onTaskClick={onTaskClick} />)}

@@ -1,11 +1,13 @@
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
 import { Action, Text } from '@/components/patterns'
-import { useEffect, useId, useState, type ReactNode } from 'react'
-import { FileText, GitBranch, GitCommitHorizontal, ChevronRight, ShieldCheck, CornerDownRight, Hourglass, TriangleAlert } from 'lucide-react'
+import { useId, useState, type ReactNode } from 'react'
+import { FileText, GitBranch, GitCommitHorizontal, ChevronRight, ShieldCheck, CornerDownRight, TriangleAlert } from 'lucide-react'
 import { ModalDialog } from '@/components/patterns'
 import { DialogTrigger } from '@/components/ui/dialog'
 import { useUi } from '@/store/ui'
-import { useTaskAction, useRunLog } from '@/lib/queries'
+import { useBots, useTaskAction, useRunLog } from '@/lib/queries'
+import { SteerDialog } from '@/components/task/decision'
+import { RunningCard, RunTimer } from './running-card'
 import type { Bot, CommitSummary, ResultCardMessage } from '@/lib/types'
 import { ChatCard, ChatCardActions, ChatCardBody, ChatCardEyebrow, ChatCardInset, ChatCardText, ChatCardTitle, TaskRef, useGroupChatLayout } from './card'
 
@@ -27,16 +29,22 @@ function ReplyHeader({ m, onTaskClick, title, children }: ReplyProps & { title: 
   )
 }
 
-function Elapsed({ start }: { start: number }) {
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [])
-  const seconds = Math.floor(Math.max(0, now - start) / 1000)
-  return <span className={(useGroupChatLayout() ? 'chat-card-summary-meta' : 'ms-auto') + ' inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums'}>
-    <Hourglass className="size-3.5" aria-hidden />已运行 {Math.floor(seconds / 60)}m {String(seconds % 60).padStart(2, '0')}s
-  </span>
+/** 开发中 (16 对话卡片 · 运行中): what the bot is on, and 插话 to add something to this run. */
+function DevelopmentRunning({ m, data, onTaskClick }: ReplyProps & { data: Extract<NonNullable<ResultCardMessage['development']>, { state: 'running' }> }) {
+  const projectId = m.conversationId.replace(/^group:/, '')
+  const botId = m.author.startsWith('bot:') ? m.author.slice(4) : undefined
+  const bot = useBots(projectId).data?.find(b => b.id === botId)
+  const [steer, setSteer] = useState(false)
+  return (
+    <>
+      <RunningCard icon={GitBranch} startedAt={data.startedAt}
+        eyebrow={<><TaskRef id={m.taskId} title={m.headline} onClick={onTaskClick} /> · 第 {data.attempt} 次运行</>}
+        title={m.headline || '正在开发'}
+        description={`正在开发，运行在 ${data.runtime}`}
+        action={botId && <Action variant="secondary" size="compact" className="iris-running-action" onClick={() => setSteer(true)}>插话</Action>} />
+      {botId && <SteerDialog task={{ id: m.taskId, projectId }} botId={botId} botName={bot?.name ?? '成员'} open={steer} onOpenChange={setSteer} />}
+    </>
+  )
 }
 
 export function DevelopmentCard({ m, data, onTaskClick }: ReplyProps & { data: NonNullable<ResultCardMessage['development']> }) {
@@ -51,21 +59,10 @@ export function DevelopmentCard({ m, data, onTaskClick }: ReplyProps & { data: N
         正在开发 <TaskRef id={m.taskId} title={m.headline} onClick={onTaskClick} />
         （{data.runtime} · 第 {data.attempt} 次运行） · {m.headline}
       </div>
-      <Elapsed start={data.startedAt} />
+      <RunTimer start={data.startedAt} className="ms-auto" />
     </div>
   )
-  if (data.state === 'running') return (
-    <ChatCard>
-      <div className="chat-card-summary">
-        <div className="chat-card-summary-main">
-          <span className="me-2 inline-block size-2 rounded-full bg-running-ink ring-4 ring-running-ink/15" />
-          正在开发 <TaskRef id={m.taskId} title={m.headline} onClick={onTaskClick} />
-          （{data.runtime} · 第 {data.attempt} 次运行） · {m.headline}
-        </div>
-        <Elapsed start={data.startedAt} />
-      </div>
-    </ChatCard>
-  )
+  if (data.state === 'running') return <DevelopmentRunning m={m} data={data} onTaskClick={onTaskClick} />
   return (
     <ChatCard busy={act.isPending}>
       <ChatCardText>

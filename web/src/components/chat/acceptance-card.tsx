@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { Check, ChevronRight, CircleHelp, CornerDownRight, Hourglass, Minus, X } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { Check, ChevronRight, CircleHelp, CornerDownRight, Minus, ShieldCheck, X } from 'lucide-react'
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
 import { Action, ModalDialog, SideSheet } from '@/components/patterns'
 import { EvidenceImage } from '@/components/common/evidence-image'
@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils'
 import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardText, ChatCardTitle, ChatStatusHead, useGroupChatLayout } from './card'
 import { MentionChip, RepoLink, useFreshReferences } from './references'
 import { RunLog } from './replies'
+import { RunningCard, RunTimer } from './running-card'
 import { TaskChip } from './thinking'
 
 type Props = {
@@ -34,14 +35,10 @@ function resolveProgressStart(result: AcceptanceResult, fallbackAt: number, refN
   return result.elapsedSec != null ? refNow - result.elapsedSec * 1000 : fallbackAt
 }
 
+/** 验收中 (16 对话卡片 · 验收中): the check in progress, the step count, and 看日志. */
 export function AcceptanceProgress({ m, result, task, onTaskClick }: Props) {
   const [start] = useState(() => resolveProgressStart(result, m.at, Date.now()))
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(timer)
-  }, [])
-  const seconds = Math.max(0, Math.floor((now - start) / 1000))
+  const [logOpen, setLogOpen] = useState(false)
   const step = progressText(result)
   const group = useGroupChatLayout()
   const description = result.summary || (m.headline && !m.headline.startsWith('正在验收') ? m.headline : '') || (step ? '运行验收检查' : '准备验收')
@@ -52,20 +49,24 @@ export function AcceptanceProgress({ m, result, task, onTaskClick }: Props) {
         正在验收 <TaskChip plain id={m.taskId} task={task} onClick={onTaskClick} />
         {result.spaceName && <>（在 {result.spaceName} 上）</>} · {description}{step && <>（{step}）</>}…
       </span>
-      <span className="flex shrink-0 items-center self-end gap-1 sm:self-start text-xs leading-5 text-muted-foreground tabular-nums"><Hourglass className="size-3.5" />已运行 {seconds}s</span>
+      <RunTimer start={start} className="self-end sm:self-start" />
     </div>
   )
+  const round = result.reworkCount ? `第 ${result.reworkCount + 1} 轮验收` : '首轮验收'
   return (
-    <ChatCard data-slot="acceptance-progress">
-      <div className="chat-card-summary items-start text-sm leading-5">
-        <span className="chat-card-summary-main [overflow-wrap:anywhere]">
-          <span className="me-2 inline-block size-2 rounded-full bg-running-ink ring-2 ring-running-ink/15" />
-          正在验收 <TaskChip plain id={m.taskId} task={task} onClick={onTaskClick} />
-          {result.spaceName && <>（在 {result.spaceName} 上）</>} · {description}{step && <>（{step}）</>}…
-        </span>
-        <span className="chat-card-summary-meta inline-flex items-center gap-1 text-xs leading-5 text-muted-foreground tabular-nums"><Hourglass className="size-3.5" />已运行 {seconds}s</span>
-      </div>
-    </ChatCard>
+    <>
+      <RunningCard data-slot="acceptance-progress" icon={ShieldCheck} startedAt={start}
+        eyebrow={<><TaskChip plain id={m.taskId} task={task} onClick={onTaskClick} /> · {round}</>}
+        title={`正在验收${task?.title ? ` ${task.title}` : ''}`}
+        description={<>{description}{result.spaceName && <>（在 {result.spaceName} 上）</>}</>}
+        progress={{ label: result.total ? '运行验收检查' : '准备验收', done: result.total ? Math.max(0, (result.current ?? 1) - 1) : undefined, total: result.total || undefined }}
+        action={result.runId && <Action variant="secondary" size="compact" className="iris-running-action" onClick={() => setLogOpen(true)}>看日志</Action>} />
+      {result.runId && (
+        <ModalDialog open={logOpen} onOpenChange={setLogOpen} title={`${result.runId} · 运行日志 Trace`} size="lg">
+          <RunLog id={result.runId} />
+        </ModalDialog>
+      )}
+    </>
   )
 }
 
