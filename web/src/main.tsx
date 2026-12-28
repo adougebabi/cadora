@@ -31,6 +31,16 @@ function shouldRetry(failures: number, error: unknown) {
   return isDegradedError(error)
 }
 
+const queryCache = new QueryCache({
+  onSuccess: (data, query) => {
+    if (query.queryKey[0] === 'me' && data) restoreReloadDrafts((data as Me).user)
+  },
+  onError: (e) => {
+    if (!(e instanceof ApiError) || e.status !== 401) return
+    if (queryClient.getQueryData<Me>(['me'])) setSessionExpired(true)
+    else signOutLocally()
+  },
+})
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -44,18 +54,14 @@ const queryClient = new QueryClient({
     },
   },
   // A session that expired mid-use sends the person back to the login page.
-  queryCache: new QueryCache({
-    onSuccess: (data, query) => {
-      if (query.queryKey[0] === 'me' && data) restoreReloadDrafts((data as Me).user)
-    },
-    onError: (e) => {
-      if (!(e instanceof ApiError) || e.status !== 401) return
-      // Cadora Iris 登录已过期 (G 26): mid-use, keep the page and ask; before sign-in there is nothing to keep.
-      if (queryClient.getQueryData<Me>(['me'])) setSessionExpired(true)
-      else signOutLocally()
-    },
-  }),
+  queryCache,
 })
+if (isMock) {
+  const requests = (globalThis as typeof globalThis & { __cadoraMockRequests?: string[] }).__cadoraMockRequests
+  queryCache.subscribe(event => {
+    if (event.type === 'updated' && event.action.type === 'fetch') requests?.push(`query:${event.query.queryKey.map(String).join('/')}`)
+  })
+}
 
 function signOutLocally() {
   clearSidebarCache()
