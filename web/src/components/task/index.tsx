@@ -109,6 +109,8 @@ import { stageBotId, stageLabel } from '@/lib/stage-bot'
 import { useSpaces, useMoveTask } from '@/lib/queries'
 import type { Bot, Criterion, Task } from '@/lib/types'
 import './board.css'
+import { createPortal } from 'react-dom'
+import { useViewHeaderSlot } from '@/components/layout/view-header-slot'
 
 const LANE_META: Record<BoardLaneKey, { icon: LucideIcon; iconClass: string; skeletonCount: number }> = {
   todo: { icon: ListOrdered, iconClass: 'text-warning-ink', skeletonCount: 3 },
@@ -735,9 +737,9 @@ function BoardHeader({
 }) {
   // Keep the primary action at the end as the toolbar wraps.
   // Narrow boards wrap controls naturally without horizontal overflow or layout shift when the limit hint disappears.
-  return (
-    <div className="board-iris-head">
-      <SubHeaderBar pinned={false} role="toolbar" aria-label="看板操作" data-testid="board-toolbar" className="board-toolbar board-iris-toolbar">
+  const slot = useViewHeaderSlot()
+  const toolbar = (
+      <SubHeaderBar pinned={false} role="toolbar" aria-label="看板操作" data-testid="board-toolbar" className="board-toolbar board-iris-toolbar" data-in-view-header={slot ? '' : undefined}>
         <div role="group" aria-label="筛选任务" data-testid="status-filters" className="board-iris-tabs">
           {statusFilters.map(({ key, label }) => (
             <button type="button" key={label} data-status-filter={key} aria-pressed={filter === key} disabled={!onFilter} onClick={() => onFilter?.(key)}>
@@ -749,11 +751,17 @@ function BoardHeader({
         </div>
         <label className="board-iris-search">
           <Search aria-hidden />
-          <Control kind="input" id="board-search" aria-label="筛选任务、负责人或标签" type="search" placeholder="搜索任务" value={query} disabled={!onQuery} onChange={e => onQuery?.(e.target.value)} />
+          <Control kind="input" id="board-search" aria-label="筛选任务、负责人或标签" type="search" placeholder={slot ? "任务、负责人或标签" : "搜索任务"} value={query} disabled={!onQuery} onChange={e => onQuery?.(e.target.value)} />
         </label>
         <span className="board-iris-filter">{labelFilter ?? <span className="inline-flex items-center gap-2.5"><ListFilter aria-hidden />筛选</span>}</span>
         {headerAction && <div className="board-iris-action">{headerAction}</div>}
       </SubHeaderBar>
+  )
+  // PC: the toolbar joins the 48px view header (Cadora Work Views W04); the limit notice stays on the board.
+  if (slot) return <>{createPortal(toolbar, slot)}{limitNotice && <div className="board-iris-head"><div className="board-iris-alert">{limitNotice}</div></div>}</>
+  return (
+    <div className="board-iris-head">
+      {toolbar}
       {limitNotice && <div className="board-iris-alert">{limitNotice}</div>}
     </div>
   )

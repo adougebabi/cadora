@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { PanelLeft } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useFrame } from './desktop-frame'
+import { setViewHeaderSlot } from './view-header-slot'
 
 /** Folds / unfolds the project column (Cadora Channels G06); absent on pages without one. */
 export function FrameToggle() {
@@ -37,6 +38,7 @@ export function ViewHeader({ icon, title, accessibleSuffix, heading, leading, st
       {icon && <span className="frame-view-icon">{icon}</span>}
       <h1 className="frame-view-title" title={title}>{heading ?? title}{(accessibleSuffix || heading) && <span className="sr-only"> · {heading ? title : accessibleSuffix}</span>}</h1>
       {status && <div className="frame-view-status">{status}</div>}
+      <div className="frame-view-tools" ref={setViewHeaderSlot} />
       {actions && <div className="frame-view-actions">{actions}</div>}
     </header>
   )

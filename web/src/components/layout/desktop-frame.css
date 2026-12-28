@@ -90,3 +90,26 @@
 .frame-team-faces { display: inline-flex; }
 .frame-team-faces > * + * { margin-inline-start: calc(-1 * var(--ui-space-8)); }
 .frame-team-faces > * { border-radius: 50%; box-shadow: 0 0 0 2px var(--ui-frame-project); }
+.frame-view-tools { display: contents; }
+.frame-view-tools:empty { display: none; }
+/* Board toolbar inside the view header: filters after the title, then 标签 · search · 新建任务 on the right. */
+.board-iris-toolbar[data-in-view-header] { display: flex; flex: 1; align-items: center; gap: var(--ui-space-12); min-width: 0; height: auto; padding: 0; margin: 0; border: 0; background: transparent; box-shadow: none; position: static; }
+.board-iris-toolbar[data-in-view-header] .board-iris-tabs { padding-inline-start: var(--ui-space-10); box-shadow: inset 1px 0 0 var(--ui-border-card); }
+.board-iris-toolbar[data-in-view-header] .board-iris-filter { order: 1; margin-inline-start: auto; }
+.board-iris-toolbar[data-in-view-header] .board-iris-search { order: 2; }
+.board-iris-toolbar[data-in-view-header] .board-iris-action { order: 3; }
+.board-iris-toolbar[data-in-view-header] .board-iris-tabs { gap: var(--ui-space-4); }
+.board-iris-toolbar[data-in-view-header] .board-iris-tabs > button { height: var(--ui-space-32); padding-inline: var(--ui-space-10); border-radius: var(--ui-radius-control); font-size: var(--ui-text-3); line-height: 1; }
+.board-iris-toolbar[data-in-view-header] .board-iris-tabs > button[aria-pressed=true] { background: var(--ui-frame-selected); font-weight: 500; }
+.board-iris-toolbar[data-in-view-header] .board-iris-filter, .board-iris-toolbar[data-in-view-header] .board-iris-filter :is(button, [data-slot=button]) { font-size: var(--ui-text-3); gap: var(--ui-space-6); margin: 0; }
+.board-iris-toolbar[data-in-view-header] .board-iris-filter svg { width: var(--ui-icon-sm); height: var(--ui-icon-sm); }
+.board-iris-toolbar[data-in-view-header] .board-iris-search { width: 176px; height: var(--ui-space-32); margin: 0; padding-inline: var(--ui-space-10); border-radius: var(--ui-radius-control); background: var(--ui-surface-3); gap: var(--ui-space-6); }
+.board-iris-toolbar[data-in-view-header] .board-iris-search > svg { width: var(--ui-icon-sm); height: var(--ui-icon-sm); }
+.board-iris-toolbar[data-in-view-header] .board-iris-search input { font-size: var(--ui-text-3); min-height: 0; height: 100%; }
+.board-iris-toolbar[data-in-view-header] .board-iris-action { margin: 0; }
+.board-iris-toolbar[data-in-view-header] .board-iris-action [data-slot=button] { height: var(--ui-space-32); padding-inline: var(--ui-space-14); font-size: var(--ui-text-3); }
+.board-iris-toolbar[data-in-view-header] .board-iris-action [data-slot=button] svg { display: inline; width: var(--ui-icon-sm); height: var(--ui-icon-sm); }
+.board-iris-toolbar[data-in-view-header] > .board-iris-filter { margin-inline-start: auto; }
+.board-iris-toolbar[data-in-view-header] .board-iris-filter :is(button, [data-slot=button]) { border: 0; box-shadow: none; background: none; padding-inline: var(--ui-space-6); height: var(--ui-space-32); min-height: 0; }
+.board-iris-toolbar[data-in-view-header] .board-iris-action :is(button, a) { --action-height: var(--ui-space-32); height: var(--ui-space-32); min-height: 0; padding-inline: var(--ui-space-14); border-radius: var(--ui-radius-control); font-size: var(--ui-text-3); gap: var(--ui-space-6); }
+.board-iris-toolbar[data-in-view-header] .board-iris-action :is(button, a) svg { display: inline; width: var(--ui-icon-sm); height: var(--ui-icon-sm); }
