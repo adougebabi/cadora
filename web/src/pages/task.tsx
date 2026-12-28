@@ -66,7 +66,7 @@ export default function TaskPage() {
             <Skeleton className="w-3/4" />
           </PageContainer>
         }
-        isEmpty={data => isMock && data?.projectId !== pid}
+        isEmpty={data => data?.projectId !== pid}
         empty={isMock
           ? <EmptyState title="此任务没有演示数据" detail="可返回项目看板查看其他任务" action={
               <Action nativeButton={false} render={<Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }} />}>返回看板</Action>

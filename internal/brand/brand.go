@@ -17,6 +17,8 @@ const (
 	BranchPrefix = "cadora/"
 	// SessionCookie names the browser session cookie.
 	SessionCookie = "cadora_session"
+	// IssueRepo is the public repository that receives Cadora issue reports.
+	IssueRepo = "adougebabi/cadora"
 )
 
 // RepoDirAliases are older names still read for a project's knowledge directory after a rename.
