@@ -1,11 +1,14 @@
 // T-818 C2: API engine settings explain that concurrency comes from space slots.
 import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
 import { previewBase } from '../preview-base.mjs'
 
 const preview = await previewBase(process.argv[2] || process.env.BASE_URL_PREVIEW)
-const evidence = process.env.CADORA_EVIDENCE_DIR
-if (!evidence) throw new Error('需要 CADORA_EVIDENCE_DIR 中的 browser.cjs')
-const launch = require(evidence + '/browser.cjs')
+const require = createRequire(import.meta.url)
+const launcher = process.env.CADORA_EVIDENCE_DIR
+  ? require(process.env.CADORA_EVIDENCE_DIR + '/browser.cjs')
+  : require('../../../internal/space/browser.cjs')
+const launch = launcher.default ?? launcher
 const browser = await launch()
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' })
 try {
