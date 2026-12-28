@@ -194,7 +194,7 @@ func (a *Agent) lookTurn(ctx context.Context, projectID, conv, note string, allo
 		return "", nil, err
 	}
 	msgs = append(msgs, provider.Message{Role: "user", Content: note})
-	tools := toolset(a.Store, projectID, "")
+	tools := toolset(a.Store, projectID, "", a.Issues)
 	tools.vision = provider.AcceptsImages(llm)
 	defs := tools.defs()
 	if automation {
