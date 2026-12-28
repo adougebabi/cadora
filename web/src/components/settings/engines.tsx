@@ -86,6 +86,7 @@ function ApiEngines() {
   const [opened, open] = useState<ApiInstance['id']>()
   return (
     <PanelSection title="API 实例" end={<Action variant="ghost" className={textAction} onClick={() => edit('new')}>添加引擎</Action>}>
+      <p className="mb-(--ui-space-12) text-(length:--ui-text-3) text-(--ui-ink-3)">API 引擎的任务占用空间槽位，同时跑几个由空间槽位决定。</p>
       <QueryView
         query={instances}
         error={retry => (
@@ -117,7 +118,7 @@ function ApiEngines() {
                 {entries.map(({ item, status }) => (
                   <li key={item.id}>
                     <DirectoryRow icon={<Server />} title={item.name} aria-haspopup="dialog" onClick={() => open(item.id)}
-                      detail={!item.hasKey ? '尚未填写密钥' : <span className="tabular-nums">{item.model || '模型未填写'} · 并发 {item.concurrency}</span>}
+                      detail={!item.hasKey ? '尚未填写密钥' : <span>{item.model || '模型未填写'}</span>}
                       end={<span className={!item.hasKey ? 'text-(--ui-warning-ink)' : status === '可用' ? undefined : status === '已停用' ? 'font-normal text-(--ui-ink-3)' : 'text-(--ui-warning-ink)'}>
                         {!item.hasKey ? '去配置' : status}
                       </span>} />
@@ -193,7 +194,6 @@ function InstanceRow({ item, edit, reports, status, spaceNames }: {
         <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">端点 {item.baseUrl || '未填写'}</p>
         <div className="flex flex-wrap gap-x-(--ui-space-12) gap-y-1 text-xs [overflow-wrap:anywhere]">
           <span><span className="text-muted-foreground">模型 </span><span className="text-foreground">{item.model || '未填写'}</span></span>
-          <span className="tabular-nums"><span className="text-muted-foreground">并发上限 </span><span className="text-foreground">{item.concurrency}</span></span>
           <span><span className="text-muted-foreground">特性 </span><span className="text-foreground">
             {[item.vision && '能看图片', item.effort !== 'off' && `思考${effortLabel(item.effort)}`].filter(Boolean).join('、') || '文本'}
           </span></span>
@@ -269,7 +269,6 @@ function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }
   const [addressTouched, setAddressTouched] = useState(false)
   const [secret, setSecret] = useState('')
   const [model, setModel] = useState(item?.model ?? '')
-  const [concurrency, setConcurrency] = useState(String(item?.concurrency ?? 1))
   const [vision, setVision] = useState(item?.vision ?? false)
   const [chosenEffort, setEffort] = useState(item?.effort ?? 'off')
   const efforts = useApiEngineEfforts(model.trim()).data
@@ -283,7 +282,6 @@ function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }
     !baseUrl.trim() && '接口地址',
     !item?.hasKey && !secret.trim() && '密钥',
     !model.trim() && '模型',
-    !concurrency.trim() && '并发上限',
   ].filter(Boolean)
   return (
     <FormOverlay
@@ -323,15 +321,13 @@ function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }
           return
         }
         if (missingFields.length > 0) return
-        const concurrency = Number(get('concurrency'))
-        if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 64) return setError('并发上限要在 1 到 64 之间。')
         // Blank price: 0, which bills by the built-in price table for the model name.
         const priceIn = Number(get('priceIn') || 0)
         const priceOut = Number(get('priceOut') || 0)
         if (!(priceIn >= 0) || !(priceOut >= 0)) return setError('单价不能小于 0。')
         setError('')
         save.mutate({ id: item?.id, input: { name: get('name'), baseUrl, model: get('model'), key: get('secret') || undefined,
-          protocol, concurrency, vision, effort, priceIn, priceOut } }, {
+          protocol, vision, effort, priceIn, priceOut } }, {
           onSuccess: v => { setOpen(false); toast.success(`${v.name} 实例配置已更新`) },
           onError: e => setError(message(e)),
         })
@@ -368,9 +364,6 @@ function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }
         </Field>
         <Field id="api-model" label="模型">
           <Control kind="input" required name="model" value={model} onChange={e => setModel(e.target.value)} />
-        </Field>
-        <Field id="api-concurrency" label="并发上限">
-          <Control kind="input" required name="concurrency" type="number" min={1} max={64} step={1} value={concurrency} onChange={e => setConcurrency(e.target.value)} />
         </Field>
         <SwitchField id="api-vision" label="能看图片"
           hint="勾选后，聊天里发的图片会一起交给这个模型。模型不支持图片时不要勾。"

@@ -1,5 +1,5 @@
-import { coverageFixtures, type CoverageData } from './coverage-states'
-import { chatCoverageScenarios } from './coverage-chat'
+import { coverageFixtures, type CoverageData } from './coverage-states.ts'
+import { chatCoverageScenarios } from './coverage-chat.ts'
 import type { Bot, InboxItem, Message, Project, Run, Space, Task } from '@/lib/types'
 
 export {
@@ -23,7 +23,7 @@ export {
   tabsChipsLongText, tabsChipsUnknown, taskActionsError, taskActionsLongText,
   taskDetailDisabled, taskDetailNumericLimits, taskDetailUnknown, taskEvidenceDisabled,
   taskEvidenceNumericLimits, taskFormsLongText, taskRunDisabled, toastCopyLongText,
-} from './coverage-states'
+} from './coverage-states.ts'
 
 interface ScenarioData {
   bots: Bot[]
