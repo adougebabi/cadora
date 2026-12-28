@@ -5,7 +5,7 @@ import { Chip, ChipButton } from '@/components/ui/chip'
 import { Tabs } from '@/components/ui/tabs'
 import { collectLimitedEngineImpacts } from '@/lib/engine-impact'
 import { BotSlots } from '@/components/space/bot-slots'
-import { countProjectRuns, projectRuns, projectSlots, useSlotSnapshot } from '@/lib/slots'
+import { countProjectWorkers, projectRuns, projectSlots, useSlotSnapshot } from '@/lib/slots'
 import { BoardEngineLimitNotice } from '@/components/engine-limit'
 import { MemberAvatar } from '@/components/bot/avatar'
 import type { BoardFilters } from '@/router'
@@ -741,7 +741,8 @@ function BoardHeader({
         <div role="group" aria-label="筛选任务" data-testid="status-filters" className="board-iris-tabs">
           {statusFilters.map(({ key, label }) => (
             <button type="button" key={label} data-status-filter={key} aria-pressed={filter === key} disabled={!onFilter} onClick={() => onFilter?.(key)}>
-              {label} <span data-testid={`status-filter-count-${key}`} className="tabular-nums">
+              {/* The running count can turn into 未知 (two characters wide): keep that room so the tab does not move. */}
+              {label} <span data-testid={`status-filter-count-${key}`} className={cn('tabular-nums', key === 'running' && 'inline-block min-w-[2em] text-start')}>
                 {key === 'running' ? runningLabel(runningCount) : statusFilterCount(counts, key)}
               </span>
             </button>
@@ -1682,10 +1683,10 @@ export function TaskBoard({
             <button type="button" className="board-m-filter" aria-label="筛选任务" aria-expanded={toolbar === 'filter'} onClick={() => onToolbarChange?.(toolbar === 'filter' ? undefined : 'filter')}><ListFilter aria-hidden /></button>
             {headerAction && <span className="board-m-add">{headerAction}</span>}
           </>} />}
-        {false && <div className="mx-(--ui-space-12) pb-(--ui-space-8) lg:mx-0">
+        <div className="mx-(--ui-space-12) pb-(--ui-space-8) lg:mx-(--ui-space-20)">
           <BotSlots updatedAt={slots.dataUpdatedAt} spaces={slots.data} bots={botRecords} pid={projectId}
-            runningCount={countProjectRuns(slots.data, projectId)} board={{ cachedSpaces: spaces.data, mergeSpaceIds }} />
-        </div>}
+            runningCount={countProjectWorkers(slots.data, projectId)} board={{ cachedSpaces: spaces.data, mergeSpaceIds }} />
+        </div>
       </ScrollHeader>
       <p className="sr-only" id="board-keyboard-help">
         {t('board.keyboardHelp')}

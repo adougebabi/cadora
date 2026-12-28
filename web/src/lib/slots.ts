@@ -29,15 +29,20 @@ export function hasUnknownRunOwners(space: Space) {
     || (space.mergeSlots?.used != null && space.mergeSlots.used > runs.filter(run => run.kind === 'integrate').length)
 }
 
-export function countProjectRuns(spaces: Space[] | undefined, projectId: string) {
+/**
+ * A project's running tasks in Bot slots on all its spaces. Merges have their own slots and are left out, so the
+ * number matches 在用 of the shares. Null (shown as unknown) when a space cannot tell.
+ */
+export function countProjectWorkers(spaces: Space[] | undefined, projectId: string) {
   const sources = spaces?.filter(space => space.projects.includes(projectId)
     || space.runningByProject?.[projectId] != null || space.running?.some(run => slotRunProjectId(run) === projectId))
   if (!sources?.length) return null
   let count = 0
   for (const space of sources) {
-    const reported = spaceProjectRunCount(space, projectId)
-    if (reported == null) return null
-    count += reported
+    // The API lists only projects with runs; a missing one is 0 only when no run's project is unknown.
+    const workers = space.runningByProject?.[projectId] ?? (space.runningByProject && space.runningUnknown === 0 ? 0 : null)
+    if (workers == null) return null
+    count += workers
   }
   return count
 }
@@ -73,6 +78,42 @@ export function projectOccupancy(spaces: Space[] | undefined, pid: string) {
   return { own, others, unknown }
 }
 
+/** What 当前可用 means, said once next to the numbers. */
+export const availableNote = '「当前可用」是这个项目现在最多能占几个槽位，已包含在用的'
+
+/** One project's slots on one space. A value the server did not report is undefined and shows as 未知, never as 0. */
+export interface SpaceShare {
+  space: Space
+  running?: number
+  available?: number
+  slots?: number
+  /** Slots other projects occupy: only how many, not which projects. */
+  others?: number
+  /** Occupied slots whose project cannot be told. */
+  unattributed?: number
+}
+
+/**
+ * A project's slots on every space it uses. The board and the space page both read this, so they always agree.
+ * Undefined while there is no space data.
+ */
+export function projectSpaceShares(spaces: Space[] | undefined, pid: string): SpaceShare[] | undefined {
+  return spaces?.filter(space => space.projects.includes(pid) || space.projectShares?.some(share => share.projectId === pid)
+    || space.running?.some(run => run.kind !== 'integrate' && slotRunProjectId(run) === pid)).map(space => {
+    const own = space.projectShares?.find(share => share.projectId === pid)
+    const counts = space.runningByProject && Object.entries(space.runningByProject).filter(([id]) => id !== pid).map(([, count]) => count)
+    const known = space.state === 'online' && counts?.every(count => count != null)
+    return {
+      space,
+      running: own?.running ?? undefined,
+      available: own?.available ?? undefined,
+      slots: space.slots ?? undefined,
+      others: known ? counts!.reduce<number>((sum, count) => sum + count!, 0) : undefined,
+      unattributed: space.runningUnknown ?? undefined,
+    }
+  })
+}
+
 /** The project a slot run belongs to, for display: its name, or 未知 when it cannot be told. */
 export function runProjectLabel(run: SlotRun, projectName?: (id: string) => string | undefined) {
   const pid = slotRunProjectId(run)
@@ -81,7 +122,8 @@ export function runProjectLabel(run: SlotRun, projectName?: (id: string) => stri
 
 /**
  * Per-bot slot rows. Each value is unknown only for the bot it belongs to: a run without botId makes only
- * the bot it names (by name) unknown, and a bot the spaces do not report on shows unknown limit and queue.
+ * the bot it names (by name) unknown, and a bot the spaces do not report on shows unknown share and queue.
+ * A bot's share counts only on the space it is bound to, and only when that space reports its project's share.
  */
 export function projectSlots(spaces: Space[] | undefined, bots: Bot[] | undefined, pid: string) {
   const runs = projectRuns(spaces, pid)
@@ -101,7 +143,8 @@ export function projectSlots(spaces: Space[] | undefined, bots: Bot[] | undefine
     const used = runs && !unattributed.has(bot.name) ? runs.filter(r => r.botId === bot.id).length : undefined
     const queued = mine?.entry.queued ?? own?.queuedByBot?.[bot.id]
       ?? spaces?.find(s => s.queuedByBot?.[bot.id] != null)?.queuedByBot?.[bot.id]
-    return { bot, used, slotLimit: bot.slotLimit ?? mine?.entry.slotLimit, space, engine, queued, limited: limit != null || engine?.state === 'limited', until: engine?.until ?? limit?.entry.until }
+    const share = own?.projectShares?.some(item => item.projectId === pid) ? home?.entry.slotLimit : undefined
+    return { bot, used, share, bound: own, space, engine, queued, limited: limit != null || engine?.state === 'limited', until: engine?.until ?? limit?.entry.until }
   })
   const queue = rows?.length && rows.every(r => r.queued != null) ? rows.reduce((n,r) => n + r.queued!, 0) : undefined
   // Integrations use the separate merge slots and must not inflate the Bot slot summary.
