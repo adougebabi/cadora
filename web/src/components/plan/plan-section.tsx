@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useState } from 'react'
 import { useLocation } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { Check, CircleCheck, CircleHelp, Hourglass, PencilLine, TriangleAlert } from 'lucide-react'
-import { Action, ActionRow, Badge, Card, Control, Field, Inset, ListRow, Text } from '@/components/patterns'
+import { CircleCheck, CircleHelp, Hourglass, PencilLine, TriangleAlert } from 'lucide-react'
+import { ActionRow, Badge, Card, Control, Field, Inset, ListRow, Text } from '@/components/patterns'
 import { planRejection } from '@/lib/plan-rejection'
 import { useFeedback, useSavePlanAnswers, useTaskAction } from '@/lib/queries'
-import type { PlanVersion, Task, TechPlan } from '@/lib/types'
+import type { PlanVersion, Task } from '@/lib/types'
+import { cardAnswer, fromDraft, toDraft, type Draft, type PlanQuestionItem } from './answer-drafts'
+import { PlanAnswerFlow } from './answer-flow'
 
 function Block({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -179,27 +181,9 @@ export function PlanSection({ task }: { task: Task }) {
   )
 }
 
-type PlanQuestionItem = NonNullable<TechPlan['questions']>[number]
-type Draft = { choice: string; note: string }
 type AnswerStateKind = 'saved' | 'unsaved' | 'open'
 
 const optionLine = (q: PlanQuestionItem) => q.options?.map(o => o.label + (o.recommended ? '（推荐）' : '')).join(' / ') ?? ''
-
-/** The answer typed under a question of this version (question is 1-based). */
-function cardAnswer(v: PlanVersion, question: number) {
-  return v.answers?.findLast(a => a.version === v.version && a.question === question && !a.messageId)
-}
-
-/** A saved answer that starts with an option's label reads back as that option plus the rest as a note. */
-function toDraft(q: PlanQuestionItem, text = ''): Draft {
-  for (const o of q.options ?? []) {
-    if (text === o.label) return { choice: o.label, note: '' }
-    if (text.startsWith(o.label + '：')) return { choice: o.label, note: text.slice(o.label.length + 1) }
-  }
-  return { choice: '', note: text }
-}
-
-const fromDraft = ({ choice, note }: Draft) => choice ? (note.trim() ? `${choice}：${note}` : choice) : note
 
 function AnswerState({ state, waiting }: { state: AnswerStateKind; waiting: boolean }) {
   if (state === 'saved') return <Badge tone="neutral" icon={<CircleCheck />}>已答复</Badge>
@@ -284,14 +268,17 @@ function PlanRewriteForm({ taskId, version, act }: {
   return (
     <div className="grid min-w-0 gap-4">
       {!!questions.length && (
-        <InlineQuestions
-          questions={questions}
-          drafts={drafts}
-          texts={texts}
-          states={states}
-          openCount={open}
-          onChangeDraft={setDraft}
-        />
+        <div className="rounded-(--ui-radius-card) border border-(--ui-border-card) bg-(--ui-surface-1) p-(--ui-space-16)">
+          <PlanAnswerFlow
+            questions={questions}
+            drafts={drafts}
+            onChangeDraft={setDraft}
+            quote={{ author: '方案 bot', text: `方案 v${version.version} 待拍板的 ${questions.length} 个问题` }}
+            onSend={canRefine && !busy ? refine : undefined}
+            sending={feedback.isPending && !!feedback.variables?.plan?.refine}
+            footnote={<Text kind="meta">{open ? `还有 ${open} 题未回答，也可以先保存答复` : `${questions.length} 题都已答复`}</Text>}
+          />
+        </div>
       )}
       <OtherAnswers version={version} />
       <Field id="plan-feedback" label="修改意见（选填）">
@@ -323,215 +310,5 @@ function PlanRewriteForm({ taskId, version, act }: {
         />
       </div>
     </div>
-  )
-}
-
-
-function InlineQuestions({
-  questions,
-  drafts,
-  texts,
-  states,
-  openCount,
-  onChangeDraft,
-}: {
-  questions: PlanQuestionItem[]
-  drafts: Draft[]
-  texts: string[]
-  states: AnswerStateKind[]
-  openCount: number
-  onChangeDraft: (index: number, next: Partial<Draft>) => void
-}) {
-  const [phase, setPhase] = useState<'asking' | 'confirmed'>(() => (openCount === 0 ? 'confirmed' : 'asking'))
-  const [step, setStep] = useState(() => {
-    const firstOpen = texts.findIndex(text => !text.trim())
-    return firstOpen >= 0 ? firstOpen : 0
-  })
-  const timerRef = useRef<number | null>(null)
-  const clearTimer = () => {
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current)
-      timerRef.current = null
-    }
-  }
-  useEffect(() => clearTimer, [])
-
-  const total = questions.length
-  const safeStep = Math.min(step, total - 1)
-  const pickOption = (index: number, choice: string) => {
-    clearTimer()
-    onChangeDraft(index, { choice })
-    if (index < total - 1) {
-      timerRef.current = window.setTimeout(() => setStep(index + 1), 150)
-    }
-  }
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (phase !== 'asking') return
-    const tag = (event.target as HTMLElement | null)?.tagName
-    if (tag === 'TEXTAREA' || tag === 'INPUT') return
-    if (/^[1-9]$/.test(event.key)) {
-      const opt = questions[safeStep]?.options?.[Number(event.key) - 1]
-      if (opt) {
-        event.preventDefault()
-        pickOption(safeStep, opt.label)
-      }
-    } else if (event.key === 'Backspace' && safeStep > 0) {
-      event.preventDefault()
-      clearTimer()
-      setStep(safeStep - 1)
-    } else if (event.key === 'Enter' && safeStep === total - 1 && texts[safeStep]?.trim()) {
-      event.preventDefault()
-      clearTimer()
-      setPhase('confirmed')
-    }
-  }
-
-  const progress = (
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <p id="plan-answer-progress" aria-live="polite" className="text-sm font-medium text-foreground">
-        {openCount ? `已答 ${total - openCount} / ${total} 题，还有 ${openCount} 题待你回答` : `${total} 题都已答复`}
-      </p>
-      {phase === 'asking' && (
-        <Text kind="meta" numeric>{safeStep + 1} / {total}</Text>
-      )}
-    </div>
-  )
-
-  if (phase === 'confirmed') {
-    return (
-      <Block title="需要你拍板">
-        {progress}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-(--ui-radius-control) border bg-card px-3 py-2.5">
-          <ul className="flex min-w-0 flex-1 flex-wrap gap-x-3 gap-y-1 text-sm">
-            {questions.map((q, i) => (
-              <li key={q.question} className="inline-flex min-w-0 max-w-full items-center gap-1.5">
-                <Badge tone={texts[i]?.trim() ? 'success' : 'neutral'} icon={false}>{i + 1}</Badge>
-                <span className="truncate font-medium text-foreground" title={texts[i] || q.question}>
-                  {texts[i]?.trim() || '未填写'}
-                </span>
-              </li>
-            ))}
-          </ul>
-          <Action variant="secondary" size="compact" onClick={() => { setPhase('asking'); setStep(0) }}>
-            修改
-          </Action>
-        </div>
-      </Block>
-    )
-  }
-
-  const previousSummaries = texts
-    .slice(0, safeStep)
-    .map((text, i) => (text.trim() ? `${i + 1}. ${text.trim()}` : ''))
-    .filter(Boolean)
-
-  return (
-    <Block title="需要你拍板">
-      <div tabIndex={0} onKeyDown={handleKeyDown} className="grid min-w-0 gap-3 outline-none">
-        {progress}
-        <div className="h-1 w-full overflow-hidden rounded-full bg-border" aria-hidden>
-          <div
-            className="h-full bg-primary transition-[width] duration-300 motion-reduce:transition-none"
-            style={{ width: `${((safeStep + 1) / total) * 100}%` }}
-          />
-        </div>
-        <div className="grid min-w-0">
-          {questions.map((q, i) => {
-            const question = i + 1
-            const labelId = `plan-answer-${question}-label`
-            const inactive = safeStep !== i
-            return (
-              <div
-                key={question}
-                data-plan-question={question}
-                hidden={inactive}
-                className={inactive ? 'hidden' : 'grid min-w-0 content-start gap-2.5'}
-              >
-                  <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <span id={labelId} className="min-w-0 font-medium [overflow-wrap:anywhere]">{question}. {q.question}</span>
-                    <AnswerState state={states[i]} waiting />
-                  </div>
-                  {q.reopen_reason && <Text kind="meta">再次确认的原因：{q.reopen_reason}</Text>}
-                  {!!q.options?.length && (
-                    <div role="radiogroup" aria-labelledby={labelId} className="grid gap-1.5">
-                      {q.options.map((o, optIdx) => {
-                        const selected = drafts[i].choice === o.label
-                        return (
-                          <ListRow
-                            key={o.label}
-                            interactive
-                            className={selected
-                              ? 'border-primary bg-primary/10 text-start text-foreground transition-colors duration-150 hover:bg-primary/15'
-                              : 'border bg-card text-start transition-colors duration-150 hover:border-ring/50 hover:bg-accent/60'}
-                            leading={
-                              <kbd className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm border bg-background font-mono text-xs text-muted-foreground">
-                                {optIdx + 1}
-                              </kbd>
-                            }
-                            label={
-                              <span className="inline-flex flex-wrap items-center gap-1.5">
-                                <span className="font-medium">{o.label}</span>
-                                {o.recommended && <Badge tone="primary" icon={false}>推荐</Badge>}
-                              </span>
-                            }
-                            meta={o.detail || undefined}
-                            actions={selected ? <Check className="size-4 shrink-0 text-primary-ink" aria-hidden /> : undefined}
-                            render={
-                              <button
-                                type="button"
-                                role="radio"
-                                aria-checked={selected}
-                                tabIndex={inactive ? -1 : 0}
-                                onClick={() => pickOption(i, o.label)}
-                              />
-                            }
-                          />
-                        )
-                      })}
-                    </div>
-                  )}
-                  <Field id={`plan-answer-${question}`} label={q.options?.length ? '补充说明或另填答复（选填）' : '你的答复'}>
-                    <Control
-                      kind="textarea"
-                      rows={2}
-                      tabIndex={inactive ? -1 : undefined}
-                      value={drafts[i].note}
-                      onChange={e => onChangeDraft(i, { note: e.target.value })}
-                    />
-                  </Field>
-                  {!!drafts[i].choice && (
-                    <div>
-                      <Action variant="ghost" size="compact" tabIndex={inactive ? -1 : undefined} onClick={() => onChangeDraft(i, { choice: '' })}>
-                        清除所选「{drafts[i].choice}」
-                      </Action>
-                    </div>
-                  )}
-              </div>
-            )
-          })}
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
-          <div className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={previousSummaries.join(' · ')}>
-            {previousSummaries.length > 0 ? `已选：${previousSummaries.join(' · ')}` : '支持点击选项或按数字键 1–9 速选'}
-          </div>
-          <ActionRow
-            others={[
-              ...(safeStep > 0 ? [{ variant: 'ghost' as const, size: 'compact' as const, onClick: () => { clearTimer(); setStep(safeStep - 1) }, children: '上一题' }] : []),
-              {
-                variant: 'secondary',
-                size: 'compact',
-                onClick: () => {
-                  clearTimer()
-                  if (safeStep < total - 1) setStep(safeStep + 1)
-                  else setPhase('confirmed')
-                },
-                children: safeStep < total - 1 ? '下一题' : '完成选择',
-              },
-            ]}
-          />
-        </div>
-      </div>
-    </Block>
   )
 }

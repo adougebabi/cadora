@@ -73,3 +73,13 @@
 [data-mention-sheet] [role=option] > span.min-w-0 { display: grid; gap: var(--ui-space-4); font-size: var(--ui-text-chat); border-block-end: 1px solid var(--iris-row-seam); padding-block: var(--ui-space-14); }
 [data-mention-sheet] [data-mention-role] { margin: 0; font-size: var(--ui-text-detail); color: var(--iris-muted); }
 [data-mention-sheet] [data-mention-status] { display: none; }
+
+/* Cadora Iris 逐题答复 / 预览答复 (K 04 / K 05) */
+.iris-answer-done { display: flex; align-items: center; gap: var(--ui-space-8); min-block-size: var(--ui-row-h); padding-inline: var(--ui-space-14); border-radius: var(--ui-radius-inset); background: var(--ui-surface-3); color: var(--ui-ink-2); }
+.iris-answer-link { min-block-size: var(--ui-control-h-compact); color: var(--ui-primary-ink); border-radius: var(--ui-radius-control); }
+.iris-answer-link:disabled { opacity: .5; }
+@media (hover: hover) and (pointer: fine) { .iris-answer-link:hover { text-decoration: underline; } }
+.iris-answer-link:focus-visible, .iris-answer-option:focus-visible { outline: var(--ui-focus-width) solid var(--ui-focus); outline-offset: 2px; }
+.iris-answer-option { display: flex; align-items: center; gap: var(--ui-space-10); min-block-size: var(--ui-row-h); padding-block: var(--ui-space-8); border-radius: var(--ui-radius-control); color: var(--ui-ink-1); }
+.iris-answer-radio { flex: none; inline-size: var(--ui-space-16); block-size: var(--ui-space-16); border-radius: 50%; border: 1px solid var(--ui-border-control); background: var(--ui-surface-1); transition: border-color var(--ui-motion-instant), box-shadow var(--ui-motion-instant); }
+.iris-answer-option[aria-checked=true] .iris-answer-radio { border-color: var(--ui-primary); box-shadow: inset 0 0 0 3px var(--ui-surface-1), inset 0 0 0 8px var(--ui-primary); }
