@@ -566,11 +566,11 @@ export function FeedbackSheet({
                     setText(e.target.value)
                     if (submitError) setSubmitError(null)
                   }}
-                  className="block w-full resize-none bg-transparent text-[15px] leading-[1.55] outline-none [field-sizing:content] placeholder:text-muted-foreground"
+                  className="block w-full resize-none bg-transparent text-(length:--ui-text-chat) leading-relaxed outline-none [field-sizing:content] placeholder:text-muted-foreground"
                 />
               </fieldset>
               {errorMsg && (
-                <p id={errorId} role="alert" className="flex items-start gap-1.5 text-[13px] text-destructive">
+                <p id={errorId} role="alert" className="flex items-start gap-1.5 text-(length:--ui-text-detail) text-destructive">
                   <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
                   <span>{errorMsg}</span>
                 </p>

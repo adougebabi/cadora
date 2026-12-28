@@ -83,10 +83,10 @@ function Notice({ decisions, exceptions, notices, phone = false }: { decisions: 
       phone ? 'min-h-(--ui-chart-h) gap-4 ps-(--ui-space-14) pe-12' : 'min-h-(--ui-notice-h) gap-4 ps-(--ui-space-20) pe-14')}>
       <Inbox aria-hidden className="size-6 shrink-0 text-(--ui-primary-ink)" strokeWidth={1.75} />
       <span className={cn('grid min-w-0', phone ? 'gap-(--ui-space-4)' : 'gap-(--ui-space-4)')}>
-        <span className={cn('font-bold text-(--ui-ink-1)', phone ? 'text-(length:--ui-text-chat) leading-[22px]' : 'text-(length:--ui-text-card) leading-6')}>{decisions ? `${decisions} 件事等你拍板` : '没有等你拍板的事'}</span>
-        <span className={cn('text-(--ui-ink-2)', phone ? 'text-(length:--ui-text-3) leading-[18px]' : 'text-(length:--ui-text-detail) leading-[19px]')}>{exceptions || notices ? `另有 ${exceptions} 项异常、${notices} 条通知` : '收件箱已清空'}</span>
+        <span className={cn('font-bold text-(--ui-ink-1)', phone ? 'text-(length:--ui-text-chat) leading-snug' : 'text-(length:--ui-text-card) leading-6')}>{decisions ? `${decisions} 件事等你拍板` : '没有等你拍板的事'}</span>
+        <span className={cn('text-(--ui-ink-2)', phone ? 'text-(length:--ui-text-3) leading-4' : 'text-(length:--ui-text-detail) leading-5')}>{exceptions || notices ? `另有 ${exceptions} 项异常、${notices} 条通知` : '收件箱已清空'}</span>
       </span>
-      <ChevronRight aria-hidden className={cn('absolute top-1/2 size-(--ui-icon-md) -translate-y-1/2 text-(--ui-primary-ink)', phone ? 'end-[15px]' : 'end-[21px]')} />
+      <ChevronRight aria-hidden className={cn('absolute top-1/2 size-(--ui-icon-md) -translate-y-1/2 text-(--ui-primary-ink)', phone ? 'end-(--ui-space-14)' : 'end-(--ui-space-20)')} />
     </Link>
   )
 }
@@ -169,7 +169,7 @@ function Workbench({ desktop, sidebar, wide }: { desktop: boolean; sidebar: bool
       <div className="grid content-start gap-4">
         {!desktop && <PhoneNotice />}
         {desktop && <div className="flex items-center justify-between gap-3">
-          <h2 className="text-(length:--ui-text-1) leading-[29px] font-bold text-(--ui-ink-1)">最近对话</h2>
+          <h2 className="text-(length:--ui-text-1) leading-7 font-bold text-(--ui-ink-1)">最近对话</h2>
           <Link to="/projects/new" className="inline-flex h-(--ui-control-h) items-center rounded-(--ui-radius-control) bg-(--ui-user-bubble) px-4 text-(length:--ui-text-2) font-medium text-(--ui-primary-ink) hover:opacity-(--ui-press-opacity)">接入新项目</Link>
         </div>}
         {conversations.isPending && <ListSkeleton rows={4} />}
@@ -287,8 +287,8 @@ function SearchResultRow({ to, pid, title, preview, avatar, onPick }: { to: 'pm'
 
 function ProjectTitle({ name, status, chevron, desktop }: { name: string; status: string; chevron: ReactNode; desktop: boolean }) {
   return <>
-    <span className="min-w-0 flex-1 truncate text-(length:--ui-text-chat) leading-[22px] font-bold text-(--ui-ink-2)" title={name}>{name}</span>
-    {status && <span className={cn('shrink-0 text-(--iris-muted) tabular-nums', desktop ? 'text-(length:--ui-text-3) leading-[18px]' : 'text-(length:--ui-text-compact-meta) leading-4')}>{status}</span>}
+    <span className="min-w-0 flex-1 truncate text-(length:--ui-text-chat) leading-snug font-bold text-(--ui-ink-2)" title={name}>{name}</span>
+    {status && <span className={cn('shrink-0 text-(--iris-muted) tabular-nums', desktop ? 'text-(length:--ui-text-3) leading-4' : 'text-(length:--ui-text-compact-meta) leading-4')}>{status}</span>}
     <span className="flex text-(--ui-ink-2)">{chevron}</span>
   </>
 }
@@ -310,11 +310,11 @@ function ConversationRow({ kind, pid, title, conversation, avatar, desktop }: {
     <span className="flex shrink-0">{avatar}</span>
     <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-(--ui-space-4)">
       <span className="flex items-baseline gap-2">
-        <span className={cn('min-w-0 flex-1 truncate font-bold text-(--ui-ink-1)', desktop ? 'text-(length:--ui-text-chat) leading-[21px]' : 'text-(length:--ui-text-2) leading-5')} title={title}>{title}</span>
-        {at > 0 && <time className="shrink-0 text-(length:--ui-text-compact-meta) leading-[18px] text-(--iris-muted) tabular-nums" dateTime={new Date(at).toISOString()} title={new Date(at).toLocaleString('zh-CN')}>{formatUpdated(at)}</time>}
+        <span className={cn('min-w-0 flex-1 truncate font-bold text-(--ui-ink-1)', desktop ? 'text-(length:--ui-text-chat) leading-5' : 'text-(length:--ui-text-2) leading-5')} title={title}>{title}</span>
+        {at > 0 && <time className="shrink-0 text-(length:--ui-text-compact-meta) leading-4 text-(--iris-muted) tabular-nums" dateTime={new Date(at).toISOString()} title={new Date(at).toLocaleString('zh-CN')}>{formatUpdated(at)}</time>}
       </span>
       <span className="flex items-center gap-2">
-        <span className="min-w-0 flex-1 truncate text-(length:--ui-text-detail) leading-[21px] text-(--iris-muted)">{preview || '还没有消息'}</span>
+        <span className="min-w-0 flex-1 truncate text-(length:--ui-text-detail) leading-5 text-(--iris-muted)">{preview || '还没有消息'}</span>
         {unread && <span aria-label="有未读消息" className="size-(--ui-dot) shrink-0 rounded-full bg-(--ui-primary)" />}
       </span>
     </span>

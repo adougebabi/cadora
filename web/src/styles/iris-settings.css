@@ -1,11 +1,4 @@
-/* Cadora Iris 1:1 — settings area tokens. Values copied from the Figma design; light in :root, dark in .dark. */
-:root {
-}
-
-.dark {
-}
-:root { --iris-admin-border: #e6e6f3; --iris-row-seam: #ebecf4; }
-.dark { --iris-admin-border: #393c53; --iris-row-seam: #35364b; }
+/* Cadora Iris 1:1 — settings area rules (tokens live in tokens.css). */
 
 /* Phone admin tabs (管理页头 · 手机): 48px row under the 72px header, 14px labels, label-wide 3px indicator. */
 @media (width < 769px) {
@@ -21,8 +14,6 @@
 .iris-recheck [data-slot=button], .iris-recheck button { height: auto; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; font-size: var(--ui-text-detail); font-weight: 500; color: var(--ui-primary-ink); }
 .iris-recheck svg { display: none; }
 
-:root { --iris-bar-total: #c9c5f7; }
-.dark { --iris-bar-total: #4a4475; }
 @media (width < 769px) {
   .iris-admin-tabs-even [role=tablist] { justify-content: stretch; padding-inline: 0; }
   .iris-admin-tabs-even [role=tab] { flex: 1 1 0; justify-content: center; }
