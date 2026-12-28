@@ -43,7 +43,7 @@ func apiEngineReady(c engine.APIConfig) bool {
 // apiEngineMissing lists the API engine settings still missing when key is the API engine (nil otherwise).
 func apiEngineMissing(q dbq, key string) []string {
 	if id, ok := apiInstanceIDOf(key); ok {
-		if r, err := apiInstanceByID(q, id); err == nil {
+		if r, err := dispatchAPIInstanceByID(q, id); err == nil {
 			return engine.APIEngineMissing(r.config())
 		}
 		return nil
@@ -51,7 +51,7 @@ func apiEngineMissing(q dbq, key string) []string {
 	if key != engine.APIEngineKey {
 		return nil
 	}
-	if rows := apiInstanceRows(q); len(rows) > 0 {
+	if rows := dispatchAPIInstanceRows(q); len(rows) > 0 {
 		// T-266: the plain API engine is set up when one switched-on instance is. Otherwise what the first
 		// switched-on one lacks (none switched on is reported as such, see apiNoInstance).
 		var first []string
@@ -77,7 +77,7 @@ func apiNoInstance(q dbq, key string) bool {
 	if key != engine.APIEngineKey {
 		return false
 	}
-	rows := apiInstanceRows(q)
+	rows := dispatchAPIInstanceRows(q)
 	for _, r := range rows {
 		if r.enabled {
 			return false

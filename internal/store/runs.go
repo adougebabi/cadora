@@ -1009,45 +1009,30 @@ func (s *Store) NextRunContext(ctx context.Context, spaceID string) (*RunSpec, e
 		if spaceState == "disabled" || busy >= slots && merging >= MergeSlotsPerSpace {
 			return nil
 		}
-		type cand struct {
-			runID, taskID, kind, botID, owner, projectID, title, brief, branch, criteria, deps, areas, lastReport, checks, prototypeID string
-			botName, engine, engineKey, fallback, model, repo, target, settings                                                        string
-			size, changedFiles                                                                                                         string
-			queuedAt                                                                                                                   int64
-			attempt                                                                                                                    int
-			repair, transient                                                                                                          bool
-		}
-		rows, err := tx.Query(`SELECT r.id, r.task_id, r.kind, r.bot_id, t.bot_id, r.attempt, r.repair, json_extract(nullif(r.result,''),'$.transientCount') IS NOT NULL, t.project_id, t.title, t.brief, t.branch, t.criteria, t.deps, t.areas, t.last_report, t.checks, t.prototype_id, t.size, t.changed_files, r.created,
-				COALESCE(b.name,''), COALESCE(b.engine,''), COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), COALESCE(b.model,''), p.repo, COALESCE(NULLIF(t.target_branch,''), p.target_branch), p.settings
-			FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id AND b.enabled AND NOT b.deleted JOIN projects p ON p.id=t.project_id AND p.`+realProject+`
-			WHERE r.state='queued' AND r.cancel=0 AND coalesce(json_extract(nullif(r.result,''),'$.retryAt'),0)<=? AND (`+runnableTaskState+`)
-			AND CASE WHEN r.kind='integrate' THEN ? ELSE ? END
-			AND NOT EXISTS (SELECT 1 FROM runs active WHERE active.task_id=r.task_id AND active.state='running')
-			ORDER BY `+dispatchOrder, s.now(), merging < MergeSlotsPerSpace, busy < slots)
+		now := s.now()
+		cands, err := dispatchCandidates(tx, now, merging < MergeSlotsPerSpace, busy < slots)
 		if err != nil {
-			return dispatchReadFail("查询候选运行", err)
+			return err
 		}
-		var cands []cand
-		for rows.Next() {
-			var c cand
-			if err := rows.Scan(&c.runID, &c.taskID, &c.kind, &c.botID, &c.owner, &c.attempt, &c.repair, &c.transient, &c.projectID, &c.title, &c.brief, &c.branch, &c.criteria, &c.deps, &c.areas, &c.lastReport, &c.checks, &c.prototypeID, &c.size, &c.changedFiles, &c.queuedAt,
-				&c.botName, &c.engine, &c.engineKey, &c.fallback, &c.model, &c.repo, &c.target, &c.settings); err != nil {
-				rows.Close()
-				return dispatchReadFail("读取候选运行", err)
-			}
-			cands = append(cands, c)
-		}
-		rows.Close()
-		// T-674: an iteration cut short (a busy or broken database) used to read as "nothing queued" and
-		// answer 204: the space idled while the queue looked fine.
-		if err := rows.Err(); err != nil {
-			return dispatchReadFail("遍历候选运行", err)
-		}
-		situations := map[string]*flow.Situation{}
+		checks := newDispatchChecks(spaceID, now, s.day(now), nil)
+		var spacePlan *spaceSharePlan
+		fair := busy < slots && slotPolicyTx(tx)
+
 		plans := map[string]map[string]flow.BotShare{}
-		fixed := map[string]bool{}
-		for _, c := range cands {
-			if c.kind == "dev" || c.kind == "verify" || c.kind == "integrate" {
+		for i := 0; i < len(cands); i++ {
+			if cands[i].kind != "integrate" && spacePlan == nil {
+				step("project_shares")
+				spacePlan, err = s.spaceSharesTx(tx, spaceID, now, checks, cands[i:])
+				if err != nil {
+					return dispatchReadFail("计算项目槽位份额", err)
+				}
+				if fair {
+					spacePlan.orderCandidates(cands[i:])
+				}
+				step("eligibility")
+			}
+			c := cands[i]
+			if c.container {
 				// Sub-tasks were hung under it after it was queued: it is a container now, not work to run.
 				step("container_repair")
 				if ok, err := adoptAsContainer(tx, s.now(), c.taskID); err != nil {
@@ -1061,99 +1046,34 @@ func (s *Store) NextRunContext(ctx context.Context, spaceID string) (*RunSpec, e
 				}
 				step("eligibility")
 			}
-			var st model.ProjectSettings
-			decodeJSON(c.settings, &st)
-			// Investigations go to the space named for them (by memory) when there is one.
-			if ok, err := runSpaceAllowed(tx, c.taskID, c.projectID, spaceID, c.kind, st); err != nil {
-				return dispatchReadFail("读取空间分配", err)
-			} else if !ok {
-				s.noteSkip(c.runID, spaceID, spaceName, "项目没把这类活分给这个空间")
-				continue
-			}
-			// An older space would run a plan as development, a code-mode design as a prototype (throwing
-			// the bot's code away): leave them for a space that is up to date (see HelloReply.Update).
-			if why, err := spaceCapable(tx, spaceID, c.kind, c.kind == "design" && designRunsInCode(tx, c.prototypeID, c.branch, st)); err != nil {
-				return dispatchReadFail("读取空间能力", err)
-			} else if why != "" {
-				if c.kind == "plan" {
-					planUnsupported = true
-				}
-				s.noteSkip(c.runID, spaceID, spaceName, why)
-				continue
-			}
-			sit, ok := situations[c.projectID]
-			if !ok {
-				if sit, err = situation(tx, c.projectID, st, s.now()); err != nil {
-					return dispatchReadFail("读取项目排队状况", err)
-				}
-				situations[c.projectID] = sit
-			}
-			if agentRun(c.kind) {
-				// Stop checks (design §3.2): today's budget, and how many agent runs this task may use.
-				spend, err := readSpend(tx, c.projectID, s.day(s.now()))
-				if err != nil {
-					return dispatchReadFail("读取今日用量", err)
-				}
-				if st.DailyBudget > 0 && spend.Cost >= st.DailyBudget {
-					s.noteSkip(c.runID, spaceID, spaceName, "今天的预算用完了")
-					continue
-				}
-				var extra int
-				var planRepair bool
-				if err := tx.QueryRow(`SELECT extra_runs, EXISTS (SELECT 1 FROM plan_repairs WHERE task_id=tasks.id)
-					FROM tasks WHERE id=?`, c.taskID).Scan(&extra, &planRepair); err != nil {
-					return dispatchReadFail("读取任务运行次数", err)
-				}
-				// The plan validator enforces its own bounded repair budget.
-				if !planRepair {
-					if used := agentRunsUsed(tx, c.taskID); used >= taskMaxRunsFor(st, c.size)+extra {
-						step("write")
-						if err := s.parkOverRuns(tx, c.runID, c.taskID, used); err != nil {
-							return err
-						}
-						step("eligibility")
-						continue
-					}
-				}
-			}
-			fc := flow.Candidate{RunKind: c.kind, ProjectID: c.projectID, TaskID: c.taskID}
-			decodeJSON(c.deps, &fc.Deps)
-			decodeJSON(c.areas, &fc.Areas)
-			decodeJSON(c.changedFiles, &fc.Files)
-			fc.QueuedAt = c.queuedAt
-			if ok, why := flow.Eligible(fc, *sit); !ok {
-				s.noteSkip(c.runID, spaceID, spaceName, why)
-				continue
-			}
-			agent := agentRun(c.kind)
-			pinned, err := taskPinnedErr(tx, c.taskID)
+			check, err := checks.check(tx, c)
 			if err != nil {
-				return dispatchReadFail("读取任务指派", err)
+				return err
 			}
-			pool := agent && !pinned && !c.repair && !c.transient
-			useBinding := agent && !pool || c.kind == "verify" && c.botID != ""
-			if useBinding {
-				binding, err := readDispatchBinding(tx, c.botID)
-				if err != nil {
-					return dispatchReadFail("读取 bot 绑定", err)
+			if check.overRuns {
+				step("write")
+				if err := s.parkOverRuns(tx, c.runID, c.taskID, c.usedRuns); err != nil {
+					return err
 				}
-				if agent {
-					binding.key = dispatchAPIKey(binding.key, taskAPIInstance(tx, c.taskID))
-				}
-				if reason := binding.unavailable(tx, c.botID, c.kind); reason != "" {
-					s.noteSkip(c.runID, spaceID, spaceName, reason)
+				step("eligibility")
+				continue
+			}
+			if check.reason != "" {
+				s.noteSkip(c.runID, spaceID, spaceName, check.reason)
+				planUnsupported = planUnsupported || c.kind == "plan" && check.unsupported
+				if check.bindingFailure {
 					step("write")
-					if err := reportDispatchBindingFailure(tx, s.now(), c.taskID, c.projectID, c.kind, reason); err != nil {
+					if err := reportDispatchBindingFailure(tx, now, c.taskID, c.projectID, c.kind, check.reason); err != nil {
 						return err
 					}
 					step("eligibility")
-					continue
 				}
-				if binding.space != spaceID {
-					s.noteSkip(c.runID, spaceID, spaceName, c.botName+" 绑定在别的空间")
-					continue
-				}
-				c.engineKey, c.engine = binding.key, engineLabel(binding.key)
+				continue
+			}
+			st, sit := checks.settings[c.projectID], checks.situations[c.projectID]
+			pool, useBinding := check.pool, check.useBinding
+			if useBinding {
+				c.engineKey, c.engine = check.bindingKey, engineLabel(check.bindingKey)
 			}
 			if c.kind == "resolve" {
 				// The bot is the cheapest one that can run here now.
@@ -1173,35 +1093,32 @@ func (s *Store) NextRunContext(ctx context.Context, spaceID string) (*RunSpec, e
 			if c.kind == "dev" || c.kind == "verify" {
 				shares = plans[c.projectID]
 				if shares == nil {
-					plan, err := s.slotSharesTx(tx, c.projectID, sit, fixed)
+					step("bot_shares")
+					project := spacePlan.project(c.projectID)
+					available := max(project.Available, project.Running+1)
+					plan, err := s.slotSharesTx(tx, c.projectID, spaceID, available, project.Running, slots-busy, true, st, sit, cands, spacePlan.ready)
 					if err != nil {
 						return dispatchReadFail("计算槽位份额", err)
-					}
-					if plan.Free == 0 {
-						s.noteSkip(c.runID, spaceID, spaceName, "项目分到的槽位都占满了")
-						continue
 					}
 					shares = map[string]flow.BotShare{}
 					for _, b := range plan.Bots {
 						shares[b.BotID] = b
 					}
 					plans[c.projectID] = shares
+					step("eligibility")
 				}
 				// Verification still uses the task's developer share.
 				if c.kind == "dev" {
-					pool = pool && !fixed[c.taskID]
 					if !pool && shares[c.botID].Additional == 0 {
-						s.noteSkip(c.runID, spaceID, spaceName, c.botName+" 的槽位份额已用完")
+						s.noteSkip(c.runID, spaceID, spaceName, "槽位已用，"+c.botName+" 的槽位份额已用完")
 						continue
 					}
 				} else if b, exists := shares[c.owner]; exists && b.Additional == 0 {
-					s.noteSkip(c.runID, spaceID, spaceName, "开发 bot 的槽位份额已用完（验收用的是它的份额）")
+					s.noteSkip(c.runID, spaceID, spaceName, "槽位已用，开发 bot 的份额已用完（验收用的是它的份额）")
 					continue
 				}
 			}
 			if pool {
-				// The slot snapshot already binds started development to its bot.
-				// Fresh pool work can use another grant immediately.
 				if c.kind != "dev" {
 					if _, held := botQuotaHold(tx, c.projectID, c.botID, c.kind); held {
 						s.noteSkip(c.runID, spaceID, spaceName, c.botName+" 的额度用完了")
@@ -1209,12 +1126,16 @@ func (s *Store) NextRunContext(ctx context.Context, spaceID string) (*RunSpec, e
 					}
 				}
 				// Pool task: the bot that can run it here now (see pickPoolBot).
-				if owner := sit.GroupOwner[c.taskID]; c.kind == "dev" && owner != "" && shares[owner].HasQuota {
+				if owner := check.groupOwner; owner != "" {
 					shares = map[string]flow.BotShare{owner: shares[owner]}
 				}
-				b, ok := pickGrantedBot(tx, spaceID, c.projectID, c.kind, c.size, c.botID, shares)
+				b, ok := pickRankedBot(tx, spaceID, c.projectID, c.kind, c.size, c.botID, shares, false, c.apiInstance)
 				if !ok {
-					s.noteSkip(c.runID, spaceID, spaceName, "这个空间上没有能接它的 bot（份额已满、额度用完或接不了这个大小）")
+					why := "这个空间上没有能接它的 bot（额度用完或接不了这个大小）"
+					if _, ready := spacePlan.ready[c.runID]; ready {
+						why = "槽位已用，能接这个任务的 bot 份额已用完"
+					}
+					s.noteSkip(c.runID, spaceID, spaceName, why)
 					continue
 				}
 				if b.id != c.botID {
@@ -1232,39 +1153,10 @@ func (s *Store) NextRunContext(ctx context.Context, spaceID string) (*RunSpec, e
 					step("eligibility")
 				}
 			}
-			engineKey := c.engineKey
-			engineName := c.engine
-			fallbackKey := c.fallback
-			if agent && !useBinding {
-				// T-266: a task pinned to an API engine instance runs on that instance, and waits for it.
-				if inst := taskAPIInstance(tx, c.taskID); inst > 0 {
-					engineKey, fallbackKey = pinAPIKey(engineKey, inst), pinAPIKey(fallbackKey, inst)
-				}
-			}
-			primaryKey := engineKey
-			if agent && !useBinding {
-				usable := engineUsable(tx, spaceID, engineKey, c.botID)
-				nearlyOut := usable && engineUtilization(tx, spaceID, engineKey) >= NearlyOutOfQuota
-				if !usable || nearlyOut {
-					if fallbackKey != "" && engineUsable(tx, spaceID, fallbackKey, c.botID) {
-						engineKey, engineName = fallbackKey, engineLabel(fallbackKey)
-					} else if !usable {
-						s.noteSkip(c.runID, spaceID, spaceName, engineLabel(engineKey)+" 在这个空间上用不了（额度或登录）")
-						continue
-					}
-				}
-			}
-			var apiInstance *APIInstanceRef
-			if isAPIKey(engineKey) && (agentRun(c.kind) || c.kind == "resolve") && hasAPIInstances(tx) {
-				// T-266: the API engine runs on one instance: the pinned one, or the first usable one.
-				k, ok := pickAPIInstance(tx, spaceID, engineKey, c.botID)
-				if !ok {
-					s.noteSkip(c.runID, spaceID, spaceName, "没有可用的 API 引擎实例")
-					continue
-				}
-				if apiInstance = apiInstanceRef(tx, k); apiInstance == nil {
-					continue
-				}
+			engineKey, engineName, primaryKey, apiInstance, why := dispatchEngine(tx, spaceID, c, useBinding)
+			if why != "" {
+				s.noteSkip(c.runID, spaceID, spaceName, why)
+				continue
 			}
 			step("prepare")
 			maxMins := runMinutes(c.size)
@@ -1283,7 +1175,7 @@ func (s *Store) NextRunContext(ctx context.Context, spaceID string) (*RunSpec, e
 				sp.Engine.Key = engine.APIEngineKey
 				sp.Engine.MaxTurns = engine.DefaultAPIMaxTurns
 				if apiInstance != nil {
-					r, err := apiInstanceByID(tx, apiInstance.ID)
+					r, err := dispatchAPIInstanceByID(tx, apiInstance.ID)
 					if err != nil {
 						return err
 					}
@@ -1490,6 +1382,9 @@ func (s *Store) NextRunContext(ctx context.Context, spaceID string) (*RunSpec, e
 			}
 			step("write")
 			spec = &sp
+			if fair && c.kind != "integrate" {
+				s.noteProjectTurn(spaceID, spaceName, spacePlan, c, cands[i+1:])
+			}
 			now := s.now()
 			if _, err := tx.Exec("UPDATE runs SET state='running', space_id=?, started=?, heartbeat=?, spec=?, engine=?, summary='开工' WHERE id=?", spaceID, now, now, encodeJSON(redactSpec(sp)), firstNonEmpty(engineName, "git"), sp.RunID); err != nil {
 				return err

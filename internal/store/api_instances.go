@@ -104,7 +104,13 @@ func (r apiInstanceRow) view() APIInstanceView {
 		Ready: len(engine.APIEngineMissing(r.config())) == 0, Updated: r.updated, Vision: r.vision, Effort: r.effort, PriceIn: r.priceIn, PriceOut: r.priceOut}
 }
 
-const apiInstanceCols = `id, name, protocol, base_url, api_key, model, max_concurrency, enabled, updated, vision, effort, price_in, price_out`
+const (
+	apiInstanceConfigCols = `id, name, protocol, base_url, api_key, model, `
+	apiInstanceStatusCols = `, enabled, updated, vision, effort, price_in, price_out`
+	apiInstanceCols       = apiInstanceConfigCols + "max_concurrency" + apiInstanceStatusCols
+	// Keep the scan layout for dispatch without loading the stored concurrency setting.
+	apiDispatchInstanceCols = apiInstanceConfigCols + "0" + apiInstanceStatusCols
+)
 
 func scanAPIInstance(sc interface{ Scan(...any) error }) (apiInstanceRow, error) {
 	var r apiInstanceRow
@@ -116,7 +122,11 @@ func scanAPIInstance(sc interface{ Scan(...any) error }) (apiInstanceRow, error)
 }
 
 func apiInstanceByID(q dbq, id int64) (apiInstanceRow, error) {
-	r, err := scanAPIInstance(q.QueryRow(`SELECT `+apiInstanceCols+` FROM api_engine_instances WHERE id=?`, id))
+	return readAPIInstanceByID(q, id, apiInstanceCols)
+}
+
+func readAPIInstanceByID(q dbq, id int64, columns string) (apiInstanceRow, error) {
+	r, err := scanAPIInstance(q.QueryRow(`SELECT `+columns+` FROM api_engine_instances WHERE id=?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, fail(404, "NOT_FOUND", "找不到这个 API 引擎实例（%d），可能已被删除", id)
 	}
