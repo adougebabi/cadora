@@ -27,6 +27,8 @@ async function checkScenario(shape) {
       await page.getByLabel('密码').fill('cadora-demo')
       await page.getByRole('button', { name: '登录' }).click()
     }
+    // The mock fixture reads hash scenarios once during module startup.
+    await page.goto('about:blank')
     await page.goto(`${base}/demo.html#/spaces?mock-slot-shares=slots-${shape}`)
     await page.getByRole('button', { name: /并发设置/ }).click({ timeout: 15_000 })
     const spaceSheet = page.getByRole('dialog', { name: '并发设置' })
@@ -35,6 +37,7 @@ async function checkScenario(shape) {
       .filter({ has: page.getByRole('button', { name: /^雾汐标本馆/ }) })
     await expectUnknown(spacePanel, `空间页，slots ${shape}`)
 
+    await page.goto('about:blank')
     await page.goto(`${base}/demo.html#/p/mist-tide/group?tab=board&mock-slot-shares=slots-${shape}`)
     const boardPanel = page.getByRole('region', { name: 'Bot 槽位', exact: true })
     await boardPanel.waitFor({ state: 'visible', timeout: 15_000 })
