@@ -3,6 +3,7 @@ package cadoraissue
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -46,6 +47,9 @@ type Rendered struct {
 	Title, Body string
 	Labels      []string
 }
+
+// Areas lists the modules an issue may be filed under.
+func Areas() []Area { return slices.Clone(areas) }
 
 func Validate(r Report) error {
 	if r.Kind != KindBug && r.Kind != KindImprovement {

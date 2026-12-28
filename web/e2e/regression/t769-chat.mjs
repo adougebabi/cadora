@@ -68,7 +68,7 @@ await checkScenarios([
   }],
   ['mergeConfirmationError', group, async page => {
     const card = message(page, 'cad-merge-confirmation')
-    await card.getByRole('button', { name: '还是合并' }).click()
+    await card.getByRole('button', { name: '核对后合并' }).click()
     await visible(card.getByRole('alert'), '操作未完成，可重试。')
   }],
   ['mergeConfirmationNumericLimits', group, async page => {

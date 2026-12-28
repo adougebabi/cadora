@@ -21,9 +21,11 @@ const CADORA_ROUTES = [
 ]
 
 function resolveTarget() {
-  const raw = process.argv[2]?.trim() || process.env.BASE_URL?.trim()
+  // The rule's {target} is the target branch (origin/dev), not an address: only take an http(s) URL from the arguments.
+  const given = process.argv[2]?.trim()
+  const raw = /^https?:\/\//i.test(given ?? '') ? given : process.env.BASE_URL_PREVIEW?.trim() || process.env.BASE_URL?.trim()
   if (!raw) {
-    console.error('Usage: node web/scripts/check-action-row-layout.mjs <base-url> (or set BASE_URL)')
+    console.error('Usage: node web/scripts/check-action-row-layout.mjs <base-url> (or set BASE_URL_PREVIEW / BASE_URL)')
     process.exit(2)
   }
   return raw.replace(/\/$/, '')

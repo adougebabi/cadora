@@ -73,7 +73,15 @@ func isAPILabel(label string) bool {
 
 // apiInstanceRows lists every instance by id (nil on error).
 func apiInstanceRows(q dbq) []apiInstanceRow {
-	rows, err := q.Query(`SELECT ` + apiInstanceCols + ` FROM api_engine_instances ORDER BY id`)
+	return readAPIInstanceRows(q, apiInstanceCols)
+}
+
+func dispatchAPIInstanceRows(q dbq) []apiInstanceRow {
+	return readAPIInstanceRows(q, apiDispatchInstanceCols)
+}
+
+func readAPIInstanceRows(q dbq, columns string) []apiInstanceRow {
+	rows, err := q.Query(`SELECT ` + columns + ` FROM api_engine_instances ORDER BY id`)
 	if err != nil {
 		return nil
 	}
@@ -107,7 +115,7 @@ func apiAccountKeys(q dbq, key string) []string {
 	if key != engine.APIEngineKey {
 		return []string{key}
 	}
-	rows := apiInstanceRows(q)
+	rows := dispatchAPIInstanceRows(q)
 	if len(rows) == 0 {
 		return []string{key}
 	}
@@ -168,9 +176,13 @@ func pickAPIInstance(tx *sql.Tx, spaceID, key, botID string) (string, bool) {
 	return reserve, reserve != ""
 }
 
+func dispatchAPIInstanceByID(q dbq, id int64) (apiInstanceRow, error) {
+	return readAPIInstanceByID(q, id, apiDispatchInstanceCols)
+}
+
 // apiInstanceRunnable: instance id exists, is switched on and fully set up.
 func apiInstanceRunnable(q dbq, id int64) bool {
-	r, err := apiInstanceByID(q, id)
+	r, err := dispatchAPIInstanceByID(q, id)
 	return err == nil && r.runnable()
 }
 
@@ -181,7 +193,7 @@ func apiInstanceRef(q dbq, key string) *APIInstanceRef {
 		return nil
 	}
 	ref := &APIInstanceRef{ID: id, Key: key}
-	if r, err := apiInstanceByID(q, id); err == nil {
+	if r, err := dispatchAPIInstanceByID(q, id); err == nil {
 		ref.Name = r.name
 	}
 	return ref
@@ -205,7 +217,7 @@ func apiInstanceBlocked(q dbq, key string) string {
 	if !ok {
 		return ""
 	}
-	r, err := apiInstanceByID(q, id)
+	r, err := dispatchAPIInstanceByID(q, id)
 	if err != nil {
 		return fmt.Sprintf("API 引擎实例 #%d 已被删除：请改派到其他实例或引擎", id)
 	}
@@ -223,7 +235,7 @@ func apiInstanceBlocked(q dbq, key string) string {
 // keeps its limit until it ends or is lifted (like every engine account).
 func syncAPIInstanceAccounts(tx *sql.Tx, spaceID string, det Detected, now int64) error {
 	declared := contains(det.Engines, engine.APIEngineKey)
-	for _, r := range apiInstanceRows(tx) {
+	for _, r := range dispatchAPIInstanceRows(tx) {
 		state := "missing"
 		if declared && r.runnable() {
 			state = "ok"

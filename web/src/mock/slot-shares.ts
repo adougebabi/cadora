@@ -38,6 +38,7 @@ function projectShares(space: Space, bots: Bot[], overrides: SlotOverride[]): Sp
   const granted = demands.reduce((sum, item) => sum + item.share, 0)
   return demands.map(({ projectId, running, queued, share, priorityUntil }) => ({
     projectId, running, queued, share, available: Math.max(0, space.slots - (granted - share)),
+    others: Math.max(0, space.slotsUsed - running),
     ...(priorityUntil ? { priorityUntil } : {}),
   }))
 }

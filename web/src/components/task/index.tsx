@@ -741,7 +741,8 @@ function BoardHeader({
         <div role="group" aria-label="筛选任务" data-testid="status-filters" className="board-iris-tabs">
           {statusFilters.map(({ key, label }) => (
             <button type="button" key={label} data-status-filter={key} aria-pressed={filter === key} disabled={!onFilter} onClick={() => onFilter?.(key)}>
-              {label} <span data-testid={`status-filter-count-${key}`} className="tabular-nums">
+              {/* The running count can turn into 未知 (two characters wide): keep that room so the tab does not move. */}
+              {label} <span data-testid={`status-filter-count-${key}`} className={cn('tabular-nums', key === 'running' && 'inline-block min-w-[2em] text-start')}>
                 {key === 'running' ? runningLabel(runningCount) : statusFilterCount(counts, key)}
               </span>
             </button>

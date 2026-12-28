@@ -119,6 +119,7 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 	s.providerRoutes(a)
 	s.modelTierRoutes(a)
 	s.automationRoutes(a)
+	s.slotPolicyRoutes(a)
 	s.cadoraIssueRoutes(a)
 	a("GET /api/v1/projects", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) { return s.Store.Projects() })
 	a("GET /api/v1/projects/{p}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {

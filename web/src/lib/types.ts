@@ -469,6 +469,9 @@ export interface SpaceProjectShare {
   share: number
   /** Slots of this space the project may use now: all of them less the other projects' shares. */
   available: number
+  /** Slots here that this project does not hold, runs of an unknown project included. */
+  others?: number
+  reason?: string
   /** Set while the project has temporary priority (ms). */
   priorityUntil?: number
 }
@@ -1388,3 +1391,31 @@ export interface PlanAnswer {
   /** The chat message it came from. */
   messageId?: string
 }
+
+export type CadoraIssueKind = 'bug' | 'improvement'
+export type CadoraIssueState = 'submitting' | 'submitted' | 'failed'
+export interface CadoraIssue {
+  id: string
+  kind: CadoraIssueKind
+  area: string
+  title: string
+  body: string
+  taskId?: string
+  source: 'chat' | 'investigation' | 'triage' | 'stall'
+  state: CadoraIssueState
+  issueNumber: number
+  issueUrl: string
+  issueState: 'open' | 'closed' | ''
+  stateReason: string
+  syncedAt: number
+  syncError: string
+  errorCode: string
+  error: string
+  manualUrl: string
+  reportCount: number
+  createdAt: number
+  updatedAt: number
+}
+export interface CadoraIssuesResponse { repo: string; configured: boolean; isCadora: boolean; items: CadoraIssue[] }
+export interface CadoraIssueSettings { repo: string; repoUrl: string; hasToken: boolean; tokenMasked: string; updatedAt: number }
+export interface CadoraIssueTestResponse { ok: boolean; code: string; summary: string; expiresAt: string }

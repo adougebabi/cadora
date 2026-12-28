@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode"
 
+	"cadora/internal/cadoraissue"
 	"cadora/internal/flow"
 	"cadora/internal/knowledge"
 	"cadora/internal/model"
@@ -19,9 +20,14 @@ import (
 
 // tools are PM's only way to change anything (design §7.2).
 type tools struct {
-	st        *store.Store
-	projectID string
-	sourceMsg string
+	st     *store.Store
+	issues *cadoraissue.Service
+	// issueSource is the system notice this turn answers (investigation, triage, stall): such a turn makes at
+	// most one new cadora issue (issueMade). Empty in a chat, which has no limit.
+	issueSource string
+	issueMade   bool
+	projectID   string
+	sourceMsg   string
 	// conv is the conversation of sourceMsg: tasks PM creates remember it, so PM reports back there (§7.6).
 	conv string
 	// confirmed: create_tasks runs a draft the person agreed to (confirm_draft), so no draft gate.
@@ -33,8 +39,12 @@ type tools struct {
 	pending []lookImage
 }
 
-func toolset(st *store.Store, projectID, sourceMsg string) *tools {
-	return &tools{st: st, projectID: projectID, sourceMsg: sourceMsg}
+func toolset(st *store.Store, projectID, sourceMsg string, services ...*cadoraissue.Service) *tools {
+	var issues *cadoraissue.Service
+	if len(services) > 0 {
+		issues = services[0]
+	}
+	return &tools{st: st, issues: issues, projectID: projectID, sourceMsg: sourceMsg}
 }
 
 func fn(name, desc string, params map[string]any) provider.Tool {
@@ -169,6 +179,13 @@ func (t *tools) defs() []provider.Tool {
 	updateAutomation := automationFields()
 	updateAutomation["id"] = map[string]any{"type": "string", "description": "从 list_automations 查到的自动化 ID"}
 	return []provider.Tool{
+		fn("report_cadora_issue", "把确认属于 Cadora 平台自身缺陷或缺少能力的问题提交到 Cadora 的公开反馈仓库。只用通用说法，不能写项目名、业务内容、文件名、地址、账号、任务编号、日志、代码、密钥等内部信息。被拒绝后按返回的字段、片段和改写建议重写再提。出现相似候选时先看候选，填 same_as 或 not_same 后再提交。项目本身就是 Cadora 时不要用这个工具。", obj(map[string]any{
+			"kind": map[string]any{"type": "string", "enum": []string{"bug", "improvement"}},
+			"area": map[string]any{"type": "string", "enum": cadoraissue.Areas(), "description": "涉及模块"}, "title": map[string]any{"type": "string"},
+			"scene": map[string]any{"type": "string"}, "symptom": map[string]any{"type": "string"}, "impact": map[string]any{"type": "string"}, "steps": map[string]any{"type": "string"}, "expected": map[string]any{"type": "string"}, "cause": map[string]any{"type": "string"},
+			"current": map[string]any{"type": "string"}, "wanted": map[string]any{"type": "string"}, "why": map[string]any{"type": "string"}, "task_id": map[string]any{"type": "string"}, "same_as": strArr, "not_same": strArr, "retry_id": map[string]any{"type": "string"},
+		})),
+		fn("list_cadora_issues", "只读列出本项目提交过的 Cadora 问题、公开全文、链接和状态。refresh=true 先同步一次。", obj(map[string]any{"refresh": map[string]any{"type": "boolean"}})),
 		fn("list_automations", "只读查看当前项目的自动化（含系统巡检）、启停状态、周期和上下次运行时间。运行时间是 Unix 毫秒，回复时换算为北京时间", nil),
 		fn("list_tasks", "列出这个项目的任务（编号、标题、状态、优先级、标签、队列位置）", nil),
 		fn("get_task", "看任务详情：验收标准、状态、最近的失败原因、最近几次运行，以及运行用了多少 token（usage：input 含缓存读写，cost 是按 API 价格折算的美元，只用来比较任务之间的消耗）。要看几个任务时把编号都放进 ids，一次查完", obj(map[string]any{"id": map[string]any{"type": "string"}, "ids": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "一次看多个任务（最多 8 个）"}})),
@@ -333,6 +350,10 @@ func automationTime(at int64) *int64 {
 func (t *tools) run(name, args string) (string, string) {
 	fail := func(err error) (string, string) { return jsonText(map[string]string{"error": err.Error()}), "" }
 	switch name {
+	case "report_cadora_issue":
+		return t.reportCadoraIssue(args)
+	case "list_cadora_issues":
+		return t.listCadoraIssues(args)
 	case "list_automations":
 		stored, err := t.st.ListStoredAutomations(t.projectID)
 		if err != nil {

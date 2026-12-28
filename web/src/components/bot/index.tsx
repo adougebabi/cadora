@@ -8,12 +8,11 @@ import { Button } from '@/components/ui/button'
 import { Chip, Control, Field, ModalDialog, SwitchField } from '@/components/patterns'
 import { Select, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
 import { TabsRoot, TabsContent, TabsList } from '@/components/ui/tabs'
-import { Pill, StatusDot } from '@/components/common'
+import { StatusDot } from '@/components/common'
 import { MemberAvatar } from './avatar'
 import { isRunningTask } from '@/lib/queue'
 import { botStatusTone } from '@/lib/status'
 import { useAllBots, useBotDetail, useEngines, useTask, useTasks, useUpdateBot } from '@/lib/queries'
-import { useIsDesktop } from '@/lib/use-desktop'
 import { unavailable } from '@/lib/types'
 import { instanceStatus } from '@/lib/types'
 import { EngineBinding } from './engine-binding'
@@ -23,6 +22,8 @@ import { BotQuotaCard } from './quota'
 import { TierTable } from './tier-table'
 import { ReviewHours } from './review-hours'
 import { DeleteBotContent, useBotWork, useDeleteFlow } from './delete-bot'
+import { MemberProfile } from './team-panel'
+export { MemberSheet } from './team-panel'
 
 /** Bot detail: big live avatar, rename, new avatar, status, current work. Opened from any avatar. */
 export function BotSheet() {
@@ -43,10 +44,14 @@ export function BotSheet() {
     openBot(null)
   }
   const editingAvatar = !!bot && avatarBot === bot.id
+  // Cadora Iris 成员资料 (K 11): an avatar opens the profile card; settings are one step further.
+  const config = useUi((s) => s.botConfig)
+  const profile = !settingsBot && !config && !!bot && !bot.deleted
   return (
     <>
+      {profile && <MemberProfile bot={bot} open={!editingAvatar} onClose={close} onConfigure={() => openBot(bot.id, true)} />}
       <ModalDialog
-        open={!editingAvatar && !!id}
+        open={!editingAvatar && !!id && !profile}
         onOpenChange={(open) => !open && close()}
         size="lg"
         title={bot ? bot.name : t('bot.title')}
@@ -137,11 +142,6 @@ function EnginePreferences({ bot, update }: { bot: Bot; update: ReturnType<typeo
 }
 
 /** What a bot's engine is called: an API engine instance by its name, not its engine account ("API 引擎#3"). */
-function useEngineName() {
-  const engines = useEngines()
-  return (b: Bot) => (b.engineKey?.startsWith('api:') && engines.data?.find(e => e.key === b.engineKey)?.instance?.name) || b.engine
-}
-
 const detailTabs = [
   { value: 'basic', label: '基础配置' },
   { value: 'quota', label: '额度与用量' },
@@ -332,65 +332,6 @@ function DeleteBotBlock({ bot, work, onClose }: {
       )}
       {work.isError && <Button variant="secondary" size="sm" disabled={work.isFetching} onClick={() => void work.refetch()}>重试</Button>}
     </div>
-  )
-}
-
-/** Group members: everyone in the project team, their state, tap for details. */
-export function MemberSheet() {
-  const { t } = useTranslation()
-  const desktop = useIsDesktop('(min-width: 769px)')
-  const engineName = useEngineName()
-  const pid = useUi((s) => s.memberSheet)
-  const openMembers = useUi((s) => s.openMembers)
-  const openBot = useUi((s) => s.openBot)
-  const bots = useAllBots()
-  const list = (bots.data ?? []).filter((b) => b.projectId === pid && !b.deleted)
-  return (
-    <ModalDialog
-      open={!!pid}
-      onOpenChange={(o) => !o && openMembers(null)}
-      title={`${t('group.members')} · ${list.length}`}
-      description={t('group.membersHint')}
-    >
-      <ul className="space-y-1">
-          {list.map((b) => {
-            const engine = engineName(b) || t('bot.noModel')
-            const binding = [b.engineBinding?.spaceName, engine].filter(Boolean).join(' · ')
-            const working = b.status === 'working'
-            const disabled = !b.enabled && !working
-            const status = t(`botStatus.${b.status}`)
-            const mobileStatus = working && b.currentTaskId ? t('botList.running', { task: b.currentTaskId })
-              : disabled ? t('botList.disabled') : status
-            return (
-              <li key={b.id}>
-                <button type="button" onClick={() => openBot(b.id)} className="flex min-h-16 w-full items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-accent">
-                  <MemberAvatar bot={b} size={44} />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[15px] font-medium max-[769px]:truncate">{b.name}</span>
-                      <Pill tone="neutral" className="max-[769px]:shrink-0">{t(`role.${b.role}`)}</Pill>
-                    </div>
-                    {desktop ? (
-                      <p className="truncate text-[13px] text-muted-foreground">{b.activity ?? status} · {engine}</p>
-                    ) : (
-                      <>
-                        <p className="truncate text-(length:--ui-text-compact-meta) text-muted-foreground" title={binding}>{binding}</p>
-                        <p className="mt-(--ui-space-4) flex min-w-0 items-center gap-(--ui-space-4) text-(length:--ui-text-compact-meta) text-muted-foreground">
-                          <span className="flex shrink-0" aria-hidden="true">
-                            <StatusDot tone={disabled ? 'neutral' : botStatusTone[b.status]} pulse={working} />
-                          </span>
-                          <span className="truncate" title={mobileStatus}>{mobileStatus}</span>
-                        </p>
-                      </>
-                    )}
-                  </div>
-                  {desktop && <StatusDot tone={botStatusTone[b.status]} pulse={working} />}
-                </button>
-              </li>
-            )
-          })}
-        </ul>
-    </ModalDialog>
   )
 }
 

@@ -229,6 +229,10 @@ func renderInvestigateBrief(tx *sql.Tx, taskID, projectID, title, brief, lastRep
 		b.WriteString(lastReport + "\n\n（这是一次续查：上次的调查缺证据，他补充了上面的内容。）\n\n")
 	}
 	b.WriteString(investigateRules)
+	var repo string
+	if err := tx.QueryRow("SELECT repo FROM projects WHERE id=?", projectID).Scan(&repo); err == nil && !IsCadoraProject(repo, CadoraRepo) {
+		b.WriteString(investigateCadoraRules)
+	}
 	return b.String()
 }
 
@@ -239,7 +243,7 @@ func investigateResumePrompt(lastReport string) string {
 
 // finishInvestigation records an investigation's result: the card goes back to where it was asked, and the
 // report's proposals, questions and memories are routed once the transaction is committed (after).
-func (f *flowTx) finishInvestigation(outcome string, r RunResult, botID, summary string, after *func()) error {
+func (f *flowTx) finishInvestigation(runID, outcome string, r RunResult, botID, summary string, after *func()) error {
 	t := f.t
 	rep := r.Investigation
 	if outcome != "succeeded" || rep == nil || strings.TrimSpace(rep.Conclusion) == "" {
@@ -257,6 +261,7 @@ func (f *flowTx) finishInvestigation(outcome string, r RunResult, botID, summary
 		return f.rework(report, "investigate")
 	}
 	clean(rep)
+	cleanCadoraIssue(rep, f.p)
 	var conv, origin string
 	f.tx.QueryRow("SELECT origin_conv, origin_msg FROM tasks WHERE id=?", t.ID).Scan(&conv, &origin)
 	conv = firstNonEmpty(conv, "pm:"+t.ProjectID)
@@ -276,6 +281,9 @@ func (f *flowTx) finishInvestigation(outcome string, r RunResult, botID, summary
 	// The card is the report: PM does not report this task again (§7.6), only what it leads to.
 	if _, err := f.tx.Exec("UPDATE tasks SET state='done', summary=?, parked_reason='', last_report='', reported='done', updated=? WHERE id=?",
 		truncate(rep.Conclusion, 300), f.now, t.ID); err != nil {
+		return err
+	}
+	if err := f.reportCadoraIssue(runID, rep); err != nil {
 		return err
 	}
 	s, projectID, taskID, cardID := f.s, t.ProjectID, t.ID, card.ID

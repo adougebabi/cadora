@@ -159,7 +159,29 @@ func (a *Agent) reportTurn(ctx context.Context, projectID string, reps ...*store
 			}
 		}()
 	}
-	reply, reasoning, err := a.lookTurn(ctx, projectID, r.Conversation, note+"\n\n"+extra, allowed, false)
+	issueSource := ""
+	switch kind, _, _ := strings.Cut(r.Key, ":"); kind {
+	case "cadora_issue":
+		issueSource = "investigation"
+		allowed = append(slices.Clone(reportTools), cadoraIssueTools...)
+		extra = "（可用的工具：" + strings.Join(allowed, "、") + "。）"
+		// Filed, skipped or failed: PM looks at an investigation's finding once.
+		defer func() {
+			if err := a.Store.FinishCadoraIssueReport(r.TaskID); err != nil {
+				a.Log.Printf("pm: finish cadora issue report %s: %v", r.TaskID, err)
+			}
+		}()
+	case "triage", "stall":
+		p, err := a.Store.Project(projectID)
+		if err != nil {
+			a.Log.Printf("pm: project %s: %v", projectID, err)
+		} else if !store.IsCadoraProject(p, store.CadoraRepo) {
+			issueSource = kind
+			allowed = append(allowed, cadoraIssueTools...)
+			extra = "（可用的工具：" + strings.Join(allowed, "、") + "。）\n\n" + cadoraIssueHint
+		}
+	}
+	reply, reasoning, err := a.lookTurn(ctx, projectID, r.Conversation, note+"\n\n"+extra, allowed, false, issueSource)
 	if err != nil {
 		return fmt.Errorf("report %s: %w", r.TaskID, err)
 	}
@@ -179,8 +201,9 @@ func (a *Agent) reportTurn(ctx context.Context, projectID string, reps ...*store
 	return err
 }
 
-// lookTurn runs only allowed tools. Report and retro requests keep the full tool catalog for prompt caching.
-func (a *Agent) lookTurn(ctx context.Context, projectID, conv, note string, allowed []string, automation bool) (string, *string, error) {
+// lookTurn runs only allowed tools. issueSource is the system notice a cadora issue filed in this turn comes
+// from ("" when the turn cannot file one). Report and retro requests keep the full tool catalog for prompt caching.
+func (a *Agent) lookTurn(ctx context.Context, projectID, conv, note string, allowed []string, automation bool, issueSource string) (string, *string, error) {
 	resolve := a.model
 	if automation && a.AutomationModel != nil {
 		resolve = a.AutomationModel
@@ -194,7 +217,8 @@ func (a *Agent) lookTurn(ctx context.Context, projectID, conv, note string, allo
 		return "", nil, err
 	}
 	msgs = append(msgs, provider.Message{Role: "user", Content: note})
-	tools := toolset(a.Store, projectID, "")
+	tools := toolset(a.Store, projectID, "", a.Issues)
+	tools.issueSource = issueSource
 	tools.vision = provider.AcceptsImages(llm)
 	defs := tools.defs()
 	if automation {
@@ -269,6 +293,8 @@ func (a *Agent) reportNote(r *store.Report) (string, error) {
 		return a.stallNote(r, t), nil
 	case strings.HasPrefix(r.Key, "gaps:"):
 		return a.gapsNote(t), nil
+	case strings.HasPrefix(r.Key, "cadora_issue:"):
+		return a.cadoraIssueNote(t)
 	}
 	var b strings.Builder
 	b.WriteString(ReportMarker + strings.TrimSpace(head) + "\n\n")
@@ -561,4 +587,40 @@ func (a *Agent) gapsNote(t *model.Task) string {
 3. 不重要或者已经被别的检查覆盖：只回复 SKIP。
 回复：做了 1 时一句话说建了什么；2 时说清要他决定什么；3 只回复 SKIP。`)
 	return b.String()
+}
+
+// cadoraIssueTools let PM file a defect of the cadora platform and see what was filed before.
+var cadoraIssueTools = []string{"report_cadora_issue", "list_cadora_issues"}
+
+// cadoraIssueHint ends the triage and stall notes of every project but cadora itself.
+const cadoraIssueHint = "确认是 cadora 自身的问题时，另外用 report_cadora_issue 提一条；这个任务怎么处理仍按上面的步骤"
+
+// cadoraIssueNote gives PM an investigation that blames cadora itself (store/cadora_issue_report.go), to
+// judge and file.
+func (a *Agent) cadoraIssueNote(t *model.Task) (string, error) {
+	rep, err := a.Store.InvestigationReport(t.ID)
+	if err != nil {
+		return "", err
+	}
+	if rep == nil {
+		rep = &model.Investigation{Conclusion: t.Summary}
+	}
+	kind, reason := "bug", ""
+	if rep.CadoraIssue != nil {
+		kind, reason = rep.CadoraIssue.Kind, rep.CadoraIssue.Reason
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s%s「%s」查完了，调查 bot 认为原因在 cadora 平台本身。\n\n", ReportMarker, t.ID, t.Title)
+	b.WriteString("这是系统通知，不是他新发的消息。调查结论的卡片系统已经发给他了，不用再转述；你要做的是判断要不要给 cadora 提一条 issue。\n")
+	fmt.Fprintf(&b, "\n调查结论：%s\n", truncate(rep.Conclusion, 1500))
+	fmt.Fprintf(&b, "复现方法：%s\n", firstOr(rep.Reproduction, "报告里没有写"))
+	fmt.Fprintf(&b, "判断是 cadora 问题的依据：%s\n", firstOr(reason, "报告里没有写"))
+	fmt.Fprintf(&b, "调查 bot 建议的类型：%s\n", kind)
+	fmt.Fprintf(&b, `
+怎么做：
+1. 先自己判断是不是真的是 cadora 的问题：出在派工、引擎权限、bot 提问、流程、界面等平台能力上才算；是这个项目自己的代码、配置或环境问题就不算。依据不够时用查看类工具核实。
+2. 是：用 report_cadora_issue 提一条，task_id 填 %s。缺陷（kind=bug）写 scene、symptom、impact、steps、expected、cause；缺少的能力（kind=improvement）写 current、wanted、why。issue 是公开的，只用通用说法，项目名、业务内容、文件名、地址、账号、任务编号一律不写；被退回时按提示改写再提。返回相似候选时，是同一个问题就填 same_as，不是就填 not_same。
+3. 不是，或者核实不了：不要提，只回复 SKIP。
+回复：提交后系统会自动把链接和公开的全文发给他，你用一句话说提了什么就行；没提成的说清原因；判断不是 cadora 的问题时只回复 SKIP。`, t.ID)
+	return b.String(), nil
 }

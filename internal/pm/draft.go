@@ -73,7 +73,7 @@ func (a *Agent) DraftDoc(ctx context.Context, projectID string) (*store.Proposal
 	a.setPM(pmBot, "working", "起草项目说明")
 	defer a.setPM(pmBot, "idle", "")
 
-	tools := toolset(a.Store, projectID, "")
+	tools := toolset(a.Store, projectID, "", a.Issues)
 	var defs []provider.Tool
 	for _, d := range tools.defs() {
 		if d.Function.Name == draftTool {

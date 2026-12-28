@@ -15,10 +15,13 @@ try {
     await card.waitFor({ state: 'visible', timeout: 15000 })
     const text = await card.innerText()
 
-    assert.match(text, /现象复现：\s*本次调查没有单独写复现说明，依据见上方证据来源。/, `missing reproduction reason at ${width}`)
-    assert.match(text, /调查结论尚未附上主线任务记录。/, `missing routing reason at ${width}`)
+    assert.match(text, /等待分流/, `missing routing reason at ${width}`)
+    await card.getByRole('button', { name: '查看完整报告' }).click()
+    const report = await page.getByRole('dialog', { name: '调查报告' }).innerText()
+    assert.match(report, /现象复现：\s*本次调查没有单独写复现说明，依据见上方证据来源。/, `missing reproduction reason at ${width}`)
+    assert.doesNotMatch(report, /现象复现：[^\n]*\n[\s\S]*现象复现：/, `reproduction shown twice at ${width}`)
+    await page.keyboard.press('Escape')
     assert.equal((await card.locator('[data-investigation-status]').innerText()).trim(), '待分流', `status for an unrouted card at ${width}`)
-    assert.doesNotMatch(text, /现象复现：[^\n]*\n[\s\S]*现象复现：/, `reproduction shown twice at ${width}`)
     for (const placeholder of ['未知', 'undefined', 'null', 'Unknown', 'NaN']) {
       assert.ok(!(await message.innerText()).includes(placeholder), `"${placeholder}" shown in the card at ${width}`)
     }

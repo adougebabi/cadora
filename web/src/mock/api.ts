@@ -32,6 +32,7 @@ import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, EffortChoices, Pro
 import { unavailable } from '@/lib/types'
 import type { Bot, BotPatch, ChatImage, CheckKey, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Memory, MentionCandidate, Message, NewProject, Overview, ProgressMessage, Project, ProjectCheck, ProjectSettings, ProviderSettings, QueueEntry, QuotaWindowKey, Role, SlotOverride, SlotOverrideInput, SlotPolicy, Space, Task, TaskUsage, TextMessage } from '@/lib/types'
 import { injectSkeletonFailure, skeletonScenario } from './skeleton'
+import { cadoraIssuesMock } from './cadora-issues'
 
 // Project memory in the demo (design §7.7).
 const mockMemories: Partial<Record<string, Memory[]>> = {
@@ -1491,6 +1492,13 @@ export const api = {
     } else db.inbox = db.inbox.filter((i) => i.id !== id)
   },
 
+  cadoraIssues: (projectId: string) => cadoraIssuesMock.list(projectId),
+  retryCadoraIssue: (projectId: string, id: string) => cadoraIssuesMock.retry(projectId, id),
+  syncCadoraIssues: (projectId: string) => cadoraIssuesMock.sync(projectId),
+  deleteCadoraIssue: (projectId: string, id: string) => cadoraIssuesMock.remove(projectId, id),
+  cadoraIssueSettings: () => cadoraIssuesMock.getSettings(),
+  saveCadoraIssueSettings: (input: { token?: string; clearToken?: boolean }) => cadoraIssuesMock.saveSettings(input),
+  testCadoraIssueSettings: () => cadoraIssuesMock.testSettings(),
   async saveSettings(projectId: string, patch: Partial<ProjectSettings>) {
     await wait(200)
     if (projectId === 'cadora') checkCoverageError('workflowError')
