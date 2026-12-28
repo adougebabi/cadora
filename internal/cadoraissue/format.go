@@ -136,7 +136,7 @@ func Render(r Report, e Env) (Rendered, error) {
 		for _, p := range []struct{ h, v string }{{"现在的情况", r.Current}, {"希望怎样", r.Wanted}, {"为什么需要", r.Why}} {
 			b.WriteString(p.h + "\n\n" + clean(p.v) + "\n\n")
 		}
-		b.WriteString("Cadora 版本：" + envVal(e.Version) + "\n\n")
+		b.WriteString("Cadora 版本：" + envVal(e.Version) + "\n空间程序版本：" + envVal(e.SpaceVersion) + "\n引擎类型：" + engine(e.Engine) + "\n\n")
 	}
 	return Rendered{Title: title, Body: strings.TrimSpace(b.String()), Labels: []string{map[Kind]string{KindBug: "bug", KindImprovement: "enhancement"}[r.Kind]}}, nil
 }

@@ -24,6 +24,9 @@ var keyRe = regexp.MustCompile(`(?i)\b(?:github_pat_[A-Za-z0-9_]+|gh[pousr]_[A-Z
 
 func allowed(s string) bool {
 	s = strings.TrimSpace(strings.ToLower(s))
+	if strings.HasPrefix(s, "api/v1/") {
+		return true
+	}
 	if strings.HasPrefix(s, "/api/v1/") || s == "report.json" || s == "plan.json" || s == "verify.yaml" || s == "node.js" {
 		return true
 	}
