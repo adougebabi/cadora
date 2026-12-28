@@ -813,8 +813,8 @@ function TimelineRow({ run: r, bot }: { run: Run; bot?: TaskBot }) {
     <li className="iris-timeline-row" data-tone={tone}>
       <span className="iris-timeline-dot" aria-hidden />
       <div className="min-w-0 flex-1">
-        <p className="text-(length:--ui-text-2) leading-[21px] whitespace-pre text-(--ui-ink-1)">{bot?.name ?? r.botId ?? '系统'}  ·  {what}</p>
-        {r.summary && <p className="mt-1 truncate text-(length:--ui-text-3) leading-[18px] text-(--iris-muted)">{r.summary}</p>}
+        <p className="text-(length:--ui-text-2) leading-5 whitespace-pre text-(--ui-ink-1)">{bot?.name ?? r.botId ?? '系统'}  ·  {what}</p>
+        {r.summary && <p className="mt-1 truncate text-(length:--ui-text-3) leading-4 text-(--iris-muted)">{r.summary}</p>}
       </div>
       {r.startedAt ? <TimeAgo at={r.startedAt} className="shrink-0 text-(length:--ui-text-3) text-(--iris-muted)" /> : null}
     </li>

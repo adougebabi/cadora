@@ -30,7 +30,7 @@ export default function LoginPage() {
               <p className="font-medium text-foreground">{t('login.demo')}</p>
               <p>{t('login.demoCredentials', demoCredentials)}</p>
             </div>
-          ) : <p className="mt-(--ui-space-20) text-(length:--ui-text-2) leading-[21px] text-(--iris-muted)">继续管理你的项目和团队</p>}
+          ) : <p className="mt-(--ui-space-20) text-(length:--ui-text-2) leading-5 text-(--iris-muted)">继续管理你的项目和团队</p>}
         </div>
         <div className="mt-(--ui-space-40) grid gap-(--ui-space-28)">
           <Field id="login-user" label={t('login.user')}>

@@ -189,7 +189,7 @@ function Members({ team, tasks, addButton }: {
             {active.length > 0 && <ul aria-label="已启用的 Bot" className="mt-(--ui-space-16)">{active.map(renderRow)}</ul>}
             <details className="group/disabled mt-(--ui-space-32)">
               <summary id="disabled-bots" className="flex min-h-(--ui-row-h) cursor-pointer list-none items-center gap-3 border-b border-(--iris-row-seam) [&::-webkit-details-marker]:hidden">
-                <span className="min-w-0 flex-1 text-(length:--ui-text-chat) leading-[23px] text-(--ui-ink-1)">已停用的成员</span>
+                <span className="min-w-0 flex-1 text-(length:--ui-text-chat) leading-6 text-(--ui-ink-1)">已停用的成员</span>
                 <span className="text-(length:--ui-text-detail) text-(--ui-ink-2) tabular-nums">{disabled.length}</span>
                 <ChevronRight className="size-(--ui-icon-md) shrink-0 text-(--ui-ink-2) group-open/disabled:rotate-90" aria-hidden />
               </summary>
@@ -239,8 +239,8 @@ function BotRow({ bot, spaceName, runningTaskId, updating, onEnabledChange }: {
       <div className="flex min-h-(--ui-row-h-xl) min-w-0 flex-1 items-center gap-3 border-b border-(--iris-row-seam)">
         <button type="button" tabIndex={-1} aria-hidden onClick={configure} className="grid min-w-0 flex-1 gap-(--ui-space-4) text-start">
           <span className="flex min-w-0 items-center gap-(--ui-space-20)">
-            <span className="truncate text-(length:--ui-text-chat) leading-[23px] text-(--ui-ink-1)" title={bot.name}>{bot.name}</span>
-            {abnormal && <span className="shrink-0 rounded-md bg-(--ui-pill-warning-bg) px-2 text-(length:--ui-text-3) leading-[22px] text-(--ui-warning-ink)">{abnormal}</span>}
+            <span className="truncate text-(length:--ui-text-chat) leading-6 text-(--ui-ink-1)" title={bot.name}>{bot.name}</span>
+            {abnormal && <span className="shrink-0 rounded-md bg-(--ui-pill-warning-bg) px-2 text-(length:--ui-text-3) leading-snug text-(--ui-warning-ink)">{abnormal}</span>}
           </span>
           <span className="truncate text-(length:--ui-text-detail) leading-5 text-(--iris-muted)" title={currentBinding}>{bot.role === 'pm' ? '需求统筹' : t(`role.${bot.role}`)}  ·  {engineBinding?.engineName ?? binding.engineLabel ?? currentBinding}</span>
         </button>
