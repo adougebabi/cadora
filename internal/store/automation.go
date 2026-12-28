@@ -104,7 +104,7 @@ func (s *Store) ensureBuiltinAutomations(projectID string, now time.Time) error 
 		INSERT OR IGNORE INTO automations(id,project_id,builtin_key,name,kind,schedule,prompt,source,created,updated,next_run_at)
 		SELECT 'AU-' || lower(hex(randomblob(16))), p.id, b.key,b.name,b.kind,b.schedule,b.prompt,'builtin',?,?,b.next_run_at
 		FROM projects p CROSS JOIN builtin b
-		WHERE (?='' OR p.id=?) AND NOT EXISTS (
+		WHERE (?='' OR p.id=?) AND p.`+realProject+` AND NOT EXISTS (
 			SELECT 1 FROM automations a WHERE a.project_id=p.id AND a.builtin_key=b.key AND a.builtin_key<>''
 		)`,
 			model.AutomationDailyReport, model.AutomationPMPrompt, encodeJSON(daily), dailyReportPrompt, daily.Next(now).UnixMilli(),

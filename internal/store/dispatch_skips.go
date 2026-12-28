@@ -153,7 +153,7 @@ func unclaimed(q queuedAgentRun, readyMins int, b *skipBook) UnclaimedRun {
 
 // WatchUnclaimed is the patrol's dispatch check for every project (see the top of the file).
 func (s *Store) WatchUnclaimed() error {
-	rows, err := s.db.Query("SELECT id FROM projects ORDER BY id")
+	rows, err := s.db.Query("SELECT id FROM projects WHERE " + realProject + " ORDER BY id")
 	if err != nil {
 		return err
 	}
