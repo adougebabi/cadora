@@ -1,91 +1,178 @@
 package store
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"log"
+	"slices"
 
 	"cadora/internal/flow"
 	"cadora/internal/model"
 )
 
-// spaceBots fills each space's per-bot slot data (T-333) for the projects assigned to it or running on it.
-// It never fails the spaces read: a project whose plan or team cannot be read is left out, so only its
-// bots show as unknown.
-func (s *Store) spaceBots(spaces []model.Space) {
+// fillSpaceShares fills project and bot shares from one read snapshot. Failed reads leave
+// the corresponding entries absent so callers can display their values as unknown.
+func (s DBReader) fillSpaceShares(spaces []model.Space) {
+	for i := range spaces {
+		spaces[i].Bots = []model.SpaceBot{}
+		spaces[i].QueuedByBot = map[string]int{}
+	}
+	if len(spaces) == 0 {
+		return
+	}
+	tx, finish, err := s.begin()
+	if err != nil {
+		log.Printf("spaces: reading slot shares: %v", err)
+		return
+	}
+	defer func() { finish(err) }()
+	if err = s.spaceBotsTx(tx, spaces); err != nil {
+		log.Printf("spaces: reading slot shares: %v", err)
+	}
+}
+
+func (s *Store) spaceBotsTx(tx *sql.Tx, spaces []model.Space) error {
+	now := s.now()
+	candidates, err := dispatchCandidates(tx, now, false, true)
+	if err != nil {
+		return err
+	}
+	overrides, err := activeOverridesTx(tx, now)
+	if err != nil {
+		return err
+	}
+	priorityUntil := map[string]int64{}
+	for _, o := range overrides {
+		priorityUntil[o.ProjectID] = o.Until
+	}
+
+	rows, err := tx.Query("SELECT id,settings FROM projects WHERE " + realProject + " ORDER BY id")
+	if err != nil {
+		return err
+	}
 	type projectData struct {
-		ok   bool
-		bots []model.Bot
-		plan flow.SlotPlan
-		// queued runs per bot for roles outside the developer plan (verify runs wait on the verify bot)
-		queued map[string]int
+		id       string
+		settings model.ProjectSettings
 	}
-	cache := map[string]*projectData{}
-	load := func(pid string) *projectData {
-		if d, ok := cache[pid]; ok {
-			return d
+	var projects []projectData
+	for rows.Next() {
+		var p projectData
+		var raw string
+		if err := rows.Scan(&p.id, &raw); err != nil {
+			rows.Close()
+			return err
 		}
-		d := &projectData{}
-		cache[pid] = d
-		plan, err := s.SlotShares(pid)
-		if err != nil {
-			log.Printf("spaces: slot plan of %s unreadable, its bots show as unknown: %v", pid, err)
-			return d
-		}
-		bots, err := s.Bots(pid)
-		if err != nil {
-			log.Printf("spaces: team of %s unreadable, its bots show as unknown: %v", pid, err)
-			return d
-		}
-		queued, err := s.queuedByRunBot(pid)
-		if err != nil {
-			log.Printf("spaces: queue of %s unreadable, its bots show as unknown: %v", pid, err)
-			return d
-		}
-		d.ok, d.bots, d.plan, d.queued = true, bots, plan, queued
-		return d
+		decodeJSON(raw, &p.settings)
+		projects = append(projects, p)
 	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	situations := map[string]*flow.Situation{}
 	for i := range spaces {
 		sp := &spaces[i]
-		sp.Bots, sp.QueuedByBot = []model.SpaceBot{}, map[string]int{}
-		for _, pid := range spaceProjectIDs(sp) {
-			d := load(pid)
-			if !d.ok {
+		checks := newDispatchChecks(sp.ID, now, s.day(now), situations)
+		plan, err := s.spaceSharesTx(tx, sp.ID, now, checks, candidates)
+		if err != nil {
+			log.Printf("spaces: slot shares of %s unreadable: %v", sp.ID, err)
+			continue
+		}
+		for _, p := range projects {
+			share := plan.project(p.id)
+			if share.Demand == 0 && !contains(sp.Projects, p.id) &&
+				!contains(p.settings.DevSpaces, sp.ID) && !contains(p.settings.VerifySpaces, sp.ID) {
 				continue
 			}
-			shares := map[string]flow.BotShare{}
-			for _, b := range d.plan.Bots {
-				shares[b.BotID] = b
-			}
-			for _, b := range d.bots {
-				if b.Role == "pm" {
-					continue
-				}
-				e := model.SpaceBot{ID: b.ID, ProjectID: pid, SlotLimit: d.plan.Total, Queued: d.queued[b.ID]}
-				if share, ok := shares[b.ID]; ok {
-					e.SlotLimit, e.Queued = share.Target, share.Queued
-				}
-				e.Engine, e.Until, e.Limited = s.botLimit(sp, b)
-				sp.Bots = append(sp.Bots, e)
-				sp.QueuedByBot[b.ID] = e.Queued
+			if err := s.fillSpaceProjectShare(tx, sp, p.id, p.settings, plan, candidates, situations[p.id], priorityUntil[p.id], now); err != nil {
+				log.Printf("spaces: slot shares of %s on %s unreadable: %v", p.id, sp.ID, err)
 			}
 		}
 	}
+	return nil
+}
+
+func (s *Store) fillSpaceProjectShare(tx *sql.Tx, sp *model.Space, pid string, st model.ProjectSettings, plan *spaceSharePlan, candidates []dispatchCandidate, sit *flow.Situation, priorityUntil, now int64) error {
+	project := plan.project(pid)
+	if project.Demand == 0 {
+		dev, err := spaceAllowedErr(tx, pid, sp.ID, "dev", st)
+		if err != nil {
+			return err
+		}
+		verify, err := spaceAllowedErr(tx, pid, sp.ID, "verify", st)
+		if err != nil || !dev && !verify {
+			return err
+		}
+	}
+	bots, err := s.slotSharesTx(tx, pid, sp.ID, project.Available, project.Running, max(0, sp.Slots-plan.occupied),
+		sp.State == "online", st, sit, candidates, plan.ready)
+	if err != nil {
+		return err
+	}
+	shares := map[string]flow.BotShare{}
+	for _, b := range bots.Bots {
+		shares[b.BotID] = b
+	}
+	queued, err := queuedByRunBotTx(tx, pid, now)
+	if err != nil {
+		return err
+	}
+	rows, err := tx.Query(`SELECT id,role,engine_key FROM bots
+		WHERE project_id=? AND engine_space_id=? AND NOT deleted AND role<>'pm' ORDER BY position,id`, pid, sp.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var entries []model.SpaceBot
+	for rows.Next() {
+		var id, role, engine string
+		if err := rows.Scan(&id, &role, &engine); err != nil {
+			return err
+		}
+		e := model.SpaceBot{ID: id, ProjectID: pid, SlotLimit: project.Available, Queued: queued[id]}
+		if role == "dev" {
+			e.SlotLimit = shares[id].Target
+			if b, ok := shares[id]; ok {
+				e.Queued = b.Queued
+			}
+		}
+		e.Engine, e.Until, e.Limited = botLimit(tx, sp, id, engine)
+		entries = append(entries, e)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	sp.ProjectShares = append(sp.ProjectShares, model.ProjectShare{ProjectID: pid, Running: project.Running,
+		Queued: project.Demand - project.Running, Share: project.Share, Available: project.Available,
+		Others: plan.occupied - project.Running, Reason: project.Reason, PriorityUntil: priorityUntil})
+	sp.Bots = append(sp.Bots, entries...)
+	for _, b := range entries {
+		sp.QueuedByBot[b.ID] = b.Queued
+	}
+	return nil
+}
+
+func projectShareOnSpace(sp model.Space, projectID string) *model.ProjectShare {
+	i := slices.IndexFunc(sp.ProjectShares, func(share model.ProjectShare) bool { return share.ProjectID == projectID })
+	if i < 0 {
+		return nil
+	}
+	return &sp.ProjectShares[i]
 }
 
 // botLimit: the bot's engine account on this space is limited for it (the whole account, or this bot).
 // An API engine with instances counts as limited only when none of its instances is usable here.
-func (s *Store) botLimit(sp *model.Space, b model.Bot) (name string, until int64, limited bool) {
-	if b.EngineKey == "" {
+func botLimit(tx *sql.Tx, sp *model.Space, botID, engine string) (name string, until int64, limited bool) {
+	if engine == "" {
 		return "", 0, false
 	}
-	for _, k := range apiAccountKeys(s.db, b.EngineKey) {
+	for _, k := range apiAccountKeys(tx, engine) {
 		label := engineLabel(k)
 		for _, e := range sp.Engines {
 			if e.Name != label {
 				continue
 			}
-			if e.State != "limited" || (e.LimitBot != "" && e.LimitBot != b.ID) {
+			if e.State != "limited" || (e.LimitBot != "" && e.LimitBot != botID) {
 				return "", 0, false // one usable account is enough
 			}
 			if name == "" {
@@ -96,26 +183,18 @@ func (s *Store) botLimit(sp *model.Space, b model.Bot) (name string, until int64
 	return name, until, name != ""
 }
 
-// queuedByRunBot counts a project's queued runs (not waiting for a retry) per bot that will run them,
-// else per task owner.
-func (s *Store) queuedByRunBot(project string) (map[string]int, error) {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
+// queuedByRunBotTx counts queued runs per bot that will run them, else per task owner.
+func queuedByRunBotTx(tx *sql.Tx, project string, now int64) (map[string]int, error) {
 	queue, err := queuedRuns(tx, project)
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]int{}
-	now := s.now()
 	for _, q := range queue {
-		if q.kind == "integrate" || q.retryAt > now {
-			continue
-		}
-		if bot := firstNonEmpty(q.bot, q.owner); bot != "" {
-			out[bot]++
+		if q.kind != "integrate" && q.retryAt <= now {
+			if bot := firstNonEmpty(q.bot, q.owner); bot != "" {
+				out[bot]++
+			}
 		}
 	}
 	return out, nil

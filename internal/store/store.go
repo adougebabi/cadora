@@ -329,6 +329,14 @@ func notFound(what, id string) error { return fail(404, "NOT_FOUND", "%s %s not 
 
 // Open opens (and if needed creates and migrates) the database at path. Use ":memory:" for tests.
 func Open(path string) (*Store, error) {
+	db, err := openSQLiteDB(path)
+	if err != nil {
+		return nil, err
+	}
+	return initStore(db, path)
+}
+
+func openSQLiteDB(path string) (*sql.DB, error) {
 	dsn := "file:" + path + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
 	if path != ":memory:" {
 		dsn += "&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
@@ -338,6 +346,10 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("database schema probe failed: cannot open database: %w", err)
 	}
 	db.SetMaxOpenConns(1)
+	return db, nil
+}
+
+func initStore(db *sql.DB, path string) (*Store, error) {
 	s := &Store{db: db, queueChanged: make(chan struct{}, 1), Now: time.Now, OnChange: func(...string) {}}
 	if path != ":memory:" {
 		s.path = path
