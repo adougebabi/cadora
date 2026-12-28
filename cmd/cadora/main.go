@@ -21,6 +21,7 @@ import (
 
 	"cadora/internal/api"
 	"cadora/internal/brand"
+	"cadora/internal/cadoraissue"
 	"cadora/internal/chatmodel"
 	"cadora/internal/events"
 	"cadora/internal/flow"
@@ -176,7 +177,8 @@ func serve(args []string) error {
 	if _, name := models.AssistName(); name != "" {
 		log.Printf("helper model (summaries, failure explanations): %s", name)
 	}
-	srv := &api.Server{Store: st, Events: hub, DataDir: *dir, Version: Version, PublicURL: strings.TrimRight(*publicURL, "/"),
+	ci := &cadoraissue.Service{Store: st, Version: Version, BaseURL: os.Getenv(brand.EnvPrefix + "GITHUB_API_URL")}
+	srv := &api.Server{Store: st, CadoraIssues: ci, Events: hub, DataDir: *dir, Version: Version, PublicURL: strings.TrimRight(*publicURL, "/"),
 		OnUserMessage: agent.Handle, Models: models, DraftDoc: agent.DraftDoc}
 	// Read cache lifetime and request timing thresholds (T-92), e.g. CADORA_READ_CACHE_TTL=30s (0 turns
 	// the cache off), CADORA_SLOW_REQUEST=3s, CADORA_STALL_REQUEST=15s.
