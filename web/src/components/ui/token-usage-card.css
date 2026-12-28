@@ -25,7 +25,7 @@
     background-color: var(--ui-surface-2);
     box-shadow: var(--shadow-md, 0 4px 12px color-mix(in srgb, var(--ui-ink-1) 10%, transparent));
     opacity: 0;
-    transition: opacity 150ms ease;
+    transition: opacity var(--ui-motion-exit) var(--ui-motion-ease-out);
     will-change: transform, opacity;
   }
 

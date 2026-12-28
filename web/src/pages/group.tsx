@@ -277,7 +277,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
           </TabsContent>}
           {tab === 'board' && <TabsContent value="board" className="min-h-0">
             <div className="min-w-0">
-              {tasks.data && <ButtonPreview className="px-3 lg:px-0" variants={['primary']} />}
+              {tasks.data && <ButtonPreview className="px-4 lg:px-6" variants={['primary']} />}
               <QueryView
                 query={tasks}
                 loading={<TaskBoardSkeleton desktop={desktop} headerAction={createTask} />}

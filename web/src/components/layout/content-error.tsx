@@ -133,7 +133,7 @@ function ErrorCard({ report, chunk, onRetry }: { report: string; chunk: boolean;
       </div>
       <div className="px-1.5 pb-1.5">
         <details className="group rounded-lg bg-muted">
-          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 text-[13px] text-muted-foreground outline-none select-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 text-(length:--ui-text-detail) text-muted-foreground outline-none select-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
             <ChevronRight aria-hidden className="size-4 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none" />
             技术细节
           </summary>
@@ -142,7 +142,7 @@ function ErrorCard({ report, chunk, onRetry }: { report: string; chunk: boolean;
               data-testid="content-error-detail"
               tabIndex={0}
               aria-label="错误信息与组件栈"
-              className="max-h-56 overflow-auto font-mono text-[11px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground/80 select-text outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="max-h-56 overflow-auto font-mono text-(length:--ui-text-compact-meta) leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground/80 select-text outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
             >
               {report}
             </pre>
