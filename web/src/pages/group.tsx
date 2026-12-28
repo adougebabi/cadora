@@ -7,7 +7,8 @@ import { Popover, PopoverContent } from '@/components/ui/popover'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router'
-import { ListFilter, Plus, Search, Settings, UsersRound, X } from 'lucide-react'
+import { Ellipsis, ListFilter, Plus, Search, X } from 'lucide-react'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Action, Control, EmptyState } from '@/components/patterns'
 import { ListSkeleton, QueryView } from '@/components/common'
 import { TabsRoot, TabsContent } from '@/components/ui/tabs'
@@ -197,8 +198,6 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
       })}
     </>
   )
-  const newAutomation = <AutomationForm key={pid} projectId={pid}
-    trigger={<Action variant="ghost" className="-my-(--ui-space-12) min-h-(--ui-control-h-touch) px-0 text-(length:--ui-text-detail) font-medium whitespace-nowrap text-(--ui-primary-ink) [--button-background:var(--ui-transparent)] [--button-hover:var(--ui-transparent)] hover:underline">新建自动化</Action>} />
   return (
     <div data-group-chat-page={tab === 'chat' ? '' : undefined}
       className={cn('flex min-w-0 flex-col bg-sidebar lg:bg-background', scrollInMain ? 'min-h-full' : 'h-full')}>
@@ -216,7 +215,6 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
               active: working > 0,
               counts: { board: boardTotal, knowledge: knowledge.data?.docs.length },
             }
-            const settings = <button type="button" className="iris-icon-btn" aria-label="项目设置" onClick={() => navigate({ to: '/p/$pid/settings', params: { pid } })}><Settings aria-hidden /></button>
             return desktop
               ? <DesktopProjectBar {...header}
                   statusSlot={tab === 'chat' && current ? (
@@ -237,11 +235,29 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
                     <span className="text-(length:--ui-text-3) text-(--ui-ink-3)">北京时间</span>
                     <AutomationForm key={pid} projectId={pid} trigger={<Action variant="primary" size="compact" data-new-automation=""><Plus aria-hidden />新建自动化</Action>} />
                   </> : undefined} />
-              : <MobileProjectBar {...header} actions={<>
-                  <button type="button" ref={moreButton} className="iris-icon-btn" aria-label="成员与动态" data-members-pill onClick={() => openMembers(pid)}><UsersRound aria-hidden /></button>
-                  {settings}
-                </>} />
+              : <MobileProjectBar {...header} actions={tab === 'chat' ? <>
+                  <button type="button" ref={moreButton} className="iris-icon-btn" aria-label="搜索与筛选" aria-expanded={mobileFilterOpen} onClick={() => setMobileFilterOpen(v => !v)}><Search aria-hidden /></button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger render={<button type="button" className="iris-icon-btn" aria-label="更多" />}><Ellipsis aria-hidden /></DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="min-w-40">
+                      <DropdownMenuItem className="min-h-11" data-members-pill="" onClick={() => openMembers(pid)}>成员与动态</DropdownMenuItem>
+                      <DropdownMenuItem className="min-h-11" onClick={() => navigate({ to: '/p/$pid/settings', params: { pid } })}>项目设置</DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </> : tab === 'board' ? <>
+                  <button type="button" className="iris-icon-btn" aria-label="搜索任务" aria-expanded={toolbar === 'search'} onClick={() => setToolbar(v => v === 'search' ? undefined : 'search')}><Search aria-hidden /></button>
+                  {createTask}
+                </> : tab === 'automations' ? <AutomationForm key={pid} projectId={pid} trigger={<button type="button" className="iris-icon-btn" aria-label="新建自动化" data-new-automation=""><Plus aria-hidden /></button>} />
+                  : undefined} />
           })()}</Header>
+          {!desktop && tab === 'chat' && current && (
+            <div className="m-thread-bar" data-thread-chip="">
+              <ListFilter aria-hidden />
+              <span className="frame-filter-chip"><span aria-hidden className="frame-filter-dot" />{current.id}</span>
+              <span className="min-w-0 flex-1 truncate">{current.title}</span>
+              <button type="button" className="iris-icon-btn" aria-label="返回全部消息" onClick={() => void setChatFilters({ thread: undefined, message: undefined })}><X aria-hidden /></button>
+            </div>
+          )}
           {!desktop && tab === 'chat' && (
             <Popover open={mobileFilterOpen} onOpenChange={setMobileFilterOpen}>
               <PopoverContent anchor={moreButton} finalFocus={moreButton} aria-label="筛选群聊" className="w-[min(24rem,calc(100vw-1.5rem))]">
@@ -278,7 +294,9 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
               placeholder={t('group.placeholder')}
               onSent={() => { toggleFilter(false); setMobileFilterOpen(false) }}
               extra={bots.data && <NewTaskButton projectId={pid} bots={team} headless />}
-              aboveComposer={desktop && current ? (
+              aboveComposer={!desktop && current ? (
+                <p className="frame-thread-note" role="status">正在查看 {current.id}，引用消息可指定任务</p>
+              ) : desktop && current ? (
                 <p className="frame-thread-note" role="status"><ListFilter aria-hidden />当前仅显示 {current.id} 的记录
                   <button type="button" onClick={() => void setChatFilters({ thread: undefined })}>返回全部消息</button></p>
               ) : bots.data?.length ? <MembersPill team={bots.data} onClick={() => openMembers(pid)} /> : undefined}
@@ -301,7 +319,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
                   })
                   if (!matches.length && current && !term && !list.some(m => messageTasks(m).includes(current.id))) return (
                     <EmptyState scope="section" reason="new" title={current.state === 'ready' || current.state === 'triage' ? '这项任务还在排队' : '这项任务还没有记录'}
-                      detail="有新的进展时，记录会出现在这里。" action={{ children: '返回全部消息', size: 'compact', variant: 'ghost', onClick: () => void setChatFilters({ thread: undefined }) }} />
+                      detail={current.state === 'ready' || current.state === 'triage' ? '开始后，相关的群聊记录会显示在这里。' : '有新的进展时，记录会出现在这里。'} action={{ children: '返回全部消息', size: 'compact', variant: 'ghost', onClick: () => void setChatFilters({ thread: undefined }) }} />
                   )
                   return matches.length ? <MessageList key={current?.id} groupLayout autoScroll jumpOffset="bottom-2" messages={matches} tasks={tasks.data} projectId={pid} onTaskClick={goTask} focusMessageId={focusMessageId} onFocusMessageHandled={clearFocusMessage} /> : <EmptyState scope="section" reason="filtered" title="没有匹配的消息" detail="试试其他任务或关键词"
                     action={{ children: '清除筛选', size: 'compact', onClick: () => void setChatFilters({ thread: undefined, message: undefined }) }} />
@@ -326,7 +344,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
             {tab === 'knowledge' && <KnowledgePanel pid={pid} toolbar={knowledgeBar} scrollInMain={scrollInMain} />}
           </TabsContent>
           {tab === 'automations' && <TabsContent value="automations">
-            <AutomationList key={pid} projectId={pid} newAutomation={desktop ? undefined : newAutomation} />
+            <AutomationList key={pid} projectId={pid} />
           </TabsContent>}
         </TabsRoot>
       </section>

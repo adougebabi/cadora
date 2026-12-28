@@ -99,3 +99,13 @@
 .task-flat-toc button { display: block; width: 100%; min-height: var(--ui-space-36); padding: var(--ui-space-8) var(--ui-space-12); border-radius: var(--ui-radius-control); font-size: var(--ui-text-detail); text-align: start; color: var(--ui-ink-2); }
 .task-flat-toc button:hover { color: var(--ui-ink-1); }
 .task-flat-toc button[aria-current] { background: var(--ui-frame-selected); color: var(--ui-primary-ink); }
+/* Cadora Mobile M10–M12: the flat detail on a phone — one column, rows inline, actions pinned at the bottom. */
+@container (max-width: 40rem) {
+  .task-flat { gap: var(--ui-space-20); padding: var(--ui-space-20) var(--ui-space-16) 0; }
+  .task-flat-main { min-height: 0; }
+  .task-flat-main > :nth-last-child(2) { margin-block-end: 0; }
+  .task-flat > .task-flat-footer { margin-inline: calc(-1 * var(--ui-space-16)); padding-inline: var(--ui-space-16); flex-wrap: wrap; }
+  .task-flat > .task-flat-footer > p:empty { display: none; }
+  .task-flat > .task-flat-footer .task-flat-footer-actions { display: flex; flex: 1 1 100%; gap: var(--ui-space-12); }
+  .task-flat > .task-flat-footer .task-flat-footer-actions > * { flex: 1; }
+}

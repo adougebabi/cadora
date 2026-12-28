@@ -20,7 +20,7 @@ import { ButtonPreview } from '@/components/patterns/button-preview'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, QueryView, Section, StatusDot, TaskStateBadge, TimeAgo } from '@/components/common'
 import { SubtaskProgressLine, TaskLevels, botLabel } from '@/components/task'
-import { DetailCard, RecordSections, TaskAside, type DetailTask } from '@/components/task/detail'
+import { DetailCard, TaskAside, type DetailTask } from '@/components/task/detail'
 import { Tokens } from '@/components/quota'
 import { hasValue, runTimeline, taskDependencies } from '@/lib/task-detail'
 import { parseFailedInvestigationRun } from '@/lib/investigate-run'
@@ -50,7 +50,7 @@ export default function TaskPage() {
   const task = useTask(tid)
   const desktop = useIsDesktop('(min-width: 769px)')
   return (
-    <div className={cn('@container min-h-svh', desktop ? 'bg-(--bg-canvas)' : 'bg-[var(--ui-surface-1)] pb-[calc(5rem+env(safe-area-inset-bottom))]', 'text-sm [overflow-wrap:anywhere]')}>
+    <div className={cn('@container min-h-svh', 'bg-(--bg-canvas)', 'text-sm [overflow-wrap:anywhere]')}>
       {!desktop && !task.data && (
         <PageTopBar
           desktop={false}
@@ -117,7 +117,6 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
   const project = useProject(pid)
   const history = runs.data ?? []
   const { timeline, newest } = runTimeline(history)
-  const lastSkip = task.stepSkips?.at(-1)
   const latest = history.find(r => r.state === 'running') ?? newest
   const executorId = latest?.state === 'running' ? latest.botId || task.botId : task.botId || latest?.botId
   const bot = bots.data?.find(b => b.id === executorId)
@@ -180,11 +179,11 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
   return (
     <>
       <TaskToolbar projectName={project.data?.name ?? pid} task={task} pid={pid} latest={latest} reassignOpen={reassignOpen} onReassignOpenChange={setReassignOpen} />
-      <div data-task-layout={desktop ? 'flat' : undefined} className={cn('grid content-start', desktop ? 'task-flat' : 'gap-(--ui-space-20)')}>
-        <article data-task-document className={cn('min-w-0 [&_[data-pattern-section-header]>h2]:text-(length:--ui-text-card) [&_[data-pattern-section-header]>h2]:font-semibold [&_[data-pattern-section-header]>h2]:text-foreground', desktop ? 'task-flat-main' : 'space-y-6 px-4 pt-3')}>
-          <TaskHeading task={task} parent={parent} summary={summary} bot={bot} botName={bot ? botLabel(bot) : executorId} attempt={attempt} layout={desktop ? 'flat' : undefined} />
+      <div data-task-layout="flat" className="task-flat grid content-start">
+        <article data-task-document className={cn('min-w-0 [&_[data-pattern-section-header]>h2]:text-(length:--ui-text-card) [&_[data-pattern-section-header]>h2]:font-semibold [&_[data-pattern-section-header]>h2]:text-foreground', 'task-flat-main')}>
+          <TaskHeading task={task} parent={parent} summary={summary} bot={bot} botName={bot ? botLabel(bot) : executorId} attempt={attempt} layout="flat" />
           <ButtonPreview variants={['secondary', 'ghost']} />
-          {desktop && acceptance?.state === 'running' && <AcceptanceProgress result={acceptance} />}
+          {acceptance?.state === 'running' && <AcceptanceProgress result={acceptance} />}
           {deciding && <DecisionBox task={task} dependents={dependents} botName={bot ? botLabel(bot) : undefined} />}
           {working && (
             <div data-working className="flex items-center gap-2 rounded-xl border border-success/30 bg-success/10 p-3">
@@ -285,7 +284,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
             </Section>
           )}
 
-          {desktop && !deciding && (timeline.length > 0 || working) && (
+          {!deciding && (timeline.length > 0 || working) && (
             <section data-flat-timeline aria-label="执行时间线" className="task-flat-section">
               <h2>执行时间线</h2>
               <ol className="task-flat-timeline">
@@ -300,8 +299,8 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
             </div>
           )}
         </article>
-        <aside data-task-record aria-label="工作记录" className={desktop ? 'task-flat-aside' : 'flex min-w-0 flex-col gap-(--ui-space-24) px-4 pb-6'}>
-          {desktop ? <>
+        <aside data-task-record aria-label="工作记录" className="task-flat-aside">
+          {<>
             {task.kind === 'plan' && task.plan && <PlanToc version={task.plan.version} />}
             <FlatTaskInfo task={task} bot={bot} botName={bot ? botLabel(bot) : executorId} />
             <ul className="task-flat-rows">
@@ -333,47 +332,16 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
                 <TaskAside task={task} bot={bot} merged={merged} repo={project.data?.repo} environment={environment} />
               </SheetRow>
             </ul>
-          </> : (
-            <RecordSections>
-              {acceptance?.state === 'running' && <AcceptanceProgress result={acceptance} />}
-              <TaskInfo task={task} bot={bot} botName={bot ? botLabel(bot) : executorId} />
-              <DetailCard title="执行时间线">
-                {task.criteriaChanges?.map(record => <CriteriaChangeRecord key={record.id} record={record} />)}
-                {task.stepSkips?.slice().reverse().map((record, i) => <SkipRecord key={i} record={record} />)}
-                <QueryView query={runs} loading={<Skeleton className="w-full rounded-xl" />} empty={lastSkip || task.criteriaChanges?.length ? <></> : <p className="text-muted-foreground">暂无运行记录，任务启动后将在这里显示日志</p>}>
-                  {() => (
-                    <ol className="iris-timeline">
-                      {timeline.map(r => <TimelineRow key={r.id} run={r} bot={bots.data?.find(b => b.id === r.botId)} />)}
-                    </ol>
-                  )}
-                </QueryView>
-              </DetailCard>
-              <TaskTotals task={task} />
-              <RunLogRow>
-                <DetailCard title="运行记录">
-                  <ol>
-                    {timeline.map(r => <RunRow key={r.id} run={r} latest={r.id === newest?.id} spaceName={spaces.data?.find(s => s.id === r.spaceId)?.name} />)}
-                  </ol>
-                </DetailCard>
-                {!!checks?.length && (
-                  <DetailCard title="检查项">
-                    <ul className="space-y-2">
-                      {checks.map(({ check, configured }) => <CheckRow key={check.id} check={check} configured={configured} />)}
-                    </ul>
-                  </DetailCard>
-                )}
-                <Dependencies task={task} projectTasks={projectTasks.data ?? []} />
-                <TaskAside task={task} bot={bot} merged={merged} repo={project.data?.repo} environment={environment} />
-              </RunLogRow>
-            </RecordSections>
-          )}
+          </>}
         </aside>
+        {/* Cadora Mobile M10–M12: on a phone the rows sit above the actions, which stay pinned at the bottom. */}
+        {!desktop && (decide || footnote) && (
+          <div role="group" aria-label="任务操作" className="task-flat-footer pb-safe">
+            <p>{footnote}</p>
+            {decide && <div className="task-flat-footer-actions">{decide}</div>}
+          </div>
+        )}
       </div>
-      {!desktop && decide && (
-        <div role="group" aria-label="任务操作" className="fixed inset-x-0 bottom-0 z-20 flex gap-(--ui-space-12) border-t border-(--ui-border-card) bg-background px-(--ui-space-20) pt-(--ui-space-12) pb-[calc(var(--ui-space-12)+env(safe-area-inset-bottom))] [&>*:last-child]:flex-1">
-          {decide}
-        </div>
-      )}
     </>
   )
 }
@@ -829,31 +797,6 @@ function CheckRow({ check: c, configured }: { check: CheckResult; configured?: T
 }
 
 /** Cadora Iris 任务信息: the facts of the task as label / value rows. */
-function TaskInfo({ task, bot, botName }: { task: DetailTask; bot?: TaskBot; botName?: string }) {
-  const push = getTaskPushInfo(task)
-  const levels = [task.priority === 'high' ? '高' : task.priority === 'low' ? '低' : task.priority ? '中' : undefined, task.size === 'large' ? '高' : task.size === 'small' ? '低' : task.size ? '中' : undefined].filter(Boolean).join(' / ')
-  const rows: [string, ReactNode][] = [
-    ['任务编号', task.id],
-    ['执行成员', bot?.name ?? botName ?? '未指派'],
-    ['优先级 / 难度', levels || undefined],
-    ['最新更新', task.updatedAt ? <TimeAgo at={task.updatedAt} className="text-inherit" /> : undefined],
-    ['分支', push.branch || undefined],
-    ['提交', push.shortCommit || undefined],
-  ]
-  return (
-    <DetailCard title="任务信息">
-      <dl className="grid gap-(--ui-space-16) text-(length:--ui-text-2)">
-        {rows.filter(([, value]) => value != null && value !== '').map(([label, value]) => (
-          <div key={label} className="flex items-baseline justify-between gap-4">
-            <dt className="text-(--iris-muted)">{label}</dt>
-            <dd className="min-w-0 truncate text-end text-(--ui-ink-1) tabular-nums">{value}</dd>
-          </div>
-        ))}
-      </dl>
-    </DetailCard>
-  )
-}
-
 function TimelineRow({ run: r, bot }: { run: Run; bot?: TaskBot }) {
   const { t } = useTranslation()
   const tone = r.state === 'failed' ? 'warning' : r.state === 'running' ? 'running' : r.state === 'succeeded' ? 'success' : 'neutral'
@@ -879,16 +822,6 @@ function TaskTotals({ task }: { task: DetailTask }) {
       <div className="flex justify-between gap-4"><dt className="text-(--iris-muted)">打回次数</dt><dd className="text-(--ui-ink-1) tabular-nums">{task.reworkCount ?? 0} 次</dd></div>
     </dl>
   )
-}
-
-function RunLogRow({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState(false)
-  return <>
-    <ul><li><DirectoryRow icon={<ListTree />} title="查看运行日志" aria-haspopup="dialog" onClick={() => setOpen(true)} /></li></ul>
-    <SideSheet open={open} onOpenChange={setOpen} title="运行日志" className="data-[side=right]:sm:max-w-(--ui-card-w-standard)">
-      <div className="grid gap-6">{children}</div>
-    </SideSheet>
-  </>
 }
 
 function FlatTaskInfo({ task, bot, botName }: { task: DetailTask; bot?: TaskBot; botName?: string }) {

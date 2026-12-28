@@ -33,7 +33,7 @@ export function ProjectMark({ index, size = 'lg' }: { index: number; size?: 'sm'
   )
 }
 
-function useProjectList() {
+export function useProjectList() {
   const conversations = useConversations()
   const groups = conversations.data?.filter(c => c.kind === 'group' && c.projectId) ?? []
   return groups.map(c => ({
@@ -117,7 +117,8 @@ const runningLanes = new Set(BOARD_LANES.filter(l => l.key === 'doing' || l.key 
 const queuedLanes = new Set(BOARD_LANES.find(l => l.key === 'todo')!.states)
 
 /** 项目导航: members, the five common entries, then the tasks in progress / in the queue as chat filters. */
-export function ProjectColumn({ pid }: { pid: string }) {
+/** variant 'home': the phone's 工作台 (Cadora Mobile M01) — the same entries and groups under the project header. */
+export function ProjectColumn({ pid, variant = 'column' }: { pid: string; variant?: 'column' | 'home' }) {
   const location = useRouterState({ select: s => s.location })
   const team = useTeam(pid).data ?? []
   const allBots = useAllBots().data ?? []
@@ -168,15 +169,22 @@ export function ProjectColumn({ pid }: { pid: string }) {
     </section>
   )
   return (
-    <aside className="frame-project" aria-label="项目导航">
-      <div className="frame-project-head">
+    <aside className="frame-project" data-variant={variant} aria-label="项目导航">
+      {variant === 'home' ? <div className="frame-project-head">
+        <button type="button" className="frame-team" data-members-pill="" onClick={() => openMembers(pid)} aria-label={`成员与动态 · ${team.length} 位成员`}>
+          {team.length > 0 && <span className="frame-team-faces" aria-hidden>{team.slice(0, 3).map(b => <MemberAvatar key={b.id} bot={b} size={24} />)}</span>}
+          <span>{team.length} 位成员</span>
+          <ChevronRight aria-hidden />
+        </button>
+        <span className="frame-working" data-idle={team.some(b => b.status === 'working') ? undefined : ''}>{team.filter(b => b.status === 'working').length} 人在工作</span>
+      </div> : <div className="frame-project-head">
         <button type="button" className="frame-team" data-members-pill="" onClick={() => openMembers(pid)} aria-label={`成员与动态 · ${team.length} 位成员`}>
           {team.length > 0 && <span className="frame-team-faces" aria-hidden>{team.slice(0, 3).map(b => <MemberAvatar key={b.id} bot={b} size={24} />)}</span>}
           <span>{team.length} 位成员</span>
           <ChevronRight aria-hidden />
         </button>
         <Link to="/p/$pid/settings" params={{ pid }} className="frame-icon-btn" aria-label="项目设置" title="项目设置"><Settings aria-hidden /></Link>
-      </div>
+      </div>}
       <div className="frame-project-scroll">
         <nav className="frame-entries" aria-label="项目入口">
           {entry({ to: '/p/$pid/pm', label: pm?.name || 'PM', selected: at('/pm'), unread: pmUnread,
@@ -189,7 +197,7 @@ export function ProjectColumn({ pid }: { pid: string }) {
         {group('running', '进行中', running)}
         {group('queued', '排队中', queued)}
       </div>
-      <Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }} hash="board-other" className="frame-history">
+      <Link to="/p/$pid/history" params={{ pid }} className="frame-history">
         <History aria-hidden /><span>历史任务</span><ChevronRight aria-hidden />
       </Link>
     </aside>

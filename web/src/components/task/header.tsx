@@ -1,4 +1,5 @@
 import { PageTopBar } from '@/components/layout/page-top-bar'
+import { MobileTrailHeader } from '@/components/layout/mobile-trail'
 import { RunRecordSheet } from './run-record'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { MemberAvatar } from '@/components/bot/avatar'
@@ -97,7 +98,7 @@ export function TaskToolbar({ task, pid, latest, reassignOpen, onReassignOpenCha
   )
   return (
     <>
-      <PageTopBar
+      {!desktop ? <MobileTrailHeader pid={pid} back="previous" title={task.id} actions={phoneMenu} /> : <PageTopBar
         desktop={desktop}
         title="任务详情"
         mobileTitle="任务详情"
@@ -117,7 +118,7 @@ export function TaskToolbar({ task, pid, latest, reassignOpen, onReassignOpenCha
           {menu}
         </> : menu}
         mobileAction={phoneMenu}
-      />
+      />}
       <RunRecordSheet task={task} open={recordOpen} onOpenChange={setRecordOpen} />
       <TraceOverlay
         title={`${task.id} · Trace 日志`}
