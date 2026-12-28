@@ -390,7 +390,7 @@ export function MessageList({
   return (
     <GroupChatLayout.Provider value={!!groupLayout}>
     <MarkdownReferences.Provider value={references.standard}>
-    <ol ref={listRef} role="log" className={cn('quote-log space-y-1 py-5', groupLayout ? 'group-chat-column lg:reading-width' : 'chat-column-inset')} aria-live="polite">
+    <ol ref={listRef} role="log" className={cn('quote-log space-y-1 py-5', groupLayout ? 'group-chat-column' : 'chat-column-inset')} aria-live="polite">
       {messages.map((m, i) => {
         const prev = messages[i - 1]
         const group = typeof m.conversationId === 'string' && m.conversationId.startsWith('group:')
@@ -1727,7 +1727,7 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
     <div className={cn('pb-safe', group ? 'group-chat-composer' : 'sticky bottom-0 z-10 bg-background')}>
       {top}
       <form
-        className={cn('pt-1 pb-3.5 lg:pb-4', group ? 'group-chat-column lg:reading-width' : 'chat-column-inset')}
+        className={cn('pt-1 pb-3.5 lg:pb-4', group ? 'group-chat-column' : 'chat-column-inset')}
         onSubmit={(e) => {
           e.preventDefault()
           submit()

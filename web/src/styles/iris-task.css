@@ -42,6 +42,8 @@
 }
 .iris-soft-add svg { width: var(--ui-icon-sm); height: var(--ui-icon-sm); }
 .iris-soft-add:disabled { opacity: .5; }
+.iris-soft-add:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { .iris-soft-add:not(:disabled):hover { background: color-mix(in oklab, var(--ui-primary) 16%, transparent); } }
 
 /* Cadora Iris 调整待办顺序 (F 19–F 21) */
 .iris-reorder { display: grid; }
@@ -50,5 +52,9 @@
 .iris-reorder-grip { display: grid; place-items: center; inline-size: var(--ui-space-32); block-size: var(--ui-space-40); color: var(--ui-ink-3); touch-action: none; cursor: grab; border-radius: var(--ui-radius-control); }
 .iris-reorder-grip svg { inline-size: var(--ui-icon-sm); block-size: var(--ui-icon-sm); }
 .iris-reorder-grip:focus-visible, .iris-reorder-top:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
-.iris-reorder-top { padding-inline: var(--ui-space-8); min-block-size: var(--ui-space-40); font-size: var(--ui-text-3); color: var(--ui-primary-ink); }
+.iris-reorder-top { padding-inline: var(--ui-space-8); min-block-size: var(--ui-space-40); font-size: var(--ui-text-3); color: var(--ui-primary-ink); border-radius: var(--ui-radius-control); }
 .iris-reorder-top:disabled { color: var(--ui-ink-3); opacity: 0.5; }
+@media (hover: hover) and (pointer: fine) {
+  .iris-reorder-grip:hover { background: var(--press-bg-subtle); color: var(--ui-ink-1); }
+  .iris-reorder-top:not(:disabled):hover { background: var(--press-bg-subtle); }
+}

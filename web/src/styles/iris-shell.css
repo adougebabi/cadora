@@ -83,7 +83,9 @@
 :is(.form-popup-sheet, .form-popup-dialog) [data-pattern-field] > textarea { border-radius: var(--ui-radius-control); font-size: var(--ui-text-2); padding: var(--ui-space-12); }
 
 /* Cadora Iris B 08: a sheet of action rows — icon tile, label, hairline between rows, destructive row in red. */
-.iris-sheet-row { display: flex; align-items: center; gap: var(--ui-space-12); min-block-size: var(--ui-row-h-lg); border-block-end: 1px solid var(--ui-border-card); text-align: start; font-size: var(--ui-text-2); color: var(--ui-ink-1); }
+.iris-sheet-row { display: flex; align-items: center; gap: var(--ui-space-12); min-block-size: var(--ui-row-h-lg); border-block-end: 1px solid var(--ui-border-card); text-align: start; font-size: var(--ui-text-2); color: var(--ui-ink-1); border-radius: var(--ui-radius-control); }
+@media (hover: hover) and (pointer: fine) { .iris-sheet-row:not(:disabled):hover { background: var(--press-bg-subtle); } }
+.iris-sheet-row:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
 .iris-sheet-row:last-child { border-block-end: 0; }
 .iris-sheet-row:disabled { opacity: .5; }
 .iris-sheet-row-icon { display: grid; place-items: center; inline-size: var(--ui-control-h-icon); block-size: var(--ui-control-h-icon); border-radius: var(--ui-radius-control); background: var(--ui-surface-3); color: var(--ui-ink-2); flex: none; }
@@ -140,7 +142,7 @@
 }
 .iris-stepper button svg { inline-size: var(--ui-icon-sm); block-size: var(--ui-icon-sm); }
 .iris-stepper button:disabled { opacity: 0.4; }
-.iris-stepper button:not(:disabled):hover { background: var(--press-bg-subtle); }
+@media (hover: hover) and (pointer: fine) { .iris-stepper button:not(:disabled):hover { background: var(--press-bg-subtle); } }
 .iris-stepper button:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
 .iris-stepper output {
   min-inline-size: var(--ui-space-32);

@@ -237,7 +237,7 @@ function BotRow({ bot, spaceName, runningTaskId, updating, onEnabledChange }: {
         <MemberAvatar bot={bot} size={36} />
       </button>
       <div className="flex min-h-(--ui-row-h-xl) min-w-0 flex-1 items-center gap-3 border-b border-(--iris-row-seam)">
-        <button type="button" tabIndex={-1} aria-hidden onClick={configure} className="grid min-w-0 flex-1 gap-(--ui-space-4) text-start">
+        <button type="button" tabIndex={-1} aria-hidden onClick={configure} className="grid min-w-0 flex-1 gap-(--ui-space-4) rounded-(--ui-radius-control) py-1 text-start transition-colors hover:bg-(--press-bg-subtle)">
           <span className="flex min-w-0 items-center gap-(--ui-space-20)">
             <span className="truncate text-(length:--ui-text-chat) leading-6 text-(--ui-ink-1)" title={bot.name}>{bot.name}</span>
             {abnormal && <span className="shrink-0 rounded-md bg-(--ui-pill-warning-bg) px-2 text-(length:--ui-text-3) leading-snug text-(--ui-warning-ink)">{abnormal}</span>}
@@ -246,7 +246,7 @@ function BotRow({ bot, spaceName, runningTaskId, updating, onEnabledChange }: {
         </button>
         <span id={statusId} className="sr-only">{statusLabel}</span>
         {bot.role === 'pm'
-          ? <button type="button" aria-label={`配置 ${bot.name}`} onClick={configure} className="grid size-8 place-items-center text-(--ui-ink-2)"><ChevronRight aria-hidden className="size-(--ui-icon-md)" /></button>
+          ? <button type="button" aria-label={`配置 ${bot.name}`} onClick={configure} className="grid size-8 place-items-center rounded-(--ui-radius-control) text-(--ui-ink-2) hover:bg-(--press-bg-subtle) hover:text-(--ui-ink-1) focus-visible:outline-2 focus-visible:outline-(--ui-focus)"><ChevronRight aria-hidden className="size-(--ui-icon-md)" /></button>
           : <SwitchField
               id={`project-bot-enabled-${bot.id}`}
               label={<span className="sr-only">{t('botList.enable', { name: bot.name })}</span>}

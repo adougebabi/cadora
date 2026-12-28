@@ -23,7 +23,13 @@ main:has(> [data-group-chat-page]) {
       display: flex;
       opacity: 0;
       pointer-events: none;
-      transition: opacity 150ms ease;
+      transition: opacity var(--ui-motion-exit) var(--ui-motion-ease-out);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .quote-toolbar {
+        transition: none;
+      }
     }
 
     .quote-source:not([data-quote-selection]):is(:hover, :focus-within) > .quote-toolbar {
@@ -127,20 +133,6 @@ main:has(> [data-group-chat-page]) {
     flex: none;
     margin-inline-start: auto;
     white-space: nowrap;
-  }
-
-  @media (min-width: 768px) and (hover: hover) and (pointer: fine) {
-    .quote-toolbar {
-      display: flex;
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 150ms ease;
-    }
-
-    .quote-source:not([data-quote-selection]):is(:hover, :focus-within) > .quote-toolbar {
-      opacity: 1;
-      pointer-events: auto;
-    }
   }
 
   @media (width < 64rem) {
