@@ -12,16 +12,16 @@ let base
 
 const VIEWPORTS = [375, 768, 1024, 1280, 1440]
 const ROUTES = [
-  { path: '/' },
-  { path: '/#/inbox' },
-  { path: '/#/settings' },
-  { path: '/#/spaces' },
-  { path: '/#/p/cadora/group' },
-  { path: '/#/p/cadora/automations' },
-  { path: '/#/p/cadora/pm' },
-  { path: '/#/p/mist-tide/group?tab=board' },
-  { path: '/#/p/mist-tide/task/T-91021' },
-  { path: '/#/p/cadora/settings' },
+  { path: '/', ready: 'main header h1' },
+  { path: '/#/inbox', ready: '.inbox-filters' },
+  { path: '/#/settings', ready: '[role="tabpanel"]' },
+  { path: '/#/spaces', ready: '[aria-label="空间概况"]' },
+  { path: '/#/p/cadora/group', ready: '[data-message-id]' },
+  { path: '/#/p/cadora/automations', ready: '[aria-label="项目自动化"]' },
+  { path: '/#/p/cadora/pm', ready: '[data-message-id]' },
+  { path: '/#/p/mist-tide/group?tab=board', ready: '.board-card-list' },
+  { path: '/#/p/mist-tide/task/T-91021', ready: 'main header h1' },
+  { path: '/#/p/cadora/settings', ready: '[role="tabpanel"]' },
 ]
 
 // Spaces and a project's settings are scopes of 设置, so they keep the bottom bar.
@@ -58,8 +58,17 @@ registerInboxAndBoardRules(newPage)
 
 async function gotoReady(page, route) {
   await page.goto(new URL(route.path, base).href)
-  const main = page.getByRole('main')
-  await expect(main).toBeVisible()
+  await expectReady(page.getByRole('main'), route, 'main')
+  await expectReady(page.locator(route.ready).first(), route, route.ready)
+}
+
+// Under node --test, Playwright drops expect's custom message, so name the route and element here.
+async function expectReady(locator, route, name) {
+  try {
+    await expect(locator).toBeVisible({ timeout: 15_000 })
+  } catch (error) {
+    throw new Error(`${route.path}: expected ${name} to render\n${error.message}`, { cause: error })
+  }
 }
 
 test('web-layout-no-horizontal-overflow across 5 standard viewports', async () => {

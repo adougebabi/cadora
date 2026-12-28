@@ -28,7 +28,8 @@ export function waitDiagnostics(page, timeout = 15_000) {
       const [similar, snapshot] = await Promise.all([
         describeRoles(page, [...roles]).catch(() => ['无法读取同类元素']),
         page.locator('body').ariaSnapshot({ timeout: 1_000 })
-          .catch(error => `无法读取页面元素（${error.message.split('\n')[0]}）`),
+          .catch(() => page.locator('body').innerText({ timeout: 1_000 })
+            .catch(error => `无法读取页面内容（${error.message.split('\n')[0]}）`)),
       ])
       const slot = locator.match(/\[data-slot=["']([\w-]+)["']\]/)?.[0]
       const marker = slot || locator.match(/\[data-[\w-]+\]/)?.[0]
