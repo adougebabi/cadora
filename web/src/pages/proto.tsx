@@ -6,6 +6,7 @@ import { ExternalLink } from 'lucide-react'
 import { Action } from '@/components/patterns'
 import { Skeleton } from '@/components/ui/skeleton'
 import { BubbleImages } from '@/components/chat/images'
+import { Markdown } from '@/components/chat/markdown'
 import { Chip } from '@/components/ui/chip'
 import { PageContainer } from '@/components/layout/page-container'
 import { PageTopBar } from '@/components/layout/page-top-bar'
@@ -139,7 +140,7 @@ export default function ProtoPage() {
       {p && (p.notes || p.note || p.feedback) && (
         <details className="border-b bg-background px-4 py-2 text-[13px]">
           <summary className="min-h-9 cursor-pointer py-2 text-muted-foreground">{t('proto.note')}</summary>
-          <p className="pb-2 whitespace-pre-wrap">{p.notes || p.note}</p>
+          {(p.notes || p.note) && <div className="pb-2"><Markdown text={p.notes || p.note || ''} /></div>}
           {p.feedback && <p className="pb-2 text-muted-foreground">{t('proto.earlier', { text: p.feedback })}</p>}
           {!!p.feedbackImages?.length && <BubbleImages images={p.feedbackImages} tone="card" />}
         </details>
