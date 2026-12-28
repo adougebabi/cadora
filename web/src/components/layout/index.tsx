@@ -2,9 +2,10 @@ import { projectSlots, useSlotSnapshot } from '@/lib/slots'
 import { Fragment, useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, trimPathRight, useParams, useRouterState } from '@tanstack/react-router'
-import { Group, Panel, Separator } from 'react-resizable-panels'
 import { BookOpen, Boxes, ChevronDown, ChevronRight, Columns3, Inbox, MessageCircle, PanelLeft, Plus, RotateCw, Search, Server, Settings, X } from 'lucide-react'
 import { NavigationProvider } from './menu'
+import { FrameProvider, GlobalRail, ProjectColumn, ProjectIdentityBar } from './desktop-frame'
+import { GlobalSearch } from './global-search'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
 import { Action, Control, EmptyState } from '@/components/patterns'
@@ -51,6 +52,7 @@ function ShellLayout({ children }: { children: ReactNode }) {
   const { t } = useTranslation()
   const path = useRouterState({ select: (s) => trimPathRight(s.location.pathname) })
   const desktop = useIsDesktop('(min-width: 769px)')
+  const wideDesktop = useIsDesktop()
   const showMobileTabs = !desktop && isTabPath(path)
   const drawerTitle = useRef<HTMLHeadingElement>(null)
   const pressed = useRef<HTMLElement | null>(null)
@@ -95,10 +97,16 @@ function ShellLayout({ children }: { children: ReactNode }) {
     return () => { meta.content = previous }
   }, [drawer])
 
+  const [searchOpen, setSearchOpen] = useState(false)
+  // Narrow desktops (< 1024px) start with the project column folded; the view header unfolds it.
+  const [narrowOpen, setNarrowOpen] = useState(false)
+  const projectCollapsed = wideDesktop ? collapsed : !narrowOpen
   const search = useCallback(() => {
-    if (desktop) resize(false)
-    else setDrawer(true)
-    requestAnimationFrame(() => document.getElementById('project-search')?.focus())
+    if (desktop) setSearchOpen(true)
+    else {
+      setDrawer(true)
+      requestAnimationFrame(() => document.getElementById('project-search')?.focus())
+    }
   }, [desktop])
 
   useEffect(() => {
@@ -110,7 +118,7 @@ function ShellLayout({ children }: { children: ReactNode }) {
         search()
       } else if (desktop && event.altKey && !event.ctrlKey && !event.metaKey) {
         const code = event.code.replace('Digit', '')
-        const target = Array.from(document.querySelectorAll<HTMLElement>('.rail-sidebar [data-key]')).find(el => el.dataset.key === code)
+        const target = Array.from(document.querySelectorAll<HTMLElement>('[data-frame-nav] [data-key], .rail-sidebar [data-key]')).find(el => el.dataset.key === code)
         if (target) {
           event.preventDefault()
           target.click()
@@ -133,22 +141,23 @@ function ShellLayout({ children }: { children: ReactNode }) {
 
   return <>
     {desktop ? (
-      <div className="flex h-dvh flex-col overflow-hidden bg-sidebar">
-        {demoNotice}
-        <DegradedNotice />
-        <div className="flex min-h-0 flex-1">
-          {collapsed && nav}
-          <Group orientation="horizontal" className="min-w-0 flex-1">
-            {!collapsed && <Panel defaultSize={304} minSize={280} maxSize={400}>{nav}</Panel>}
-            {!collapsed && <Separator className="w-px bg-(--ui-border-card) hover:bg-ring/40 focus-visible:bg-ring/60" />}
-            <Panel id="content" className="min-w-0">
-              <main className="relative h-full min-w-0 overflow-y-auto bg-background lg:[scrollbar-gutter:stable] lg:[scrollbar-width:thin]">
+      <FrameProvider value={{ collapsed: !!pid && projectCollapsed, toggle: () => wideDesktop ? resize(!collapsed) : setNarrowOpen(v => !v), hasProjectColumn: !!pid }}>
+        <div className="frame">
+          {demoNotice}
+          <DegradedNotice />
+          <ProjectIdentityBar pid={pid} />
+          <div className="frame-body">
+            <GlobalRail current={pid ?? recent} onSearch={search} />
+            <div className="frame-panel">
+              {pid && !projectCollapsed && <ProjectColumn pid={pid} />}
+              <main className="frame-main">
                 <CurrentProject.Provider value={pid ?? recent}><ContentErrorBoundary resetKey={path}>{children}</ContentErrorBoundary></CurrentProject.Provider>
               </main>
-            </Panel>
-          </Group>
+            </div>
+          </div>
+          <GlobalSearch open={searchOpen} onOpenChange={setSearchOpen} />
         </div>
-      </div>
+      </FrameProvider>
     ) : (
       <NavigationProvider open={() => setDrawer(true)}>
         <div
