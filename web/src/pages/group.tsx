@@ -246,6 +246,9 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
                       <DropdownMenuItem className="min-h-11" onClick={() => navigate({ to: '/p/$pid/settings', params: { pid } })}>项目设置</DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
+                </> : tab === 'board' ? <>
+                  <button type="button" className="iris-icon-btn" aria-label="搜索任务" aria-expanded={toolbar === 'search'} onClick={() => setToolbar(v => v === 'search' ? undefined : 'search')}><Search aria-hidden /></button>
+                  {createTask}
                 </> : tab === 'automations' ? <AutomationForm key={pid} projectId={pid} trigger={<button type="button" className="iris-icon-btn" aria-label="新建自动化" data-new-automation=""><Plus aria-hidden /></button>} />
                   : undefined} />
           })()}</Header>
