@@ -112,7 +112,7 @@ function SetupBody({ project }: { project: Project }) {
           <p className="min-w-0 flex-1 text-(length:--ui-text-detail) [overflow-wrap:anywhere]">
             {modelOk ? t('onboard.modelSet', { name: pmModel!.name }) : pmModel ? t('onboard.modelNotReady', { name: pmModel.name }) : t('onboard.modelNone')}
           </p>
-          {pm && <Action variant="secondary" size="compact" onClick={() => openBot(pm.id)}>{t('onboard.configure')}</Action>}
+          {pm && <Action variant="secondary" size="compact" onClick={() => openBot(pm.id, true)}>{t('onboard.configure')}</Action>}
         </div>
       </Section>
 

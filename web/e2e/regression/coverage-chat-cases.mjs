@@ -69,8 +69,11 @@ export const extraChatCases = [
   ['groupQuotaDisabled', mist, page =>
     expect(quota(page).getByRole('button', { name: '等待恢复中' })).toBeDisabled()],
   ['groupQuotaError', mist, async page => {
-    await quota(page).getByRole('button', { name: '解除额度限制' }).click()
-    await expect(quota(page).getByRole('alert')).toContainText('节点尚未确认额度恢复')
+    // 解除暂停 sits in the 额度限制 sheet (Cadora Iris 07); the error shows there.
+    await quota(page).getByRole('button', { name: '查看详情' }).click()
+    const sheet = page.getByRole('dialog', { name: '额度限制' })
+    await sheet.getByRole('button', { name: '解除暂停' }).click()
+    await expect(sheet.getByRole('alert')).toContainText('节点尚未确认额度恢复')
   }],
   ['composerLongText', group, page => expect(composer(page)).toHaveValue(composerLongText)],
   ['composerNumericLimits', group, async page => {
