@@ -270,6 +270,7 @@ type StepSkip struct {
 }
 
 type Task struct {
+	SlotLimit       *TaskSlotLimit   `json:"slotLimit,omitempty"`
 	CanSkip         bool             `json:"canSkip"`
 	SkipReason      string           `json:"skipReason"`
 	StepSkips       []StepSkip       `json:"stepSkips,omitempty"`
@@ -537,14 +538,15 @@ type SpacePath struct {
 }
 
 type Space struct {
-	Resources *SpaceResources `json:"resources,omitempty"`
-	ID        string          `json:"id"`
-	Name      string          `json:"name"`
-	State     string          `json:"state"`
-	LastSeen  int64           `json:"lastSeen"`
-	Labels    []string        `json:"labels"`
-	Slots     int             `json:"slots"`
-	SlotsUsed int             `json:"slotsUsed"`
+	ProjectShares []ProjectShare  `json:"projectShares,omitempty"`
+	Resources     *SpaceResources `json:"resources,omitempty"`
+	ID            string          `json:"id"`
+	Name          string          `json:"name"`
+	State         string          `json:"state"`
+	LastSeen      int64           `json:"lastSeen"`
+	Labels        []string        `json:"labels"`
+	Slots         int             `json:"slots"`
+	SlotsUsed     int             `json:"slotsUsed"`
 	// HeavyRuns caps the verifications (setup, services, checks) it runs at once; 0: its default, half its
 	// slots (at least one).
 	HeavyRuns int `json:"heavyRuns"`
@@ -618,6 +620,29 @@ type SpaceProjectSlots struct {
 	Running       int    `json:"running"`
 	OtherProjects int    `json:"otherProjects"`
 	Unknown       int    `json:"unknown"`
+}
+
+// ProjectShare describes one project's live share of a worker space.
+type ProjectShare struct {
+	ProjectID     string `json:"projectId"`
+	Running       int    `json:"running"`
+	Queued        int    `json:"queued"`
+	Share         int    `json:"share"`
+	Available     int    `json:"available"`
+	Others        int    `json:"others"`
+	Reason        string `json:"reason,omitempty"`
+	PriorityUntil int64  `json:"priorityUntil,omitempty"`
+}
+
+type TaskSlotLimit struct {
+	Kind           string `json:"kind"`
+	SpaceID        string `json:"spaceId"`
+	Used           int    `json:"used"`
+	Limit          int    `json:"limit"`
+	ProjectRunning int    `json:"projectRunning"`
+	Overridable    bool   `json:"overridable"`
+	OverrideID     int64  `json:"overrideId,omitempty"`
+	Until          int64  `json:"until,omitempty"`
 }
 
 // OccupiesWorkerSlot reports whether the run takes one of the space's worker slots (merges have their own).
