@@ -21,6 +21,7 @@ const (
 	TopicInbox       = "inbox"
 	TopicSpaces      = "spaces"
 	TopicAutomations = "automations"
+	TopicIssues      = "issues"
 )
 
 func insertMessage(tx *sql.Tx, now int64, conv, author, kind string, body map[string]any) (model.Message, error) {
