@@ -1,14 +1,18 @@
 // cadora: T-713 C10 C11 C12 C13, T-753 C2
 import assert from 'node:assert/strict'
-import { chromium, expect } from '@playwright/test'
+import { createRequire } from 'node:module'
+import { expect } from '@playwright/test'
 import { previewBase } from '../preview-base.mjs'
 import { mockScenarioUrl } from '../mock-scenarios.mjs'
 import { waitDiagnostics } from './support/wait-diagnostics.mjs'
 
-const preview = await previewBase()
+const require = createRequire(import.meta.url)
+const launch = require(process.env.CADORA_EVIDENCE_DIR + '/browser.cjs')
+
+const preview = await previewBase(process.argv[2] || process.env.BASE_URL_PREVIEW)
 const { base } = preview
 const timeout = 10_000
-const browser = await chromium.launch({ timeout }).catch(error => {
+const browser = await launch({ timeout }).catch(error => {
   preview.close()
   throw error
 })
@@ -53,14 +57,15 @@ try {
       }
 
       const old = page.locator('#inbox-group-decisions')
-      const selected = page.locator('#inbox-group-exceptions')
+      const exceptions = page.locator('#inbox-group-exceptions')
+      const selected = content.getByTestId('inbox-handled')
       await step(content.getByText('验收待办 1：确认交付批次', { exact: true }), target =>
         expect(target, '缺少 mock 场景 inbox-list：未渲染收件箱验收待办').toBeVisible())
       await step(old, target => expect(target).toBeVisible())
       await step(blocks, target => expect(target).toHaveCount(0))
       const cards = content.locator('.inbox-group li:visible')
       assert.ok(await cards.count() > 6, 'fixture must exercise the cap')
-      assert.ok(await page.locator('main').evaluate(main => main.scrollHeight > main.clientHeight),
+      assert.ok(await step(page.getByRole('main'), target => target.evaluate(main => main.scrollHeight > main.clientHeight)),
         'inbox-list 场景的收件箱列表应超过一屏')
       const animated = content.locator('[data-motion-stagger]')
       await step(animated, target => expect(target).toHaveCount(reducedMotion === 'reduce' ? 0 : 6))
@@ -75,15 +80,37 @@ try {
         await step(direct, target => expect(target).toHaveCSS('opacity', '1'))
       }
 
-      const chip = page.getByRole('button', { name: /^异常与卡住/ })
-      await step(chip, target => target.click())
-      await step(chip, target => expect(target).toHaveAttribute('aria-pressed', 'true'))
-      await step(content, target => expect(target).toHaveAttribute('aria-busy', 'true'))
-      await step(old, target => expect(target).toBeVisible())
+      await step(exceptions, target => expect(target).toBeVisible())
+      const handled = page.getByRole('tab', { name: /^已处理 / })
+      // Observe the pending render before clicking. A slow Playwright round trip can return after the refetch.
+      const pending = await step(content, target => target.evaluateHandle(element => {
+        const inbox = element.closest('.inbox-page')
+        const state = { snapshot: null }
+        const observer = new MutationObserver(() => {
+          if (element.getAttribute('aria-busy') !== 'true') {
+            if (state.snapshot) observer.disconnect()
+            return
+          }
+          state.snapshot = {
+            busy: element.getAttribute('aria-busy'),
+            selected: inbox.querySelector('[role="tab"][aria-label^="已处理 "]')?.getAttribute('aria-selected'),
+            oldVisible: element.querySelector('#inbox-group-decisions')?.checkVisibility() ?? false,
+            skeletons: element.querySelectorAll('[data-slot="skeleton"]').length,
+          }
+        })
+        observer.observe(inbox, { attributes: true, childList: true, subtree: true })
+        return state
+      }))
+      await step(handled, target => target.click())
+      await step(content, () => expect.poll(() => pending.evaluate(state => state.snapshot), {
+        timeout, message: '切换到已处理时，必须选中该页签并在刷新期间保留旧组，且不显示骨架',
+      }).toEqual({ busy: 'true', selected: 'true', oldVisible: true, skeletons: 0 }))
+      await step(handled, target => expect(target).toHaveAttribute('aria-selected', 'true'))
       await step(blocks, target => expect(target).toHaveCount(0))
       await step(content, target => expect(target).toHaveAttribute('aria-busy', 'false'))
       await step(old, target => expect(target).toHaveCount(0))
-      await step(selected, target => expect(target).toBeVisible())
+      await step(exceptions, target => expect(target).toHaveCount(0))
+      await step(selected.getByText('展区归档索引已更新', { exact: true }), target => expect(target).toBeVisible())
       await page.close()
     }
   }

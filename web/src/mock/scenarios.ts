@@ -98,10 +98,21 @@ function addWorkflowSpaces(data: ScenarioData, now: number) {
 }
 
 function addPlanCard(messages: Message[], now: number) {
-  // Replace the demo card in place, keeping the conversation around it and the plan's open questions.
+  // Keep a scrollable conversation around the plan without loading unrelated result cards.
+  const nearbyMessages = new Set([
+    'cad-g-long', 'cad-quote-group-long', 'cad-plan-note',
+    'cad-mention-sample', 'cad-mention-ack', 'cad-g-progress',
+  ])
+  const conversationId = `group:${projectId}`
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index]
+    if (message.conversationId === conversationId && message.id !== 'cad-plan-ready' && !nearbyMessages.has(message.id)) {
+      messages.splice(index, 1)
+    }
+  }
   const demoCard = messages.findIndex(message => message.id === 'cad-plan-ready')
   const card: Message = {
-    id: 't753-plan-card', conversationId: `group:${projectId}`, author: 'bot:cad-plan',
+    id: 't753-plan-card', conversationId, author: 'bot:cad-plan',
     at: now, kind: 'result', taskId: 'T-60', phase: 'result', outcome: 'info', planVersion: 2,
     headline: '技术方案已完成，待确认',
   }
@@ -168,6 +179,15 @@ export function injectScenario(data: ScenarioData & CoverageData, now: number) {
     case 'plan-card-reply':
       addPlanCard(data.messages, now)
       break
+    case 'plan-card-rewrite': {
+      addPlanCard(data.messages, now)
+      const version = data.tasks.find(task => task.id === 'T-60')?.plan
+      if (!version) throw new Error('Missing mock plan T-60')
+      // This plan has a submitted note awaiting the bot, with no questions to fill in.
+      version.plan.questions = []
+      version.answers = [{ id: 3, version: version.version, question: 0, text: planCardReply }]
+      break
+    }
   }
   return scenario
 }

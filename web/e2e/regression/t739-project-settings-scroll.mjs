@@ -1,20 +1,28 @@
 // cadora: T-739 C1, T-753 C2
 import assert from 'node:assert/strict'
-import { chromium, expect } from '@playwright/test'
+import { createRequire } from 'node:module'
+import { expect as playwrightExpect } from '@playwright/test'
 import { mockScenarioUrl, workflowScrollSpaceCount } from '../mock-scenarios.mjs'
+import { waitDiagnostics } from './support/wait-diagnostics.mjs'
+
+const require = createRequire(import.meta.url)
+const launch = require(process.env.CADORA_EVIDENCE_DIR + '/browser.cjs')
 
 const base = process.argv[2]?.replace(/\/$/, '')
 assert.ok(base, 'usage: node t739-project-settings-scroll.mjs <preview-url>')
-const browser = await chromium.launch()
+const browser = await launch()
+const expect = playwrightExpect.configure({ timeout: 15_000 })
 
-async function readMetrics(main, lastSection) {
+async function readMetrics(lastSection) {
   return lastSection.evaluate(target => {
     const mainElement = target.closest('main')
     if (!mainElement) throw new Error('last section is outside layout main')
     const lastRect = target.getBoundingClientRect()
     const mainRect = mainElement.getBoundingClientRect()
+    // The global project navigation has an independent scroll area outside the settings page.
     const scrollable = [...document.body.querySelectorAll('*')]
       .filter(element => {
+        if (element.closest('aside[aria-label="项目导航"]')) return false
         const style = getComputedStyle(element)
         return ['auto', 'scroll'].includes(style.overflowY) && element.scrollHeight > element.clientHeight
       })
@@ -35,98 +43,66 @@ async function readMetrics(main, lastSection) {
   })
 }
 
-async function openWorkflow(page, base, width) {
-  await page.goto(mockScenarioUrl(base, 'workflow-scroll'), { waitUntil: 'domcontentloaded' })
-  const main = page.locator('main')
-  const pageHeader = main.locator('[data-testid="project-settings-bar"]')
-  const tabStrip = main.locator('[data-ui-tabs]')
-  const workflowTab = tabStrip.getByRole('tab', { name: '流程与策略', exact: true })
-  const panelSelector = '[data-slot="tabs-content"]:visible'
-  const panel = main.locator(panelSelector)
-  const lastSection = panel.locator('details:has(summary:text-is("其他策略"))')
-  const allowedSpaces = panel.getByRole('group', { name: '允许的空间', exact: true })
-  const spaceChips = allowedSpaces.locator('[data-pattern-label="chip"]')
-  const injectedSpacePrefix = '流程与策略验收 · 交付批次专用工作空间'
-  try {
-    await expect(pageHeader).toBeVisible({ timeout: 15000 })
-    await expect(tabStrip).toBeVisible({ timeout: 15000 })
-    const tabDom = await tabStrip.evaluate(element => ({
-      wrapper: element.outerHTML.slice(0, 5000),
-      tabs: [...element.querySelectorAll('[role="tab"]')].map(tab => ({ text: tab.textContent?.trim(), ariaLabel: tab.getAttribute('aria-label'), selected: tab.getAttribute('aria-selected') })),
-    }))
-    if (width === 1280) console.log(`1280px project settings tabs DOM selector="main [data-ui-tabs]"; ${JSON.stringify(tabDom)}`)
-    await expect(workflowTab).toHaveAttribute('aria-selected', 'true', { timeout: 15000 })
-    await expect(panel.getByRole('heading', { name: '工作流与自动化' })).toBeVisible({ timeout: 15000 })
-    await expect(allowedSpaces).toBeVisible({ timeout: 15000 })
-    await expect.poll(async () => spaceChips.count(), { timeout: 15000, message: 'workflow-scroll mock must render at least 30 space chips' })
-      .toBeGreaterThanOrEqual(30)
-    const fixtureCounts = await allowedSpaces.evaluate((group, prefix) => {
-      const chips = [...group.querySelectorAll('[data-pattern-label="chip"]')]
-      const injected = chips.filter(chip => chip.textContent?.trim().startsWith(prefix))
-      return {
-        renderedCount: chips.length,
-        scenarioChipCount: injected.length,
-        injectedNames: injected.map(chip => chip.textContent?.trim()),
-        groupText: group.innerText.slice(0, 2500),
-      }
-    }, injectedSpacePrefix)
-    const expectedInjectedCount = workflowScrollSpaceCount
-    console.log(`${width}px workflow-scroll fixture: rendered chip count=${fixtureCounts.renderedCount}, expected mock injection=${expectedInjectedCount}, rendered scenario chips=${fixtureCounts.scenarioChipCount}, selector="${panelSelector} [role=group][aria-label=允许的空间] [data-pattern-label=chip]"`)
-    assert.ok(expectedInjectedCount >= 30,
-      `${width}px workflow-scroll mock data must be large enough to force vertical overflow; expected injection=${expectedInjectedCount}`)
-    assert.ok(fixtureCounts.scenarioChipCount >= expectedInjectedCount,
-      `${width}px scenario spaces did not all reach the rendered chip group; expected injection=${expectedInjectedCount}, metrics=${JSON.stringify(fixtureCounts)}`)
-    assert.ok(fixtureCounts.renderedCount >= expectedInjectedCount,
-      `${width}px rendered space chips are fewer than mock injected spaces; expected injection=${expectedInjectedCount}, metrics=${JSON.stringify(fixtureCounts)}`)
-    await expect(lastSection).toBeVisible({ timeout: 15000 })
-  } catch (error) {
-    const actualDom = await main.evaluate(element => ({
-      pageText: element.innerText.slice(0, 3000),
-      metrics: {
-        scrollTop: element.scrollTop,
-        scrollHeight: element.scrollHeight,
-        clientHeight: element.clientHeight,
-        documentScrollTop: document.scrollingElement.scrollTop,
-        documentScrollHeight: document.scrollingElement.scrollHeight,
-        documentClientHeight: document.scrollingElement.clientHeight,
-      },
-      tabStrips: [...element.querySelectorAll('[data-ui-tabs]')].map(strip => ({
-        html: strip.outerHTML.slice(0, 5000),
-        text: strip.innerText,
-        tabs: [...strip.querySelectorAll('[role="tab"]')].map(tab => ({ text: tab.textContent?.trim(), selected: tab.getAttribute('aria-selected') })),
-      })),
-      visiblePanels: [...element.querySelectorAll('[data-slot="tabs-content"]')]
-        .filter(panel => getComputedStyle(panel).display !== 'none')
-        .map(panel => ({
-          text: panel.innerText.slice(0, 3000),
-          groups: [...panel.querySelectorAll('[role="group"]')].map(group => ({ label: group.getAttribute('aria-label'), chips: group.querySelectorAll('[data-pattern-label="chip"]').length })),
-        })),
-    })).catch(() => ({}))
-    console.error(`${width}px project settings DOM after mockScenarioUrl=${page.url()}: selector main [data-ui-tabs], [data-slot=tabs-content], [data-pattern-label=chip]; actual=${JSON.stringify(actualDom)}`)
-    throw error
+async function openWorkflow(page, width, step) {
+  await step(mockScenarioUrl(base, 'workflow-scroll'), url => page.goto(url, { waitUntil: 'domcontentloaded' }))
+  const main = page.getByRole('main')
+  const pageHeader = main.getByTestId('project-settings-bar')
+  const panel = main.getByRole('tabpanel')
+  const lastSection = panel.getByRole('button', { name: '其他策略', exact: true })
+  await step(pageHeader, target => expect(target).toBeVisible())
+  if (width >= 1280) {
+    const workflowLink = main.getByRole('navigation', { name: '管理目录' }).getByRole('link', { name: '流程与策略', exact: true })
+    await step(workflowLink, target => expect(target).toHaveAttribute('aria-current', 'page', { timeout: 15_000 }))
+  } else {
+    const workflowTab = main.getByRole('tab', { name: '流程与策略', exact: true })
+    await step(workflowTab, target => expect(target).toHaveAttribute('aria-selected', 'true', { timeout: 15_000 }))
   }
-  return { main, pageHeader, panel, lastSection }
+  await step(panel.getByRole('heading', { name: '推进方式', exact: true }), target => expect(target).toBeVisible())
+
+  const openSpaces = panel.getByRole('button', { name: /^允许的空间/ })
+  await step(openSpaces, target => target.click())
+  const dialog = page.getByRole('dialog', { name: '允许的空间', exact: true })
+  const allowedSpaces = dialog.getByRole('group', { name: '允许的空间', exact: true })
+  await step(allowedSpaces, target => expect(target).toBeVisible())
+  const spaceChips = allowedSpaces.locator('[data-pattern-label="chip"]')
+  await step(spaceChips, target => expect.poll(() => target.count(), {
+    timeout: 15_000, message: 'workflow-scroll mock must render at least 30 space chips',
+  }).toBeGreaterThanOrEqual(30))
+  const injectedChips = spaceChips.filter({ hasText: /^流程与策略验收 · 交付批次专用工作空间/ })
+  assert.ok(workflowScrollSpaceCount >= 30, `${width}px workflow-scroll mock fixture needs at least 30 scenario spaces`)
+  await step(injectedChips, target => expect.poll(() => target.count(), {
+    timeout: 15_000, message: `All ${workflowScrollSpaceCount} injected spaces must render as chips`,
+  }).toBeGreaterThanOrEqual(workflowScrollSpaceCount))
+  await step(spaceChips, target => expect.poll(() => target.count(), { timeout: 15_000 })
+    .toBeGreaterThanOrEqual(workflowScrollSpaceCount))
+  console.log(`${width}px workflow-scroll fixture: ${await spaceChips.count()} chips, ${await injectedChips.count()} injected`)
+  await step(dialog, async target => {
+    await page.keyboard.press('Escape')
+    await expect(target).toBeHidden()
+  })
+  await step(lastSection, target => expect(target).toBeVisible())
+  return { main, lastSection }
 }
 
 try {
   for (const width of [1024, 1280, 1440]) {
     const page = await browser.newPage({ viewport: { width, height: 800 }, reducedMotion: 'reduce' })
+    const step = waitDiagnostics(page)
     try {
-      const { main, lastSection } = await openWorkflow(page, base, width)
-      await main.evaluate(element => { element.scrollTop = element.scrollHeight })
-      const metrics = await readMetrics(main, lastSection)
-      const diagnostic = `${width}px selectors: main="main", pageHeader="main [data-testid=project-settings-bar]", panel="main [data-slot=tabs-content]:visible", last="details:has(summary:text-is(其他策略))"; metrics=${JSON.stringify(metrics)}`
+      const { main, lastSection } = await openWorkflow(page, width, step)
+      await step(main, target => target.evaluate(element => { element.scrollTop = element.scrollHeight }))
+      const metrics = await step(lastSection, readMetrics)
+      const diagnostic = `${width}px workflow scroll metrics=${JSON.stringify(metrics)}`
       console.log(diagnostic)
       const maxScroll = metrics.main.scrollHeight - metrics.main.clientHeight
       assert.ok(maxScroll > 0, `workflow-scroll fixture must overflow main; ${diagnostic}`)
       assert.ok(Math.abs(maxScroll - metrics.main.scrollTop) <= 1, `main must actually reach maximum scrollTop ${maxScroll}; ${diagnostic}`)
-      assert.deepEqual(metrics.scrollable.map(item => item.selector), ['main'], `only layout main may scroll vertically; ${diagnostic}`)
+      assert.deepEqual(metrics.scrollable.map(item => item.selector), ['main'], `project settings must use only layout main for vertical scrolling; ${diagnostic}`)
       assert.equal(metrics.document.scrollHeight > metrics.document.clientHeight, false, `document must not add another vertical scroll container; ${diagnostic}`)
       assert.ok(metrics.lastSection.top >= metrics.mainBounds.top - 1 && metrics.lastSection.bottom <= metrics.mainBounds.bottom + 1,
         `last workflow section must be fully visible at main bottom; ${diagnostic}`)
-    } catch (error) {
-      console.error(`T-739 C1 failed at ${width}px; selectors: main="main", header="main [data-testid=project-settings-bar]", panel="main [data-slot=tabs-content]:visible", last="details:has(summary:text-is(其他策略))"; reason=${error.message}`)
-      throw error
+      await step(main.locator('[data-slot="tabs"]'), target =>
+        expect(target, 'desktop settings must drop the baseline 100% minimum height').toHaveCSS('min-height', '0px'))
     } finally {
       await page.close()
     }
@@ -134,14 +110,17 @@ try {
 
   for (const width of [390, 500]) {
     const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: true, reducedMotion: 'reduce' })
+    const step = waitDiagnostics(page)
     try {
-      await page.goto(`${base}/#/p/cadora/settings`, { waitUntil: 'domcontentloaded' })
-      const main = page.locator('main')
-      const pageHeader = main.locator('[data-testid="project-settings-bar"]')
-      const addBot = pageHeader.getByRole('button', { name: '添加 Bot', exact: true })
-      await expect(pageHeader).toBeVisible({ timeout: 15000 })
-      await expect(addBot).toBeVisible({ timeout: 15000 })
-      const headerLayout = await addBot.evaluate(button => {
+      await step(`${base}/#/p/cadora/settings`, url => page.goto(url, { waitUntil: 'domcontentloaded' }))
+      const main = page.getByRole('main')
+      const pageHeader = main.getByTestId('project-settings-bar')
+      const scopeSwitch = pageHeader.getByRole('button', { name: '切换设置范围', exact: true })
+      const addMember = main.getByRole('tabpanel').getByRole('button', { name: '添加成员', exact: true })
+      await step(pageHeader, target => expect(target).toBeVisible())
+      await step(scopeSwitch, target => expect(target).toBeVisible())
+      await step(addMember, target => expect(target).toBeVisible())
+      const headerLayout = await step(scopeSwitch, target => target.evaluate(button => {
         const header = button.closest('[data-testid="project-settings-bar"]')
         const tabsRoot = header.closest('[data-slot="tabs"]')
         const buttonRect = button.getBoundingClientRect()
@@ -151,14 +130,18 @@ try {
           header: { x: headerRect.x, y: headerRect.y, width: headerRect.width, height: headerRect.height },
           tabsRoot: { className: tabsRoot.className, minHeight: getComputedStyle(tabsRoot).minHeight, position: getComputedStyle(tabsRoot).position },
         }
-      })
+      }))
+      const memberLayout = await step(addMember, target => target.evaluate(button => {
+        const row = button.parentElement.getBoundingClientRect()
+        const bounds = button.getBoundingClientRect()
+        return { left: row.left, right: row.right, buttonLeft: bounds.left, buttonRight: bounds.right }
+      }))
+      assert.ok(memberLayout.buttonLeft >= memberLayout.left && memberLayout.buttonRight <= memberLayout.right,
+        `${width}px mobile add-member button must stay inside its section heading row: ${JSON.stringify(memberLayout)}`)
       assert.ok(headerLayout.button.x >= headerLayout.header.x && headerLayout.button.x + headerLayout.button.width <= headerLayout.header.x + headerLayout.header.width,
-        `${width}px mobile header add-bot button must stay inside its header: ${JSON.stringify(headerLayout)}`)
+        `${width}px mobile header settings scope button must stay inside its header: ${JSON.stringify(headerLayout)}`)
       assert.ok(headerLayout.tabsRoot.className.split(/\s+/).includes('min-h-full') && headerLayout.tabsRoot.position === 'static',
         `${width}px mobile tabs root must retain its baseline height and positioning constraints: ${JSON.stringify(headerLayout.tabsRoot)}`)
-    } catch (error) {
-      console.error(`T-739 mobile header guard failed at ${width}px; selectors: header="main [data-testid=project-settings-bar]", addBot="[data-testid=project-settings-bar] button"; reason=${error.message}`)
-      throw error
     } finally {
       await page.close()
     }
@@ -166,20 +149,18 @@ try {
     // mock/api.ts injects scenarios when the document first loads. Start a new page on the
     // scenario URL so the workflow-scroll fixture is present before the mock module initializes.
     const workflowPage = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: true, reducedMotion: 'reduce' })
+    const workflowStep = waitDiagnostics(workflowPage)
     try {
-      const { main, lastSection } = await openWorkflow(workflowPage, base, width)
-      await main.evaluate(element => { element.scrollTop = element.scrollHeight })
-      const metrics = await readMetrics(main, lastSection)
-      const diagnostic = `${width}px mobile selectors: main="main", header="main [data-testid=project-settings-bar]", last="details:has(summary:text-is(其他策略))"; metrics=${JSON.stringify(metrics)}`
+      const { main, lastSection } = await openWorkflow(workflowPage, width, workflowStep)
+      await workflowStep(main, target => target.evaluate(element => { element.scrollTop = element.scrollHeight }))
+      const metrics = await workflowStep(lastSection, readMetrics)
+      const diagnostic = `${width}px mobile workflow scroll metrics=${JSON.stringify(metrics)}`
       console.log(diagnostic)
       const maxScroll = metrics.main.scrollHeight - metrics.main.clientHeight
       assert.ok(maxScroll > 0, `workflow-scroll fixture must overflow mobile main; ${diagnostic}`)
       assert.ok(Math.abs(maxScroll - metrics.main.scrollTop) <= 1, `mobile main must reach its bottom; ${diagnostic}`)
       assert.ok(metrics.lastSection.top >= metrics.mainBounds.top - 1 && metrics.lastSection.bottom <= metrics.mainBounds.bottom + 1,
         `mobile last section must be fully visible and not covered below the viewport; ${diagnostic}`)
-    } catch (error) {
-      console.error(`T-739 mobile scroll guard failed at ${width}px; selectors: main="main", panel="main [data-slot=tabs-content]:visible", last="details:has(summary:text-is(其他策略))"; reason=${error.message}`)
-      throw error
     } finally {
       await workflowPage.close()
     }

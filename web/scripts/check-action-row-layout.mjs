@@ -1,5 +1,9 @@
-import { chromium } from '@playwright/test'
+import { createRequire } from 'node:module'
 import { previewBase } from '../e2e/preview-base.mjs'
+
+const require = createRequire(import.meta.url)
+const evidenceDir = process.env.CADORA_EVIDENCE_DIR
+const launch = require(evidenceDir ? evidenceDir + '/browser.cjs' : '../../internal/space/browser.cjs')
 
 const VIEWPORTS = [375, 768, 1024, 1280, 1440]
 const MAX_TEXT_LINE_RATIO = 1.6
@@ -21,15 +25,14 @@ const CADORA_ROUTES = [
   { path: '/#/projects/new', ready: '#np-spaces' },
 ]
 
-function resolveTarget() {
-  const raw = process.argv[2]?.trim() || process.env.BASE_URL?.trim()
-  if (!raw) return undefined
-  try {
-    return new URL(raw).href.replace(/\/$/, '')
-  } catch {
-    // Rule runners pass the diff target (for example origin/dev), not a preview URL.
-    return undefined
+function resolvePreviewUrl() {
+  // The rule runner supplies a Git ref as argv[2]. Try the service URL next.
+  for (const raw of [process.argv[2], process.env.BASE_URL_PREVIEW, process.env.BASE_URL]) {
+    if (!raw?.trim()) continue
+    const url = URL.parse(raw.trim())
+    if (url?.protocol === 'http:' || url?.protocol === 'https:') return url.href
   }
+  return ''
 }
 
 async function preparePage(page, path) {
@@ -244,9 +247,12 @@ async function resolveRoutes(page, target) {
 }
 
 async function main() {
-  const preview = await previewBase(resolveTarget() ?? '', 4175)
+  const preview = await previewBase(resolvePreviewUrl(), 4175)
   const target = preview.base
-  const browser = await chromium.launch()
+  const browser = await launch().catch(error => {
+    preview.close()
+    throw error
+  })
   const allViolations = []
 
   try {
