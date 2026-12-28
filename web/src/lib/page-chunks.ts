@@ -13,6 +13,7 @@ export const pageChunks = {
   newProject: () => import('@/pages/new-project'),
   setup: () => import('@/pages/setup'),
   proto: () => import('@/pages/proto'),
+  history: () => import('@/pages/history'),
 }
 
 const byPath: [RegExp, keyof typeof pageChunks][] = [
@@ -27,6 +28,7 @@ const byPath: [RegExp, keyof typeof pageChunks][] = [
   [/^\/projects\/new$/, 'newProject'],
   [/^\/p\/[^/]+\/setup$/, 'setup'],
   [/^\/proto\/[^/]+$/, 'proto'],
+  [/^\/p\/[^/]+\/history$/, 'history'],
 ]
 
 if (typeof window !== 'undefined') {

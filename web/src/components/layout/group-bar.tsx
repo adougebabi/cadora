@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
-import { useRouter } from '@tanstack/react-router'
-import { BookOpen, Bot, ChevronLeft, Columns3, MessageCircle } from 'lucide-react'
+import { useParams } from '@tanstack/react-router'
+import { BookOpen, Bot, Columns3, MessageCircle } from 'lucide-react'
 import { ViewHeader } from './view-header'
-import { TabsList } from '@/components/ui/tabs'
+import { MobileTrailHeader } from './mobile-trail'
 import type { GroupView } from '@/store/ui'
 import './project-header.css'
 
@@ -41,31 +41,13 @@ export function DesktopProjectBar({ name, view, status, active, statusSlot, acti
   )
 }
 
-/** Cadora Iris 项目页头 · 手机: back, team avatar, name + status, icon actions; then four equal view tabs. */
-export function MobileProjectBar({ name, view, avatar, status, active, counts, actions }: HeaderProps) {
-  const router = useRouter()
+/** Cadora Mobile 单行标题: "← 项目 / 视图" with the view's icon actions. The five entries live on the 工作台
+ * (the project home), so the view tabs are gone. */
+export function MobileProjectBar({ view, actions }: HeaderProps) {
+  const pid = useParams({ strict: false, select: params => params.pid }) ?? ''
   return (
-    <div className="iris-project-header pt-safe sticky top-0 z-30 shrink-0" data-mobile-project-head>
-      <header data-testid="group-bar" data-page-top-bar="mobile" data-mobile-page-header className="flex h-(--ui-page-header-mobile-h) min-w-0 items-center ps-(--ui-space-10) pe-(--ui-space-10)">
-        <button type="button" className="iris-icon-btn" aria-label="返回工作台" onClick={() => void router.navigate({ to: '/' })}>
-          <ChevronLeft aria-hidden className="size-(--ui-icon-lg)!" />
-        </button>
-        {avatar && <span className="ms-1.5 flex shrink-0" data-mobile-header-leading>{avatar}</span>}
-        <div className="ms-2.5 min-w-0 flex-1" data-mobile-header-titles>
-          <h1 className="truncate text-(length:--ui-text-page-header-mobile)! leading-6!" title={name} data-mobile-header-title>{name}</h1>
-          <div className="iris-project-sub mt-1" data-idle={active ? undefined : ''}>{status}</div>
-        </div>
-        <div className="flex shrink-0 items-center gap-(--ui-space-2)" data-page-top-bar-action>{actions}</div>
-      </header>
-      <TabsList label="项目导航" value={view} fill data-testid="group-view-tabs" className="iris-project-tabs-m"
-        items={PROJECT_VIEWS.map(({ value, label, short }) => ({
-          value,
-          label: short,
-          accessibleLabel: (value === 'board' || value === 'knowledge') && counts[value] !== undefined ? `${label} ${counts[value]}` : label,
-          suffix: (value === 'board' || value === 'knowledge') && counts[value] !== undefined
-            ? <span className="iris-tab-count tabular-nums" aria-hidden>{counts[value]}</span> : undefined,
-        }))}
-      />
+    <div className="sticky top-0 z-30 shrink-0" data-mobile-project-head>
+      <MobileTrailHeader pid={pid} testId="group-bar" title={view === 'knowledge' ? '项目规范' : PROJECT_VIEWS.find(item => item.value === view)!.label} actions={actions} />
     </div>
   )
 }

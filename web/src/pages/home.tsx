@@ -14,6 +14,7 @@ import { inboxGroup } from '@/lib/inbox-groups'
 import { cn } from '@/lib/utils'
 import { projectSlots, useSlotSnapshot } from '@/lib/slots'
 import { useIsDesktop } from '@/lib/use-desktop'
+import { MobileProjectHome } from '@/components/layout/mobile-home'
 import type { Conversation } from '@/lib/types'
 import { demoStorageKey } from '@/mock/config'
 
@@ -21,6 +22,8 @@ export default function HomePage() {
   const desktop = useIsDesktop()
   const sidebar = useIsDesktop('(min-width: 769px)')
   const wide = useIsDesktop('(min-width: 1280px)')
+  // Cadora Mobile M01: on a phone the 工作台 tab is the current project's home.
+  if (!sidebar) return <MobileProjectHome />
   return <Workbench desktop={desktop} sidebar={sidebar} wide={wide} />
 }
 
