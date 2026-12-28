@@ -1,3 +1,5 @@
+import { createRequire } from 'node:module'
+const require = createRequire(import.meta.url)
 const launch = require(process.env.CADORA_EVIDENCE_DIR + '/browser.cjs')
 const base = process.argv[2] || 'http://localhost:4173'
 const browser = await launch()
