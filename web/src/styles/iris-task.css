@@ -9,6 +9,7 @@
 .iris-state-pill [data-slot=badge], .iris-state-pill > * { height: var(--ui-space-24); border-radius: var(--ui-radius-tag); padding-inline: var(--ui-space-8); font-size: var(--ui-text-3); font-weight: 500; border: 0; box-shadow: none; }
 .iris-state-pill[data-tone=warning] > * { background: var(--ui-pill-warning-bg); color: var(--ui-warning-ink); }
 .iris-state-pill[data-tone=success] > * { background: var(--ui-pill-success-bg); color: var(--ui-success-ink); }
+.iris-state-pill[data-tone=info] > * { background: var(--ui-frame-selected); color: var(--ui-primary-ink); }
 .iris-state-pill > * svg { display: none; }
 .iris-callout { border-radius: var(--ui-radius-bubble); padding: var(--ui-space-14) var(--ui-space-16) var(--ui-space-16); background: var(--ui-pill-warning-bg); }
 .iris-callout[data-tone=success] { background: var(--ui-pill-success-bg); }
@@ -23,12 +24,6 @@
 .iris-timeline-row[data-tone=warning] .iris-timeline-dot { background: var(--ui-warning-ink); }
 .iris-timeline-row[data-tone=running] .iris-timeline-dot { background: var(--ui-running); }
 .iris-timeline-row[data-tone=neutral] .iris-timeline-dot { background: var(--iris-muted); }
-@media (min-width: 769px) {
-  [data-task-document] { border-radius: var(--ui-radius-card-lg); border-color: var(--iris-admin-border); box-shadow: none; padding: var(--ui-space-16) var(--ui-space-24) var(--ui-space-32) var(--ui-space-28); }
-  [data-task-document] > * + * { margin-block-start: var(--ui-space-32); }
-  [data-task-record] { border-radius: var(--ui-radius-card-lg); border-color: var(--iris-admin-border); box-shadow: none; padding: var(--ui-space-28) var(--ui-space-20) var(--ui-space-24) var(--ui-space-24); gap: var(--ui-space-40); }
-  [data-task-record] h2, [data-task-record] [data-detail-card-title] { font-size: var(--ui-text-card); line-height: 24px; font-weight: 700; color: var(--ui-ink-1); }
-}
 .iris-callout[data-tone=danger] { background: var(--ui-danger-soft); }
 .iris-callout[data-tone=danger] .iris-callout-title { color: var(--ui-danger-ink); }
 
@@ -58,3 +53,48 @@
   .iris-reorder-grip:hover { background: var(--press-bg-subtle); color: var(--ui-ink-1); }
   .iris-reorder-top:not(:disabled):hover { background: var(--press-bg-subtle); }
 }
+
+/* ---- Cadora Work Views (W01 / W10 / W11 / W12): PC task page lies flat on the canvas. ---- */
+.task-flat { gap: var(--ui-space-32); padding: var(--ui-space-36) var(--ui-space-48) 0; }
+@container (min-width: 56rem) {
+  .task-flat { grid-template-columns: minmax(0, 1fr) 15rem; gap: 0 var(--ui-space-48); align-items: start; }
+  .task-flat-aside { position: sticky; top: var(--ui-space-36); border-inline-start: 1px solid var(--ui-border-card); padding-inline-start: var(--ui-space-28); padding-block-end: var(--ui-space-24); min-height: calc(100dvh - var(--ui-frame-title-h) - var(--ui-view-header-h) - var(--ui-space-36) * 2); }
+}
+.task-flat-main { display: flex; flex-direction: column; min-height: calc(100dvh - var(--ui-frame-title-h) - var(--ui-view-header-h) - var(--ui-space-36)); }
+.task-flat-main > * + * { margin-block-start: var(--ui-space-28); }
+.task-flat-main h2, .task-flat-section > h2 { font-size: var(--ui-text-card); line-height: 24px; font-weight: 700; color: var(--ui-ink-1); }
+.task-flat-section > h2 { margin-block-end: var(--ui-space-8); }
+.task-flat-timeline > li { display: flex; align-items: flex-start; gap: var(--ui-space-14); padding-block: var(--ui-space-14); border-block-end: 1px solid var(--ui-border-card); font-size: var(--ui-text-2); line-height: 22px; }
+.task-flat-timeline strong { font-weight: 600; color: var(--ui-ink-1); }
+.task-flat-footer { position: sticky; bottom: 0; z-index: 10; display: flex; align-items: center; gap: var(--ui-space-12); margin-block-start: auto !important; padding-block: var(--ui-space-16) var(--ui-space-20); border-block-start: 1px solid var(--ui-border-card); background: var(--bg-canvas); }
+.task-flat-main > :nth-last-child(2) { margin-block-end: var(--ui-space-40); }
+.task-flat-footer > p { flex: 1; min-width: 0; font-size: var(--ui-text-detail); color: var(--ui-ink-2); }
+.task-flat-footer-actions { display: flex; flex: none; gap: var(--ui-space-8); }
+.task-flat-aside { display: grid; align-content: start; min-width: 0; }
+.task-flat-info { padding-block-end: var(--ui-space-20); border-block-end: 1px solid var(--ui-border-card); }
+.task-flat-info > h2 { margin-block-end: var(--ui-space-12); font-size: var(--ui-text-chat); line-height: 23px; font-weight: 700; color: var(--ui-ink-1); }
+.task-flat-info dl > div { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); align-items: center; min-height: var(--ui-space-36); font-size: var(--ui-text-detail); }
+.task-flat-info dt { color: var(--ui-ink-2); }
+.task-flat-info dd { min-width: 0; overflow: hidden; color: var(--ui-ink-1); text-overflow: ellipsis; white-space: nowrap; }
+.task-flat-rows { display: grid; padding-block-start: var(--ui-space-12); }
+.task-flat-rows [data-directory-row] { gap: var(--ui-space-10); }
+.task-flat-rows [data-directory-row-icon] { width: var(--ui-space-16); height: var(--ui-space-16); background: transparent; color: var(--ui-ink-2); }
+.task-flat-rows [data-directory-row-icon] > svg { width: var(--ui-space-16); height: var(--ui-space-16); }
+.task-flat-rows [data-directory-row-body] { min-block-size: var(--ui-space-40); padding-block: var(--ui-space-8); border-block-end: 0; }
+.task-flat-rows [data-directory-row-title] { font-size: var(--ui-text-detail); font-weight: 400; }
+.task-flat-rows [data-directory-row-chevron] { width: var(--ui-space-14); height: var(--ui-space-14); }
+.task-flat-aside > [data-acceptance-progress] { margin-block-end: var(--ui-space-20); }
+[data-task-layout=flat] [data-subtask-section] { gap: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
+[data-task-layout=flat] [data-subtask-section] > li { border-block-end: 1px solid var(--ui-border-card); border-radius: 0; }
+[data-task-layout=flat] [data-subtask-section] > li > * { border-radius: 0; padding-inline: 0; }
+/* W02: the plan reads as one document; sections are headings, not boxes. */
+[data-task-layout=flat] #technical-plan { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+[data-task-layout=flat] #technical-plan [data-plan-block] { gap: var(--ui-space-8); padding: 0; background: transparent; scroll-margin-block-start: var(--ui-space-24); }
+[data-task-layout=flat] #technical-plan [data-plan-block] > h3 { font-size: var(--ui-text-card); line-height: 26px; font-weight: 700; color: var(--ui-ink-1); }
+[data-task-layout=flat] #technical-plan [data-plan-block] { font-size: var(--ui-text-chat); line-height: 26px; color: var(--ui-ink-1); }
+.task-flat-toc { padding-block-end: var(--ui-space-20); margin-block-end: var(--ui-space-20); border-block-end: 1px solid var(--ui-border-card); }
+.task-flat-toc > h2 { margin-block-end: var(--ui-space-12); font-size: var(--ui-text-chat); line-height: 23px; font-weight: 700; color: var(--ui-ink-1); }
+.task-flat-toc ul { display: grid; gap: var(--ui-space-4); }
+.task-flat-toc button { display: block; width: 100%; min-height: var(--ui-space-36); padding: var(--ui-space-8) var(--ui-space-12); border-radius: var(--ui-radius-control); font-size: var(--ui-text-detail); text-align: start; color: var(--ui-ink-2); }
+.task-flat-toc button:hover { color: var(--ui-ink-1); }
+.task-flat-toc button[aria-current] { background: var(--ui-frame-selected); color: var(--ui-primary-ink); }

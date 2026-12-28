@@ -113,3 +113,35 @@
 .board-iris-toolbar[data-in-view-header] .board-iris-filter :is(button, [data-slot=button]) { border: 0; box-shadow: none; background: none; padding-inline: var(--ui-space-6); height: var(--ui-space-32); min-height: 0; }
 .board-iris-toolbar[data-in-view-header] .board-iris-action :is(button, a) { --action-height: var(--ui-space-32); height: var(--ui-space-32); min-height: 0; padding-inline: var(--ui-space-14); border-radius: var(--ui-radius-control); font-size: var(--ui-text-3); gap: var(--ui-space-6); }
 .board-iris-toolbar[data-in-view-header] .board-iris-action :is(button, a) svg { display: inline; width: var(--ui-icon-sm); height: var(--ui-icon-sm); }
+
+/* ---- Cadora Work Views W07: automations read as lists on the canvas. ---- */
+.frame-only { display: none; }
+.frame-main .frame-only { display: inline-block; }
+.frame-main [data-automations] { padding: var(--ui-space-28) var(--ui-space-28) var(--ui-space-40); }
+.frame-main [data-automations] > [data-content-panel] { gap: var(--ui-space-28); padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.frame-main [data-automations] [data-panel-section-header] > h2 { font-size: var(--ui-text-chat); }
+.frame-main [data-schedule-list], .frame-main [data-system-list] { gap: 0; padding-inline: var(--ui-space-14); border: 1px solid var(--ui-border-card); border-radius: var(--ui-radius-card); background: var(--ui-surface-2); }
+.frame-main [data-schedule-row] {
+  grid-template-columns: minmax(0, 1fr) 10rem auto 2.5rem;
+  grid-template-areas: "name when switch actions" "prompt next switch actions" "failed failed failed failed";
+  align-items: center; column-gap: var(--ui-space-20); row-gap: var(--ui-space-4);
+  padding: var(--ui-space-16) 0; border-radius: 0; background: transparent; border-block-end: 1px solid var(--ui-border-card);
+}
+.frame-main [data-schedule-row]:last-child { border-block-end: 0; }
+.frame-main [data-schedule-head], .frame-main [data-schedule-foot] { display: contents; }
+.frame-main [data-schedule-name] { grid-area: name; font-size: var(--ui-text-2); }
+.frame-main [data-schedule-head] > :not(h3) { grid-area: switch; }
+.frame-main [data-schedule-when] { grid-area: when; display: flex; align-items: center; gap: var(--ui-space-6); font-size: var(--ui-text-3); color: var(--ui-ink-1); }
+.frame-main [data-schedule-prompt] { grid-area: prompt; font-size: var(--ui-text-3); color: var(--ui-ink-2); }
+.frame-main [data-schedule-failed] { grid-area: failed; font-size: var(--ui-text-3); }
+.frame-main [data-schedule-next] { grid-area: next; padding-inline-start: var(--ui-space-20); font-size: var(--ui-text-3); white-space: nowrap; }
+.frame-main [data-schedule-actions] { grid-area: actions; gap: var(--ui-space-12); }
+.frame-main [data-system-list] [data-directory-row-icon] { width: var(--ui-space-20); height: var(--ui-space-20); background: transparent; }
+.frame-main [data-system-list] [data-directory-row-copy] { display: flex; align-items: baseline; gap: var(--ui-space-12); }
+.frame-main [data-system-list] [data-directory-row-body] { min-block-size: var(--ui-space-48); border-block-end: 0; }
+.frame-main [data-run-list] [data-directory-row-icon] { width: var(--ui-space-20); height: var(--ui-space-20); background: transparent; }
+.frame-main [data-run-list] [data-directory-row-body] { min-block-size: var(--ui-space-40); padding-block: var(--ui-space-6); }
+.frame-main [data-run-list] [data-directory-row-copy] { display: grid; grid-template-columns: 9rem minmax(0, 1fr); align-items: baseline; gap: var(--ui-space-20); }
+.frame-main [data-run-list] [data-directory-row-title], .frame-main [data-run-list] [data-directory-row-detail] { font-size: var(--ui-text-3); }
+.frame-main [data-system-list] [data-directory-row-title] { font-size: var(--ui-text-2); }
+.frame-main [data-system-list] [data-directory-row-detail], .frame-main [data-system-list] [data-directory-row-end] { font-size: var(--ui-text-3); }

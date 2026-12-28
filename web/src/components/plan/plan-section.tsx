@@ -13,7 +13,7 @@ import { PlanAnswerFlow } from './answer-flow'
 
 function Block({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <Inset className="grid gap-2">
+    <Inset className="grid gap-2" data-plan-block="" id={`plan-${title}`}>
       <Text kind="meta" render={<h3 />}>{title}</Text>
       {children}
     </Inset>

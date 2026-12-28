@@ -221,7 +221,19 @@ function AssignOverlay({ task, pid, open, onOpenChange }: { task: Task; pid: str
   )
 }
 
-export function TaskHeading({ task, parent, summary, bot, botName, attempt }: {
+/** What the page is about right now (Cadora Work Views): shown beside the state pill. */
+export function taskContext(task: Task) {
+  if (task.state === 'awaiting_approval') return task.kind === 'plan' ? '方案评审' : '原型评审'
+  if (task.state === 'awaiting_merge') return '验收报告'
+  if (task.state === 'verifying') return '验收进度'
+  if (task.state === 'done') return task.kind === 'parent' ? '完成报告' : '完成记录'
+  if (task.state === 'canceled') return '已取消'
+  if (['ready', 'triage'].includes(task.state)) return '排队中'
+  return '执行进度'
+}
+
+export function TaskHeading({ task, parent, summary, bot, botName, attempt, layout }: {
+  layout?: 'flat'
   task: Task
   parent?: Task
   summary: ReturnType<typeof parentSummary>
@@ -229,6 +241,24 @@ export function TaskHeading({ task, parent, summary, bot, botName, attempt }: {
   botName?: string
   attempt: number
 }) {
+  if (layout === 'flat') return (
+    <div className="min-w-0" data-task-heading="flat">
+      {task.parentId && (
+        <Link to="/p/$pid/task/$tid" params={{ pid: task.projectId, tid: task.parentId }} data-parent-link
+          className="mb-(--ui-space-8) inline-flex max-w-full items-center gap-1 text-(length:--ui-text-detail) text-primary-ink hover:text-foreground">
+          <CornerDownRight className="size-3.5 shrink-0" />
+          <span className="truncate">父任务 · {task.parentId} {parent?.title}</span>
+        </Link>
+      )}
+      <div className="flex min-w-0 items-center gap-(--ui-space-8)">
+        {summary ? <ParentStatus summary={summary} /> : <span data-task-state className="iris-state-pill" data-tone={['awaiting_merge', 'awaiting_approval', 'parked', 'paused'].includes(task.state) ? 'warning' : task.state === 'done' ? 'success' : task.state === 'verifying' ? 'info' : 'neutral'}><TaskStateBadge state={displayState(task)} /></span>}
+        <span data-task-context className="text-(length:--ui-text-detail) text-(--ui-ink-2)">{taskContext(task)}</span>
+        <span data-task-id className="sr-only">{task.id}</span>
+      </div>
+      <h1 className="mt-(--ui-space-12) text-(length:--ui-text-display) leading-[39px] font-bold text-(--ui-ink-1) [overflow-wrap:anywhere]" title={task.title}>{task.title}</h1>
+      {hasValue(task.summary) && <p data-task-summary className="mt-(--ui-space-8) text-(length:--ui-text-1) leading-6 text-(--ui-ink-2) [overflow-wrap:anywhere]">{task.summary}</p>}
+    </div>
+  )
   return (
     <div className="min-w-0">
       {task.parentId && (

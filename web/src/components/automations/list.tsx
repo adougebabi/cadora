@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { CircleAlert, History, Lock, TriangleAlert } from 'lucide-react'
+import { CalendarClock, CircleAlert, History, Lock, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { AutomationForm } from '@/components/automation/automation-form'
 import { ErrorState, ListSkeleton, QueryView } from '@/components/common'
@@ -67,9 +67,9 @@ function ScheduleCard({ item, projectId }: { item: AutomationItem; projectId: st
   const nextRunText = item.nextRunText?.trim()
   const next = enabled === false ? '已停用' : item.nextRunAt == null && nextRunText ? nextRunText : <RunTime at={item.nextRunAt} />
   return (
-    <li data-automation={item.id} className="grid gap-(--ui-space-8) rounded-(--ui-radius-inset) bg-(--ui-surface-3) p-(--ui-space-16)">
-      <div className="flex min-w-0 items-start justify-between gap-(--ui-space-12)">
-        <h3 className={`${cell} text-(length:--ui-text-card) font-bold text-(--ui-ink-1)`}>
+    <li data-automation={item.id} data-schedule-row="" className="grid gap-(--ui-space-8) rounded-(--ui-radius-inset) bg-(--ui-surface-3) p-(--ui-space-16)">
+      <div data-schedule-head="" className="flex min-w-0 items-start justify-between gap-(--ui-space-12)">
+        <h3 data-schedule-name="" className={`${cell} text-(length:--ui-text-card) font-bold text-(--ui-ink-1)`}>
           {name}
           {item.source === 'pm' && <span className="ms-(--ui-space-8) text-(length:--ui-text-3) font-normal text-(--ui-ink-3)">PM 创建</span>}
         </h3>
@@ -83,15 +83,15 @@ function ScheduleCard({ item, projectId }: { item: AutomationItem; projectId: st
           <span className="shrink-0 text-(length:--ui-text-detail) font-medium text-(--ui-ink-2)">{enabled === true ? '启用' : enabled === false ? '停用' : `状态${unknown}`}</span>
         )}
       </div>
-      <p className="text-(length:--ui-text-2) text-(--ui-ink-2)">{item.scheduleText?.trim() || `周期${unknown}`}</p>
-      {item.prompt?.trim() && <p className="line-clamp-2 text-(length:--ui-text-detail) text-(--ui-ink-3)">{item.prompt}</p>}
-      {item.lastStatus === 'failed' && <p className="flex items-start gap-(--ui-space-4) text-(length:--ui-text-detail) text-(--ui-danger-ink)">
+      <p data-schedule-when="" className="text-(length:--ui-text-2) text-(--ui-ink-2)"><CalendarClock aria-hidden className="frame-only size-(--ui-space-14)" />{item.scheduleText?.trim() || `周期${unknown}`}</p>
+      {item.prompt?.trim() && <p data-schedule-prompt="" className="line-clamp-2 text-(length:--ui-text-detail) text-(--ui-ink-3)">{item.prompt}</p>}
+      {item.lastStatus === 'failed' && <p data-schedule-failed="" className="flex items-start gap-(--ui-space-4) text-(length:--ui-text-detail) text-(--ui-danger-ink)">
         <CircleAlert aria-hidden className="size-(--ui-space-16) shrink-0" />
         <span className="min-w-0 [overflow-wrap:anywhere]">上次失败：{item.lastError?.trim() ? item.lastError : unknown}</span>
       </p>}
-      <div className="flex flex-wrap items-center justify-between gap-x-(--ui-space-12)">
-        <p className="text-(length:--ui-text-detail) text-(--ui-ink-3)">下次运行<span className="ms-(--ui-space-8)">{next}</span></p>
-        <div className="flex items-center gap-(--ui-space-16)">
+      <div data-schedule-foot="" className="flex flex-wrap items-center justify-between gap-x-(--ui-space-12)">
+        <p data-schedule-next="" className="text-(length:--ui-text-detail) text-(--ui-ink-3)">下次运行<span className="ms-(--ui-space-8)">{next}</span></p>
+        <div data-schedule-actions="" className="flex items-center gap-(--ui-space-16)">
           {canDelete(item) && <DeleteAutomation item={item} projectId={projectId} disabled={update.isPending} />}
           {canEdit(item) && <AutomationForm item={item} projectId={projectId}
             trigger={<Action variant="ghost" disabled={update.isPending} className={textAction}>编辑</Action>} />}
@@ -105,7 +105,7 @@ const runStatus = { failed: ['失败', 'text-(--ui-warning-ink)'], done: ['完�
 
 export function AutomationList({ projectId, newAutomation }: { projectId: string; newAutomation?: ReactNode }) {
   const query = useAutomations(projectId)
-  return <div data-scroll-header-content className="relative min-w-0 px-(--ui-space-16) py-(--ui-space-20) lg:px-(--ui-space-24)">
+  return <div data-scroll-header-content data-automations="" className="relative min-w-0 px-(--ui-space-16) py-(--ui-space-20) lg:px-(--ui-space-24)">
     <ContentPanel aria-label="项目自动化">
       <QueryView query={query}
         loading={<ListSkeleton rows={3} avatar={false} />}
@@ -117,13 +117,13 @@ export function AutomationList({ projectId, newAutomation }: { projectId: string
           const system = items.filter(isSystem)
           const runs = items.filter(item => item.lastRunAt != null).sort((a, b) => (b.lastRunAt ?? 0) - (a.lastRunAt ?? 0)).slice(0, 5)
           return <>
-            <PanelSection title="定时任务" end={newAutomation}>
-              {scheduled.length ? <ul className="grid gap-(--ui-space-12)">
+            <PanelSection title="定时任务" end={newAutomation ?? <span className="text-(length:--ui-text-3) text-(--ui-ink-3)">{scheduled.filter(item => item.enabled).length} 个已启用</span>}>
+              {scheduled.length ? <ul data-schedule-list="" className="grid gap-(--ui-space-12)">
                 {scheduled.map(item => <ScheduleCard key={item.id} item={item} projectId={projectId} />)}
               </ul> : <p className="text-(length:--ui-text-2) text-(--ui-ink-3)">还没有定时任务，可让 PM 按周期汇报或复盘。</p>}
             </PanelSection>
             {system.length > 0 && <PanelSection title="系统任务">
-              <ul>
+              <ul data-system-list="">
                 {system.map(item => <li key={item.id} data-automation={item.id}>
                   <DirectoryRow static icon={<Lock />} title={item.name?.trim() || unknown} detail={item.scheduleText?.trim() || `周期${unknown}`}
                     end={item.toggleable === false ? '不可停用' : item.enabled === false ? '停用' : '启用'} />
@@ -131,7 +131,7 @@ export function AutomationList({ projectId, newAutomation }: { projectId: string
               </ul>
             </PanelSection>}
             {runs.length > 0 && <PanelSection title="最近运行">
-              <ul>
+              <ul data-run-list="">
                 {runs.map(item => {
                   const [label, tone] = runStatus[item.lastStatus ?? 'done'] ?? runStatus.done
                   const failed = item.lastStatus === 'failed'

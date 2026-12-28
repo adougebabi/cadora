@@ -10,11 +10,11 @@ import { PageTopBar } from '@/components/layout/page-top-bar'
 import { PageContainer } from '@/components/layout/page-container'
 import { InlineMarkdown, Markdown } from '@/components/chat/markdown'
 import { EngineLimit, QuotaActions } from '@/components/engine-limit'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Bot, Check, ChevronDown, ChevronRight, CircleAlert, Clock, ExternalLink, ListTree, NotebookPen } from 'lucide-react'
+import { Bot, Check, ChevronDown, ChevronRight, CircleAlert, Clock, ExternalLink, Info, ListChecks, ListTree, NotebookPen, Waypoints } from 'lucide-react'
 import { Action, Badge, ConfirmDialog, DirectoryRow, Inset, ListRow, SideSheet } from '@/components/patterns'
 import { ButtonPreview } from '@/components/patterns/button-preview'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -49,7 +49,7 @@ export default function TaskPage() {
   const task = useTask(tid)
   const desktop = useIsDesktop('(min-width: 769px)')
   return (
-    <div className="@container min-h-svh bg-[var(--ui-surface-1)] max-[768px]:pb-[calc(5rem+env(safe-area-inset-bottom))] text-sm [overflow-wrap:anywhere]">
+    <div className={cn('@container min-h-svh', desktop ? 'bg-(--bg-canvas)' : 'bg-[var(--ui-surface-1)]', 'max-[768px]:pb-[calc(5rem+env(safe-area-inset-bottom))] text-sm [overflow-wrap:anywhere]')}>
       {!desktop && !task.data && (
         <PageTopBar
           desktop={false}
@@ -171,15 +171,18 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
   </> : runningBot ? <Action variant="primary" size="responsive" onClick={() => setSteerOpen(true)}>插话</Action> : undefined
   // Desktop: the task document and its work record are two cards; on a phone both lie flat on the canvas
   // (design Cadora Iris D 01). What the task needs now sits at the foot of the record, or in a bar on a phone.
-  const card = desktop && 'rounded-(--ui-radius-card) border border-(--ui-border-card) bg-card p-(--ui-space-24) shadow-(--ui-shadow-card)'
+  const openCriteria = unproven(task.criteria ?? []).length
+  const footnote = task.state === 'awaiting_merge' ? (openCriteria ? `仍有 ${openCriteria} 项需要处理` : '合并后任务完成，结果会发到项目群聊')
+    : runningBot ? `${latest?.kind === 'verify' ? '验收' : '完成'}后会在项目群聊通知你` : undefined
 
   return (
     <>
       <TaskToolbar projectName={project.data?.name ?? pid} task={task} pid={pid} latest={latest} />
-      <div className={cn('grid content-start gap-(--ui-space-20)', desktop && 'p-(--ui-space-20) @4xl:min-h-[calc(100dvh-var(--ui-page-header-h))] @4xl:grid-cols-[minmax(0,1fr)_var(--ui-card-w-compact)]')}>
-        <article data-task-document className={cn('min-w-0 space-y-6 [&_[data-pattern-section-header]>h2]:text-(length:--ui-text-card) [&_[data-pattern-section-header]>h2]:font-semibold [&_[data-pattern-section-header]>h2]:text-foreground', card || 'px-4 pt-3')}>
-          <TaskHeading task={task} parent={parent} summary={summary} bot={bot} botName={bot ? botLabel(bot) : executorId} attempt={attempt} />
+      <div data-task-layout={desktop ? 'flat' : undefined} className={cn('grid content-start', desktop ? 'task-flat' : 'gap-(--ui-space-20)')}>
+        <article data-task-document className={cn('min-w-0 [&_[data-pattern-section-header]>h2]:text-(length:--ui-text-card) [&_[data-pattern-section-header]>h2]:font-semibold [&_[data-pattern-section-header]>h2]:text-foreground', desktop ? 'task-flat-main' : 'space-y-6 px-4 pt-3')}>
+          <TaskHeading task={task} parent={parent} summary={summary} bot={bot} botName={bot ? botLabel(bot) : executorId} attempt={attempt} layout={desktop ? 'flat' : undefined} />
           <ButtonPreview variants={['secondary', 'ghost']} />
+          {desktop && acceptance?.state === 'running' && <AcceptanceProgress result={acceptance} />}
           {deciding && <DecisionBox task={task} dependents={dependents} botName={bot ? botLabel(bot) : undefined} />}
           {working && (
             <div data-working className="flex items-center gap-2 rounded-xl border border-success/30 bg-success/10 p-3">
@@ -280,49 +283,89 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
             </Section>
           )}
 
+          {desktop && !deciding && (timeline.length > 0 || working) && (
+            <section data-flat-timeline aria-label="执行时间线" className="task-flat-section">
+              <h2>执行时间线</h2>
+              <ol className="task-flat-timeline">
+                {timeline.slice().reverse().map(r => <FlatTimelineRow key={r.id} run={r} bot={bots.data?.find(b => b.id === r.botId)} />)}
+              </ol>
+            </section>
+          )}
+          {desktop && (decide || footnote) && (
+            <div role="group" aria-label="任务操作" className="task-flat-footer">
+              <p>{footnote}</p>
+              {decide && <div className="task-flat-footer-actions">{decide}</div>}
+            </div>
+          )}
         </article>
-        <aside data-task-record aria-label="工作记录" className={cn('flex min-w-0 flex-col gap-(--ui-space-24)', card || 'px-4 pb-6', card && decide && '@4xl:pb-[calc(var(--ui-control-h-touch)+var(--ui-space-20)*3)]', card && '@4xl:col-start-2 @4xl:row-start-1')}>
-          <RecordSections>
-            {acceptance?.state === 'running' && <AcceptanceProgress result={acceptance} />}
-            <TaskInfo task={task} bot={bot} botName={bot ? botLabel(bot) : executorId} />
-            <DetailCard title="执行时间线">
-              {task.criteriaChanges?.map(record => <CriteriaChangeRecord key={record.id} record={record} />)}
-              {task.stepSkips?.slice().reverse().map((record, i) => <SkipRecord key={i} record={record} />)}
-              <QueryView query={runs} loading={<Skeleton className="w-full rounded-xl" />} empty={lastSkip || task.criteriaChanges?.length ? <></> : <p className="text-muted-foreground">暂无运行记录，任务启动后将在这里显示日志</p>}>
-                {() => (
-                  <ol className="iris-timeline">
-                    {timeline.map(r => <TimelineRow key={r.id} run={r} bot={bots.data?.find(b => b.id === r.botId)} />)}
-                  </ol>
-                )}
-              </QueryView>
-            </DetailCard>
-            <TaskTotals task={task} />
-            <RunLogRow>
-              <DetailCard title="运行记录">
-                <ol>
-                  {timeline.map(r => <RunRow key={r.id} run={r} latest={r.id === newest?.id} spaceName={spaces.data?.find(s => s.id === r.spaceId)?.name} />)}
-                </ol>
-              </DetailCard>
-              {!!checks?.length && (
-                <DetailCard title="检查项">
-                  <ul className="space-y-2">
-                    {checks.map(({ check, configured }) => <CheckRow key={check.id} check={check} configured={configured} />)}
-                  </ul>
-                </DetailCard>
+        <aside data-task-record aria-label="工作记录" className={desktop ? 'task-flat-aside' : 'flex min-w-0 flex-col gap-(--ui-space-24) px-4 pb-6'}>
+          {desktop ? <>
+            {task.kind === 'plan' && task.plan && <PlanToc version={task.plan.version} />}
+            <FlatTaskInfo task={task} bot={bot} botName={bot ? botLabel(bot) : executorId} />
+            <ul className="task-flat-rows">
+              {deciding && (
+                <SheetRow icon={<Clock />} title="执行时间线" count={timeline.length}>
+                  {task.criteriaChanges?.map(record => <CriteriaChangeRecord key={record.id} record={record} />)}
+                  {task.stepSkips?.slice().reverse().map((record, i) => <SkipRecord key={i} record={record} />)}
+                  {timeline.length ? <ol className="iris-timeline">{timeline.map(r => <TimelineRow key={r.id} run={r} bot={bots.data?.find(b => b.id === r.botId)} />)}</ol>
+                    : <p className="text-muted-foreground">暂无运行记录，任务启动后将在这里显示日志</p>}
+                </SheetRow>
               )}
-              <Dependencies task={task} projectTasks={projectTasks.data ?? []} />
-              <TaskAside task={task} bot={bot} merged={merged} repo={project.data?.repo} environment={environment} />
-            </RunLogRow>
-          </RecordSections>
+              <SheetRow icon={<ListTree />} title="运行记录" count={timeline.length}>
+                {timeline.length
+                  ? <ol>{timeline.map(r => <RunRow key={r.id} run={r} latest={r.id === newest?.id} spaceName={spaces.data?.find(s => s.id === r.spaceId)?.name} />)}</ol>
+                  : <p className="text-muted-foreground">暂无运行记录，任务启动后将在这里显示日志</p>}
+              </SheetRow>
+              {!!checks.length && (
+                <SheetRow icon={<ListChecks />} title="检查项" count={checks.length}>
+                  <ul className="space-y-2">{checks.map(({ check, configured }) => <CheckRow key={check.id} check={check} configured={configured} />)}</ul>
+                </SheetRow>
+              )}
+              <SheetRow icon={<Waypoints />} title="依赖" count={task.deps.length + dependents.length}>
+                {task.deps.length + dependents.length
+                  ? <Dependencies task={task} projectTasks={projectTasks.data ?? []} />
+                  : <p className="text-muted-foreground">这项任务没有前置任务，也没有任务在等它。</p>}
+              </SheetRow>
+              <SheetRow icon={<Info />} title="更多信息">
+                <TaskTotals task={task} />
+                <TaskAside task={task} bot={bot} merged={merged} repo={project.data?.repo} environment={environment} />
+              </SheetRow>
+            </ul>
+          </> : (
+            <RecordSections>
+              {acceptance?.state === 'running' && <AcceptanceProgress result={acceptance} />}
+              <TaskInfo task={task} bot={bot} botName={bot ? botLabel(bot) : executorId} />
+              <DetailCard title="执行时间线">
+                {task.criteriaChanges?.map(record => <CriteriaChangeRecord key={record.id} record={record} />)}
+                {task.stepSkips?.slice().reverse().map((record, i) => <SkipRecord key={i} record={record} />)}
+                <QueryView query={runs} loading={<Skeleton className="w-full rounded-xl" />} empty={lastSkip || task.criteriaChanges?.length ? <></> : <p className="text-muted-foreground">暂无运行记录，任务启动后将在这里显示日志</p>}>
+                  {() => (
+                    <ol className="iris-timeline">
+                      {timeline.map(r => <TimelineRow key={r.id} run={r} bot={bots.data?.find(b => b.id === r.botId)} />)}
+                    </ol>
+                  )}
+                </QueryView>
+              </DetailCard>
+              <TaskTotals task={task} />
+              <RunLogRow>
+                <DetailCard title="运行记录">
+                  <ol>
+                    {timeline.map(r => <RunRow key={r.id} run={r} latest={r.id === newest?.id} spaceName={spaces.data?.find(s => s.id === r.spaceId)?.name} />)}
+                  </ol>
+                </DetailCard>
+                {!!checks?.length && (
+                  <DetailCard title="检查项">
+                    <ul className="space-y-2">
+                      {checks.map(({ check, configured }) => <CheckRow key={check.id} check={check} configured={configured} />)}
+                    </ul>
+                  </DetailCard>
+                )}
+                <Dependencies task={task} projectTasks={projectTasks.data ?? []} />
+                <TaskAside task={task} bot={bot} merged={merged} repo={project.data?.repo} environment={environment} />
+              </RunLogRow>
+            </RecordSections>
+          )}
         </aside>
-        {/* A grid child, not part of the record: beside it the bar ends the record card (row 1, column 2),
-            stacked below it the bar stays at the foot of the viewport. Sticky either way, so the decision
-            never scrolls out of reach. */}
-        {desktop && decide && (
-          <div role="group" aria-label="任务操作" className="sticky bottom-(--ui-space-20) z-10 flex gap-(--ui-space-8) rounded-(--ui-radius-card) border border-(--ui-border-card) bg-card p-(--ui-space-16) shadow-(--ui-shadow-pop) @4xl:bottom-0 @4xl:col-start-2 @4xl:row-start-1 @4xl:m-px @4xl:self-end @4xl:rounded-t-none @4xl:border-0 @4xl:px-(--ui-space-24) @4xl:py-(--ui-space-20) @4xl:shadow-none [&>*:last-child]:flex-1">
-            {decide}
-          </div>
-        )}
       </div>
       {!desktop && decide && (
         <div role="group" aria-label="任务操作" className="fixed inset-x-0 bottom-0 z-20 flex gap-(--ui-space-12) border-t border-(--ui-border-card) bg-background px-(--ui-space-20) pt-(--ui-space-12) pb-[calc(var(--ui-space-12)+env(safe-area-inset-bottom))] [&>*:last-child]:flex-1">
@@ -843,4 +886,89 @@ function RunLogRow({ children }: { children: ReactNode }) {
       <div className="grid gap-6">{children}</div>
     </SideSheet>
   </>
+}
+
+function FlatTaskInfo({ task, bot, botName }: { task: DetailTask; bot?: TaskBot; botName?: string }) {
+  const push = getTaskPushInfo(task)
+  const levels = [task.priority === 'high' ? '高' : task.priority === 'low' ? '低' : task.priority ? '中' : undefined, task.size === 'large' ? '高' : task.size === 'small' ? '低' : task.size ? '中' : undefined].filter(Boolean).join(' / ')
+  const rows: [string, ReactNode][] = [
+    ['负责人', <span className="flex min-w-0 items-center gap-(--ui-space-8)">{bot && <MemberAvatar bot={bot} size={20} />}<span className="truncate">{bot?.name ?? botName ?? '未指派'}</span></span>],
+    ['优先级', levels || undefined],
+    ['更新', task.updatedAt ? <TimeAgo at={task.updatedAt} className="text-inherit" /> : undefined],
+    ['分支', push.branch || undefined],
+    ['提交', push.shortCommit || undefined],
+  ]
+  return (
+    <section className="task-flat-info" aria-label="任务信息">
+      <h2>任务信息</h2>
+      <dl>
+        {rows.filter(([, value]) => value != null && value !== '').map(([label, value]) => (
+          <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
+        ))}
+      </dl>
+    </section>
+  )
+}
+
+function FlatTimelineRow({ run: r, bot }: { run: Run; bot?: TaskBot }) {
+  const { t } = useTranslation()
+  const verb = r.kind === 'verify' ? '验收' : r.kind === 'design' ? '设计' : r.kind === 'integrate' ? '合并' : '开发'
+  const what = r.kind === 'dev' && r.state === 'succeeded' ? '提交修改' : `${verb}${r.state === 'failed' ? '未通过' : r.state === 'running' ? '中' : r.state === 'succeeded' ? '通过' : t(`runState.${r.state}`, { defaultValue: '' })}`
+  return (
+    <li data-tone={r.state}>
+      {bot ? <MemberAvatar bot={bot} size={22} /> : <Bot className="size-5 text-(--iris-muted)" aria-hidden />}
+      <div className="min-w-0 flex-1">
+        <p className="flex items-baseline gap-(--ui-space-8)">
+          <strong>{bot?.name ?? r.botId ?? '系统'}</strong>
+          {r.startedAt ? <TimeAgo at={r.startedAt} className="ms-auto shrink-0 text-(length:--ui-text-3) text-(--iris-muted)" /> : null}
+        </p>
+        <p className="mt-(--ui-space-4) text-(--ui-ink-2) [overflow-wrap:anywhere]">{r.summary || what}</p>
+      </div>
+    </li>
+  )
+}
+
+/** Cadora Work Views: a row of the task's side column that opens its record in a side sheet. */
+function SheetRow({ icon, title, count, children }: { icon: ReactNode; title: string; count?: number; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return <li>
+    <DirectoryRow icon={icon} title={title} end={count != null ? <span className="tabular-nums">{count}</span> : undefined} aria-haspopup="dialog" onClick={() => setOpen(true)} />
+    <SideSheet open={open} onOpenChange={setOpen} title={title} className="data-[side=right]:sm:max-w-(--ui-card-w-standard)">
+      <div className="grid gap-6">{children}</div>
+    </SideSheet>
+  </li>
+}
+
+/** Cadora Work Views W02: "本页目录" for the plan's sections; follows the reading position. */
+function PlanToc({ version }: { version: number }) {
+  const [items, setItems] = useState<{ id: string; title: string }[]>([])
+  const [active, setActive] = useState('')
+  useEffect(() => {
+    const blocks = [...document.querySelectorAll<HTMLElement>('#technical-plan [data-plan-block]')]
+    setItems(blocks.map(block => ({ id: block.id, title: block.querySelector('h3')?.textContent ?? '' })))
+    const seen = new Map<string, boolean>()
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) seen.set(entry.target.id, entry.isIntersecting)
+      const first = blocks.find(block => seen.get(block.id))
+      if (first) setActive(first.id)
+    }, { rootMargin: '-96px 0px -40% 0px' })
+    blocks.forEach(block => observer.observe(block))
+    return () => observer.disconnect()
+  }, [version])
+  if (!items.length) return null
+  return (
+    <nav aria-label="本页目录" className="task-flat-toc">
+      <h2>本页目录</h2>
+      <ul>
+        {items.map(item => (
+          <li key={item.id}>
+            <button type="button" aria-current={active === item.id ? 'location' : undefined}
+              onClick={() => { setActive(item.id); document.getElementById(item.id)?.scrollIntoView({ block: 'start', behavior: 'smooth' }) }}>
+              {item.title}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  )
 }

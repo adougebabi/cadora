@@ -7,7 +7,7 @@ import { Popover, PopoverContent } from '@/components/ui/popover'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router'
-import { ListFilter, Search, Settings, UsersRound, X } from 'lucide-react'
+import { ListFilter, Plus, Search, Settings, UsersRound, X } from 'lucide-react'
 import { Action, Control, EmptyState } from '@/components/patterns'
 import { ListSkeleton, QueryView } from '@/components/common'
 import { TabsRoot, TabsContent } from '@/components/ui/tabs'
@@ -233,6 +233,9 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
                       <Control kind="input" type="search" aria-label="搜索消息" placeholder="搜索消息" value={query} onChange={e => setQuery(e.target.value)} />
                       {!query && <kbd>⌘F</kbd>}
                     </label>
+                  </> : tab === 'automations' ? <>
+                    <span className="text-(length:--ui-text-3) text-(--ui-ink-3)">北京时间</span>
+                    <AutomationForm key={pid} projectId={pid} trigger={<Action variant="primary" size="compact" data-new-automation=""><Plus aria-hidden />新建自动化</Action>} />
                   </> : undefined} />
               : <MobileProjectBar {...header} actions={<>
                   <button type="button" ref={moreButton} className="iris-icon-btn" aria-label="成员与动态" data-members-pill onClick={() => openMembers(pid)}><UsersRound aria-hidden /></button>
@@ -323,7 +326,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
             {tab === 'knowledge' && <KnowledgePanel pid={pid} toolbar={knowledgeBar} scrollInMain={scrollInMain} />}
           </TabsContent>
           {tab === 'automations' && <TabsContent value="automations">
-            <AutomationList key={pid} projectId={pid} newAutomation={newAutomation} />
+            <AutomationList key={pid} projectId={pid} newAutomation={desktop ? undefined : newAutomation} />
           </TabsContent>}
         </TabsRoot>
       </section>
