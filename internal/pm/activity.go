@@ -33,6 +33,10 @@ func toolActivity(name, args string) string {
 		return verb + " " + id + what
 	}
 	switch name {
+	case "report_cadora_issue":
+		return "提一个 Cadora 问题"
+	case "list_cadora_issues":
+		return "看看 Cadora 问题反馈"
 	case "list_tasks":
 		return "翻翻任务列表"
 	case "get_task":

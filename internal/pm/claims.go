@@ -23,6 +23,7 @@ type claimKind struct {
 }
 
 var claimKinds = []claimKind{
+	{name: "提 issue", words: regexp.MustCompile(`提(了|交)?[^，。]{0,20}(issue|问题)|issue[^，。]{0,10}(已|了)`), strong: regexp.MustCompile(`提了|提交|已经提|已提`), by: []string{"report_cadora_issue"}, tools: "report_cadora_issue"},
 	{name: "打回", words: regexp.MustCompile(`打回|交回|退回`),
 		strong: regexp.MustCompile(`打回(给|让)|交回(给|开发)|退回(给|开发)|打回开发`),
 		by:     []string{"send_back", "task_action:back_to_dev"}, tools: "task_action back_to_dev（交回开发）或 send_back（他同意的打回）"},

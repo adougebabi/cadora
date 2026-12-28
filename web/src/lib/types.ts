@@ -1296,3 +1296,31 @@ export interface PlanAnswer {
   /** The chat message it came from. */
   messageId?: string
 }
+
+export type CadoraIssueKind = 'bug' | 'improvement'
+export type CadoraIssueState = 'submitting' | 'submitted' | 'failed'
+export interface CadoraIssue {
+  id: string
+  kind: CadoraIssueKind
+  area: string
+  title: string
+  body: string
+  taskId?: string
+  source: 'chat' | 'investigation' | 'triage' | 'stall'
+  state: CadoraIssueState
+  issueNumber: number
+  issueUrl: string
+  issueState: 'open' | 'closed' | ''
+  stateReason: string
+  syncedAt: number
+  syncError: string
+  errorCode: string
+  error: string
+  manualUrl: string
+  reportCount: number
+  createdAt: number
+  updatedAt: number
+}
+export interface CadoraIssuesResponse { repo: string; configured: boolean; isCadora: boolean; items: CadoraIssue[] }
+export interface CadoraIssueSettings { repo: string; repoUrl: string; hasToken: boolean; tokenMasked: string; updatedAt: number }
+export interface CadoraIssueTestResponse { ok: boolean; code: string; summary: string; expiresAt: string }

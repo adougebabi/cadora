@@ -32,6 +32,11 @@ function getSidebarScope(qc: QueryClient): SidebarCacheScope | null {
 }
 
 export const useProjects = (enabled = true) => useQuery({ queryKey: ['projects'], queryFn: api.projects, enabled })
+export const useCadoraIssues = (projectId: string) => useQuery({ queryKey: ['cadoraIssues', projectId], queryFn: () => api.cadoraIssues(projectId) })
+export const useCadoraIssueSettings = () => useQuery({ queryKey: ['cadoraIssueSettings'], queryFn: api.cadoraIssueSettings })
+export function useSaveCadoraIssueSettings() { const qc = useQueryClient(); return useMutation({ mutationFn: (input: { token?: string; clearToken?: boolean }) => api.saveCadoraIssueSettings(input), onSuccess: data => qc.setQueryData(['cadoraIssueSettings'], data) }) }
+export function useTestCadoraIssueSettings() { return useMutation({ mutationFn: () => api.testCadoraIssueSettings() }) }
+
 export const useProject = (id: string) => useQuery({ queryKey: ['project', id], queryFn: () => api.project(id) })
 
 const automationsKey = (projectId: string) => ['automations', projectId]
@@ -605,6 +610,7 @@ const topicKeys: Record<string, readonly (readonly string[])[]> = {
   inbox: [['inbox'], ['conversations'], [OVERVIEW_KEY]],
   spaces: [['spaces'], ['mentionCandidates'], [OVERVIEW_KEY]],
   engines: [['engines'], ['bots'], ['mentionCandidates']],
+  issues: [['cadoraIssues']],
 }
 
 /** Query families a set of topics touches; null means everything (a reconnect, or a topic this build does not know). */

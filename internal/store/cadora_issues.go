@@ -21,6 +21,8 @@ type CadoraIssueInput struct {
 	Kind, Area, Title, Body, Fields, TaskID, Source, Repo string
 	Reviewed                                              bool
 	SameAs, NotSame                                       []string
+	// NoNew allows linking and retrying only: the result is "limited" when a new record would be made.
+	NoNew bool
 }
 
 type CadoraIssueToken struct {
@@ -165,6 +167,10 @@ func (s *Store) BeginCadoraIssue(projectID string, in CadoraIssueInput) (string,
 		}
 		if len(similar) > 0 {
 			result = "similar"
+			return nil
+		}
+		if in.NoNew {
+			result = "limited"
 			return nil
 		}
 		id, e := issueID(tx)
