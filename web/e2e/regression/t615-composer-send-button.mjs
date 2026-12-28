@@ -95,17 +95,19 @@ export async function runComposerSendButtonTest(rawBase) {
       const label = `${route}@${width}`
       assert.ok(metrics.rSend.top >= metrics.rFrame.top && metrics.rSend.bottom <= metrics.rFrame.bottom, `${label}: send button vertically inside frame`)
       assert.ok(metrics.rSend.left >= metrics.rFrame.left && metrics.rSend.right <= metrics.rFrame.right, `${label}: send button horizontally inside frame`)
-      assert.ok(metrics.rSend.height <= metrics.rTa.height + 0.5, `${label}: send button not taller than textarea (${metrics.rSend.height} vs ${metrics.rTa.height})`)
+      if (width <= 768) assert.ok(metrics.rSend.height <= metrics.rTa.height + 0.5, `${label}: send button not taller than textarea (${metrics.rSend.height} vs ${metrics.rTa.height})`)
       assert.ok(metrics.trDist <= metrics.innerTopRightRadius + 0.5, `${label}: send button top-right corner fits inside frame corner (${metrics.trDist.toFixed(2)} <= ${metrics.innerTopRightRadius})`)
       assert.ok(metrics.brDist <= metrics.innerBottomRightRadius + 0.5, `${label}: send button bottom-right corner fits inside frame corner (${metrics.brDist.toFixed(2)} <= ${metrics.innerBottomRightRadius})`)
-      assert.equal(metrics.sendRadius, metrics.addRadius, `${label}: send button radius matches + button radius`)
+      // Phones: send and + share one 44px size. PC follows Cadora Iris (34px + / tools, 40px send).
+      if (width <= 768) assert.equal(metrics.sendRadius, metrics.addRadius, `${label}: send button radius matches + button radius`)
       assert.equal(metrics.sendPad, metrics.addPad, `${label}: send button padding matches + button padding`)
 
       if (width <= 768) {
         assert.ok(metrics.rSend.width >= 44 && metrics.rSend.height >= 44, `${label}: mobile touch target >= 44x44`)
       } else {
-        // C5: PC composer keeps two-row layout with 40x40 send button below textarea
-        assert.ok(metrics.rSend.top >= metrics.rTa.bottom - 1, `${label}: PC send button sits below textarea`)
+        // C5 (Cadora Iris): PC composer is one row; the 40x40 send button sits right of the textarea.
+        assert.ok(metrics.rSend.left >= metrics.rTa.right - 1, `${label}: PC send button sits right of the textarea`)
+        assert.ok(metrics.rSend.top < metrics.rTa.bottom && metrics.rSend.bottom > metrics.rTa.top, `${label}: PC send button shares the textarea row`)
         assert.equal(Math.round(metrics.rSend.height), 40, `${label}: PC send button height remains 40px`)
       }
 
@@ -140,18 +142,16 @@ export async function runComposerSendButtonTest(rawBase) {
       assert.ok(focusMetrics.topClear >= focusMetrics.ringExtent - 0.5, `${label}: top focus ring fits inside frame`)
       assert.ok(focusMetrics.bottomClear >= focusMetrics.ringExtent - 0.5, `${label}: bottom focus ring fits inside frame`)
       assert.ok(focusMetrics.rightClear >= focusMetrics.ringExtent - 0.5, `${label}: right focus ring fits inside frame`)
-      if (width <= 768) {
-        assert.ok(focusMetrics.leftClear >= focusMetrics.ringExtent - 0.5, `${label}: focus ring does not overlap textarea`)
-      }
+      assert.ok(focusMetrics.leftClear >= focusMetrics.ringExtent - 0.5, `${label}: focus ring does not overlap textarea`)
 
       // C5: Enter sends message, clears textarea, and disables send button again
       const log = page.locator('[role="log"]')
-      const beforeCount = await log.locator('> li').count()
       await textarea.focus()
       await textarea.press('Enter')
       await expect(textarea).toHaveValue('')
       await expect(sendBtn).toBeDisabled()
-      await expect.poll(() => log.locator('> li').count()).toBeGreaterThan(beforeCount)
+      // A new turn replaces stale PM placeholders, so the count can stay flat; the sent text must show in the log.
+      await expect(log.getByText('回归测试发送按钮').last(), `${label}: sent message appears`).toBeVisible()
 
       await page.close()
     }

@@ -51,6 +51,8 @@ import { displayState } from '@/lib/queue'
 import type { Author, Bot, Task, DecisionCardMessage, DispatchItem, Message, PrototypeCardMessage, ResultCardMessage, TextMessage } from '@/lib/types'
 import { stageBotId } from '@/lib/stage-bot'
 import { readableDraftOutcome } from '@/lib/draft-outcome'
+import { CardActions, type CardAction } from './card-actions'
+import { EvidenceImage } from '@/components/common/evidence-image'
 
 // ---------- authors ----------
 
@@ -785,10 +787,11 @@ function MessageRow({
         {m.kind === 'result' && (isPlanCard ? (
           <PlanCard key={`${m.taskId}:${planVersion}`} m={m} task={task} version={planVersion} onTaskClick={onTaskClick} />
         ) : group && m.phase === 'progress' && task?.state === 'designing' && (m.designVersion != null || bot?.role === 'design') ? (
-          <DesignProgress at={m.at}>
-            <TaskRef id={task.id} title={task.title} onClick={onTaskClick} /> {task.title}
-            （{m.designRuntime || `${bot?.engine || '未知'} @ ${bot?.spaceId || '未知'}`} · {m.designVersion == null ? '版本未知' : `第 ${m.designVersion} 版`}）{m.headline && ` · ${m.headline}`}
-          </DesignProgress>
+          <DesignProgress at={m.at}
+            eyebrow={<><TaskRef id={task.id} title={task.title} onClick={onTaskClick} /> · {bot?.name ?? '设计'} · {m.designVersion == null ? '版本未知' : `第 ${m.designVersion} 版`}</>}
+            title={`正在设计${task.title}`}
+            description={[m.headline?.replace(/[。.]$/, ''), m.designRuntime || `${bot?.engine || '未知'} @ ${bot?.spaceId || '未知'}`].filter(Boolean).join(' · ')}
+            onProgress={onTaskClick ? () => onTaskClick(task.id) : undefined} />
         ) : decisionResult ? <StructuredAcceptanceCard m={m} result={decisionResult} task={task} lookup={lookup} onTaskClick={onTaskClick}
           decisionAuthor={{ name: headerBot?.name ?? name, avatar: <AuthorAvatar author={m.author} bot={headerBot} size={24} /> }} />
           : <ResultCard detailed={group || (compact && direct)} m={m} task={task} lookup={lookup} onTaskClick={onTaskClick} />)}
@@ -1080,6 +1083,87 @@ function Assignment({ item, lookup }: Pick<MessageLinks, 'lookup'> & { item: Dis
   )
 }
 
+type DispatchRow = { item: DispatchItem; task?: Task; label: string; dot: ReactNode }
+
+/**
+ * Cadora Iris 单项派工 (01 派工与排队): task and state, title, one line, and who has it.
+ * Queued, reassigned, blocked and finished tasks each read as their own state.
+ */
+function SingleDispatch({ row: { item, task }, taskById, lookup, onTaskClick, status }: MessageLinks & {
+  row: DispatchRow
+  taskById: Map<string, Task>
+  status: (task?: Task) => string
+}) {
+  const { t } = useTranslation()
+  const to = item.reassignedTo || item.to
+  const bot = lookup(to)
+  const botName = bot?.name ?? to
+  const ref = <TaskRef id={item.taskId} title={item.title} onClick={onTaskClick} />
+  const blockers = task?.deps.map(id => ({ id, task: taskById.get(id) })).filter(dep => dep.task?.state !== 'done') ?? []
+  const blocked = !!item.failure || task?.queueWait === 'dependency_error' || (task?.queueWait === 'dependency' && blockers.length > 0)
+  const queued = !blocked && task?.state === 'ready' && !!task.waiting && task.waiting !== '马上开始'
+  const done = task?.state === 'done'
+  const who = bot && (
+    <div className="iris-dispatch-bot">
+      <MemberAvatar bot={bot} size={32} />
+      <span className="grid min-w-0">
+        <b className="truncate font-medium text-(--ui-ink-1)">{botName}</b>
+        <span className="truncate text-(length:--ui-text-3) text-(--iris-muted)">
+          {item.reassignedTo && task?.branch ? `基于 ${task.branch}` : [t(`role.${bot.role}`), item.estimatedMinutes ? `预计 ${item.estimatedMinutes} 分钟` : ''].filter(Boolean).join(' · ')}
+        </span>
+      </span>
+    </div>
+  )
+  if (blocked) return (
+    <ChatCard data-dispatch="blocked">
+      <ChatCardEyebrow icon={TriangleAlert} tone="warning">{ref} · 需处理</ChatCardEyebrow>
+      <ChatCardTitle>{item.title}暂时无法开始</ChatCardTitle>
+      <ChatCardBody>{item.failure || task?.waiting || '要先完成前置任务。'}</ChatCardBody>
+      {blockers.length > 0 && (
+        <ChatCardInset>
+          <ul className="grid gap-(--ui-space-8)">
+            {blockers.map(dep => (
+              <li key={dep.id} className="flex min-w-0 items-center gap-(--ui-space-8) text-(length:--ui-text-detail) text-(--ui-ink-2) before:size-(--ui-space-4) before:shrink-0 before:rounded-full before:bg-current">
+                <button type="button" onClick={() => onTaskClick?.(dep.id)} className="min-w-0 truncate text-start hover:text-(--ui-ink-1)">{dep.task?.title ?? dep.id} · {status(dep.task)}</button>
+              </li>
+            ))}
+          </ul>
+        </ChatCardInset>
+      )}
+    </ChatCard>
+  )
+  if (queued) return (
+    <ChatCard data-dispatch="queued">
+      <ChatCardEyebrow icon={MessageSquare}>{ref} · {task?.queueRank ? `排队第 ${task.queueRank}` : '排队中'}</ChatCardEyebrow>
+      <ChatCardTitle>{item.title}</ChatCardTitle>
+      <ChatCardBody>{task?.waiting || `${botName} 正在处理其他任务，空出后会自动开始。`}</ChatCardBody>
+    </ChatCard>
+  )
+  if (done) return (
+    <ChatCard data-dispatch="done">
+      <ChatCardEyebrow icon={Check} tone="success">{ref} · 已完成</ChatCardEyebrow>
+      <ChatCardTitle>{item.title}</ChatCardTitle>
+      <ChatCardBody>{botName} 已交付。</ChatCardBody>
+    </ChatCard>
+  )
+  if (item.reassignedTo) return (
+    <ChatCard data-dispatch="reassigned">
+      <ChatCardEyebrow icon={MessageSquare}>{ref} · 已移交</ChatCardEyebrow>
+      <ChatCardTitle>{botName} 接手{bot?.role === 'design' ? '设计' : bot?.role === 'verify' ? '验收' : '开发'}</ChatCardTitle>
+      <ChatCardBody>{item.note || '原分支和评审记录已保留。'}</ChatCardBody>
+      {who && <ChatCardInset>{who}</ChatCardInset>}
+    </ChatCard>
+  )
+  return (
+    <ChatCard data-dispatch="single">
+      <ChatCardEyebrow icon={MessageSquare}>{ref} · {item.rework ? '返工' : '已派工'}</ChatCardEyebrow>
+      <ChatCardTitle>{item.title}</ChatCardTitle>
+      <ChatCardBody>{item.note || `${botName} 已接手，完成后交给验收。`}</ChatCardBody>
+      {who && <ChatCardInset>{who}</ChatCardInset>}
+    </ChatCard>
+  )
+}
+
 function DispatchCard({ items, taskById, lookup, onTaskClick }: MessageLinks & { group: boolean; items: DispatchItem[]; taskById: Map<string, Task> }) {
   const [details, setDetails] = useState(false)
   const panelId = useId()
@@ -1101,11 +1185,21 @@ function DispatchCard({ items, taskById, lookup, onTaskClick }: MessageLinks & {
     ? items.reduce((sum, item) => sum + (item.estimatedMinutes ?? 0), 0)
     : undefined
   const count = items.length
+  if (count === 1) return <SingleDispatch row={rows[0]} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} status={status} />
+  const allDone = rows.every(({ task }) => task?.state === 'done')
+  const blocked = rows.filter(({ item, task }) => item.failure || task?.queueWait === 'dependency_error')
+  if (allDone) return (
+    <ChatCard data-dispatch="done">
+      <ChatCardEyebrow icon={Check} tone="success">项目组 · 已完成</ChatCardEyebrow>
+      <ChatCardTitle>{count === 2 ? '两' : count === 3 ? '三' : count} 项派工已全部完成</ChatCardTitle>
+      <ChatCardBody>{rows.map(({ item }) => item.title).join('、')}</ChatCardBody>
+    </ChatCard>
+  )
   return (
     <div>
-      <ChatCard>
-        <ChatCardEyebrow icon={MessageSquare}>项目组 · {count} 项</ChatCardEyebrow>
-        <ChatCardTitle>{count === 1 ? '任务已入队' : `${count === 2 ? '两' : count} 项任务已入队`}</ChatCardTitle>
+      <ChatCard data-dispatch="batch">
+        <ChatCardEyebrow icon={blocked.length ? TriangleAlert : MessageSquare} tone={blocked.length ? 'warning' : 'neutral'}>项目组 · {count} 项{blocked.length ? ` · ${blocked.length} 项需处理` : ''}</ChatCardEyebrow>
+        <ChatCardTitle>{count === 2 ? '两项任务已入队' : `${count} 项任务已入队`}</ChatCardTitle>
         <ChatCardBody>
           {count === 1 && (items[0].failure || items[0].note)
             ? <>{items[0].failure && <span className="text-destructive">{items[0].failure} · </span>}{items[0].note}</>
@@ -1134,25 +1228,33 @@ function DispatchCard({ items, taskById, lookup, onTaskClick }: MessageLinks & {
           </button>
           <span>预计总耗时 {total ? `~${total}m` : '未知'}</span>
         </div>
-        <div className="text-(length:--ui-text-detail) [overflow-wrap:anywhere]">
-          {details && rows.map(({ item, task, label }) => {
-            const checklist = item.checklist?.length ? item.checklist : task?.criteria.map(c => c.text)
-            return (
-              <section key={item.taskId} className="mt-3 rounded-lg bg-card p-3 leading-5">
-                <TaskRef id={item.taskId} title={label} onClick={onTaskClick} /> {item.title} · {label}
-                <Assignment item={item} lookup={lookup} />
-                <div>前置任务 {task ? task.deps.length ? task.deps.map(id => (
-                  <TaskRef key={id} id={id} title={status(taskById.get(id))} onClick={onTaskClick} />
-                )) : '无' : '未知'}</div>
-                {items.length > 1 && item.note && <p>{item.note}</p>}
-                {!!checklist?.length && <details>
-                  <summary className="cursor-pointer leading-11">派工说明：验收标准 {checklist.length} 条</summary>
-                  <ol className="ms-5 list-decimal space-y-1">{checklist.map((text, i) => <li key={i}>{text}</li>)}</ol>
-                </details>}
-              </section>
-            )
-          })}
-        </div>
+        {details && (
+          <section aria-label="派工及依赖链" className="iris-dispatch-details">
+            {rows.map(({ item, task, label, dot }) => {
+              const checklist = item.checklist?.length ? item.checklist : task?.criteria.map(c => c.text)
+              return (
+                <article key={item.taskId} className="iris-dispatch-detail">
+                  <header className="flex min-w-0 items-center gap-(--ui-space-8)">
+                    <TaskRef id={item.taskId} title={label} onClick={onTaskClick} />
+                    <b className="min-w-0 flex-1 truncate font-semibold text-(--ui-ink-1)">{item.title}</b>
+                    <span className="inline-flex shrink-0 items-center gap-(--ui-space-4) text-(--iris-muted)">{dot}{label}</span>
+                  </header>
+                  <dl className="iris-dispatch-facts">
+                    <div><dt>负责</dt><dd><Assignment item={item} lookup={lookup} /></dd></div>
+                    <div><dt>前置</dt><dd>{task ? task.deps.length ? task.deps.map(id => (
+                      <TaskRef key={id} id={id} title={status(taskById.get(id))} onClick={onTaskClick} />
+                    )) : '无' : '未知'}</dd></div>
+                    {item.note && <div><dt>说明</dt><dd>{item.note}</dd></div>}
+                  </dl>
+                  {!!checklist?.length && <details>
+                    <summary className="cursor-pointer leading-11 text-(--iris-muted)">验收标准 {checklist.length} 条</summary>
+                    <ol className="ms-5 list-decimal space-y-1">{checklist.map((text, i) => <li key={i}>{text}</li>)}</ol>
+                  </details>}
+                </article>
+              )
+            })}
+          </section>
+        )}
       </ChatCard>
     </div>
   )
@@ -1208,14 +1310,30 @@ function GeneralResult({ m, planTitle, onTaskClick }: { m: ResultCardMessage; pl
   const actions = m.actions ?? []
   const danger = actions.find(action => action.id === 'cancel')
   const primary = actions.find(action => action.primary && action !== danger)
-  const describeAction = (action: (typeof actions)[number]) => ({
-    children: action.label,
-    busy: act.isPending && act.variables.action === action.id,
-    disabled: act.isPending && act.variables.action !== action.id,
-    onClick: () => run(action.id),
-  })
+  // Cadora Iris: two buttons at most (primary + one), the rest under 更多; cancel goes last.
+  const cardActions: CardAction[] = [...(primary ? [primary] : []), ...actions.filter(action => action !== primary && action !== danger), ...(danger ? [danger] : [])]
+    .map(action => ({
+      key: action.id,
+      label: action.label,
+      tone: action === primary ? 'primary' as const : action === danger ? 'danger' as const : undefined,
+      busy: act.isPending && act.variables.action === action.id,
+      disabled: act.isPending && act.variables.action !== action.id,
+      onClick: () => run(action.id),
+    }))
   const evidence = m.evidence ?? []
   const headline = formatChatStatusText(m.headline)
+  if (done) {
+    const label = actions.find(action => action.id === done)?.label
+    return (
+      <ChatCard data-result="handled">
+        <div role="status" className="contents">
+          <ChatCardEyebrow icon={Check} tone="success"><TaskRef id={m.taskId} title={planTitle} onClick={onTaskClick} /> · {t('chat.handled')}</ChatCardEyebrow>
+          <ChatCardTitle>{planTitle || headline}</ChatCardTitle>
+          {label && <ChatCardBody>已选「{label}」。</ChatCardBody>}
+        </div>
+      </ChatCard>
+    )
+  }
   return (
     <ChatCard busy={act.isPending}>
       <ChatCardText>
@@ -1230,12 +1348,6 @@ function GeneralResult({ m, planTitle, onTaskClick }: { m: ResultCardMessage; pl
         <ChatCardTitle>{planTitle || headline}</ChatCardTitle>
         {planTitle && <ChatCardBody>{headline}</ChatCardBody>}
         {m.detail && (m.conversationId?.startsWith('group:') ? <ChatCardBody detail={replaceUtcWithBeijing(m.detail)} /> : <ChatCardBody>{replaceUtcWithBeijing(m.detail)}</ChatCardBody>)}
-        {done && (
-          <p className="flex items-center gap-1 text-(length:--ui-text-detail) text-muted-foreground">
-            <Check className="size-3.5 shrink-0" aria-hidden />
-            {t('chat.handled')}
-          </p>
-        )}
       </ChatCardText>
       {evidence.length > 0 && (
         <ChatCardInset>
@@ -1250,12 +1362,8 @@ function GeneralResult({ m, planTitle, onTaskClick }: { m: ResultCardMessage; pl
                   className="flex shrink-0 flex-col gap-1 rounded-lg bg-muted p-1.5 text-start outline-none hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring active:bg-accent"
                 >
                   {e.artifactId ? (
-                    <img
-                      src={api.artifactUrl(e.artifactId)}
-                      alt=""
-                      loading="lazy"
-                      className={cn('rounded-sm bg-background object-cover', Number(e.viewport) > 600 ? 'h-24 w-40 object-left-top' : 'h-24 w-14 object-top')}
-                    />
+                    <EvidenceImage artifactId={e.artifactId} alt={e.label}
+                      className={cn('rounded-sm object-cover', Number(e.viewport) > 600 ? 'h-24 w-40 object-left-top' : 'h-24 w-14 min-h-0 object-top')} />
                   ) : (
                     <ScreenshotThumb variant={m.outcome === 'fail' ? 'fail' : 'impl'} className="h-24 w-14 rounded-sm border-0" />
                   )}
@@ -1269,23 +1377,10 @@ function GeneralResult({ m, planTitle, onTaskClick }: { m: ResultCardMessage; pl
               ),
             )}
           </div>
-          {actions.length > 0 && !done && (
-            <ChatCardActions
-              primary={primary && describeAction(primary)}
-              others={actions.filter(action => action !== primary && action !== danger).map(describeAction)}
-              danger={danger && describeAction(danger)}
-            />
-          )}
+          <CardActions actions={cardActions} />
         </ChatCardInset>
       )}
-      {evidence.length === 0 && actions.length > 0 && !done && (
-        <ChatCardActions
-          className="border-t pt-(--ui-space-12)"
-          primary={primary && describeAction(primary)}
-          others={actions.filter(action => action !== primary && action !== danger).map(describeAction)}
-          danger={danger && describeAction(danger)}
-        />
-      )}
+      {evidence.length === 0 && <CardActions actions={cardActions} className="border-t pt-(--ui-space-12)" />}
     </ChatCard>
   )
 }
@@ -1302,6 +1397,8 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
   const [expanded, setExpanded] = useState(false)
   const [showCriteria, setShowCriteria] = useState(false)
   const choice = m.options.find(o => o.id === chosen)
+  // Up to three options without explanations read as card actions (primary = recommended); others stay rows.
+  const plainOptions = m.options.length <= 3 && m.options.every(o => !o.detail)
   const direct = m.conversationId?.startsWith('pm:')
   const draft = direct && m.draft
   const criteria = draft ? draft.tasks.flatMap(task => task.criteria) : []
@@ -1363,6 +1460,16 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
   const details = (!chosen || expanded) && (
     <>
       {direct ? <ChatCardText>
+        {draft
+          ? <ChatCardEyebrow icon={BookOpen} tone="primary">PM 草案 · {draft.tasks.length} 项</ChatCardEyebrow>
+          : <ChatCardEyebrow icon={CircleHelp} tone="primary">{m.taskId && <><TaskRef id={m.taskId} onClick={onTaskClick} /> · </>}{t('chat.decisionPending')}</ChatCardEyebrow>}
+        <ChatCardTitle>{m.question}</ChatCardTitle>
+        {created.length > 0 && <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          已派工
+          {created.map(task => <TaskRef key={task.id} id={task.id} onClick={onTaskClick} />)}
+        </div>}
+        {(m.situation || m.context) && <p className="text-sm leading-relaxed [overflow-wrap:anywhere]">{replaceUtcWithBeijing(m.situation || m.context || '')}</p>}
+        {/* Cadora Iris 草案 (16): eyebrow, question and situation first; the summary and tasks under them. */}
         {draft && <>
           <p className="text-sm leading-relaxed [overflow-wrap:anywhere]">{draft.summary}</p>
           <ChatCardInset>
@@ -1383,31 +1490,30 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
             </MotionFold>}
           </ChatCardInset>
         </>}
-        {draft
-          ? <ChatCardEyebrow icon={BookOpen} tone="primary">PM 草案 · {draft.tasks.length} 项</ChatCardEyebrow>
-          : <ChatCardEyebrow icon={CircleHelp} tone="primary">{m.taskId && <><TaskRef id={m.taskId} onClick={onTaskClick} /> · </>}{t('chat.decisionPending')}</ChatCardEyebrow>}
-        <ChatCardTitle>{m.question}</ChatCardTitle>
-        {created.length > 0 && <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-          已派工
-          {created.map(task => <TaskRef key={task.id} id={task.id} onClick={onTaskClick} />)}
-        </div>}
-        {(m.situation || m.context) && <p className="text-sm leading-relaxed [overflow-wrap:anywhere]">{replaceUtcWithBeijing(m.situation || m.context || '')}</p>}
       </ChatCardText> : (
       <ChatCardText>
-        <ChatCardMeta>
-          {m.taskId && <TaskRef id={m.taskId} onClick={onTaskClick} />}
-          {m.resolved ? (
-            <Pill tone="success">{t('chat.resolved')}</Pill>
-          ) : !chosen && (
-            <Pill tone="warning" icon={CircleHelp}>
-              {t('chat.decisionPending')}
-            </Pill>
-          )}
-        </ChatCardMeta>
+        <ChatCardEyebrow icon={m.resolved ? Check : CircleHelp} tone={m.resolved ? 'success' : 'warning'}>
+          {m.taskId && <><TaskRef id={m.taskId} onClick={onTaskClick} /> · </>}{m.resolved ? t('chat.resolved') : chosen ? t('chat.chosen') : t('chat.decisionPending')}
+        </ChatCardEyebrow>
         <ChatCardTitle>{m.question}</ChatCardTitle>
       </ChatCardText>)}
-      {(!m.resolved || chosen) && <ChatCardInset>
-        {m.options.map((o) => {
+      {!chosen && !m.resolved && plainOptions && (
+        <div className="grid gap-(--ui-space-8)">
+          <CardActions actions={[...m.options].sort((x, y) => Number(!!y.recommended) - Number(!!x.recommended)).map(o => ({
+            key: o.id, label: o.label, tone: o.recommended ? 'primary' as const : undefined,
+            busy: decide.isPending && attempted === o.id, disabled: decide.isPending, onClick: () => choose(o.id),
+          }))} />
+          {decide.isError && attempted && (
+            <div role="alert" className="flex flex-wrap items-center justify-end gap-2 text-(length:--ui-text-detail) text-destructive">
+              <AlertCircle className="size-4 shrink-0" aria-hidden />
+              <span className="min-w-0 [overflow-wrap:anywhere]">{stepSkipError ?? t('chat.decisionFailed', { option: m.options.find(o => o.id === attempted)?.label })}</span>
+              <Action variant="ghost" onClick={() => choose(attempted)}><RotateCw data-icon="inline-start" aria-hidden />{stepSkipError ? '重新跳过' : t('chat.retrySendFull')}</Action>
+            </div>
+          )}
+        </div>
+      )}
+      {(!m.resolved || chosen) && !(plainOptions && !chosen) && <ChatCardInset>
+        {[...m.options].sort((x, y) => Number(!!y.recommended) - Number(!!x.recommended)).map((o) => {
           const isChosen = chosen === o.id
           return (
             <button
@@ -1810,7 +1916,7 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
             </span>
           )}
           <span id={`composer-hint-${conversationId}`} className="sr-only">{t('chat.imageHint')}</span>
-          {group && <button type="button" className="iris-composer-tool" aria-label="提及成员" onClick={() => {
+          {group && <button type="button" className="iris-composer-tool" data-desktop-only aria-label="提及成员" onClick={() => {
             const el = taRef.current
             if (!el) return
             const at = el.selectionStart ?? el.value.length
