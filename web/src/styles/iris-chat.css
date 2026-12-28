@@ -142,3 +142,4 @@ a.iris-profile-task:focus-visible { outline: var(--ui-focus-width) solid var(--u
 .iris-dispatch-facts { display: grid; gap: var(--ui-space-4); }
 .iris-dispatch-facts > div { display: grid; grid-template-columns: var(--ui-space-36) minmax(0, 1fr); gap: var(--ui-space-8); align-items: baseline; }
 .iris-dispatch-facts dt { color: var(--iris-muted); }
+.iris-commit-stat { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-space-8) var(--ui-space-16); padding: var(--ui-space-12) var(--ui-space-14); border-radius: var(--ui-radius-inset); background: var(--ui-surface-3); font-size: var(--ui-text-3); }
