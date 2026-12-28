@@ -13,7 +13,7 @@ const VIEW_ICONS = { chat: MessageCircle, board: Columns3, knowledge: BookOpen, 
 export const PROJECT_VIEWS: { value: ProjectView; label: string; short: string }[] = [
   { value: 'chat', label: '项目群聊', short: '群聊' },
   { value: 'board', label: '任务看板', short: '看板' },
-  { value: 'knowledge', label: '项目规范', short: '规范' },
+  { value: 'knowledge', label: '项目知识', short: '知识' },
   { value: 'automations', label: '自动化', short: '自动化' },
 ]
 
@@ -35,7 +35,7 @@ type HeaderProps = {
 export function DesktopProjectBar({ name, view, status, active, statusSlot, actions }: HeaderProps) {
   const Icon = VIEW_ICONS[view]
   return (
-    <ViewHeader testId="group-bar" icon={<Icon aria-hidden />} title={PROJECT_VIEWS.find(item => item.value === view)!.label} accessibleSuffix={name}
+    <ViewHeader testId="group-bar" icon={<Icon aria-hidden />} title={view === 'knowledge' ? '项目规范' : PROJECT_VIEWS.find(item => item.value === view)!.label} accessibleSuffix={name}
       status={statusSlot ?? (view === 'chat' ? <span className="iris-project-sub" data-idle={active ? undefined : ''}>{status.split(' · ').at(-1)?.replace(/^(\d+) 位正在工作$/, '$1 位成员正在工作')}</span> : undefined)}
       actions={actions} />
   )

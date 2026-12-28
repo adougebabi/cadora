@@ -3,8 +3,8 @@
 .frame { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; background: var(--ui-frame-bg); color: var(--ui-ink-1); }
 .frame :is(a, button):focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
 .frame-body { display: flex; flex: 1; min-height: 0; }
-.frame-panel { display: flex; flex: 1; min-width: 0; border-start-start-radius: var(--ui-radius-card); overflow: hidden; background: var(--ui-frame-content); }
-.frame-main { position: relative; flex: 1; min-width: 0; height: 100%; overflow-y: auto; background: var(--ui-frame-content); scrollbar-width: thin; scrollbar-gutter: stable; }
+.frame-panel { display: flex; flex: 1; min-width: 0; border-start-start-radius: var(--ui-radius-card); overflow: hidden; background: var(--bg-canvas); }
+.frame-main { position: relative; flex: 1; min-width: 0; height: 100%; overflow-y: auto; background: var(--bg-canvas); scrollbar-width: thin; scrollbar-gutter: stable; }
 
 .frame-title-bar { display: grid; place-items: center; height: var(--ui-frame-title-h); flex: none; }
 .frame-identity { display: inline-flex; align-items: center; gap: var(--ui-space-6); height: var(--ui-space-24); padding-inline: var(--ui-space-6); border-radius: var(--ui-radius-tag); font-size: var(--ui-text-3); color: var(--ui-ink-2); }
@@ -63,7 +63,7 @@
 }
 
 /* 当前视图标题 (48px). */
-.frame-view-header { display: flex; align-items: center; gap: var(--ui-space-10); height: var(--ui-view-header-h); flex: none; padding-inline: var(--ui-space-16) var(--ui-space-20); background: var(--ui-frame-content); box-shadow: inset 0 -1px 0 var(--ui-border-card); min-width: 0; }
+.frame-view-header { display: flex; align-items: center; gap: var(--ui-space-10); height: var(--ui-view-header-h); flex: none; padding-inline: var(--ui-space-16) var(--ui-space-20); background: var(--ui-frame-content); border-bottom: 1px solid var(--ui-border-card); min-width: 0; }
 .frame-view-toggle { display: grid; place-items: center; width: var(--ui-space-32); height: var(--ui-space-32); border-radius: var(--ui-radius-control); color: var(--iris-muted); flex: none; }
 .frame-view-toggle > svg { width: var(--ui-icon-sm); height: var(--ui-icon-sm); stroke-width: 1.75; }
 .frame-view-icon { display: grid; place-items: center; color: var(--ui-ink-2); flex: none; }

@@ -137,7 +137,7 @@
 
 /* ---- Cadora Work Views W04 (PC frame): lanes sit on the content surface, no panel behind them. ---- */
 @media (min-width: 769px) {
-  [data-testid=kanban-board] { gap: var(--ui-space-16); padding: var(--ui-space-20) var(--ui-space-24) var(--ui-space-40); background: var(--ui-frame-content); }
+  [data-testid=kanban-board] { gap: var(--ui-space-16); padding: var(--ui-space-20) var(--ui-space-24) var(--ui-space-40); background: transparent; }
   [data-testid=kanban-board] > section[data-lane] { background: transparent; padding: 0; gap: var(--ui-space-12); min-height: 0; border-radius: 0; }
   [data-testid=kanban-board] [data-lane] > .board-lane-head, .board-lane-head { height: var(--ui-space-32); padding: 0 0 0 var(--ui-space-2); }
   .board-lane-head h3 { font-size: var(--ui-text-chat); line-height: 22px; }

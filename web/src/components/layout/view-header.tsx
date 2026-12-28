@@ -39,7 +39,7 @@ export function ViewHeader({ icon, title, accessibleSuffix, heading, leading, st
       <h1 className="frame-view-title" title={title}>{heading ?? title}{(accessibleSuffix || heading) && <span className="sr-only"> · {heading ? title : accessibleSuffix}</span>}</h1>
       {status && <div className="frame-view-status">{status}</div>}
       <div className="frame-view-tools" ref={setViewHeaderSlot} />
-      {actions && <div className="frame-view-actions">{actions}</div>}
+      {actions && <div className="frame-view-actions" data-page-top-bar-action="">{actions}</div>}
     </header>
   )
 }
