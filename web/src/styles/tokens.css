@@ -61,6 +61,10 @@
   --ui-control-h-touch: 44px;
   --ui-combobox-list-max-h: 240px; /* Keep actions close when a picker has many options. */
   --ui-page-header-mobile-h: 72px; /* Phone top bar: back, project avatar, two-line title. */
+  --ui-frame-title-h: 32px;
+  --ui-frame-rail-w: 64px;
+  --ui-frame-project-w: 252px;
+  --ui-view-header-h: 48px;
   --ui-page-header-h: 88px; /* PC page header: title, status line and the project view tabs. */
   --ui-tab-bar-h: 56px; /* Phone bottom navigation, without the safe area. */
   --btn-sm-height: 32px;
@@ -132,6 +136,17 @@
   --ui-surface-3: #eff0f8;
   --ui-surface-4: #e4e5f1;
   --ui-surface-sidebar: #f1f2fc;
+  /* PC frame (Cadora Channels): title bar + global column, project column, content area. */
+  --ui-frame-bg: #e9eaf7;
+  --ui-frame-project: #f3f4fb;
+  --ui-frame-content: #fcfcff;
+  --ui-frame-selected: #e5e3fc;
+  --ui-frame-ring: #998dec;
+  --ui-frame-rule: #787bac;
+  --ui-project-tile-1: #6657d8;
+  --ui-project-tile-2: #549b90;
+  --ui-project-tile-3: #36496d;
+  --ui-project-tile-4: #9097bb;
   --ui-user-bubble: #eeecff;
   --ui-popover: var(--ui-surface-2);
   --ui-ink-1: #202236;
@@ -273,6 +288,10 @@
   --ui-surface-3: #2c2f44;
   --ui-surface-4: #35364b;
   --ui-surface-sidebar: #131521;
+  --ui-frame-bg: #171822;
+  --ui-frame-project: #1e202e;
+  --ui-frame-content: #262835;
+  --ui-frame-selected: #393859;
   --ui-user-bubble: #373354;
   --ui-popover: var(--ui-surface-4);
   --ui-ink-1: #f3f2fa;

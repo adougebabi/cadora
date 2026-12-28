@@ -162,7 +162,7 @@ function Workbench({ desktop, sidebar, wide }: { desktop: boolean; sidebar: bool
   return (
     <div className="workbench min-h-svh lg:min-h-full">
       <div className={desktop ? 'sticky top-0 z-20' : undefined}>
-        <PageTopBar desktop={desktop || sidebar} title="工作台" action={actions} className={desktop ? 'lg:bg-(--iris-header-bg)! lg:[&_h1]:text-(length:--ui-text-1)!' : undefined} />
+        <PageTopBar desktop={desktop || sidebar} title="工作台" action={actions} />
         <ProjectSearch open={searching} query={query} onQuery={setQuery} onClose={closeSearch} onPick={() => setSearching(false)} projects={projects} />
       </div>
       <div className={cn(wide ? 'mx-auto grid max-w-(--ui-layout-max) grid-cols-[minmax(0,552fr)_minmax(0,409fr)] items-start gap-(--ui-space-64) px-(--ui-space-56) pt-(--ui-space-32) pb-10' : desktop ? 'mx-auto max-w-(--ui-layout-reading) px-8 pt-6 pb-10' : 'px-4 pb-6')}>

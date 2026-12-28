@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Ban, Bot, CornerDownRight, Ellipsis, GitBranch, Pause, Play, RotateCcw, RotateCw, ScrollText, SkipForward, UserRoundCog } from 'lucide-react'
+import { Ban, Bot, CornerDownRight, Ellipsis, GitBranch, Pause, Play, RotateCcw, RotateCw, ScrollText, SkipForward, UserRoundCog , MessageCircle } from 'lucide-react'
 import { Action, Control, Field, FormOverlay, Inset, ModalDialog } from '@/components/patterns'
 import { Combobox } from '@/components/ui/combobox'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -20,7 +20,7 @@ import { hasValue } from '@/lib/task-detail'
 import { displayState } from '@/lib/queue'
 import { instanceStatus, unavailable } from '@/lib/types'
 
-export function TaskToolbar({ projectName, task, pid, latest, reassignOpen, onReassignOpenChange }: { projectName: string; task: Task; pid: string; latest?: Run; reassignOpen?: boolean; onReassignOpenChange?: (open: boolean) => void }) {
+export function TaskToolbar({ task, pid, latest, reassignOpen, onReassignOpenChange }: { projectName?: string; task: Task; pid: string; latest?: Run; reassignOpen?: boolean; onReassignOpenChange?: (open: boolean) => void }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const act = useTaskAction()
@@ -101,18 +101,21 @@ export function TaskToolbar({ projectName, task, pid, latest, reassignOpen, onRe
         desktop={desktop}
         title="任务详情"
         mobileTitle="任务详情"
-        subtitle={
-          <nav aria-label="任务导航" className="flex items-center gap-2">
-            <Link to="/p/$pid/group" params={{ pid }} search={{}} className="hover:underline">{projectName.split(' · ')[0]}</Link>
-            <span>/</span>
-            <Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }} className="hover:underline">任务看板</Link>
-            <span>/</span>
-            <Link to="/p/$pid/task/$tid" params={{ pid, tid: task.id }} aria-current="page" className="hover:underline">{task.id}</Link>
+        heading={
+          <nav aria-label="任务导航" className="flex min-w-0 items-center gap-(--ui-space-6) text-(length:--ui-text-detail) font-normal">
+            <Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }} className="text-(--iris-muted) hover:underline">任务看板</Link>
+            <span className="text-(--iris-muted)">/</span>
+            <Link to="/p/$pid/task/$tid" params={{ pid, tid: task.id }} aria-current="page" className="font-bold text-(--ui-ink-1) hover:underline">{task.id}</Link>
           </nav>
         }
         mobileSubtitle={undefined}
         back={{ label: '返回任务看板', onClick: () => navigate({ to: '/p/$pid/group', params: { pid }, search: { tab: 'board' } }) }}
-        action={menu}
+        action={desktop ? <>
+          <Link to="/p/$pid/group" params={{ pid }} search={{ thread: task.id }} className="inline-flex h-(--ui-space-32) items-center gap-(--ui-space-6) rounded-(--ui-radius-control) px-(--ui-space-10) text-(length:--ui-text-3) text-(--ui-ink-2) hover:bg-(--ui-surface-3)">
+            <MessageCircle aria-hidden className="size-(--ui-icon-sm)" />群聊记录
+          </Link>
+          {menu}
+        </> : menu}
         mobileAction={phoneMenu}
       />
       <RunRecordSheet task={task} open={recordOpen} onOpenChange={setRecordOpen} />
@@ -218,7 +221,19 @@ function AssignOverlay({ task, pid, open, onOpenChange }: { task: Task; pid: str
   )
 }
 
-export function TaskHeading({ task, parent, summary, bot, botName, attempt }: {
+/** What the page is about right now (Cadora Work Views): shown beside the state pill. */
+export function taskContext(task: Task) {
+  if (task.state === 'awaiting_approval') return task.kind === 'plan' ? '方案评审' : '原型评审'
+  if (task.state === 'awaiting_merge') return '验收报告'
+  if (task.state === 'verifying') return '验收进度'
+  if (task.state === 'done') return task.kind === 'parent' ? '完成报告' : '完成记录'
+  if (task.state === 'canceled') return '已取消'
+  if (['ready', 'triage'].includes(task.state)) return '排队中'
+  return '执行进度'
+}
+
+export function TaskHeading({ task, parent, summary, bot, botName, attempt, layout }: {
+  layout?: 'flat'
   task: Task
   parent?: Task
   summary: ReturnType<typeof parentSummary>
@@ -226,6 +241,24 @@ export function TaskHeading({ task, parent, summary, bot, botName, attempt }: {
   botName?: string
   attempt: number
 }) {
+  if (layout === 'flat') return (
+    <div className="min-w-0" data-task-heading="flat">
+      {task.parentId && (
+        <Link to="/p/$pid/task/$tid" params={{ pid: task.projectId, tid: task.parentId }} data-parent-link
+          className="mb-(--ui-space-8) inline-flex max-w-full items-center gap-1 text-(length:--ui-text-detail) text-primary-ink hover:text-foreground">
+          <CornerDownRight className="size-3.5 shrink-0" />
+          <span className="truncate">父任务 · {task.parentId} {parent?.title}</span>
+        </Link>
+      )}
+      <div className="flex min-w-0 items-center gap-(--ui-space-8)">
+        {summary ? <ParentStatus summary={summary} /> : <span data-task-state className="iris-state-pill" data-tone={['awaiting_merge', 'awaiting_approval', 'parked', 'paused'].includes(task.state) ? 'warning' : task.state === 'done' ? 'success' : task.state === 'verifying' ? 'info' : 'neutral'}><TaskStateBadge state={displayState(task)} /></span>}
+        <span data-task-context className="text-(length:--ui-text-detail) text-(--ui-ink-2)">{taskContext(task)}</span>
+        <span data-task-id className="sr-only">{task.id}</span>
+      </div>
+      <h1 className="mt-(--ui-space-12) text-(length:--ui-text-display) leading-[39px] font-bold text-(--ui-ink-1) [overflow-wrap:anywhere]" title={task.title}>{task.title}</h1>
+      {hasValue(task.summary) && <p data-task-summary className="mt-(--ui-space-8) text-(length:--ui-text-1) leading-6 text-(--ui-ink-2) [overflow-wrap:anywhere]">{task.summary}</p>}
+    </div>
+  )
   return (
     <div className="min-w-0">
       {task.parentId && (

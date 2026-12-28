@@ -7,7 +7,7 @@ import { Popover, PopoverContent } from '@/components/ui/popover'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router'
-import { Settings, UsersRound } from 'lucide-react'
+import { ListFilter, Plus, Search, Settings, UsersRound, X } from 'lucide-react'
 import { Action, Control, EmptyState } from '@/components/patterns'
 import { ListSkeleton, QueryView } from '@/components/common'
 import { TabsRoot, TabsContent } from '@/components/ui/tabs'
@@ -138,6 +138,20 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
   const [toolbar, setToolbar] = useState<'search' | 'filter'>()
   const knowledgeBar = null
   const moreButton = useRef<HTMLButtonElement>(null)
+  // ⌘F focuses 搜索消息 in the view header (Cadora Channels 当前视图标题).
+  useEffect(() => {
+    if (!desktop || tab !== 'chat') return
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f') {
+        const input = document.querySelector<HTMLInputElement>('#group-chat-search input')
+        if (!input) return
+        event.preventDefault()
+        input.focus()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [desktop, tab])
   const createTask = bots.data && <NewTaskButton projectId={pid} bots={team} iconOnly={!desktop} />
   const renderBoard = (list: NonNullable<typeof tasks.data>) => (
     <TaskBoard
@@ -165,7 +179,8 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
     const task = items.get(id)
     return task && task.state !== 'canceled' ? [task] : []
   })
-  const current = threads.find(task => task.id === thread)
+  // Project-column tasks filter the chat even before they have a message (Cadora Channels G04).
+  const current = threads.find(task => task.id === thread) ?? (thread ? items.get(thread) : undefined)
   const renderFilterChips = (list: typeof threads, onPick?: () => void) => (
     <>
       <Chip fill={desktop} pressed={!current} onPressedChange={() => {
@@ -203,10 +218,25 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
             }
             const settings = <button type="button" className="iris-icon-btn" aria-label="项目设置" onClick={() => navigate({ to: '/p/$pid/settings', params: { pid } })}><Settings aria-hidden /></button>
             return desktop
-              ? <DesktopProjectBar {...header} actions={<>
-                  <button type="button" className="iris-members-btn" data-members-pill onClick={() => openMembers(pid)}><UsersRound aria-hidden />成员与动态</button>
-                  {settings}
-                </>} />
+              ? <DesktopProjectBar {...header}
+                  statusSlot={tab === 'chat' && current ? (
+                    <span className="frame-filter-chip" data-thread-chip="">
+                      <span aria-hidden className="frame-filter-dot" />{current.id}
+                      <span className="truncate text-(--ui-ink-2)">{current.title}</span>
+                      <button type="button" aria-label="返回全部消息" onClick={() => void setChatFilters({ thread: undefined })}><X aria-hidden /></button>
+                    </span>
+                  ) : undefined}
+                  actions={tab === 'chat' ? <>
+                    <button type="button" className="frame-view-toggle" aria-label="筛选群聊" aria-pressed={filtering} onClick={() => toggleFilter(!filtering)}><ListFilter aria-hidden /></button>
+                    <label className="frame-search" id="group-chat-search">
+                      <Search aria-hidden />
+                      <Control kind="input" type="search" aria-label="搜索消息" placeholder="搜索消息" value={query} onChange={e => setQuery(e.target.value)} />
+                      {!query && <kbd>⌘F</kbd>}
+                    </label>
+                  </> : tab === 'automations' ? <>
+                    <span className="text-(length:--ui-text-3) text-(--ui-ink-3)">北京时间</span>
+                    <AutomationForm key={pid} projectId={pid} trigger={<Action variant="primary" size="compact" data-new-automation=""><Plus aria-hidden />新建自动化</Action>} />
+                  </> : undefined} />
               : <MobileProjectBar {...header} actions={<>
                   <button type="button" ref={moreButton} className="iris-icon-btn" aria-label="成员与动态" data-members-pill onClick={() => openMembers(pid)}><UsersRound aria-hidden /></button>
                   {settings}
@@ -248,15 +278,15 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
               placeholder={t('group.placeholder')}
               onSent={() => { toggleFilter(false); setMobileFilterOpen(false) }}
               extra={bots.data && <NewTaskButton projectId={pid} bots={team} headless />}
-              aboveComposer={bots.data?.length ? <MembersPill team={bots.data} onClick={() => openMembers(pid)} /> : undefined}
+              aboveComposer={desktop && current ? (
+                <p className="frame-thread-note" role="status"><ListFilter aria-hidden />当前仅显示 {current.id} 的记录
+                  <button type="button" onClick={() => void setChatFilters({ thread: undefined })}>返回全部消息</button></p>
+              ) : bots.data?.length ? <MembersPill team={bots.data} onClick={() => openMembers(pid)} /> : undefined}
               topSlot={
                 <>
-                  {desktop && (filtering || current) && <SubHeaderBar pinned={false} id="group-chat-filter" className="group-chat-column flex min-w-0 shrink-0 items-center gap-2 no-scrollbar overflow-x-auto py-2" role="group" aria-label="筛选群聊">
-                    {renderFilterChips(filtering ? threads : threads.filter((task, i) => i < 3 || task === current))}
+                  {desktop && filtering && <SubHeaderBar pinned={false} id="group-chat-filter" className="group-chat-column flex min-w-0 shrink-0 items-center gap-2 no-scrollbar overflow-x-auto py-2" role="group" aria-label="筛选群聊">
+                    {renderFilterChips(threads)}
                   </SubHeaderBar>}
-                  {desktop && (filtering || query) && <div id="group-chat-search" className="group-chat-column shrink-0 py-2">
-                    <Control kind="input" type="search" aria-label="搜索消息" placeholder="搜索消息" value={query} onChange={e => setQuery(e.target.value)} />
-                  </div>}
                 </>
               }
             >
@@ -269,6 +299,10 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
                     const fields = m.kind === 'dispatch_batch' && Array.isArray(m.items) ? m.items.flatMap(item => Object.values(item ?? {})) : Object.values(m)
                     return fields.join(' ').toLowerCase().includes(term)
                   })
+                  if (!matches.length && current && !term && !list.some(m => messageTasks(m).includes(current.id))) return (
+                    <EmptyState scope="section" reason="new" title={current.state === 'ready' || current.state === 'triage' ? '这项任务还在排队' : '这项任务还没有记录'}
+                      detail="有新的进展时，记录会出现在这里。" action={{ children: '返回全部消息', size: 'compact', variant: 'ghost', onClick: () => void setChatFilters({ thread: undefined }) }} />
+                  )
                   return matches.length ? <MessageList key={current?.id} groupLayout autoScroll jumpOffset="bottom-2" messages={matches} tasks={tasks.data} projectId={pid} onTaskClick={goTask} focusMessageId={focusMessageId} onFocusMessageHandled={clearFocusMessage} /> : <EmptyState scope="section" reason="filtered" title="没有匹配的消息" detail="试试其他任务或关键词"
                     action={{ children: '清除筛选', size: 'compact', onClick: () => void setChatFilters({ thread: undefined, message: undefined }) }} />
                 }}
@@ -292,7 +326,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
             {tab === 'knowledge' && <KnowledgePanel pid={pid} toolbar={knowledgeBar} scrollInMain={scrollInMain} />}
           </TabsContent>
           {tab === 'automations' && <TabsContent value="automations">
-            <AutomationList key={pid} projectId={pid} newAutomation={newAutomation} />
+            <AutomationList key={pid} projectId={pid} newAutomation={desktop ? undefined : newAutomation} />
           </TabsContent>}
         </TabsRoot>
       </section>

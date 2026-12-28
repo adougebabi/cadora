@@ -40,6 +40,7 @@ import {
   Search,
   Repeat,
   type LucideIcon,
+  CircleDashed,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Action, Badge, Card, Control, EmptyState, Field, FormOverlay, ListRow, SwitchField } from '@/components/patterns'
@@ -109,6 +110,8 @@ import { stageBotId, stageLabel } from '@/lib/stage-bot'
 import { useSpaces, useMoveTask } from '@/lib/queries'
 import type { Bot, Criterion, Task } from '@/lib/types'
 import './board.css'
+import { createPortal } from 'react-dom'
+import { useViewHeaderSlot } from '@/components/layout/view-header-slot'
 
 const LANE_META: Record<BoardLaneKey, { icon: LucideIcon; iconClass: string; skeletonCount: number }> = {
   todo: { icon: ListOrdered, iconClass: 'text-warning-ink', skeletonCount: 3 },
@@ -735,9 +738,9 @@ function BoardHeader({
 }) {
   // Keep the primary action at the end as the toolbar wraps.
   // Narrow boards wrap controls naturally without horizontal overflow or layout shift when the limit hint disappears.
-  return (
-    <div className="board-iris-head">
-      <SubHeaderBar pinned={false} role="toolbar" aria-label="看板操作" data-testid="board-toolbar" className="board-toolbar board-iris-toolbar">
+  const slot = useViewHeaderSlot()
+  const toolbar = (
+      <SubHeaderBar pinned={false} role="toolbar" aria-label="看板操作" data-testid="board-toolbar" className="board-toolbar board-iris-toolbar" data-in-view-header={slot ? '' : undefined}>
         <div role="group" aria-label="筛选任务" data-testid="status-filters" className="board-iris-tabs">
           {statusFilters.map(({ key, label }) => (
             <button type="button" key={label} data-status-filter={key} aria-pressed={filter === key} disabled={!onFilter} onClick={() => onFilter?.(key)}>
@@ -750,18 +753,53 @@ function BoardHeader({
         </div>
         <label className="board-iris-search">
           <Search aria-hidden />
-          <Control kind="input" id="board-search" aria-label="筛选任务、负责人或标签" type="search" placeholder="搜索任务" value={query} disabled={!onQuery} onChange={e => onQuery?.(e.target.value)} />
+          <Control kind="input" id="board-search" aria-label="筛选任务、负责人或标签" type="search" placeholder={slot ? "任务、负责人或标签" : "搜索任务"} value={query} disabled={!onQuery} onChange={e => onQuery?.(e.target.value)} />
         </label>
         <span className="board-iris-filter">{labelFilter ?? <span className="inline-flex items-center gap-2.5"><ListFilter aria-hidden />筛选</span>}</span>
         {headerAction && <div className="board-iris-action">{headerAction}</div>}
       </SubHeaderBar>
+  )
+  // PC: the toolbar joins the 48px view header (Cadora Work Views W04); the limit notice stays on the board.
+  if (slot) return <>{createPortal(toolbar, slot)}{limitNotice && <div className="board-iris-head"><div className="board-iris-alert">{limitNotice}</div></div>}</>
+  return (
+    <div className="board-iris-head">
+      {toolbar}
       {limitNotice && <div className="board-iris-alert">{limitNotice}</div>}
     </div>
   )
 }
 
+function InterventionList({ tasks, bots, onClear }: { tasks: Task[]; bots: Bot[]; onClear: () => void }) {
+  return (
+    <section aria-label="需人工介入" data-intervention-list="" className="board-attention">
+      <header>
+        <h3>需人工介入</h3>
+        <button type="button" onClick={onClear}>回到全部任务<ChevronRight aria-hidden /></button>
+      </header>
+      {tasks.length ? <ul>
+        {tasks.map(task => {
+          const bot = bots.find(b => b.id === (task.runBotId ?? task.botId))
+          const word = task.state === 'awaiting_approval' ? '待确认' : task.state === 'awaiting_merge' ? '待合并' : task.runLimit ? '待决定' : '待处理'
+          const reason = interventionNotice(task, (task.parkedReason ? blockedReason(task) : '') || cardQueueText(task) || task.queueReason || '').reason
+          return <li key={task.id} data-task-id={task.id}>
+            <Link to="/p/$pid/task/$tid" params={{ pid: task.projectId, tid: task.id }}>
+              {bot ? <MemberAvatar bot={bot} size={32} /> : <CircleDashed className="size-6 text-(--ui-ink-3)" aria-hidden />}
+              <span className="min-w-0 flex-1">
+                <span className="board-attention-title"><span className="board-attention-id">{task.id}</span>{task.title}</span>
+                {reason && <span className="board-attention-reason">{reason}</span>}
+              </span>
+              <span className="board-attention-state">{word}</span>
+              <ChevronRight aria-hidden className="size-4 shrink-0 text-(--ui-ink-3)" />
+            </Link>
+          </li>
+        })}
+      </ul> : <p className="board-attention-empty">现在没有需要你处理的任务。</p>}
+    </section>
+  )
+}
+
 /** Cadora Iris 「其他状态」: the lanes kept off the board, as rows under 验收中 that open them. */
-function OtherLanes({ counts, visibility, onToggle }: { counts: BoardCounts; visibility: BoardLaneVisibility; onToggle: (lane: ToggleableLaneKey) => void }) {
+function OtherLanes({ counts, visibility, onToggle, renderLane }: { counts: BoardCounts; visibility: BoardLaneVisibility; onToggle: (lane: ToggleableLaneKey) => void; renderLane?: (lane: ToggleableLaneKey) => ReactNode }) {
   const { t } = useTranslation()
   return (
     <section aria-label="其他状态" className="board-other" data-testid="lane-toggles">
@@ -775,6 +813,7 @@ function OtherLanes({ counts, visibility, onToggle }: { counts: BoardCounts; vis
               <span className="tabular-nums" data-testid={`lane-toggle-count-${lane}`}>{counts.lanes[lane]}</span>
               {visibility[lane] ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
             </button>
+            {visibility[lane] && renderLane?.(lane)}
           </li>
         ))}
       </ul>
@@ -1170,7 +1209,7 @@ export function TaskBoard({
       .slice(0, motionStaggerLimit).map((task, index) => [task.id, index]),
   ))
   const [todoExpanded, setTodoExpanded] = useState(false)
-  const boardRowClass = desktop ? BOARD_ROW_BY_COUNT[displayedLanes.length] : 'min-w-0 flex-1 p-3'
+  const boardRowClass = desktop ? BOARD_ROW_BY_COUNT[displayedLanes.filter(lane => !TOGGLEABLE_LANES.some(key => key === lane.key)).length] : 'min-w-0 flex-1 p-3'
   const activeCount = BOARD_LANES.reduce((n, l) => (l.key === 'done' || l.key === 'canceled' ? n : n + lanesMap[l.key].length), 0)
   const tasksRef = useRef(tasks)
   const lanesRef = useRef(lanesMap)
@@ -1181,6 +1220,10 @@ export function TaskBoard({
   }, [tasks, lanesMap])
 
   const botOf = (id?: string) => bots.find((b) => b.id === id)
+  // Cadora Work Views W15: on a narrow PC board, 需人工介入 reads as one list of what waits for him.
+  const narrowPc = useIsDesktop('(max-width: 1279px)')
+  const interventionList = desktop && narrowPc && filter === 'intervention'
+    ? BOARD_LANES.flatMap(lane => lanesMap[lane.key]) : undefined
 
   const announce = useCallback((msg: string) => {
     setAnnouncement('')
@@ -1692,14 +1735,15 @@ export function TaskBoard({
         {t('board.keyboardHelp')}
       </p>
 
-      <div
+      {interventionList ? <InterventionList tasks={interventionList} bots={bots} onClear={resetFilters} /> : <div
         data-testid="kanban-board"
         aria-busy={orderPending}
         data-scroll-header-content=""
         aria-label={t('board.ariaLabel')}
         className={cn('isolate', boardRowClass)}
       >
-        {displayedLanes.map((lane) => {
+        {(() => {
+        const renderLane = (lane: (typeof displayedLanes)[number]): ReactNode => {
           const cards = lanesMap[lane.key]
           const items = lane.key === 'canceled' ? cards : cards.filter(task => !task.queueWait)
           const waiting = lane.key === 'canceled' ? [] : cards.filter(task => task.queueWait)
@@ -1824,7 +1868,8 @@ export function TaskBoard({
               {desktop && lane.key === 'todo' && !todoExpanded && filter === 'all' && !query.trim() && items.length > 3 && (
                 <button type="button" className="board-more" onClick={() => setTodoExpanded(true)}>查看其余 {items.length - 3} 项</button>
               )}
-              {desktop && lane.key === 'verify' && <OtherLanes counts={boardCounts} visibility={laneVisibility} onToggle={toggleLane} />}
+              {desktop && lane.key === 'verify' && <OtherLanes counts={boardCounts} visibility={laneVisibility} onToggle={toggleLane}
+                renderLane={key => { const other = displayedLanes.find(item => item.key === key); return other ? renderLane(other) : null }} />}
               {waiting.length > 0 && !(desktop && lane.key === 'todo' && !todoExpanded && filter === 'all' && !query.trim() && items.length > 3) && <section aria-label="等待中" className="grid gap-5">
                 <h4 className="px-1 text-sm font-medium">等待中 ({waiting.length})</h4>
                 {!desktop ? <ol className="board-card-list grid">{waiting.map(task => renderCard(task))}</ol> : waiting.map(task => <div key={task.id} data-task-id={task.id} className="min-w-0">
@@ -1841,8 +1886,11 @@ export function TaskBoard({
               </section>}
             </section>
           )
-        })}
-      </div>
+        }
+        // PC (Cadora Work Views W14): merge / done / canceled open inline under 其他状态 in the 验收中 column.
+        return displayedLanes.filter(lane => !(desktop && TOGGLEABLE_LANES.some(key => key === lane.key))).map(renderLane)
+        })()}
+      </div>}
 
       {dragView && dragView.kind !== 'keyboard' && (
         <div className="pointer-events-none fixed inset-0 z-40" aria-hidden="true">
@@ -1907,6 +1955,8 @@ function BoardCard({
 }) {
   const { t } = useTranslation()
   const visibleChildren = subtasks?.filter(child => child.state !== 'canceled')
+  // PC (Cadora Work Views W04/W05): a parent card always carries the 子任务 row, which unfolds the list.
+  const pcFold = useIsDesktop('(min-width: 769px)') && !!visibleChildren?.length
   const summary = parentSummary(task, subtasks)
   const intervention = !summary && needsIntervention(task)
   const running = !summary && !intervention && isRunningTask(task)
@@ -2008,7 +2058,7 @@ function BoardCard({
       <div data-assignment className="flex min-w-0 items-center gap-(--ui-space-8) text-(length:--ui-text-detail) text-(--ui-ink-2)">
         {(summary ? pm : bot) && <MemberAvatar bot={(summary ? pm : bot)!} completed={task.state === 'done'} size={24} />}
         <span className="min-w-0 flex-1 truncate" title={metaLine}>{metaLine}</span>
-        {progress && progress.total > 0 && (
+        {progress && progress.total > 0 && !pcFold && (
           <span aria-hidden className="h-(--ui-space-4) w-1/4 shrink-0 overflow-hidden rounded-(--ui-radius-pill) bg-(--ui-surface-3)">
             <span className="block h-full rounded-(--ui-radius-pill) bg-(--ui-primary)" style={{ width: `${Math.round(progress.done / progress.total * 100)}%` }} />
           </span>
@@ -2024,7 +2074,7 @@ function BoardCard({
       <ParentTaskLink task={task} />
       {/* Cadora Iris cards show progress only; the sub-tasks unfold when a search or label filter matched one of
           them, so the match stays visible. */}
-      {(!!matchedSubtaskIds?.size || unfold) && !!visibleChildren?.length && (
+      {(!!matchedSubtaskIds?.size || unfold || pcFold) && !!visibleChildren?.length && (
         <SubtaskFold
           parent={task}
           progressTasks={subtasks}

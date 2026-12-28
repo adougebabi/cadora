@@ -3,18 +3,19 @@ import assert from 'node:assert/strict'
 import { chromium } from '@playwright/test'
 
 const base = (process.env.BASE_URL_PREVIEW || process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
-const headerBottom = page => page.locator('main header:has(h1)').evaluate(el => el.getBoundingClientRect().bottom)
 
-// C1: on PC the board filter row stays pinned under the page header while the board scrolls.
+// C1 (Cadora Work Views W04): on PC the board filters sit in the 48px view header, which stays at the top
+// of the scroll area, so they never scroll away. A short viewport makes the board scroll.
 const browser = await chromium.launch()
 try {
   for (const width of [1280, 1440]) {
-    const page = await browser.newPage({ viewport: { width, height: 800 } })
+    const page = await browser.newPage({ viewport: { width, height: 420 } })
     await page.goto(`${base}/#/p/cadora/group?tab=board`)
     const toolbar = page.getByTestId('board-toolbar')
     await toolbar.waitFor()
     await page.getByTestId('kanban-board').waitFor()
-    const scrolled = await toolbar.evaluate(el => {
+    assert.equal(await toolbar.evaluate(el => !!el.closest('main header:has(h1)')), true, `${width}px: the filters are in the view header`)
+    const scrolled = await page.getByTestId('kanban-board').evaluate(el => {
       let scroller = el.parentElement
       while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement
       scroller.scrollTop = 600
@@ -22,13 +23,9 @@ try {
     })
     assert.ok(scrolled > 0, `${width}px: the board content scrolls`)
     await page.waitForTimeout(100)
-    // Cadora Iris: the toolbar sits in the white filter band (.board-iris-head) that is pinned as one piece.
-    const box = await toolbar.evaluate(el => {
-      const band = el.closest('.board-iris-head') ?? el
-      return { top: band.getBoundingClientRect().top, bg: getComputedStyle(band).backgroundColor }
-    })
-    assert.equal(box.top, await headerBottom(page), `${width}px: the filter row stays pinned under the header`)
-    assert.notEqual(box.bg, 'rgba(0, 0, 0, 0)', `${width}px: the pinned filter row is opaque`)
+    const top = await page.locator('main header:has(h1)').evaluate(el => Math.round(el.getBoundingClientRect().top - el.closest('main').getBoundingClientRect().top))
+    assert.equal(top, 0, `${width}px: the header (with the filters) stays pinned`)
+    assert.ok(await toolbar.isVisible(), `${width}px: the filters stay visible`)
     await page.getByRole('group', { name: '筛选任务' }).first().isVisible()
     await page.close()
   }

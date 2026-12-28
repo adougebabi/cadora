@@ -111,7 +111,7 @@ test('web-layout-single-vertical-scroller across 5 standard viewports', async ()
             if (el.scrollHeight <= el.clientHeight + 1) continue
             // Whitelisted scrollers: chat log, dialogs/sheets, sidebar scroll area, code blocks.
             if (
-              el.closest('[role="log"], [role="dialog"], [data-slot="sheet-content"], .rail-side-scroll, pre') ||
+              el.closest('[role="log"], [role="dialog"], [data-slot="sheet-content"], .rail-side-scroll, .frame-project, .frame-rail, pre') ||
               el.matches('[role="log"], .group-chat-scroll, .chat-column-scroll, .rail-side-scroll') ||
               el.querySelector('[role="log"]')
             ) {
