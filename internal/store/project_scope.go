@@ -20,11 +20,13 @@ import (
 
 // ProjectRunCounts is one project's share of the spaces that serve it.
 type ProjectRunCounts struct {
-	Running       int // this project's runs on worker slots
-	Queued        int // this project's queued runs
-	OtherProjects int // worker slots other projects hold on the same spaces
-	Unknown       int // worker slots whose run's project cannot be told
-	Slots         int // the spaces' total slots
+	Running             int // this project's runs on worker slots
+	Queued              int // this project's queued runs
+	OtherProjects       int // worker slots other projects hold on the same spaces
+	Unknown             int // worker slots whose run's project cannot be told
+	Slots               int // the spaces' total slots
+	Available           int // sum of the project's current slot allowances
+	availabilityUnknown bool
 }
 
 // ProjectRunCounts counts the project's running and queued runs and, apart, the slots other projects
@@ -48,6 +50,11 @@ func (s *Store) ProjectRunCounts(projectID string) (ProjectRunCounts, error) {
 		out.OtherProjects += split.OtherProjects
 		out.Unknown += split.Unknown
 		out.Slots += sp.Slots
+		if share := projectShareOnSpace(sp, projectID); share != nil {
+			out.Available += share.Available
+		} else {
+			out.availabilityUnknown = true
+		}
 	}
 	err = s.db.QueryRow(`SELECT COUNT(*) FROM runs r JOIN tasks t ON t.id=r.task_id
 		WHERE t.project_id=? AND r.state='queued' AND r.cancel=0`, projectID).Scan(&out.Queued)
@@ -56,7 +63,11 @@ func (s *Store) ProjectRunCounts(projectID string) (ProjectRunCounts, error) {
 
 // Line is the counts as PM reads them: this project's numbers, other projects' share named apart.
 func (c ProjectRunCounts) Line() string {
-	line := fmt.Sprintf("本项目运行中 %d、排队 %d（槽位共 %d）", c.Running, c.Queued, c.Slots)
+	available := fmt.Sprint(c.Available)
+	if c.availabilityUnknown {
+		available = "未知"
+	}
+	line := fmt.Sprintf("本项目运行中 %d、排队 %d（当前可用 %s，槽位共 %d）", c.Running, c.Queued, available, c.Slots)
 	var apart []string
 	if c.OtherProjects > 0 {
 		apart = append(apart, fmt.Sprintf("被其他项目占用 %d", c.OtherProjects))
@@ -215,6 +226,7 @@ func scopeSpace(sp *model.Space, projectID string) {
 			r.TaskID, r.Title = "", OtherProjectMention
 		}
 	}
+	sp.ProjectShares = slices.DeleteFunc(sp.ProjectShares, func(share model.ProjectShare) bool { return share.ProjectID != projectID })
 	sp.Bots = slices.DeleteFunc(sp.Bots, func(b model.SpaceBot) bool { return b.ProjectID != projectID })
 	sp.QueuedByBot = map[string]int{}
 	for _, b := range sp.Bots {

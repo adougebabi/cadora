@@ -461,7 +461,7 @@ func (s *Store) Spaces() ([]model.Space, error) {
 func (s DBReader) Spaces() ([]model.Space, error) { return s.spaces("") }
 
 // spaces lists every space; an engine's AffectedCount counts the tasks of one project, or of all when
-// project is "".
+// project is "". Project and bot slot shares use the scheduler's per-space plan.
 func (s DBReader) spaces(project string) ([]model.Space, error) {
 	rows, err := s.query("SELECT id,name,state,last_seen,labels,slots,heavy_runs,cpu,memory,detected,COALESCE(version,'') FROM spaces ORDER BY name")
 	if err != nil {
@@ -562,7 +562,7 @@ func (s DBReader) spaces(project string) ([]model.Space, error) {
 			}
 		}
 	}
-	s.spaceBots(out)
+	s.fillSpaceShares(out)
 	s.spaceMergeSlots(out)
 	return out, nil
 }

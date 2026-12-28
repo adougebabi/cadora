@@ -145,7 +145,8 @@ printf '%s\n' '{"type":"thread.started","thread_id":"original-dev-session"}' '{"
 	}
 	waitFor := func(what string, ok func() bool) {
 		t.Helper()
-		deadline := time.Now().Add(30 * time.Second)
+		// Three real Git and verification cycles can take longer on a busy runner.
+		deadline := time.Now().Add(time.Minute)
 		for !ok() {
 			if time.Now().After(deadline) {
 				got, _ := st.Task(task.ID)
