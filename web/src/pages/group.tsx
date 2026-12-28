@@ -198,8 +198,6 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
       })}
     </>
   )
-  const newAutomation = <AutomationForm key={pid} projectId={pid}
-    trigger={<Action variant="ghost" className="-my-(--ui-space-12) min-h-(--ui-control-h-touch) px-0 text-(length:--ui-text-detail) font-medium whitespace-nowrap text-(--ui-primary-ink) [--button-background:var(--ui-transparent)] [--button-hover:var(--ui-transparent)] hover:underline">新建自动化</Action>} />
   return (
     <div data-group-chat-page={tab === 'chat' ? '' : undefined}
       className={cn('flex min-w-0 flex-col bg-sidebar lg:bg-background', scrollInMain ? 'min-h-full' : 'h-full')}>
@@ -346,7 +344,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
             {tab === 'knowledge' && <KnowledgePanel pid={pid} toolbar={knowledgeBar} scrollInMain={scrollInMain} />}
           </TabsContent>
           {tab === 'automations' && <TabsContent value="automations">
-            <AutomationList key={pid} projectId={pid} newAutomation={desktop ? undefined : newAutomation} />
+            <AutomationList key={pid} projectId={pid} />
           </TabsContent>}
         </TabsRoot>
       </section>

@@ -1,5 +1,5 @@
 import { Link, useNavigate } from '@tanstack/react-router'
-import { ChevronRight, FileText, MessageSquare, Settings2, X } from 'lucide-react'
+import { ChevronRight, FileText, MessageSquare, Settings2, UsersRound, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
@@ -103,6 +103,7 @@ function TeamBody({ pid }: { pid: string }) {
   const now = Date.now()
   const entries = teamEntries(team, tasks.data ?? [], now)
   const [showIdle, setShowIdle] = useState(false)
+  const desktop = useIsDesktop('(min-width: 769px)')
   const groups = (['working', 'waiting', 'done', 'idle'] as const)
     .map(group => ({ group, items: entries.filter(entry => entry.group === group) }))
     .filter(({ items }) => items.length)
@@ -134,7 +135,15 @@ function TeamBody({ pid }: { pid: string }) {
           </ul>
         </section>
       ))}
-      {idle && !showIdle && <button type="button" className="iris-team-more" onClick={() => setShowIdle(true)}>显示其余 {idle.items.length} 位成员</button>}
+      {idle && !showIdle && (desktop
+        ? <button type="button" className="iris-team-more" onClick={() => setShowIdle(true)}>显示其余 {idle.items.length} 位成员</button>
+        // Cadora Mobile M14: the idle members fold into one row.
+        : <button type="button" className="iris-team-row iris-team-others" onClick={() => setShowIdle(true)}>
+            <UsersRound aria-hidden className="size-(--ui-icon-sm) shrink-0 text-(--ui-ink-3)" />
+            <span className="flex-1 text-start text-(--ui-ink-1)">其他成员</span>
+            <span className="text-(length:--ui-text-3) text-(--ui-ink-3)">{idle.items.length} 人</span>
+            <ChevronRight className="size-(--ui-icon-sm) shrink-0 text-(--ui-ink-3)" aria-hidden />
+          </button>)}
       {recent.length > 0 && <section aria-label="最近动态" data-team-group="recent">
         <h3 className="iris-team-heading">最近动态</h3>
         <ul className="grid gap-(--ui-space-10)">
