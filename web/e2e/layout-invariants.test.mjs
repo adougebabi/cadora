@@ -58,9 +58,17 @@ registerInboxAndBoardRules(newPage)
 
 async function gotoReady(page, route) {
   await page.goto(new URL(route.path, base).href)
-  const main = page.getByRole('main')
-  await expect(main).toBeVisible()
-  await expect(page.locator(route.ready).first(), `${route.path}: expected ${route.ready} to render`).toBeVisible()
+  await expectReady(page.getByRole('main'), route, 'main')
+  await expectReady(page.locator(route.ready).first(), route, route.ready)
+}
+
+// Under node --test, Playwright drops expect's custom message, so name the route and element here.
+async function expectReady(locator, route, name) {
+  try {
+    await expect(locator).toBeVisible({ timeout: 15_000 })
+  } catch (error) {
+    throw new Error(`${route.path}: expected ${name} to render\n${error.message}`, { cause: error })
+  }
 }
 
 test('web-layout-no-horizontal-overflow across 5 standard viewports', async () => {

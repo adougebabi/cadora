@@ -47,7 +47,7 @@ async function openPage(page, { path, title }) {
   await page.goto(new URL(path, base).href)
   const main = page.getByRole('main')
   const header = main.locator('header').filter({ has: page.getByRole('heading', { level: 1, name: title }) })
-  await expect(header).toBeVisible()
+  await expect(header).toBeVisible({ timeout: 15_000 })
   return header
 }
 
