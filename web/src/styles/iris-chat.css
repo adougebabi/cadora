@@ -22,10 +22,15 @@
 .iris-composer-send { display: grid; place-items: center; width: var(--ui-control-h); height: var(--ui-control-h); border-radius: 50%; background: var(--ui-preview-accent); color: var(--ui-white); flex: none; }
 .iris-composer-send > svg { width: var(--ui-icon-md); height: var(--ui-icon-md); stroke-width: 1.75; translate: -1px 1px; }
 .iris-composer-send[aria-disabled=true] { opacity: 1; }
+.iris-composer-send:focus-visible, .iris-composer-attach:focus-visible, .iris-composer-tool:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
 @media (max-width: 768px) {
   .iris-composer { border-radius: var(--ui-radius-dialog); padding: var(--ui-space-8) var(--ui-space-8) var(--ui-space-8) var(--ui-space-10); }
   .iris-composer-attach { margin-block-end: 0; }
-  .iris-composer-send { width: var(--ui-control-h-icon); height: var(--ui-control-h-icon); }
+  /* Touch targets stay 44px on phones (T-615); 提及成员 is typed as @ there. */
+  .iris-composer-send, .iris-composer-attach, .iris-composer-tool { width: var(--ui-control-h-touch); height: var(--ui-control-h-touch); margin-block-end: 0; }
+  .iris-composer-tool[data-desktop-only] { display: none; }
+  .iris-composer textarea { min-height: var(--ui-control-h-touch); }
+  .iris-composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .iris-composer-send > svg { width: var(--ui-icon-md); height: var(--ui-icon-md); }
 }
 
@@ -73,3 +78,73 @@
 [data-mention-sheet] [role=option] > span.min-w-0 { display: grid; gap: var(--ui-space-4); font-size: var(--ui-text-chat); border-block-end: 1px solid var(--iris-row-seam); padding-block: var(--ui-space-14); }
 [data-mention-sheet] [data-mention-role] { margin: 0; font-size: var(--ui-text-detail); color: var(--iris-muted); }
 [data-mention-sheet] [data-mention-status] { display: none; }
+
+/* Cadora Iris 逐题答复 / 预览答复 (K 04 / K 05) */
+.iris-answer-done { display: flex; align-items: center; gap: var(--ui-space-8); min-block-size: var(--ui-row-h); padding-inline: var(--ui-space-14); border-radius: var(--ui-radius-inset); background: var(--ui-surface-3); color: var(--ui-ink-2); }
+.iris-answer-link { min-block-size: var(--ui-control-h-compact); color: var(--ui-primary-ink); border-radius: var(--ui-radius-control); }
+.iris-answer-link:disabled { opacity: .5; }
+@media (hover: hover) and (pointer: fine) { .iris-answer-link:hover { text-decoration: underline; } }
+.iris-answer-link:focus-visible, .iris-answer-option:focus-visible { outline: var(--ui-focus-width) solid var(--ui-focus); outline-offset: 2px; }
+.iris-answer-option { display: flex; align-items: center; gap: var(--ui-space-10); min-block-size: var(--ui-row-h); padding-block: var(--ui-space-8); border-radius: var(--ui-radius-control); color: var(--ui-ink-1); }
+.iris-answer-radio { flex: none; inline-size: var(--ui-space-16); block-size: var(--ui-space-16); border-radius: 50%; border: 1px solid var(--ui-border-control); background: var(--ui-surface-1); transition: border-color var(--ui-motion-instant), box-shadow var(--ui-motion-instant); }
+.iris-answer-option[aria-checked=true] .iris-answer-radio { border-color: var(--ui-primary); box-shadow: inset 0 0 0 3px var(--ui-surface-1), inset 0 0 0 8px var(--ui-primary); }
+
+/* Cadora Iris 成员与动态 (K 09 / K 12) */
+.iris-team-heading { display: flex; align-items: baseline; gap: var(--ui-space-8); margin-block-end: var(--ui-space-4); font-size: var(--ui-text-3); font-weight: 600; color: var(--ui-ink-2); }
+.iris-team-heading > span { font-weight: 400; font-size: var(--ui-text-compact-meta); color: var(--iris-muted); }
+.iris-team-row { display: flex; align-items: center; gap: var(--ui-space-14); inline-size: 100%; padding-block: var(--ui-space-14); border-radius: var(--ui-radius-control); }
+@media (hover: hover) and (pointer: fine) { .iris-team-row:hover { background: var(--press-bg-subtle); } }
+.iris-team-row:focus-visible { outline: var(--ui-focus-width) solid var(--ui-focus); outline-offset: 2px; }
+.iris-team-dot { display: inline-block; inline-size: var(--ui-dot); block-size: var(--ui-dot); border-radius: 50%; background: var(--ui-success); }
+.iris-team-dot[data-tone=warning] { background: var(--ui-warning); }
+.iris-team-dot[data-tone=running] { background: var(--ui-running); }
+.iris-team-link { --action-height: var(--ui-control-h-touch); background: var(--iris-role-pm-bg); color: var(--ui-primary-ink); border-color: transparent; }
+.iris-team-link svg { inline-size: var(--ui-icon-sm); block-size: var(--ui-icon-sm); }
+
+/* Cadora Iris 成员资料 (K 11) */
+.iris-profile { --iris-cover: var(--iris-role-pm-bg); }
+.iris-profile-design { --iris-cover: var(--iris-role-design-bg); }
+.iris-profile-dev { --iris-cover: var(--iris-role-dev-bg); }
+.iris-profile-verify { --iris-cover: var(--iris-role-verify-bg); }
+/* The dialog's own title and description stay for screen readers; the card shows its own heading under the cover. */
+.iris-profile > [data-slot=dialog-header] { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.iris-profile-cover { block-size: var(--ui-space-96); background: var(--iris-cover); }
+.iris-profile-close { position: absolute; inset-block-start: var(--ui-space-14); inset-inline-end: var(--ui-space-14); display: grid; place-items: center; inline-size: var(--ui-control-h-icon); block-size: var(--ui-control-h-icon); border-radius: 50%; background: var(--ui-surface-1); color: var(--ui-ink-1); box-shadow: var(--ui-shadow-card); }
+.iris-profile-close svg { inline-size: var(--ui-icon-sm); block-size: var(--ui-icon-sm); }
+.iris-profile-close:focus-visible { outline: var(--ui-focus-width) solid var(--ui-focus); outline-offset: 2px; }
+.iris-profile-avatar { margin-block-start: calc(var(--ui-space-56) * -1); inline-size: max-content; padding: var(--ui-space-4); border-radius: 50%; background: var(--ui-surface-1); }
+.iris-profile-task { display: grid; gap: var(--ui-space-8); padding: var(--ui-space-14) var(--ui-space-16); border-radius: var(--ui-radius-inset); background: var(--ui-surface-3); }
+a.iris-profile-task:focus-visible { outline: var(--ui-focus-width) solid var(--ui-focus); outline-offset: 2px; }
+.iris-profile-stats { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; }
+.iris-profile-stats > div { display: flex; flex-direction: column-reverse; gap: var(--ui-space-4); }
+.iris-profile-stats > div + div { border-inline-start: 1px solid var(--iris-row-seam); }
+.iris-profile-stats dd { font-size: var(--ui-text-display); font-weight: 600; color: var(--ui-ink-1); font-variant-numeric: tabular-nums; }
+.iris-profile-stats dt { font-size: var(--ui-text-3); color: var(--iris-muted); }
+[data-slot=dialog-content].iris-profile { padding: 0; gap: 0; }
+.iris-profile a { text-decoration: none; }
+
+/* Cadora Iris 验收报告 (K 10) */
+.iris-report-block { display: grid; gap: var(--ui-space-6); padding-block-end: var(--ui-space-16); border-block-end: 1px solid var(--iris-row-seam); }
+.iris-report-outcome { padding: var(--ui-space-16); border-radius: var(--ui-radius-inset); background: var(--ui-surface-3); color: var(--ui-ink-2); }
+.iris-report-outcome[data-tone=success] { background: var(--ui-pill-success-bg); color: var(--ui-success-ink); }
+.iris-report-outcome[data-tone=warning] { background: var(--ui-pill-warning-bg); color: var(--ui-warning-ink); }
+.iris-report-passed > summary { cursor: pointer; min-block-size: var(--ui-control-h-compact); display: flex; align-items: center; color: var(--ui-ink-2); font-size: var(--ui-text-3); }
+.iris-report-passed > summary:focus-visible { outline: var(--ui-focus-width) solid var(--ui-focus); outline-offset: 2px; border-radius: var(--ui-radius-control); }
+
+/* Cadora Iris 运行中卡片 (16 对话卡片) */
+.iris-running-progress { display: grid; gap: var(--ui-space-8); padding: var(--ui-space-10) var(--ui-space-12); border-radius: var(--ui-radius-inset); background: var(--ui-surface-3); font-size: var(--ui-text-3); color: var(--ui-ink-2); }
+.iris-running-bar { block-size: var(--ui-space-4); border-radius: var(--ui-radius-pill); background: var(--iris-row-seam); overflow: hidden; }
+.iris-running-bar > span { display: block; block-size: 100%; border-radius: inherit; background: var(--ui-primary); transition: inline-size var(--ui-motion-standard) var(--ui-motion-ease-out); }
+.iris-running-bar > span[data-indeterminate] { inline-size: 30%; animation: iris-running-sweep var(--ui-motion-sweep) var(--ui-motion-sweep-easing) infinite; }
+@keyframes iris-running-sweep { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { .iris-running-bar > span[data-indeterminate] { animation: none; inline-size: 100%; opacity: .35; } }
+.iris-running-action { --action-height: var(--ui-control-h-compact); background: var(--iris-role-pm-bg); color: var(--ui-primary-ink); border-color: transparent; }
+
+/* Cadora Iris 派工 (01 派工与排队) */
+.iris-dispatch-bot { display: flex; align-items: center; gap: var(--ui-space-10); min-inline-size: 0; }
+.iris-dispatch-details { display: grid; gap: var(--ui-space-8); font-size: var(--ui-text-detail); overflow-wrap: anywhere; }
+.iris-dispatch-detail { display: grid; gap: var(--ui-space-8); padding: var(--ui-space-12); border: 1px solid var(--iris-row-seam); border-radius: var(--ui-radius-inset); }
+.iris-dispatch-facts { display: grid; gap: var(--ui-space-4); }
+.iris-dispatch-facts > div { display: grid; grid-template-columns: var(--ui-space-36) minmax(0, 1fr); gap: var(--ui-space-8); align-items: baseline; }
+.iris-dispatch-facts dt { color: var(--iris-muted); }
+.iris-commit-stat { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-space-8) var(--ui-space-16); padding: var(--ui-space-12) var(--ui-space-14); border-radius: var(--ui-radius-inset); background: var(--ui-surface-3); font-size: var(--ui-text-3); }
