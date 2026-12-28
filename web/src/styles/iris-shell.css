@@ -72,7 +72,7 @@
   min-block-size: var(--ui-control-h-touch); border-radius: var(--ui-radius-control); padding-inline: var(--ui-space-24);
   background: var(--ui-user-bubble); box-shadow: none; border-color: transparent; color: var(--ui-primary-ink); font-weight: 500;
 }
-[data-slot=sheet-overlay] { backdrop-filter: none; background: rgb(30 31 51 / 0.32); }
+[data-slot=sheet-overlay] { backdrop-filter: none; background: var(--ui-scrim-soft); }
 
 /* ---- Cadora Iris form overlays (B 01–B 29): 13px muted context line, label 12px with a 10px gap, 46px controls, full-width selects. ---- */
 :is(.form-popup-sheet, .form-popup-dialog) :is([data-slot=sheet-description], [data-slot=dialog-description]) { margin-block-start: var(--ui-space-8); font-size: var(--ui-text-3); color: var(--iris-muted); }
@@ -95,7 +95,7 @@
 .iris-seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--ui-space-4); padding: var(--ui-space-4); border-radius: var(--ui-radius-control); background: var(--ui-surface-3); inline-size: 100%; overflow: visible; }
 .iris-seg > [data-ui-chip] { min-inline-size: 0; inline-size: 100%; }
 .iris-seg [data-ui-chip-capsule] { inline-size: 100%; min-block-size: var(--ui-space-36); justify-content: center; border: 0; border-radius: var(--ui-radius-control); background: transparent; color: var(--ui-ink-2); font-size: var(--ui-text-3); }
-.iris-seg > [data-ui-chip][aria-pressed=true] [data-ui-chip-capsule] { background: var(--ui-surface-1); color: var(--ui-primary-ink); font-weight: 600; box-shadow: 0 1px 2px rgb(30 31 51 / 0.06); }
+.iris-seg > [data-ui-chip][aria-pressed=true] [data-ui-chip-capsule] { background: var(--ui-surface-1); color: var(--ui-primary-ink); font-weight: 600; box-shadow: var(--ui-shadow-seg); }
 :is(.form-popup-sheet, .form-popup-dialog) [data-pattern-switch-field] { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-12); }
 :is(.form-popup-sheet, .form-popup-dialog) [data-pattern-switch-field] label { font-size: var(--ui-text-2); color: var(--ui-ink-1); }
 /* An ActionRow passed as a sheet footer pairs up like the plain footer buttons. */
