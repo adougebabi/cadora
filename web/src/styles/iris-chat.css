@@ -134,3 +134,11 @@ a.iris-profile-task:focus-visible { outline: var(--ui-focus-width) solid var(--u
 @keyframes iris-running-sweep { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 @media (prefers-reduced-motion: reduce) { .iris-running-bar > span[data-indeterminate] { animation: none; inline-size: 100%; opacity: .35; } }
 .iris-running-action { --action-height: var(--ui-control-h-compact); background: var(--iris-role-pm-bg); color: var(--ui-primary-ink); border-color: transparent; }
+
+/* Cadora Iris 派工 (01 派工与排队) */
+.iris-dispatch-bot { display: flex; align-items: center; gap: var(--ui-space-10); min-inline-size: 0; }
+.iris-dispatch-details { display: grid; gap: var(--ui-space-8); font-size: var(--ui-text-detail); overflow-wrap: anywhere; }
+.iris-dispatch-detail { display: grid; gap: var(--ui-space-8); padding: var(--ui-space-12); border: 1px solid var(--iris-row-seam); border-radius: var(--ui-radius-inset); }
+.iris-dispatch-facts { display: grid; gap: var(--ui-space-4); }
+.iris-dispatch-facts > div { display: grid; grid-template-columns: var(--ui-space-36) minmax(0, 1fr); gap: var(--ui-space-8); align-items: baseline; }
+.iris-dispatch-facts dt { color: var(--iris-muted); }
