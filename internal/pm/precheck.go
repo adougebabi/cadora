@@ -13,9 +13,8 @@ import (
 	"cadora/internal/store"
 )
 
-// Before tasks are created, every check with a run command is looked at once, without running it: a
-// directory it cd's into or a path it reads must exist on the target branch, and the command-line tool it
-// starts must be available on the spaces. Only certain failures stop a task; anything unclear passes.
+// Before tasks are created, look for missing files, tools or services without running checks.
+// Files explicitly declared by the task may first appear in the submitted code.
 
 // precheckTimeout bounds the precheck; when it runs out the checks pass.
 var precheckTimeout = 5 * time.Second
@@ -25,8 +24,8 @@ type precheckFailure struct {
 	Task     string `json:"task"`
 	Check    string `json:"check"`
 	Command  string `json:"command"`
-	ExitCode int    `json:"exitCode"`
-	Output   string `json:"output"` // the error output's tail, as sh would print it
+	ExitCode int    `json:"exitCode,omitempty"`
+	Output   string `json:"output,omitempty"` // the error output's tail, as sh would print it
 	Reason   string `json:"reason"`
 }
 
@@ -36,11 +35,11 @@ type precheckEnv struct {
 	tools []store.VerificationToolReport
 }
 
-// precheckTasks looks at the run commands of the tasks about to be created. It returns nil when they all
+// precheckTasks looks at the checks of the tasks about to be created. It returns nil when they all
 // pass, when nothing can be told, or when looking takes longer than precheckTimeout.
-func (t *tools) precheckTasks(batch []store.NewTask) []precheckFailure {
+func (t *tools) precheckTasks(batch []store.NewTask, createdFiles [][]string) []precheckFailure {
 	if !slices.ContainsFunc(batch, func(nt store.NewTask) bool {
-		return slices.ContainsFunc(nt.Checks, func(c model.Check) bool { return strings.TrimSpace(c.Run) != "" })
+		return slices.ContainsFunc(nt.Checks, func(c model.Check) bool { return strings.TrimSpace(c.Run) != "" || c.HTTP != nil })
 	}) {
 		return nil
 	}
@@ -52,12 +51,12 @@ func (t *tools) precheckTasks(batch []store.NewTask) []precheckFailure {
 		tools, _ := t.st.VerificationToolReports(ctx, t.projectID)
 		env := precheckEnv{repo: repo, tools: tools}
 		var out []precheckFailure
-		for _, nt := range batch {
+		for i, nt := range batch {
 			for _, c := range nt.Checks {
 				if ctx.Err() != nil {
 					return
 				}
-				if f := precheckCommand(env, c.Run, nt.Areas); f != nil {
+				if f := precheckCheck(env, c, createdFiles[i]); f != nil {
 					f.Task, f.Check = nt.Title, c.ID
 					out = append(out, *f)
 				}
@@ -73,6 +72,56 @@ func (t *tools) precheckTasks(batch []store.NewTask) []precheckFailure {
 	case <-ctx.Done():
 	}
 	return nil
+}
+
+// declaredFiles accepts only literal repository-relative files. A declaration of a
+// file also makes its parent directories available to commands such as cd.
+func declaredFiles(files []string) ([]string, error) {
+	var out []string
+	for _, raw := range files {
+		name := strings.TrimSpace(raw)
+		rel := path.Clean(name)
+		if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || path.IsAbs(name) ||
+			strings.HasSuffix(name, "/") || strings.ContainsAny(name, "*?[]\\\r\n") {
+			return nil, fmt.Errorf("creates 要逐个写仓库相对文件路径：%q", raw)
+		}
+		out = append(out, rel)
+	}
+	slices.Sort(out)
+	return slices.Compact(out), nil
+}
+
+var serviceURLVar = regexp.MustCompile(`\$(?:\{(BASE_URL(?:_[A-Z0-9_]+)?)(?:\}|[:?+-])|(BASE_URL(?:_[A-Z0-9_]+)?)\b)`)
+
+func precheckCheck(env precheckEnv, c model.Check, files []string) *precheckFailure {
+	if env.repo != nil && !env.repo.HasService {
+		input := c.Run
+		missing := ""
+		if c.HTTP != nil {
+			input = c.HTTP.URL
+			if strings.Contains(input, "{{port") || !(strings.HasPrefix(input, "https://") || strings.HasPrefix(input, "http://")) {
+				missing = "HTTP 检查需要配方启动服务"
+			}
+		} else {
+			for _, match := range serviceURLVar.FindAllStringSubmatch(c.Run, -1) {
+				name := match[1] + match[2]
+				if !strings.Contains(c.Run, name+"=") {
+					missing = "命令需要配方提供 " + name
+					break
+				}
+			}
+			if strings.Contains(c.Run, "{{port:") {
+				missing = "命令需要配方提供服务端口"
+			}
+		}
+		if missing != "" {
+			return &precheckFailure{Command: input, Reason: fmt.Sprintf("%s 分支的验收配方没有可用的预览服务；%s。请改用可独立运行的检查，或先补建验收配方。", env.repo.Branch, missing)}
+		}
+	}
+	if c.HTTP != nil {
+		return nil
+	}
+	return precheckCommand(env, c.Run, files)
 }
 
 var literalTool = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.+-]*$`)
@@ -113,9 +162,8 @@ var shellKeywords = []string{"if", "then", "else", "elif", "fi", "for", "while",
 // writers create or change the paths they name, so those paths need not exist beforehand.
 var writers = []string{"mkdir", "touch", "tee", "cp", "mv", "ln", "rm", "git", "install", "rsync", "tar", "unzip", "curl", "wget"}
 
-// precheckCommand returns why command certainly fails as written, or nil. areas are the paths the task is
-// expected to change: a path there may be created by the task itself.
-func precheckCommand(env precheckEnv, command string, areas []string) *precheckFailure {
+// precheckCommand returns why command certainly fails as written, or nil. files lists the files this task declares it will create.
+func precheckCommand(env precheckEnv, command string, files []string) *precheckFailure {
 	if strings.TrimSpace(command) == "" {
 		return nil
 	}
@@ -165,7 +213,7 @@ func precheckCommand(env precheckEnv, command string, areas []string) *precheckF
 			}
 		}
 		if certain && i >= lastList && known {
-			if f := precheckSegment(env, text, program, cwd, created, areas); f != nil {
+			if f := precheckSegment(env, text, program, cwd, created, files); f != nil {
 				f.Command = command
 				return f
 			}
@@ -202,13 +250,13 @@ func precheckCommand(env precheckEnv, command string, areas []string) *precheckF
 	return nil
 }
 
-func precheckSegment(env precheckEnv, text, program, cwd string, created, areas []string) *precheckFailure {
+func precheckSegment(env precheckEnv, text, program, cwd string, created, files []string) *precheckFailure {
 	if program == "" || env.repo == nil || slices.Contains(writers, program) || strings.Contains(text, " #") {
 		return nil
 	}
 	for _, p := range store.CheckCommandPaths(outputRedirect.ReplaceAllString(text, " ")) {
 		rel := path.Clean(path.Join(cwd, p))
-		if strings.HasPrefix(rel, "../") || rel == ".." || store.RepositoryPathExists(env.repo.Paths, rel) || under(rel, created) || under(rel, areas) {
+		if strings.HasPrefix(rel, "../") || rel == ".." || store.RepositoryPathExists(env.repo.Paths, rel) || under(rel, created) || store.RepositoryPathExists(files, rel) {
 			continue
 		}
 		f := &precheckFailure{}
@@ -379,9 +427,12 @@ func precheckError(fails []precheckFailure) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "派工前预检没通过，这批任务都没有建、没有排队：%d 条检查按现在的写法一定跑不起来。", len(fails))
 	for _, f := range fails {
-		fmt.Fprintf(&b, "\n- 「%s」的检查 %s：%s\n  命令：%s\n  退出码：%d\n  错误输出：%s", f.Task, f.Check, f.Reason, f.Command, f.ExitCode, f.Output)
+		fmt.Fprintf(&b, "\n- 「%s」的检查 %s：%s\n  检查内容：%s", f.Task, f.Check, f.Reason, f.Command)
+		if f.ExitCode != 0 {
+			fmt.Fprintf(&b, "\n  退出码：%d\n  错误输出：%s", f.ExitCode, f.Output)
+		}
 	}
 	b.WriteString("\n（预检没有真的执行命令，退出码和错误输出是按 sh 在验收环境里的行为推算的。）" +
-		"\n修正仓库路径、在验收空间补装缺少的工具，或撤掉这条检查交给验收 bot 判断后重新建。确认命令没问题（比如这次任务本身就会新建这个目录）时，把理由填进 precheck_ok 再建一次，预检就跳过。")
+		"\n修正仓库路径、在验收空间补装缺少的工具，或换成可独立运行的检查后重新建。任务会创建检查所需文件时，把具体文件填进该任务的 creates，交稿后会照常执行检查。预检误判时可在 precheck_ok 写明依据。")
 	return b.String()
 }

@@ -65,6 +65,7 @@ func createTasksParams(extra map[string]any, required ...string) map[string]any 
 		"guard":            map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "keep 里属于守护型的几条（改动前也成立，比如「另一端不变」「其他页面不受影响」）：它们的测试不要求在改动前失败"},
 		"module":           map[string]any{"type": "string", "description": "子任务涉及的模块名，同一模块统一命名，不列文件"},
 		"platform":         map[string]any{"type": "string", "enum": []string{"pc", "mobile", "both", "none", "auto"}, "description": "改动端：PC、手机、两端、无界面或按 areas 推断。端标签自动生成，无需写进 labels。"},
+		"creates":          map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "这项任务明确要新建、且检查会读取的仓库相对文件路径。逐个列文件，不填目录或通配。预检允许这些文件暂时缺失，交稿后照常执行检查。"},
 		"areas":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "预计改动的目录或文件"},
 		"deps":             map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "真正的前置任务：这个任务要用到它产出的数据、接口或组件，不先做完就没法开工才写；只是先后顺序、或改的是不同文件的不要写，让它们并行。已有任务写编号（如 T-12）；同一次调用里还没编号的任务，写排在它前面那个任务的完整标题。不能依赖自己、父任务或祖先任务，不要编 T-new-1 这类编号；没有前置填 []"},
 		"parent":           map[string]any{"type": "string", "description": "把这个任务挂到已有任务下做子任务时填父任务编号（如 T-5）；子任务不能再有子任务"},
@@ -125,6 +126,7 @@ type dispatchTaskArgs struct {
 	Guard         []int
 	Module        string
 	Areas         []string
+	Creates       []string
 	Platform      string
 	Deps          []string
 	Parent        string
@@ -175,7 +177,7 @@ func (t *tools) defs() []provider.Tool {
 			"draft":         map[string]any{"type": "string", "description": "他说直接派工且明确指向某份草案时，填那份草案的消息编号。沿用对应条目的任务说明、设计要求和验收标准"},
 			"direct_reason": map[string]any{"type": "string", "description": "超过 2 个任务或要先出设计、但他明确说了不用确认直接建时，填他的原话"},
 			"hotspot_ok":    map[string]any{"type": "string", "description": "目标在复盘后等他确认、工具拒绝了，而他在对话里已经明确说继续时，填他的原话"},
-			"precheck_ok":   map[string]any{"type": "string", "description": "派工前预检说某条检查跑不起来、而你确认命令没问题（比如任务本身会新建那个目录）时，一句话写明理由；填了就跳过预检"},
+			"precheck_ok":   map[string]any{"type": "string", "description": "派工前预检说某条检查跑不起来、而你确认命令没问题（比如命令自行准备依赖，预检无法推断）时，一句话写明理由；填了就跳过预检"},
 		})),
 		fn("propose_tasks", "出任务草案给他确认：先用两三句话说打算怎么做（summary），任务列表会折叠在下面，并附一张「没问题，开工吧 / 再调整一下」的卡片。他同意前不会建任何任务。参数和 create_tasks 一样，多一个 summary", createTasksParams(map[string]any{
 			"summary": map[string]any{"type": "string", "description": "给他看的说明：打算怎么做、为什么这么拆、哪些先出原型。口语，两三句话，不要罗列任务编号"},
@@ -511,6 +513,7 @@ func (t *tools) run(name, args string) (string, string) {
 			}
 		}
 		var batch []store.NewTask
+		var createdFiles [][]string
 		var botNames []string
 		var batchIndexes []int
 		var linkedDeps map[string]string
@@ -569,13 +572,21 @@ func (t *tools) run(name, args string) (string, string) {
 				x.Deps = slices.Clone(x.Deps)
 				useLinkedDependencies(x.Deps, linkedDeps)
 			}
+			files, err := declaredFiles(x.Creates)
+			if err != nil {
+				return fail(fmt.Errorf("「%s」：%w", x.Title, err))
+			}
+			if len(files) > 0 {
+				x.Brief = strings.TrimSpace(x.Brief + "\n\n本任务新建文件：" + strings.Join(files, "、"))
+			}
+			createdFiles = append(createdFiles, files)
 			botNames = append(botNames, botName)
 			batchIndexes = append(batchIndexes, i)
 			batch = append(batch, store.NewTask{DesignGroup: x.DesignGroup, Title: x.Title, Brief: x.Brief, Bot: bot, Pool: x.Bot == "", Criteria: crit, Module: x.Module, Areas: x.Areas, Platform: x.Platform, Deps: x.Deps, Parent: x.Parent, Checks: checks, Design: x.Design && designTask == "", DesignTask: designTask, DesignScope: scope, DesignReason: x.DesignReason, Images: pickImages(x.Images, recentImages), Priority: x.Priority, Size: x.Size, Labels: x.Labels, By: "pm"})
 		}
 		// Checks that certainly cannot run keep the whole batch out of the queue (deps may name each other).
 		if len(batch) > 0 && strings.TrimSpace(in.PrecheckOK) == "" {
-			if fails := t.precheckTasks(batch); len(fails) > 0 {
+			if fails := t.precheckTasks(batch, createdFiles); len(fails) > 0 {
 				return jsonText(map[string]any{"error": precheckError(fails), "precheckFailed": fails, "created": []store.PMCreatedTask{}}), ""
 			}
 		}

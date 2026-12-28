@@ -30,7 +30,8 @@ func recipeBrief(raw string) string {
 		if strings.TrimSpace(raw) != "" {
 			b.WriteString("验收配方（" + flow.RecipePath + "）格式不对，验收会直接失败；他问起时提醒他修。\n")
 		} else {
-			b.WriteString("项目还没有验收配方（" + flow.RecipePath + "）：验收前不装依赖、不启动服务，HTTP 检查没有服务可访问。只写不依赖服务、不需要先安装依赖的 run 命令。\n")
+			b.WriteString("项目还没有验收配方（" + flow.RecipePath + "）：验收前不装依赖、不启动服务。用可独立运行的 run 命令，命令所需环境由命令自行准备。\n")
+			b.WriteString(recipeBootstrapAdvice())
 		}
 		b.WriteString(checksAdvice)
 		return b.String()
@@ -59,7 +60,8 @@ func recipeBrief(raw string) string {
 			b.WriteString("其他服务各有自己的端口——" + strings.Join(others, "；") + "。\n")
 		}
 	} else {
-		b.WriteString("配方里没有服务：HTTP 检查没有服务可访问，只写 run 命令。\n")
+		b.WriteString("配方里没有服务：HTTP 路径检查没有服务可访问。\n")
+		b.WriteString(recipeBootstrapAdvice())
 	}
 	if len(r.Checks) > 0 {
 		b.WriteString("每个任务都会跑的通用检查（不用在任务里重复写）：")
@@ -81,9 +83,13 @@ func recipeBrief(raw string) string {
 	return b.String()
 }
 
+func recipeBootstrapAdvice() string {
+	return "需要补建配方或预览时，用 create_tasks 建普通开发任务（design=false）。在 creates 里逐个列出本任务会新建、检查会读取的文件；checks 使用静态配方检查（如 cadora recipe validate " + flow.RecipePath + "）和在执行空间可独立运行的命令。命令若要启动服务，应自行准备依赖、分配端口、检查健康并清理进程。验收仍用目标分支规则；任务分支的新配方是检查对象。配方合并后，在执行空间运行 cadora recipe preview-check --repo <仓库地址> --target <目标分支>，独立确认健康检查通过。\n"
+}
+
 // checksAdvice is the part of the verification brief that does not depend on the recipe.
 const checksAdvice = "每条能用机器判断的验收标准都配一个 check：run 在仓库根目录执行、退出码 0 算通过（比如跑这次要加的测试 go test ./internal/xxx -run TestYyy，或 curl \"$BASE_URL/api/...\" | grep ...）；url + contains 请求服务并检查返回里有这些文字。看不出机器怎么判断的标准（界面观感、交互顺不顺）可以不配，验收 bot 会对照代码和页面逐条判断；没有检查、验收 bot 也判断不了的标准会标成「未验证」，不算通过。\n" +
-	"写检查时：范围只覆盖标准点名的对象，范围外的合法写法要放过；断言判断语义而不是某种字面写法（接受等价写法，界面尺寸、溢出这类改成在页面上实测）；失败时打印命中的文件和行号或实际值，不要只留退出码；派出去前先在目标分支上跑一遍，确认它在做对的实现上能通过。同一条检查连续失败两次，先怀疑检查本身：用 update_task_criteria 改检查并写明原检查为什么不对，不能靠删掉检查或放宽要求让任务通过。\n\n"
+	"写检查时：范围只覆盖标准点名的对象，范围外的合法写法要放过；断言判断语义而不是某种字面写法（接受等价写法，界面尺寸、溢出这类改成在页面上实测）；失败时打印命中的文件和行号或实际值，不要只留退出码；派出去前先在目标分支上跑一遍，确认它在做对的实现上能通过；需要任务新文件的检查声明 creates，交稿后实际执行。同一条检查连续失败两次，先怀疑检查本身：用 update_task_criteria 改检查并写明原检查为什么不对，不能靠删掉检查或放宽要求让任务通过。\n\n"
 
 // envName is how the space names a service in environment variables: "api" → "API", "web-ui" → "WEB_UI".
 func envName(name string) string {
