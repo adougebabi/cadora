@@ -8,6 +8,7 @@ const routes = {
   'inbox-list': '/inbox',
   'workflow-scroll': '/p/cadora/settings?tab=workflow',
   'plan-card-reply': '/p/cadora/group',
+  'plan-card-rewrite': '/p/cadora/group',
 }
 
 export function mockScenarioUrl(base, scenario) {

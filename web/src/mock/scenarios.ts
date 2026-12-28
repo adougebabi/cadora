@@ -179,6 +179,15 @@ export function injectScenario(data: ScenarioData & CoverageData, now: number) {
     case 'plan-card-reply':
       addPlanCard(data.messages, now)
       break
+    case 'plan-card-rewrite': {
+      addPlanCard(data.messages, now)
+      const version = data.tasks.find(task => task.id === 'T-60')?.plan
+      if (!version) throw new Error('Missing mock plan T-60')
+      // This plan has a submitted note awaiting the bot, with no questions to fill in.
+      version.plan.questions = []
+      version.answers = [{ id: 3, version: version.version, question: 0, text: planCardReply }]
+      break
+    }
   }
   return scenario
 }
