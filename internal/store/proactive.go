@@ -268,7 +268,7 @@ type queueStuck struct {
 // ReportQueueProgress inspects every project's queue and proactively posts a short PM message
 // whenever a project transitions into a stuck state or recovers from one. Deduplicated by fingerprint.
 func (s *Store) ReportQueueProgress() error {
-	rows, err := s.ReadDB(context.Background(), "sweep.queue_progress", "").query("SELECT id FROM projects ORDER BY id")
+	rows, err := s.ReadDB(context.Background(), "sweep.queue_progress", "").query("SELECT id FROM projects WHERE " + realProject + " ORDER BY id")
 	if err != nil {
 		return err
 	}

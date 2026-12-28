@@ -34,7 +34,7 @@ func (s *Store) Projects() ([]model.Project, error) {
 }
 
 func (s DBReader) Projects() ([]model.Project, error) {
-	rows, err := s.query("SELECT id,name,repo,target_branch,target_prev,target_changed,settings FROM projects ORDER BY created, id")
+	rows, err := s.query("SELECT id,name,repo,target_branch,target_prev,target_changed,settings FROM projects WHERE " + realProject + " ORDER BY created, id")
 	if err != nil {
 		return nil, err
 	}
@@ -58,6 +58,9 @@ func (s *Store) Project(id string) (*model.Project, error) {
 }
 
 func (s DBReader) Project(id string) (*model.Project, error) {
+	if id == UnknownProject {
+		return nil, notFound("project", id)
+	}
 	var p model.Project
 	var settings string
 	err := s.scan("SELECT id,name,repo,target_branch,target_prev,target_changed,settings FROM projects WHERE id=?", []any{id}, &p.ID, &p.Name, &p.Repo, &p.TargetBranch, &p.TargetPrev, &p.TargetChanged, &settings)
@@ -644,6 +647,10 @@ func (s DBReader) engineImpact(project string) (map[engineKey]map[string]bool, e
 // space is gone or ambiguous. Such records are never put in a project's list. Project ids are lowercase
 // slugs (CreateProject), so this can never name a real project.
 const UnknownProject = "未知"
+
+// realProject leaves out the reserved row tasks of unknown owner point at (schema v79). Every query that
+// lists or walks the projects needs it.
+const realProject = "id<>'" + UnknownProject + "'"
 
 // ConversationProject is the project a conversation belongs to: "" for the cross-project inbox chat,
 // UnknownProject when nothing owns it. It follows the same order as the messages_project trigger (v78).

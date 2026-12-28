@@ -23,7 +23,7 @@ type ImportData struct {
 // Empty reports whether the database has no projects yet.
 func (s *Store) Empty() (bool, error) {
 	var n int
-	err := s.db.QueryRow("SELECT COUNT(*) FROM projects").Scan(&n)
+	err := s.db.QueryRow("SELECT COUNT(*) FROM projects WHERE " + realProject).Scan(&n)
 	return n == 0, err
 }
 

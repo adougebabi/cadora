@@ -1213,6 +1213,11 @@ func (t *tools) run(name, args string) (string, string) {
 		for i := range in.Options {
 			in.Options[i].Label, in.Options[i].Detail = refs.Scrub(in.Options[i].Label), refs.Scrub(in.Options[i].Detail)
 		}
+		if in.TaskID = strings.TrimSpace(in.TaskID); in.TaskID != "" {
+			if _, err := t.ownTask(in.TaskID); err != nil {
+				return fail(err)
+			}
+		}
 		ask := t.st.AskPMDecision
 		if in.Reversible {
 			ask = func(p, task, q, sit string, opts []model.Option, _ *model.Message) (*model.Decision, error) {

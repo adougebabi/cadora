@@ -735,7 +735,7 @@ func ghostTasks(gs []GhostSlot) []string {
 // WatchDispatch checks every project's dispatch once (each scheduler tick). It heals what PM may heal
 // itself, reports a stall once per cause, and says so when dispatch is back.
 func (s *Store) WatchDispatch() error {
-	rows, err := s.ReadDB(context.Background(), "sweep.dispatch_watch", "").query("SELECT id FROM projects ORDER BY id")
+	rows, err := s.ReadDB(context.Background(), "sweep.dispatch_watch", "").query("SELECT id FROM projects WHERE " + realProject + " ORDER BY id")
 	if err != nil {
 		return err
 	}

@@ -95,6 +95,10 @@ type CheckResult struct {
 	AI bool `json:"ai,omitempty"`
 	// Cause of a failure, when its reporter knows it: CauseEnv, CauseMock. Empty: see FailureCause.
 	Cause string `json:"cause,omitempty"`
+	// Command and FirstError: the setup or start command that failed, as it ran, and the first line of its
+	// output that says why. Set by the space's environment only; not part of the report.
+	Command    string `json:"-"`
+	FirstError string `json:"-"`
 }
 
 // Why a check did not pass, which decides who deals with it (spec: verification failures by cause).
