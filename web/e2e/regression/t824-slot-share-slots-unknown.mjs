@@ -1,10 +1,15 @@
 // cadora: T-824 C1
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
+import { existsSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
 const base = (process.argv[2] || process.env.BASE_URL_PREVIEW || '').replace(/\/$/, '')
 assert.ok(base, '用法：node web/e2e/regression/t824-slot-share-slots-unknown.mjs <预览地址>')
-const launch = createRequire(import.meta.url)(`${process.env.CADORA_EVIDENCE_DIR}/browser.cjs`)
+const provided = process.env.CADORA_EVIDENCE_DIR ? `${process.env.CADORA_EVIDENCE_DIR}/browser.cjs` : ''
+const launchPath = provided && existsSync(provided) ? provided
+  : fileURLToPath(new URL('../../../internal/space/browser.cjs', import.meta.url))
+const launch = createRequire(import.meta.url)(launchPath)
 const browser = await launch()
 
 async function expectUnknown(container, where) {
