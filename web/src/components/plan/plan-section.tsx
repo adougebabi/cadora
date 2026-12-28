@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Check, CircleCheck, CircleHelp, Hourglass, PencilLine, TriangleAlert } from 'lucide-react'
 import { Action, ActionRow, Badge, Card, Control, Field, Inset, ListRow, Text } from '@/components/patterns'
+import { InlineMarkdown, Markdown } from '@/components/chat/markdown'
 import { planRejection } from '@/lib/plan-rejection'
 import { useFeedback, useSavePlanAnswers, useTaskAction } from '@/lib/queries'
 import type { PlanVersion, Task, TechPlan } from '@/lib/types'
@@ -37,7 +38,7 @@ export function PlanSection({ task }: { task: Task }) {
   const rejectionNotice = rejection && (
     <div role="status" className="grid min-w-0 justify-items-start gap-(--ui-space-4)">
       <Badge tone="warning" icon={<TriangleAlert />}>{rejection.status}</Badge>
-      <p className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{rejection.reason}</p>
+      <div className="min-w-0"><Markdown text={rejection.reason} /></div>
     </div>
   )
   if (!v) {
@@ -70,23 +71,23 @@ export function PlanSection({ task }: { task: Task }) {
             </span>
           </p>
         )}
-        <p className="text-(length:--ui-text-2) font-medium">{p.summary}</p>
+        <p className="text-(length:--ui-text-2) font-medium"><InlineMarkdown text={p.summary} /></p>
       </div>
       {(p.goal || !!p.non_goals?.length) && (
         <Block title="目标与不做的">
-          {p.goal && <p>{p.goal}</p>}
-          {!!p.non_goals?.length && <ul className="list-disc ps-5 text-muted-foreground">{p.non_goals.map(x => <li key={x}>不做：{x}</li>)}</ul>}
+          {p.goal && <Markdown text={p.goal} />}
+          {!!p.non_goals?.length && <ul className="list-disc ps-5 text-muted-foreground">{p.non_goals.map(x => <li key={x}>不做：<InlineMarkdown text={x} /></li>)}</ul>}
         </Block>
       )}
-      <Block title="方案"><p className="whitespace-pre-wrap">{p.approach}</p></Block>
+      <Block title="方案"><Markdown text={p.approach} /></Block>
       {!!p.resolved_questions?.length && (
         <Block title="已确认的决定">
           <ul className="grid gap-2">
             {p.resolved_questions.map(q => (
               <li key={q.refs.join(',')} className="grid min-w-0 gap-1 [overflow-wrap:anywhere]">
-                <p className="font-medium">{q.question}</p>
-                <p className="whitespace-pre-wrap">答复：{q.answer}</p>
-                <Text kind="meta">{q.adopted ? `落在：${q.applied || '方案没有说明'}` : `未采纳：${q.reason ?? ''}`}</Text>
+                <p className="font-medium"><InlineMarkdown text={q.question} /></p>
+                <div className="flex min-w-0 gap-1"><span>答复：</span><div className="min-w-0 flex-1"><Markdown text={q.answer} /></div></div>
+                <Text kind="meta">{q.adopted ? <>落在：<InlineMarkdown text={q.applied || '方案没有说明'} /></> : <>未采纳：<InlineMarkdown text={q.reason ?? ''} /></>}</Text>
               </li>
             ))}
           </ul>
@@ -96,9 +97,9 @@ export function PlanSection({ task }: { task: Task }) {
         <Block title="未采纳的回答">
           <ul className="grid gap-2">
             {p.answer_outcomes.filter(answer => answer.adopted === false).map(answer => (
-              <li key={answer.answer_id} className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-                <p>{answer.text}</p>
-                <p className="text-muted-foreground">{answer.reason}</p>
+              <li key={answer.answer_id} className="grid gap-1 [overflow-wrap:anywhere]">
+                {answer.text && <Markdown text={answer.text} />}
+                {answer.reason && <p className="text-muted-foreground"><InlineMarkdown text={answer.reason} /></p>}
               </li>
             ))}
           </ul>
@@ -106,7 +107,7 @@ export function PlanSection({ task }: { task: Task }) {
       )}
       {!!p.alternatives?.length && (
         <Block title="考虑过的备选">
-          <ul className="space-y-1">{p.alternatives.map(a => <li key={a.title}><span className="font-medium">{a.title}</span>：<span className="text-muted-foreground">{a.why_not}</span></li>)}</ul>
+          <ul className="space-y-1">{p.alternatives.map(a => <li key={a.title}><span className="font-medium"><InlineMarkdown text={a.title} /></span>：<span className="text-muted-foreground"><InlineMarkdown text={a.why_not} /></span></li>)}</ul>
         </Block>
       )}
       {!!p.api?.length && (
@@ -123,7 +124,7 @@ export function PlanSection({ task }: { task: Task }) {
         <Block title="风险">
           <ul className="space-y-1">{p.risks.map(r => (
             <ListRow as="li" key={r.risk} leading={<Badge tone={levelTone[r.level as keyof typeof levelTone] ?? 'neutral'}>{r.level}</Badge>}>
-              <span className="min-w-0 flex-1">{r.risk}{r.mitigation && <span className="text-muted-foreground"> — {r.mitigation}</span>}</span>
+              <span className="min-w-0 flex-1"><InlineMarkdown text={r.risk} />{r.mitigation && <span className="text-muted-foreground"> — <InlineMarkdown text={r.mitigation} /></span>}</span>
             </ListRow>
           ))}</ul>
         </Block>
@@ -133,7 +134,7 @@ export function PlanSection({ task }: { task: Task }) {
           {p.tasks.map((x, i) => (
             <ListRow as="li" key={x.title}>
               <div className="w-full min-w-0">
-                <p className="font-medium">{i + 1}. {x.title}{x.size && <span className="ms-2 text-xs text-muted-foreground">{x.size}</span>}</p>
+                <p className="font-medium">{i + 1}. <InlineMarkdown text={x.title} />{x.size && <span className="ms-2 text-xs text-muted-foreground">{x.size}</span>}</p>
                 {!!x.deps?.length && <p className="text-xs text-muted-foreground">先做：{x.deps.join('、')}</p>}
                 <ul className="mt-1 list-disc ps-5 text-(length:--ui-text-tab)">
                   {x.criteria.map((c, j) => {
@@ -141,10 +142,10 @@ export function PlanSection({ task }: { task: Task }) {
                     const manual = checks.flatMap(check => check.manual ? [check.manual] : [])
                     const machine = checks.some(check => check.run || check.url)
                     return (
-                      <li key={c} className="[overflow-wrap:anywhere]">{c}
+                      <li key={c} className="[overflow-wrap:anywhere]"><InlineMarkdown text={c} />
                         {machine && <span className="ms-1 text-success-ink">· 有检查</span>}
                         {!machine && !manual.length && <span className="ms-1 text-warning-ink">· 无检查</span>}
-                        {manual.map((text, i) => <p key={i} className="text-muted-foreground">人工判断：{text}</p>)}
+                        {manual.map((text, i) => <p key={i} className="text-muted-foreground">人工判断：<InlineMarkdown text={text} /></p>)}
                       </li>
                     )
                   })}
@@ -161,12 +162,12 @@ export function PlanSection({ task }: { task: Task }) {
             return (
               <li key={i} className="grid min-w-0 gap-1">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <span className="min-w-0 [overflow-wrap:anywhere]">{q.question}</span>
+                  <span className="min-w-0 [overflow-wrap:anywhere]"><InlineMarkdown text={q.question} /></span>
                   <AnswerState state={answer ? 'saved' : 'open'} waiting={false} />
                 </div>
                 {!!q.options?.length && <Text kind="meta">{optionLine(q)}</Text>}
-                {q.reopen_reason && <Text kind="meta">再次确认的原因：{q.reopen_reason}</Text>}
-                {answer && <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">答复：{answer.text}</p>}
+                {q.reopen_reason && <Text kind="meta">再次确认的原因：<InlineMarkdown text={q.reopen_reason} /></Text>}
+                {answer && <div className="flex min-w-0 gap-1 [overflow-wrap:anywhere]"><span>答复：</span><div className="min-w-0 flex-1"><Markdown text={answer.text} /></div></div>}
               </li>
             )
           })}</ul>
@@ -219,7 +220,7 @@ function OtherAnswers({ version }: { version: PlanVersion }) {
           <ul className="grid gap-2">{loose.map(a => (
             <li key={a.id} className="grid min-w-0 gap-1">
               <Text kind="meta">{a.messageId ? '聊天回复' : '修改意见'}</Text>
-              <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{a.text}</p>
+              <Markdown text={a.text} />
             </li>
           ))}</ul>
         </Block>
@@ -229,7 +230,7 @@ function OtherAnswers({ version }: { version: PlanVersion }) {
           <ul className="grid gap-2">{earlier.map(a => (
             <li key={a.id} className="grid min-w-0 gap-1">
               <Text kind="meta">v{a.version} · {a.questionText || (a.messageId ? '聊天回复' : '修改意见')}</Text>
-              <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{a.text}</p>
+              <Markdown text={a.text} />
             </li>
           ))}</ul>
         </Block>
