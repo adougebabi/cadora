@@ -1,18 +1,18 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { Check, ChevronRight, CircleHelp, CornerDownRight, Hourglass, Minus, X } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { Check, ClipboardCheck, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
-import { Action, ModalDialog } from '@/components/patterns'
+import { Action, ModalDialog, SideSheet } from '@/components/patterns'
+import { EvidenceImage } from '@/components/common/evidence-image'
 import { DialogTrigger } from '@/components/ui/dialog'
 import { useProjects, useTask, useTaskAction } from '@/lib/queries'
-import { api } from '@/lib/backend'
 import { ApiError } from '@/lib/http'
 import { commitHref } from '@/lib/repo-links'
 import { acceptanceComparison, failedItems, formatElapsed, progressText, unverifiedItems } from '@/lib/acceptance'
 import type { AcceptanceItem, AcceptanceResult, Bot, ResultCardMessage, Task } from '@/lib/types'
-import { cn } from '@/lib/utils'
-import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardText, ChatCardTitle, ChatStatusHead, useGroupChatLayout } from './card'
+import { ChatCard, ChatCardActions, ChatCardBody, ChatCardEyebrow, ChatCardInset, ChatCardTitle, ChatStatusHead, useGroupChatLayout } from './card'
 import { MentionChip, RepoLink, useFreshReferences } from './references'
 import { RunLog } from './replies'
+import { RunningCard, RunTimer } from './running-card'
 import { TaskChip } from './thinking'
 
 type Props = {
@@ -34,14 +34,10 @@ function resolveProgressStart(result: AcceptanceResult, fallbackAt: number, refN
   return result.elapsedSec != null ? refNow - result.elapsedSec * 1000 : fallbackAt
 }
 
+/** 验收中 (16 对话卡片 · 验收中): the check in progress, the step count, and 看日志. */
 export function AcceptanceProgress({ m, result, task, onTaskClick }: Props) {
   const [start] = useState(() => resolveProgressStart(result, m.at, Date.now()))
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(timer)
-  }, [])
-  const seconds = Math.max(0, Math.floor((now - start) / 1000))
+  const [logOpen, setLogOpen] = useState(false)
   const step = progressText(result)
   const group = useGroupChatLayout()
   const description = result.summary || (m.headline && !m.headline.startsWith('正在验收') ? m.headline : '') || (step ? '运行验收检查' : '准备验收')
@@ -52,20 +48,24 @@ export function AcceptanceProgress({ m, result, task, onTaskClick }: Props) {
         正在验收 <TaskChip plain id={m.taskId} task={task} onClick={onTaskClick} />
         {result.spaceName && <>（在 {result.spaceName} 上）</>} · {description}{step && <>（{step}）</>}…
       </span>
-      <span className="flex shrink-0 items-center self-end gap-1 sm:self-start text-xs leading-5 text-muted-foreground tabular-nums"><Hourglass className="size-3.5" />已运行 {seconds}s</span>
+      <RunTimer start={start} className="self-end sm:self-start" />
     </div>
   )
+  const round = result.reworkCount ? `第 ${result.reworkCount + 1} 轮验收` : '首轮验收'
   return (
-    <ChatCard data-slot="acceptance-progress">
-      <div className="chat-card-summary items-start text-sm leading-5">
-        <span className="chat-card-summary-main [overflow-wrap:anywhere]">
-          <span className="me-2 inline-block size-2 rounded-full bg-running-ink ring-2 ring-running-ink/15" />
-          正在验收 <TaskChip plain id={m.taskId} task={task} onClick={onTaskClick} />
-          {result.spaceName && <>（在 {result.spaceName} 上）</>} · {description}{step && <>（{step}）</>}…
-        </span>
-        <span className="chat-card-summary-meta inline-flex items-center gap-1 text-xs leading-5 text-muted-foreground tabular-nums"><Hourglass className="size-3.5" />已运行 {seconds}s</span>
-      </div>
-    </ChatCard>
+    <>
+      <RunningCard data-slot="acceptance-progress" icon={ShieldCheck} startedAt={start}
+        eyebrow={<><TaskChip plain id={m.taskId} task={task} onClick={onTaskClick} /> · {round}</>}
+        title={`正在验收${task?.title ? ` ${task.title}` : ''}`}
+        description={<>{description}{result.spaceName && <>（在 {result.spaceName} 上）</>}</>}
+        progress={{ label: result.total ? '运行验收检查' : '准备验收', done: result.total ? Math.max(0, (result.current ?? 1) - 1) : undefined, total: result.total || undefined }}
+        action={result.runId && <Action variant="secondary" size="compact" className="iris-running-action" onClick={() => setLogOpen(true)}>看日志</Action>} />
+      {result.runId && (
+        <ModalDialog open={logOpen} onOpenChange={setLogOpen} title={`${result.runId} · 运行日志 Trace`} size="lg">
+          <RunLog id={result.runId} />
+        </ModalDialog>
+      )}
+    </>
   )
 }
 
@@ -98,16 +98,52 @@ function descriptionFor(item: AcceptanceItem, criteria: Task['criteria'], report
   }
 }
 
-function ComparisonImage({ image }: { image: NonNullable<ResultCardMessage['evidence']>[number] }) {
-  const [failed, setFailed] = useState(false)
-  return failed
-    ? <span className="grid aspect-video place-items-center text-(length:--ui-text-3) text-muted-foreground">截图加载失败</span>
-    : <img className="aspect-video w-full object-cover object-top" src={api.artifactUrl(image.artifactId!)}
-        alt={image.label} onError={() => setFailed(true)} />
+/** Cadora Iris 验收报告 (K 10): task and round first, the count, then each failure and what became of it. */
+function AcceptanceReport({ title, taskId, round, elapsed, items, describe, outcome, outcomeTone, children }: {
+  title: string
+  taskId: string
+  round: string
+  elapsed?: string
+  items: AcceptanceItem[]
+  describe: (item: AcceptanceItem) => string
+  outcome: string
+  outcomeTone: 'success' | 'warning' | 'neutral'
+  children?: ReactNode
+}) {
+  const failed = items.filter(item => !item.passed && item.status !== 'skip')
+  const ok = items.filter(item => item.passed && item.status !== 'skip')
+  const skipped = items.length - failed.length - ok.length
+  return (
+    <div className="grid min-w-0 gap-(--ui-space-16) [overflow-wrap:anywhere]">
+      <section className="iris-report-block">
+        <h3 className="font-semibold text-(--ui-ink-1)">{title}</h3>
+        <p className="text-(length:--ui-text-3) text-(--ui-ink-3)">{[taskId, round, elapsed].filter(Boolean).join('　·　')}</p>
+      </section>
+      <p className="iris-report-block font-semibold text-(--ui-ink-1)" data-report-count>
+        {ok.length} 项通过{failed.length > 0 && <>　·　{failed.length} 项{failed.every(item => item.status === 'unverified') ? '未验证' : '失败'}</>}{skipped > 0 && <>　·　{skipped} 项跳过</>}
+      </p>
+      {failed.map(item => (
+        <section key={item.no} className="iris-report-block" data-report-failure={item.no}>
+          <h4 className="font-semibold text-(--ui-ink-1)"><span className="me-(--ui-space-12)">C{item.no}</span>{describe(item)}</h4>
+          {item.reason && <p className="text-(length:--ui-text-3) text-(--ui-ink-3) whitespace-pre-wrap">{item.status === 'unverified' ? `未验证：${item.reason}` : item.status === 'baseline_fail' ? `基线未通过：${item.reason}` : item.reason}</p>}
+        </section>
+      ))}
+      <p role="status" className="iris-report-outcome" data-tone={outcomeTone}>{outcome}</p>
+      {ok.length > 0 && (
+        <details className="iris-report-passed">
+          <summary>通过的检查 · {ok.length}</summary>
+          <ol className="grid gap-(--ui-space-4) pt-(--ui-space-8)">
+            {ok.map(item => <li key={item.no} className="flex gap-(--ui-space-8)"><Check aria-hidden className="mt-(--ui-space-2) size-(--ui-icon-sm) shrink-0 text-success-ink" /><span>C{item.no}　{describe(item)}</span></li>)}
+          </ol>
+        </details>
+      )}
+      {children}
+    </div>
+  )
 }
 
 export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick, decisionAuthor }: Props) {
-  const [reportDialog] = useState(() => BaseDialog.createHandle())
+  const [reportOpen, setReportOpen] = useState(false)
   const [logDialog] = useState(() => BaseDialog.createHandle())
   const project = m.conversationId.split(':')[1]
   const fresh = useFreshReferences(project)
@@ -116,7 +152,6 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick,
   const items = result.items ?? []
   const passed = result.state === 'passed'
   const failures = failedItems(result).length
-  const allPassed = items.every(item => item.passed && item.status !== 'skip')
   // Nothing failed but some criteria were never proved: a warning, never "passed".
   const unverified = result.unverified || unverifiedItems(result).length
   const unproved = passed && unverified > 0
@@ -143,37 +178,28 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick,
   const branch = result.targetBranch || matching?.targetBranch || listed?.targetBranch || task?.targetBranch || detail?.targetBranch || '目标分支'
   const criteria = [...(report?.criteria ?? []), ...(detail?.criteria ?? []), ...(task?.criteria ?? [])]
   const screenshots = m.evidence?.filter(e => e.kind === 'screenshot' && e.artifactId)
-  const checks = (
-    <ol aria-label="检查项" className="space-y-1 text-sm leading-5 [overflow-wrap:anywhere]">
-      {items.map(item => {
-        const skipped = item.status === 'skip'
-        const unknown = item.status === 'unverified'
-        const Icon = skipped ? Minus : item.passed ? Check : unknown ? CircleHelp : X
-        const baseline = item.status === 'baseline_fail'
-        return <li key={item.no} className="flex gap-1.5">
-          <Icon aria-hidden className={cn('mt-0.5 size-4 shrink-0', baseline || skipped ? 'text-muted-foreground' : item.passed ? 'text-success-ink' : unknown ? 'text-warning-ink' : 'text-destructive')} />
-          <div>C{item.no}：{descriptionFor(item, criteria, report)}
-            {skipped ? ' — 已跳过' : item.passed ? ' — 通过' : baseline ? ' — 基线未通过' : unknown ? <> — <span className="text-warning-ink">未验证</span></> : <> — <span className="text-destructive">未通过</span></>}
-            {!item.passed && item.reason && (item.reason.length > 60 ? <ChatCardBody detail={item.reason} /> : <span className="text-muted-foreground">（{item.reason}）</span>)}
-          </div>
-        </li>
-      })}
-    </ol>
-  )
   const dialogs = (
     <>
-      <ModalDialog
-        handle={reportDialog}
-        title={`${m.taskId} · ${passed ? '验收报告' : '截图对比'}`}
-        size="lg"
-      >
-        <p>{result.summary} {formatElapsed(result.elapsedSec)}</p>
-        {checks}
-        {m.acceptance?.checks.map(c => <p key={c.id}>{c.id} · {c.status} {c.summary}</p>)}
-        {decisionAuthor && m.evidence?.filter(e => e.kind === 'screenshotIssue').map(e => <p key={e.label} className="text-warning-ink">{e.label}</p>)}
-        {!passed && !screenshots?.length && <p>本次验收未提供截图</p>}
-        {screenshots?.map(e => <figure key={e.artifactId}><figcaption>{e.label}</figcaption><img src={api.artifactUrl(e.artifactId!)} alt={e.label} className="mt-1 w-full rounded-lg border" /></figure>)}
-      </ModalDialog>
+      <SideSheet open={reportOpen} onOpenChange={setReportOpen} title="验收报告" className="iris-report-sheet">
+        <AcceptanceReport
+          title={m.taskTitle || (detail ?? task)?.title || m.headline}
+          taskId={m.taskId}
+          round={result.reworkCount ? `第 ${result.reworkCount + 1} 轮验收` : '首轮验收'}
+          elapsed={formatElapsed(result.elapsedSec)}
+          items={items}
+          describe={item => descriptionFor(item, criteria, report)}
+          outcome={passed
+            ? sha ? `已合并至 ${branch}` : decisionAuthor ? '等你确认合并' : automatic ? '已按项目设置提交自动合并' : '验收通过'
+            : result.escalated ? '已到打回上限，等你决定' : returned ? '已退回修复' : result.summary || '验收未通过'}
+          outcomeTone={passed ? 'success' : result.escalated ? 'warning' : 'neutral'}
+        >
+          {m.acceptance?.checks.map(c => <p key={c.id} className="text-(length:--ui-text-3) text-(--ui-ink-2)">{c.id} · {c.status} {c.summary}</p>)}
+          {decisionAuthor && m.evidence?.filter(e => e.kind === 'screenshotIssue').map(e => <p key={e.label} className="text-warning-ink">{e.label}</p>)}
+          {!passed && !screenshots?.length && <p className="text-(length:--ui-text-3) text-(--ui-ink-3)">本次验收未提供截图</p>}
+          {result.runId && <DialogTrigger handle={logDialog} render={<Action variant="secondary" size="compact" className="justify-self-start" />}>查看运行日志 Trace</DialogTrigger>}
+          {screenshots?.map(e => <figure key={e.artifactId} className="grid gap-(--ui-space-4)"><figcaption className="text-(length:--ui-text-3) text-(--ui-ink-2)">{e.label}</figcaption><EvidenceImage artifactId={e.artifactId!} alt={e.label} className="w-full rounded-(--ui-radius-control) border" /></figure>)}
+        </AcceptanceReport>
+      </SideSheet>
       <ModalDialog
         handle={logDialog}
         title={`${result.runId} · 运行日志 Trace`}
@@ -222,11 +248,10 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick,
               {taskChip}
               <p className="line-clamp-2 min-w-0 font-semibold text-foreground" title={title}>{title}</p>
             </div>
-            <DialogTrigger handle={reportDialog} title={summary}
-              render={<Action variant="ghost" size="compact" className="text-start" />}
-              aria-label={`查看验收报告 · ${summary}`}>
+            <Action variant="ghost" size="compact" className="text-start" title={summary}
+              aria-label={`查看验收报告 · ${summary}`} onClick={() => setReportOpen(true)}>
               <span className="min-w-0 truncate">{summary}</span>
-            </DialogTrigger>
+            </Action>
             {comparison ? (
               <div className="grid w-full max-w-(--ui-card-w-min) grid-cols-2 gap-(--ui-space-8)">
                 {(['before', 'after'] as const).map(side => {
@@ -234,19 +259,19 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick,
                   const label = side === 'before' ? '改动前 (Before)' : '改动后 (After)'
                   return <figure key={side} className="grid min-w-0 content-start gap-(--ui-space-4)">
                     <figcaption className="text-(length:--ui-text-3) font-medium text-foreground">{label}</figcaption>
-                    {image ? <DialogTrigger handle={reportDialog} className="overflow-hidden rounded-(--ui-radius-control) outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`查看${label}截图`}>
-                      <ComparisonImage key={image.artifactId} image={image} />
-                    </DialogTrigger> : <span className="text-(length:--ui-text-3) text-muted-foreground">未提供截图</span>}
+                    {image ? <button type="button" onClick={() => setReportOpen(true)} className="overflow-hidden rounded-(--ui-radius-control) outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`查看${label}截图`}>
+                      <EvidenceImage key={image.artifactId} artifactId={image.artifactId!} alt={image.label} className="aspect-video w-full object-cover object-top" />
+                    </button> : <span className="text-(length:--ui-text-3) text-muted-foreground">未提供截图</span>}
                   </figure>
                 })}
               </div>
             ) : <p className="text-(length:--ui-text-3) text-muted-foreground">本次验收未提供前后对比截图</p>}
             <ChatCardActions className="border-t pt-(--ui-space-8)"
               others={[
-                ...(m.actions ?? []).filter(action => action.id !== 'merge').map(action => ({
+                // 交付待合并 (06): at most one action beside 确认并合并; the rest are in the report.
+                ...(m.actions ?? []).filter(action => action.id !== 'merge').slice(0, 1).map(action => ({
                   size: 'compact' as const, children: action.label, disabled: decision.isPending, onClick: () => choose(action.id),
                 })),
-                ...(onTaskClick ? [{ size: 'compact' as const, children: '查看任务', onClick: () => onTaskClick(m.taskId) }] : []),
               ]}
               primary={{ size: 'compact', children: '确认并合并', busy: decision.isPending && decision.variables.action === 'merge', disabled: !current || (decision.isPending && decision.variables.action !== 'merge'), onClick: () => choose('merge') }} />
             {!current && (taskDetail.isError
@@ -259,69 +284,90 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick,
       </ChatCard>
     )
   }
-  return (
-    <ChatCard>
-      <ChatCardText>
-        <div data-slot="acceptance-card-title" className={cn('[&_button[data-task-chip]]:mx-0 [&_button[data-task-chip]]:mr-1 [&_button[data-task-chip]]:h-5 [&_button[data-task-chip]]:rounded-full [&_button[data-task-chip]]:px-2 [&_button[data-task-chip]]:font-sans [&_button[data-task-chip]]:text-xs [&_button[data-task-chip]>span]:border-0 [&_button[data-task-chip]>span]:bg-current', unproved
-          ? 'text-warning-ink [&_button[data-task-chip]]:bg-warning/10 [&_button[data-task-chip]]:text-warning-ink'
-          : passed
-          ? 'text-success-ink [&_button[data-task-chip]]:bg-(--pill-success-bg) [&_button[data-task-chip]]:text-(--pill-success-fg)'
-          : 'text-destructive [&_button[data-task-chip]]:bg-destructive/10 [&_button[data-task-chip]]:text-destructive')}>
-          <ChatCardTitle>
-            <TaskChip id={m.taskId} task={detail ?? task} onClick={onTaskClick} onOpenChange={fresh} />{' '}
-            {unproved ? (
-              <>
-                <span className="inline-block">验收没有发现问题 ·</span>{' '}
-                <span className="inline-block">{unverified} 条验收标准未验证，等你确认</span>
-              </>
-            ) : passed ? (
-              <>
-                <span className="inline-block">自动验收通过{allPassed && ' ·'}</span>
-                {allPassed && <>{' '}<span className="inline-block">{items.length} 项检查全部通过</span></>}
-              </>
-            ) : (
-              <>
-                <span className="inline-block">验收未通过{failures > 0 ? ' ·' : returned ? '，' : ''}</span>
-                {(failures > 0 || returned) && (
-                  <>
-                    {failures > 0 && ' '}
-                    <span className="inline-block">
-                      {failures > 0 && <>{failures} 项未通过</>}
-                      {returned && <>{failures > 0 && '，'}已退回至 {recipient}</>}
-                    </span>
-                  </>
-                )}
-              </>
-            )}
-          </ChatCardTitle>
-        </div>
-        {checks}
-        {m.evidence?.filter(e => e.kind === 'screenshotIssue').map(e => <p key={e.label} className="text-sm text-warning-ink [overflow-wrap:anywhere]">{e.label}</p>)}
-        {m.detail && <ChatCardBody detail={m.detail} />}
-      </ChatCardText>
-      <ChatCardInset>
-        <div className="flex min-w-0 items-start gap-1.5 leading-5 text-muted-foreground">
-          <CornerDownRight className="mt-0.5 size-4 shrink-0" />
-          <span className="min-w-0 [overflow-wrap:anywhere]">
-            {passed && sha ? <>{automatic ? '已按项目设置自动合并至' : '已合并至'}{' '}{branch}<span className="inline-block">（sha <span title={`已合并至 ${branch} · ${sha}`}><RepoLink href={commitHref(repo, sha)} label={sha}>{sha.slice(0, 7)}</RepoLink></span>）</span></>
-              : passed && !unproved && automatic ? '已按项目设置提交自动合并'
-              : !passed && returned ? <>已自动退回至 {recipient} 重新修复{!!result.reworkCount && <>（第 {result.reworkCount} 次打回）</>}</>
-              : result.escalated ? '已到打回上限，等你决定' : m.headline}
-          </span>
-        </div>
-        <ChatCardActions others={[
-          { render: <DialogTrigger handle={reportDialog} />, children: passed ? '查看完整验收报告' : '查看截图对比' },
-          { render: <DialogTrigger handle={logDialog} />, children: passed ? '运行日志 Trace' : '查看运行日志' },
-          ...(onTaskClick ? [{
-            variant: 'ghost' as const,
-            iconOnly: true as const,
-            'aria-label': `查看 ${m.taskId} 任务详情`,
-            onClick: () => onTaskClick(m.taskId),
-            children: <ChevronRight aria-hidden />,
-          }] : []),
-        ]} />
+  // Cadora Iris 验收与合并 (06): the outcome leads; the full check list lives in the 验收报告 panel.
+  const ok = items.filter(item => item.passed && item.status !== 'skip').length
+  const eyebrowRef = <TaskChip plain id={m.taskId} task={detail ?? task} onClick={onTaskClick} onOpenChange={fresh} />
+  const elapsed = formatElapsed(result.elapsedSec)
+  const reportAction = <Action variant="ghost" size="compact" onClick={() => setReportOpen(true)}>{passed ? '查看验收报告' : '查看报告'}</Action>
+  if (passed && sha && !unproved) return (
+    <ChatCard data-acceptance="merged">
+      <ChatCardEyebrow icon={Check} tone="success">{eyebrowRef}{elapsed && ` · ${elapsed}`}</ChatCardEyebrow>
+      <ChatCardTitle>{ok || items.length} 项检查通过，已合并至 {branch}</ChatCardTitle>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-(--ui-space-8)">
+        <ChatCardBody>
+          提交 <span title={`已合并至 ${branch} · ${sha}`}><RepoLink href={commitHref(repo, sha)} label={sha}>{sha.slice(0, 7)}</RepoLink></span> · {automatic ? '自动合并' : '已合并'}
+        </ChatCardBody>
+        {reportAction}
+      </div>
+      {dialogs}
+    </ChatCard>
+  )
+  if (unproved) {
+    const open = unverifiedItems(result)
+    return (
+      <ChatCard data-acceptance="paused">
+        <ChatCardEyebrow icon={TriangleAlert} tone="warning">{eyebrowRef} · 自动合并暂停</ChatCardEyebrow>
+        <ChatCardTitle>还有 {unverified} 条验收标准未验证</ChatCardTitle>
+        <ChatCardBody>已通过 {ok} 项，没有发现问题。未验证的标准要你确认后才能合并。</ChatCardBody>
+        {open.length > 0 && (
+          <ChatCardInset>
+            <ul className="grid gap-(--ui-space-8)">
+              {open.slice(0, 3).map(item => (
+                <li key={item.no} className="flex min-w-0 gap-(--ui-space-8) text-(length:--ui-text-detail) text-(--ui-ink-2) before:mt-(--ui-space-8) before:size-(--ui-space-4) before:shrink-0 before:rounded-full before:bg-current">
+                  <span className="min-w-0">C{item.no}　{descriptionFor(item, criteria, report)}</span>
+                </li>
+              ))}
+              {open.length > 3 && <li className="text-(length:--ui-text-3) text-(--iris-muted)">另有 {open.length - 3} 条，见验收报告</li>}
+            </ul>
+          </ChatCardInset>
+        )}
+        <div className="flex justify-end">{reportAction}</div>
         {dialogs}
-      </ChatCardInset>
+      </ChatCard>
+    )
+  }
+  if (passed) return (
+    <ChatCard data-acceptance="passed">
+      <ChatCardEyebrow icon={ClipboardCheck} tone="primary">{eyebrowRef} · 验收通过</ChatCardEyebrow>
+      <ChatCardTitle>{(detail ?? task)?.title || m.taskTitle || '验收通过'}</ChatCardTitle>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-(--ui-space-8)">
+        <ChatCardBody>{items.length} 项检查全部通过{automatic ? '，已提交自动合并。' : '。'}</ChatCardBody>
+        {reportAction}
+      </div>
+      {dialogs}
+    </ChatCard>
+  )
+  const comparison = acceptanceComparison(screenshots)
+  const firstFailure = failedItems(result)[0]
+  return (
+    <ChatCard data-acceptance="failed">
+      <ChatCardEyebrow icon={TriangleAlert} tone="danger">{eyebrowRef}{elapsed && ` · ${elapsed}`}</ChatCardEyebrow>
+      <ChatCardTitle>{firstFailure ? descriptionFor(firstFailure, criteria, report) : '验收未通过'}</ChatCardTitle>
+      <ChatCardBody>
+        {failures || items.length - ok} 项检查未通过{ok > 0 && `，另外 ${ok} 项已通过`}。
+        {returned ? <>已退回 {recipient} 修复{!!result.reworkCount && `（第 ${result.reworkCount} 次打回）`}。</> : result.escalated ? '已到打回上限，等你决定。' : ''}
+      </ChatCardBody>
+      {comparison && (comparison.before || comparison.after) && (
+        <div className="grid grid-cols-2 gap-(--ui-space-12)" data-acceptance-compare="">
+          {(['before', 'after'] as const).map(side => {
+            const image = comparison[side]
+            const label = side === 'before' ? '预期' : '实际'
+            return (
+              <figure key={side} className="grid min-w-0 content-start gap-(--ui-space-6)">
+                {image
+                  ? <button type="button" onClick={() => setReportOpen(true)} aria-label={`查看${label}截图`} className="overflow-hidden rounded-(--ui-radius-inset) outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                      <EvidenceImage artifactId={image.artifactId!} alt={image.label} className="aspect-video w-full object-cover object-top" />
+                    </button>
+                  : <span className="grid aspect-video place-items-center rounded-(--ui-radius-inset) bg-muted text-(length:--ui-text-3) text-muted-foreground">未提供截图</span>}
+                <figcaption className="truncate text-(length:--ui-text-3) text-(--iris-muted)">{label}{image?.label ? ` · ${image.label}` : ''}</figcaption>
+              </figure>
+            )
+          })}
+        </div>
+      )}
+      {m.evidence?.filter(e => e.kind === 'screenshotIssue').map(e => <p key={e.label} className="text-(length:--ui-text-3) text-warning-ink [overflow-wrap:anywhere]">{e.label}</p>)}
+      <div className="flex justify-end">{reportAction}</div>
+      {dialogs}
     </ChatCard>
   )
 }

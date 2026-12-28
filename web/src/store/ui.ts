@@ -12,13 +12,15 @@ interface UiState {
   theme: Theme
   groupTab: 'chat' | 'board'
   botSheet: string | null
+  /** The bot sheet opens on the settings rather than the profile card. */
+  botConfig: boolean
   botEngineBindings: Partial<Record<string, BotEngineBinding>>
   setBotEngineBinding: (id: string, binding: BotEngineBinding) => void
   memberSheet: string | null
   drafts: Record<string, string>
   setTheme: (t: Theme) => void
   setGroupTab: (t: 'chat' | 'board') => void
-  openBot: (id: string | null) => void
+  openBot: (id: string | null, config?: boolean) => void
   openMembers: (projectId: string | null) => void
   setDraft: (conversationId: string, text: string) => void
 }
@@ -45,6 +47,7 @@ export const useUi = create<UiState>((set) => ({
   },
   groupTab: 'chat',
   botSheet: null,
+  botConfig: false,
   botEngineBindings: {},
   setBotEngineBinding: (id, binding) => set(s => ({ botEngineBindings: { ...s.botEngineBindings, [id]: binding } })),
   memberSheet: null,
@@ -58,7 +61,7 @@ export const useUi = create<UiState>((set) => ({
     set({ theme })
   },
   setGroupTab: (groupTab) => set({ groupTab }),
-  openBot: (botSheet) => set({ botSheet }),
+  openBot: (botSheet, config = false) => set({ botSheet, botConfig: config }),
   openMembers: (memberSheet) => set({ memberSheet }),
   setDraft: (id, text) => set((s) => ({ drafts: { ...s.drafts, [id]: text } })),
 }))

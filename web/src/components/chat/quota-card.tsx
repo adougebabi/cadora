@@ -75,55 +75,51 @@ export function QuotaCard({ quota, detail, at, bot, tasks, onTaskClick }: {
           <span className="sr-only">{title} 额度限制已解除</span>
         </ChatCardBody>
       </div>
-      {log}
-      <ChatCardActions others={[{ ...toggle, children: open ? '收起调度日志' : '查看调度日志' }]} />
     </ChatCard>
   )
 
+  // Cadora Iris 额度限制 (07): one bot paused vs a shared account; 解除暂停 lives in the 额度限制 sheet.
+  const retry = quota.manualOnly ? '需要手动处理。' : until ? `预计 ${formatBeijingTime(until)} 重新探测。` : '等待额度恢复。'
   return (
-    <ChatCard busy={busy}>
-      <ChatCardEyebrow icon={TriangleAlert} tone="warning">{bot?.name ?? engine?.limitBotName ?? quota.botId} · 额度受限 · {title}</ChatCardEyebrow>
-      <ChatCardTitle>{accountWide ? '该账号下所有 Bot 暂停派工' : <>仅暂停 {member} 的派工</>}</ChatCardTitle>
-      <ChatCardBody>
-        {accountWide ? '' : '其他成员继续工作。'}
-        {quota.manualOnly ? '需要手动处理。' : until ? `预计 ${formatBeijingTime(until)} 重新探测。` : '等待额度恢复。'}
-        <span className="mt-1 block text-(length:--ui-text-3) text-(--iris-muted)">
-          原因：{quota.reason}
-          {quota.window && ` · ${quota.window === 'five_hour' ? '5 小时' : quota.window === 'seven_day' ? '7 天' : quota.window}窗口`}
-          {!!waitMinutes && ` · 本地规则等待 ${waitMinutes % 60 ? waitMinutes + ' 分钟' : waitMinutes / 60 + 'h'}`}
-          {` · 剩余${amount(quota.remaining)}${quota.limit != null ? ` / 上限 ${amount(quota.limit)}` : ''}`}
-          {' · '}<button type="button" aria-haspopup="dialog" onClick={() => setSheet(true)} className="text-(--ui-primary-ink) hover:underline">查看详情</button>
+    <ChatCard busy={busy} data-quota={accountWide ? 'account' : 'bot'}>
+      {accountWide ? <>
+        <ChatCardEyebrow icon={TriangleAlert} tone="warning">{title}</ChatCardEyebrow>
+        <ChatCardTitle>共用账号暂时无法派工</ChatCardTitle>
+        <ChatCardBody>
+          {taskIds.length ? `${taskIds.length} 个任务在等待。` : ''}{quota.reason.replace(/[。.]$/, '')}，{quota.manualOnly ? '需要手动处理。' : '系统每分钟探测一次。'}
           <span className="sr-only"><TimeAgo at={at} /></span>
-        </span>
-      </ChatCardBody>
-      {log}
-      {taskIds.length > 0 && (
-        <ChatCardInset>
-          <ul aria-label={`受影响挂起任务 (${taskIds.length})`} className="grid gap-(--ui-space-8)">
-            {taskIds.map(id => (
-              <li key={id} className="flex min-w-0 items-center gap-(--ui-space-8) text-(length:--ui-text-detail) text-(--ui-ink-2) before:size-(--ui-space-4) before:shrink-0 before:rounded-full before:bg-current">
-                <button type="button" onClick={() => onTaskClick?.(id)} className="min-w-0 truncate text-start hover:text-(--ui-ink-1)">
-                  {id} · {tasks.get(id)?.title ?? '任务详情'}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </ChatCardInset>
-      )}
-      <ChatCardActions
-        others={[{
-          busy: wait.isPending,
-          disabled: reset.isPending || waiting,
-          onClick: () => wait.mutate(quota.reminderId),
-          children: waiting ? '等待恢复中' : '等它恢复',
-        }]}
-        primary={{
-          busy: reset.isPending,
-          disabled: wait.isPending || engine?.state !== 'limited',
-          onClick: () => reset.mutate({ id: target.spaceId, engine: target.instanceId ?? target.name }),
-          children: '解除额度限制',
-        }}
-      />
+        </ChatCardBody>
+        {log}
+        <ChatCardActions
+          others={taskIds.length ? [{ variant: 'ghost' as const, ...toggle, children: open ? '收起日志' : '看日志' }] : []}
+          primary={{ 'aria-haspopup': 'dialog', onClick: () => setSheet(true), children: '看受影响任务' }}
+        />
+      </> : <>
+        <ChatCardEyebrow icon={TriangleAlert} tone="warning">{bot?.name ?? engine?.limitBotName ?? quota.botId} · 额度受限</ChatCardEyebrow>
+        <ChatCardTitle>仅暂停 {member} 的派工</ChatCardTitle>
+        <ChatCardBody>
+          其他成员继续工作。{retry}
+          <button type="button" aria-haspopup="dialog" onClick={() => setSheet(true)} className="ms-(--ui-space-4) text-(--ui-primary-ink) hover:underline">查看详情</button>
+          <span className="sr-only"><TimeAgo at={at} /> · 原因：{quota.reason}</span>
+        </ChatCardBody>
+        {taskIds.length > 0 && (
+          <ChatCardInset>
+            <ul aria-label={`受影响挂起任务 (${taskIds.length})`} className="grid gap-(--ui-space-8)">
+              {taskIds.map(id => (
+                <li key={id} className="flex min-w-0 items-center gap-(--ui-space-8) text-(length:--ui-text-detail) text-(--ui-ink-2) before:size-(--ui-space-4) before:shrink-0 before:rounded-full before:bg-current">
+                  <button type="button" onClick={() => onTaskClick?.(id)} className="min-w-0 truncate text-start hover:text-(--ui-ink-1)">
+                    {id} · {tasks.get(id)?.title ?? '任务详情'}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </ChatCardInset>
+        )}
+        <div className="flex justify-end">
+          <Action variant="secondary" className="iris-running-action" busy={wait.isPending} disabled={reset.isPending || waiting}
+            onClick={() => wait.mutate(quota.reminderId)}>{waiting ? '等待恢复中' : '等它恢复'}</Action>
+        </div>
+      </>}
       {(reset.error || wait.error || (reset.isSuccess && engine?.state === 'limited')) &&
         <p role="alert" className="mt-2 text-xs text-destructive">{reset.error?.message ?? wait.error?.message ?? '重试后仍受限，任务继续挂起'}</p>}
       {/* Cadora Iris 额度限制 (B 25): why it paused, when it retries, what waits, and the two choices. */}
@@ -145,6 +141,7 @@ export function QuotaCard({ quota, detail, at, bot, tasks, onTaskClick }: {
             <p className="text-(length:--ui-text-3) text-(--iris-muted)">
               {title}
               {quota.window && ` · ${quota.window === 'five_hour' ? '5 小时' : quota.window === 'seven_day' ? '7 天' : quota.window}窗口`}
+              {!!waitMinutes && ` · 本地规则等待 ${waitMinutes % 60 ? waitMinutes + ' 分钟' : waitMinutes / 60 + 'h'}`}
               {` · 剩余${amount(quota.remaining)}${quota.limit != null ? ` / 上限 ${amount(quota.limit)}` : ''}`}
             </p>
           </div>

@@ -5,7 +5,7 @@ import { readAcceptance, unverifiedItems } from '@/lib/acceptance'
 import { useTaskAction } from '@/lib/queries'
 import type { AcceptanceItem, ResultCardMessage, Task } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { ChatCard, ChatCardActions, ChatCardBody, ChatCardEyebrow, ChatCardInset, ChatCardText, ChatCardTitle, TaskRef } from './card'
+import { ChatCard, ChatCardActions, ChatCardBody, ChatCardEyebrow, ChatCardInset, ChatCardTitle, TaskRef } from './card'
 
 export function isMergeConfirmation(m: ResultCardMessage) {
   return m.conversationId.startsWith('group:') && m.phase === 'result' && (
@@ -58,9 +58,9 @@ export function MergeConfirmationCard({ m, task, onTaskClick }: {
   const report = (
     <ModalDialog
       trigger={
-        <Action variant={state === 'pending' ? 'ghost' : 'secondary'}>
-          {state !== 'pending' ? '查看检查报告' : total === undefined ? '查看完整检查报告 ▸' : `查看完整 ${total} 项检查报告 ▸`}
-        </Action>
+        state === 'pending'
+          ? <button type="button" className="min-w-0 text-start hover:text-(--ui-ink-1) hover:underline">查看完整报告{total === undefined ? '' : `（${total} 项检查）`}</button>
+          : <Action variant="secondary">查看检查报告</Action>
       }
       title="检查报告"
       description={`${m.taskId} ${title}`}
@@ -114,34 +114,27 @@ export function MergeConfirmationCard({ m, task, onTaskClick }: {
     )
   }
 
+  // Cadora Iris 暂缓合并 (06): what is unproved and the report as one list, then 退回修改 / 核对后合并.
+  const shown = unverified?.slice(0, 3) ?? []
+  const bullet = 'flex min-w-0 items-start gap-(--ui-space-8) text-(length:--ui-text-detail) text-(--ui-ink-2) before:mt-(--ui-space-8) before:size-(--ui-space-4) before:shrink-0 before:rounded-full before:bg-current'
   return (
-    <ChatCard busy={act.isPending}>
-      <ChatCardText>
-        <ChatCardEyebrow icon={TriangleAlert} tone="warning">{taskRef} · {count} 条未验证 · 待确认合并</ChatCardEyebrow>
-        <ChatCardTitle>{title} 还有几项没验到，先等你拍板</ChatCardTitle>
-        <ChatCardBody>{passed ?? '未知'}/{total ?? '未知'} 项已通过 · {branch || '分支未知'}</ChatCardBody>
-      </ChatCardText>
+    <ChatCard busy={act.isPending} data-merge-confirmation="pending">
+      <ChatCardEyebrow icon={TriangleAlert} tone="warning">{taskRef} · 自动合并暂停</ChatCardEyebrow>
+      <ChatCardTitle>{title}还有 {count} 项未验证</ChatCardTitle>
+      <ChatCardBody>已通过 {passed ?? '未知'} 项{total != null ? ` / 共 ${total} 项` : ''}。请确认未验证的标准没问题再合并到 {branch || '目标分支'}。</ChatCardBody>
       <ChatCardInset>
-        <div className="min-w-0 space-y-1">
-          <p className="font-medium">未验证验收标准（{count}）</p>
-          {unverified?.length ? (
-            <ul className="space-y-1" role="list">
-              {unverified.map(({ id, description }) => (
-                <li key={id} className="flex min-w-0 items-start gap-2 leading-relaxed">
-                  <span className="mt-[0.35em] size-3 shrink-0 rounded-full border border-warning" aria-hidden />
-                  <span className="min-w-0">{description}</span>
-                </li>
-              ))}
-            </ul>
-          ) : <p className="text-muted-foreground">这条消息没有保存未验证条目的描述</p>}
-        </div>
-        <div className="self-start">{report}</div>
-        <ChatCardActions
-          others={[describeAction('back', '退回改改')]}
-          primary={describeAction('merge', '还是合并')}
-        />
-        {act.isError && <p role="alert" className="text-destructive">操作未完成，可重试。</p>}
+        <ul className="grid gap-(--ui-space-8)" role="list" aria-label={`未验证验收标准（${count}）`}>
+          {shown.length ? shown.map(({ id, description }) => <li key={id} className={bullet}><span className="min-w-0">{description}</span></li>)
+            : <li className={bullet}><span className="min-w-0 text-muted-foreground">这条消息没有保存未验证条目的描述</span></li>}
+          {(unverified?.length ?? 0) > shown.length && <li className={bullet}><span className="min-w-0 text-(--iris-muted)">另有 {(unverified?.length ?? 0) - shown.length} 项</span></li>}
+          <li className={bullet}>{report}</li>
+        </ul>
       </ChatCardInset>
+      <ChatCardActions
+        others={[describeAction('back', '退回修改')]}
+        primary={describeAction('merge', '核对后合并')}
+      />
+      {act.isError && <p role="alert" className="text-destructive">操作未完成，可重试。</p>}
     </ChatCard>
   )
 }
