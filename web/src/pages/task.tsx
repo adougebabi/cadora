@@ -691,7 +691,7 @@ function RunRow({ run: r, spaceName, latest }: { run: Run; spaceName?: string; l
               </p>
             </>
           ) : (
-            hasValue(r.summary) && <p className="leading-relaxed [overflow-wrap:anywhere]">{r.summary}</p>
+            hasValue(r.summary) && <p className="leading-relaxed whitespace-pre-line [overflow-wrap:anywhere]">{r.summary}</p>
           )}
           <Action variant="ghost" size="compact" aria-expanded={showLog} onClick={() => setShowLog(!showLog)}>{showLog ? '收起日志' : '展开日志'}</Action>
           {showLog && (

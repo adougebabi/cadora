@@ -179,6 +179,13 @@ func (n *Node) designCode(ctx context.Context, spec store.RunSpec, rep *reporter
 		return noPreview()
 	}
 
+	if msg, err := missingPreviewFiles(ctx, work, spec.Repo, recipe.Setup, sv); err != nil {
+		return failed("核对预览启动文件失败：%v", err)
+	} else if msg != "" {
+		rep.log("错误：" + msg)
+		return store.RunResult{Outcome: "failed", Summary: msg, NoRetry: true}
+	}
+
 	protoDir := filepath.Join(n.runDir(spec.RunID), "prototype")
 	os.RemoveAll(protoDir)
 	if err := os.MkdirAll(protoDir, 0o700); err != nil {
@@ -227,7 +234,10 @@ func (n *Node) designCode(ctx context.Context, spec store.RunSpec, rep *reporter
 		HeadSHA:      head,
 		CostUSD:      costUSD,
 	}
-	if commits > 0 {
+	// An earlier run may have committed a design whose preview never started: with nothing left to change,
+	// this run previews that commit.
+	resumed := commits == 0 && undeliveredCommits(ctx, work, spec) > 0
+	if commits > 0 || resumed {
 		rep.activity("推送分支")
 		if _, err := git(ctx, work, "push", "-q", "--force-with-lease", "origin", "HEAD:refs/heads/"+spec.Repo.Branch); err != nil {
 			out.Outcome = "failed"
@@ -242,7 +252,9 @@ func (n *Node) designCode(ctx context.Context, spec store.RunSpec, rep *reporter
 		out.Summary = firstNonEmptyStr(summary, "设计 bot 没有完成")
 		return out
 	}
-	if commits == 0 {
+	if resumed {
+		rep.log("这次没有新改动，用任务分支上已有的设计提交启动预览")
+	} else if commits == 0 {
 		out.Outcome = "failed"
 		out.Summary = "设计 bot 没有改动仓库里的任何文件"
 		rep.log("错误：" + out.Summary)
@@ -270,6 +282,7 @@ func (n *Node) designCode(ctx context.Context, spec store.RunSpec, rep *reporter
 		}
 		out.Outcome = "failed"
 		out.Summary = firstNonEmptyStr(broken.Summary, "预览服务启动失败")
+		out.PreviewFailure = &store.PreviewFailure{Command: broken.Command, Error: broken.FirstError}
 		rep.log("错误：" + out.Summary)
 		return out
 	}

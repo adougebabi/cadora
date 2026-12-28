@@ -240,12 +240,14 @@ func startEnv(ctx context.Context, work string, r *Recipe, rep *reporter, extraE
 		rep.activity("准备：" + shortCmd(cmd))
 		ok, tail, err := e.shell(ctx, cmd, 15*time.Minute, rep)
 		if err != nil || !ok {
-			return e, &flow.CheckResult{ID: fmt.Sprintf("setup-%d", i+1), Status: "error", Cause: flow.CauseEnv, Summary: "环境问题，准备步骤失败：" + shortCmd(cmd), Output: firstNonEmptyStr(tail, errString(err))}
+			return e, &flow.CheckResult{ID: fmt.Sprintf("setup-%d", i+1), Status: "error", Cause: flow.CauseEnv, Summary: "环境问题，准备步骤失败：" + shortCmd(cmd), Output: firstNonEmptyStr(tail, errString(err)),
+				Command: e.expand(cmd), FirstError: usefulError(firstNonEmptyStr(tail, errString(err)))}
 		}
 	}
 	for _, sv := range r.Services {
 		rep.activity("启动服务 " + sv.Name)
-		cmd := exec.Command("sh", "-c", e.expand(sv.Start))
+		start := e.expand(sv.Start)
+		cmd := exec.Command("sh", "-c", start)
 		cmd.Dir = work
 		cmd.Env = e.environ(ctx)
 		cmd.WaitDelay = 2 * time.Second
@@ -253,7 +255,7 @@ func startEnv(ctx context.Context, work string, r *Recipe, rep *reporter, extraE
 		cmd.Stdout, cmd.Stderr = out, out
 		process, err := processes.Start(ctx, cmd)
 		if err != nil {
-			return e, &flow.CheckResult{ID: "service-" + sv.Name, Status: "error", Summary: "服务启动失败", Output: err.Error()}
+			return e, &flow.CheckResult{ID: "service-" + sv.Name, Status: "error", Summary: "服务启动失败", Output: err.Error(), Command: start, FirstError: err.Error()}
 		}
 		proc := &serviceProc{process: process, done: make(chan struct{})}
 		go func() {
@@ -279,7 +281,7 @@ func startEnv(ctx context.Context, work string, r *Recipe, rep *reporter, extraE
 			if exited {
 				summary = fmt.Sprintf("服务 %s 启动后提前退出", sv.Name)
 			}
-			return e, &flow.CheckResult{ID: "service-" + sv.Name, Status: "error", Summary: summary, Output: out.String()}
+			return e, &flow.CheckResult{ID: "service-" + sv.Name, Status: "error", Summary: summary, Output: out.String(), Command: start, FirstError: out.usefulError()}
 		}
 		rep.log(fmt.Sprintf("服务 %s 就绪：http://127.0.0.1:%d", sv.Name, e.ports[sv.Name]))
 	}
@@ -1351,6 +1353,7 @@ type lineTail struct {
 	max     int
 	lines   []string
 	partial string
+	first   string // the first line that reads like an error, kept when later output pushes it out of lines
 	rep     *reporter
 }
 
@@ -1370,6 +1373,9 @@ func (t *lineTail) Write(p []byte) (int, error) {
 }
 
 func (t *lineTail) push(l string) {
+	if t.first == "" && isErrorLine(l) {
+		t.first = l
+	}
 	t.lines = append(t.lines, l)
 	if len(t.lines) > t.max {
 		t.lines = t.lines[len(t.lines)-t.max:]
@@ -1386,6 +1392,12 @@ func (t *lineTail) flush() {
 		t.push(t.partial)
 		t.partial = ""
 	}
+}
+
+func (t *lineTail) usefulError() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return usefulError(firstNonEmptyStr(t.first, strings.Join(t.lines, "\n")))
 }
 
 func (t *lineTail) String() string {
