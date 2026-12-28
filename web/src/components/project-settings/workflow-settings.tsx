@@ -56,8 +56,11 @@ export function WorkflowSettings({ project }: { project: Project }) {
           <SettingRow label={t('settings.reworkCap')} value={`${s.reworkCap} 次`}>
             <Stepper hideLabel label={t('settings.reworkCap')} value={s.reworkCap} onChange={v => set({ reworkCap: v })} />
           </SettingRow>
-          <SettingRow label="每个 Bot 并行数" value={`${s.botWipCap ?? 0} 项`}>
-            <Stepper hideLabel label={t('settings.botWip')} min={0} value={s.botWipCap ?? 0} onChange={v => set({ botWipCap: v })} />
+          <SettingRow label="单个 Bot 优先持有任务数" value={s.botWipCap ? `${s.botWipCap} 项` : '不限'}>
+            <div className="grid gap-3">
+              <Stepper hideLabel label="单个 Bot 优先持有任务数" min={0} value={s.botWipCap ?? 0} onChange={v => set({ botWipCap: v })} />
+              <p className="text-(length:--ui-text-detail) leading-5 text-(--iris-muted)">只影响任务优先派给谁，不是硬上限。</p>
+            </div>
           </SettingRow>
           <SettingRow label={t('settings.budget')} value={s.dailyBudget > 0 ? `$${s.dailyBudget.toFixed(2)}` : t('settings.noLimit')}>
             <BudgetField project={project} onSave={set} />
