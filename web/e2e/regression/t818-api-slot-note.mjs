@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { previewBase } from '../preview-base.mjs'
 
-const preview = await previewBase(process.argv[2] || process.env.BASE_URL_PREVIEW)
+const preview = await previewBase(process.argv[2] || process.env.BASE_URL_PREVIEW, 4177)
 const require = createRequire(import.meta.url)
 const launcher = process.env.CADORA_EVIDENCE_DIR
   ? require(process.env.CADORA_EVIDENCE_DIR + '/browser.cjs')
