@@ -1,6 +1,6 @@
 import { Link, useNavigate } from '@tanstack/react-router'
 import { ChevronRight, FileText, MessageSquare, Settings2, X } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { TimeAgo } from '@/components/common'
@@ -10,6 +10,7 @@ import { useAllBots, useProject, useTasks } from '@/lib/queries'
 import type { Bot, Task } from '@/lib/types'
 import { useUi } from '@/store/ui'
 import { MemberAvatar } from './avatar'
+import { useIsDesktop } from '@/lib/use-desktop'
 
 /** How long ago something counts as 「刚刚完成」. */
 const RECENT_MS = 6 * 60 * 60 * 1000
@@ -58,11 +59,13 @@ const groupTitle: Record<Exclude<Group, 'idle'>, string> = { working: '正在工
 export function MemberSheet() {
   const pid = useUi(s => s.memberSheet)
   const openMembers = useUi(s => s.openMembers)
+  // PC (Cadora Channels G08): a floating 成员与动态 panel; the phone keeps its sheet with the two links.
+  const desktop = useIsDesktop('(min-width: 769px)')
   return (
-    <SideSheet open={!!pid} onOpenChange={open => !open && openMembers(null)} title={<TeamTitle pid={pid} />}
-      description={pid ? <TeamOnline pid={pid} /> : undefined}
-      className="iris-team-sheet"
-      footer={pid ? <TeamFooter pid={pid} onDone={() => openMembers(null)} /> : undefined}>
+    <SideSheet open={!!pid} onOpenChange={open => !open && openMembers(null)} title={desktop ? '成员与动态' : <TeamTitle pid={pid} />}
+      description={pid ? desktop ? <TeamCount pid={pid} /> : <TeamOnline pid={pid} /> : undefined}
+      className={desktop ? 'iris-team-sheet iris-team-float' : 'iris-team-sheet'}
+      footer={pid && !desktop ? <TeamFooter pid={pid} onDone={() => openMembers(null)} /> : undefined}>
       {pid && <TeamBody pid={pid} />}
     </SideSheet>
   )
@@ -76,6 +79,12 @@ function TeamTitle({ pid }: { pid: string | null }) {
 function useTeam(pid: string) {
   const bots = useAllBots()
   return (bots.data ?? []).filter(b => b.projectId === pid && !b.deleted)
+}
+
+function TeamCount({ pid }: { pid: string }) {
+  const project = useProject(pid)
+  const team = useTeam(pid)
+  return <>{project.data?.name || pid} · {team.length} 位成员</>
 }
 
 function TeamOnline({ pid }: { pid: string }) {
@@ -93,13 +102,16 @@ function TeamBody({ pid }: { pid: string }) {
   // eslint-disable-next-line react-hooks/purity -- 「刚刚完成」 is judged against the time the panel opens.
   const now = Date.now()
   const entries = teamEntries(team, tasks.data ?? [], now)
+  const [showIdle, setShowIdle] = useState(false)
   const groups = (['working', 'waiting', 'done', 'idle'] as const)
     .map(group => ({ group, items: entries.filter(entry => entry.group === group) }))
     .filter(({ items }) => items.length)
   if (!team.length) return <p className="text-(--ui-ink-3)">这个项目还没有成员。</p>
+  const idle = groups.find(item => item.group === 'idle')
+  const recent = (tasks.data ?? []).filter(task => task.updatedAt).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 3)
   return (
     <div className="grid gap-(--ui-space-24)">
-      {groups.map(({ group, items }) => (
+      {groups.filter(item => item.group !== 'idle' || showIdle).map(({ group, items }) => (
         <section key={group} aria-label={group === 'idle' ? '其他成员' : groupTitle[group]} data-team-group={group}>
           <h3 className="iris-team-heading">{group === 'idle' ? '其他成员' : groupTitle[group]}<span>{items.length}</span></h3>
           <ul className="grid">
@@ -122,6 +134,16 @@ function TeamBody({ pid }: { pid: string }) {
           </ul>
         </section>
       ))}
+      {idle && !showIdle && <button type="button" className="iris-team-more" onClick={() => setShowIdle(true)}>显示其余 {idle.items.length} 位成员</button>}
+      {recent.length > 0 && <section aria-label="最近动态" data-team-group="recent">
+        <h3 className="iris-team-heading">最近动态</h3>
+        <ul className="grid gap-(--ui-space-10)">
+          {recent.map(task => <li key={task.id} className="flex min-w-0 items-baseline gap-(--ui-space-12) text-(length:--ui-text-3)">
+            <TimeAgo at={task.updatedAt} className="shrink-0 text-(--ui-ink-3)" />
+            <span className="min-w-0 truncate text-(--ui-ink-1)">{task.title} · {t(`taskState.${task.state}`)}</span>
+          </li>)}
+        </ul>
+      </section>}
     </div>
   )
 }
