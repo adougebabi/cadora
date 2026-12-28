@@ -25,7 +25,6 @@ function seed(projectId: string): CadoraIssue[] {
 function settings(): CadoraIssueSettings { return { repo, repoUrl, hasToken: !!token, tokenMasked: token ? `••••${token.slice(-4)}` : '', updatedAt } }
 export const cadoraIssuesMock = {
   async list(projectId: string): Promise<CadoraIssuesResponse> {
-    if (scenario() === 'issue-sync-failed') throw new ApiError(503, 'UNREACHABLE', 'GitHub 暂时无法访问')
     return { repo, configured: !!token, isCadora: projectId === 'cadora', items: structuredClone(seed(projectId)).reverse() }
   },
   async retry(projectId: string, id: string) {
@@ -35,7 +34,7 @@ export const cadoraIssuesMock = {
     row.state = 'submitted'; row.issueNumber = 42; row.issueUrl = `${repoUrl}/issues/42`; row.issueState = 'open'; row.error = ''; row.errorCode = ''; row.stateReason = ''; row.updatedAt = Date.now()
     return { result: 'created', issue: structuredClone(row) }
   },
-  async sync(projectId: string): Promise<CadoraIssuesResponse> { return this.list(projectId) },
+  async sync(projectId: string): Promise<CadoraIssuesResponse> { if (scenario() === 'issue-sync-failed') throw new ApiError(503, 'UNREACHABLE', 'GitHub 暂时无法访问'); return this.list(projectId) },
   async remove(projectId: string, id: string) { const rows = seed(projectId); const row = rows.find(item => item.id === id); if (!row) throw new ApiError(404, 'NOT_FOUND', '找不到这条反馈'); if (row.state !== 'failed') throw new ApiError(409, 'STATE', '只能删除失败记录'); byProject.set(projectId, rows.filter(item => item.id !== id)); return { ok: true as const } },
   async getSettings() { return settings() },
   async saveSettings(input: { token?: string; clearToken?: boolean }) { if (input.clearToken) token = ''; else if (input.token?.trim()) token = input.token.trim(); try { if (token) localStorage.setItem(tokenStorageKey, token); else localStorage.removeItem(tokenStorageKey) } catch { /* storage unavailable in isolated previews */ } updatedAt = Date.now(); return settings() },
