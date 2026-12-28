@@ -74,7 +74,7 @@ export function projectOccupancy(spaces: Space[] | undefined, pid: string) {
 }
 
 /** What 当前可用 means, said once next to the numbers. */
-export const availableNote = '「当前可用」是本项目现在最多能占几个槽位，已包含在用的'
+export const availableNote = '「当前可用」是这个项目现在最多能占几个槽位，已包含在用的'
 
 /** One project's slots on one space. A value the server did not report is undefined and shows as 未知, never as 0. */
 export interface SpaceShare {
