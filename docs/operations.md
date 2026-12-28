@@ -56,3 +56,11 @@ cache hits and the last 100 slow requests. Thresholds: `CADORA_SLOW_REQUEST`, `C
 
 The board overview, bot list and conversation list are served from a read cache that any write invalidates;
 otherwise an entry lives at most `CADORA_READ_CACHE_TTL` (default `10s`, `0` turns it off).
+
+## Cadora 问题反馈令牌
+
+在 GitHub 的目标仓库设置中创建 fine-grained personal access token，只选择 `adougebabi/cadora` 一个仓库，并只授予 Issues 的读写权限。把令牌填入「设置 → Cadora 问题反馈」，页面只显示末四位。更换时直接填写新令牌，吊销时在 GitHub 撤销令牌并在页面清除令牌。数据库备份会包含令牌，备份文件应按密码等同的敏感资料保管，令牌吊销后备份中的值也会失效。
+
+公开 issue 不会写入项目名、仓库名、空间名、任务号、运行号、网址、邮箱、IP、路径、文件名、提交哈希、账号提及、密码、密钥、令牌、代码块或日志。运行环境只包含 Cadora 版本、空间程序版本和引擎类型。
+
+需要停止对外提交时先在设置中清除令牌，再到 GitHub 吊销令牌。程序回退前停止服务，使用升级前自动生成的 `control.db.v<N>-<时间>.bak` 恢复数据库，或在确认没有后续迁移后先备份数据库再把 `PRAGMA user_version` 改回升级前版本。已创建的 GitHub issue 不会自动撤回。

@@ -21,6 +21,7 @@ const (
 	TopicInbox       = "inbox"
 	TopicSpaces      = "spaces"
 	TopicAutomations = "automations"
+	TopicIssues      = "issues"
 )
 
 func insertMessage(tx *sql.Tx, now int64, conv, author, kind string, body map[string]any) (model.Message, error) {
@@ -42,6 +43,7 @@ func insertMessage(tx *sql.Tx, now int64, conv, author, kind string, body map[st
 	formatPMBody(author, kind, body)
 	m := model.Message{ID: id, ConversationID: conv, Author: author, Kind: kind, At: now, Body: body}
 	voice(newSpeakers(tx), &m)
+	scopeBody(tx, conv, author, body)
 	_, err = tx.Exec("INSERT INTO messages(id,conversation_id,author,kind,at,body) VALUES(?,?,?,?,?,?)", m.ID, conv, author, kind, now, encodeJSON(body))
 	return m, err
 }
