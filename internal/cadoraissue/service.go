@@ -267,13 +267,13 @@ func (s *Service) Sync(ctx context.Context, projectID string) ([]model.CadoraIss
 			gi, e := cl.Get(gctx, TargetRepo, items[i].IssueNumber)
 			if e != nil {
 				items[i].SyncError = e.Error()
-				_, _ = s.Store.SaveSync(projectID, items[i].ID, store.CadoraIssueSync{IssueNumber: items[i].IssueNumber, IssueURL: items[i].IssueURL, IssueState: items[i].IssueState, SyncError: e.Error()})
+				_, _ = s.Store.SaveSync(projectID, items[i].ID, store.CadoraIssueSync{IssueNumber: items[i].IssueNumber, IssueURL: items[i].IssueURL, IssueState: items[i].IssueState, StateReason: items[i].StateReason, SyncedAt: items[i].SyncedAt, SyncError: e.Error()})
 				return
 			}
 			items[i].IssueState = gi.State
 			items[i].IssueURL = gi.URL
 			items[i].SyncError = ""
-			_, _ = s.Store.SaveSync(projectID, items[i].ID, store.CadoraIssueSync{IssueNumber: gi.Number, IssueURL: gi.URL, IssueState: gi.State})
+			_, _ = s.Store.SaveSync(projectID, items[i].ID, store.CadoraIssueSync{IssueNumber: gi.Number, IssueURL: gi.URL, IssueState: gi.State, StateReason: gi.StateReason})
 		}(i)
 	}
 	wg.Wait()

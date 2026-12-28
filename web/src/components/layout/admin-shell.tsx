@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
-import { Boxes, GitBranch, GitMerge, Plus, Server, Settings, SlidersHorizontal, UsersRound, Zap, type LucideIcon } from 'lucide-react'
+import { Boxes, GitBranch, GitMerge, MessageSquareWarning, Plus, Server, Settings, SlidersHorizontal, UsersRound, Zap, type LucideIcon } from 'lucide-react'
 import { useProjects } from '@/lib/queries'
 import { useSettingsProject } from './settings-scope'
 
 export type AdminPlace =
   | { scope: 'global'; item: 'general' | 'engines' | 'model-tiers' | 'projects' }
-  | { scope: 'project'; item: 'members' | 'workflow' | 'repository' | 'quota'; projectId: string }
+  | { scope: 'project'; item: 'members' | 'workflow' | 'repository' | 'quota' | 'feedback'; projectId: string }
   | { scope: 'spaces'; item: 'overview' | 'join' }
 
 const row = 'flex h-(--ui-control-h) items-center gap-4 rounded-xl px-3.5 text-(length:--ui-text-chat) leading-[23px] text-(--ui-ink-2) outline-offset-[-2px] hover:bg-(--press-bg-subtle) focus-visible:outline-2 focus-visible:outline-(--ui-focus) aria-[current=page]:bg-(--ui-user-bubble) aria-[current=page]:font-bold aria-[current=page]:text-(--ui-primary-ink) [&_svg]:size-(--ui-icon-md) [&_svg]:shrink-0 [&_svg]:stroke-[1.75]'
@@ -42,6 +42,7 @@ export function AdminDirectory({ place }: { place: AdminPlace }) {
     { item: 'workflow', label: '流程与策略', icon: GitMerge },
     { item: 'repository', label: '仓库与接入', icon: GitBranch },
     { item: 'quota', label: '额度与用量', icon: Zap },
+    { item: 'feedback', label: '问题反馈', icon: MessageSquareWarning },
   ]
   return (
     <nav aria-label="管理目录" data-admin-directory

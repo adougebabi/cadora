@@ -55,10 +55,10 @@ const groupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid
   message: searchText(s.message),
 }), component: lazyRouteComponent(pageChunks.group) })
 const taskRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/task/$tid', component: lazyRouteComponent(pageChunks.task) })
-export type ProjectSettingsTab = 'members' | 'workflow' | 'repository' | 'quota'
+export type ProjectSettingsTab = 'members' | 'workflow' | 'repository' | 'quota' | 'feedback'
 
 const projectSettingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/settings', validateSearch: (s): { avatar?: string; bot?: string; botTab?: 'quota'; tab?: ProjectSettingsTab } => ({
-  tab: s.tab === 'workflow' || s.tab === 'repository' || s.tab === 'quota' || s.tab === 'members' ? s.tab : undefined,
+  tab: s.tab === 'workflow' || s.tab === 'repository' || s.tab === 'quota' || s.tab === 'feedback' || s.tab === 'members' ? s.tab : undefined,
   avatar: typeof s.avatar === 'string' ? s.avatar : undefined,
   bot: typeof s.bot === 'string' ? s.bot : undefined,
   botTab: typeof s.bot === 'string' && s.botTab === 'quota' ? 'quota' : undefined,

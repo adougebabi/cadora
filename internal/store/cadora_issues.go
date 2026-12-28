@@ -238,7 +238,7 @@ func (s *Store) RetryCadoraIssue(projectID, id string) (*model.CadoraIssue, erro
 	var out *model.CadoraIssue
 	err := s.write([]string{TopicIssues}, func(tx *sql.Tx) error {
 		now := s.now()
-		r, e := tx.Exec(`UPDATE cadora_issues SET state='submitting',updated=?,attempts=attempts+1 WHERE id=? AND project_id=? AND (state='failed' OR (state='submitting' AND updated+120000<?))`, now, id, projectID, now)
+		r, e := tx.Exec(`UPDATE cadora_issues SET state='submitting',updated=?,attempts=attempts+1 WHERE id=? AND project_id=? AND (state='failed' OR (state='submitting' AND updated+?<?))`, now, id, projectID, cadoraIssueStaleMS, now)
 		if e != nil {
 			return e
 		}
@@ -288,16 +288,25 @@ func (s *Store) updateIssue(projectID, id, set string, args ...any) (*model.Cado
 }
 
 type CadoraIssueSync struct {
-	IssueNumber                     int
-	IssueURL, IssueState, SyncError string
-	SyncedAt                        int64
+	IssueNumber                                  int
+	IssueURL, IssueState, StateReason, SyncError string
+	SyncedAt                                     int64
+}
+
+// cadoraIssueStaleMS is how long a submission may stay in submitting before it counts as interrupted.
+const cadoraIssueStaleMS = 120000
+
+// CadoraIssueInterrupted reports whether a submission was cut off (a restart, a lost request).
+func (s *Store) CadoraIssueInterrupted(x model.CadoraIssue) bool {
+	return x.State == "submitting" && x.Updated+cadoraIssueStaleMS < s.now()
 }
 
 func (s *Store) SaveSync(projectID, id string, in CadoraIssueSync) (*model.CadoraIssue, error) {
-	if in.SyncedAt == 0 {
+	// A failed sync keeps the time of the last one that worked.
+	if in.SyncedAt == 0 && in.SyncError == "" {
 		in.SyncedAt = s.now()
 	}
-	return s.updateIssue(projectID, id, `issue_number=?,issue_url=?,issue_state=?,synced_at=?,sync_error=?`, in.IssueNumber, in.IssueURL, in.IssueState, in.SyncedAt, in.SyncError)
+	return s.updateIssue(projectID, id, `issue_number=?,issue_url=?,issue_state=?,state_reason=?,synced_at=?,sync_error=?`, in.IssueNumber, in.IssueURL, in.IssueState, in.StateReason, in.SyncedAt, in.SyncError)
 }
 func (s *Store) ListCadoraIssues(projectID string) ([]model.CadoraIssue, error) {
 	if _, e := s.Project(projectID); e != nil {
@@ -327,7 +336,7 @@ func (s *Store) GetCadoraIssue(projectID, id string) (*model.CadoraIssue, error)
 }
 func (s *Store) DeleteFailed(projectID, id string) error {
 	return s.write([]string{TopicIssues}, func(tx *sql.Tx) error {
-		r, e := tx.Exec(`DELETE FROM cadora_issues WHERE id=? AND project_id=? AND state='failed'`, id, projectID)
+		r, e := tx.Exec(`DELETE FROM cadora_issues WHERE id=? AND project_id=? AND (state='failed' OR (state='submitting' AND updated+?<?))`, id, projectID, cadoraIssueStaleMS, s.now())
 		if e != nil {
 			return e
 		}
