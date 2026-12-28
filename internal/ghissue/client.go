@@ -166,11 +166,7 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte, out a
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
-		code, msg := "UNREACHABLE", "GitHub 连接失败，请检查网络后重试"
-		if creating && !definitelyNotSent(err) {
-			code, msg = "UNCERTAIN", "创建请求可能已到达 GitHub，但未收到结果；请先按隐藏标记查找，确认后再重试"
-		}
-		return &Error{Code: code, Message: msg, Raw: safeRaw(err.Error(), c.Token)}
+		return classifyTransport(err, creating, c.Token)
 	}
 	defer resp.Body.Close()
 	data, readErr := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes+1))
@@ -178,13 +174,13 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte, out a
 		data = data[:maxBodyBytes]
 	}
 	if readErr != nil {
-		return &Error{Code: map[bool]string{true: "UNCERTAIN", false: "UNREACHABLE"}[creating], Message: "读取 GitHub 响应失败；请检查连接后重试", Raw: safeRaw(readErr.Error(), c.Token)}
+		return classifyTransport(readErr, creating, c.Token)
 	}
 	if responseHeaders != nil {
 		*responseHeaders = resp.Header.Clone()
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return statusError(resp, data, c.Token, creating)
+		return classifyResponse(resp.StatusCode, resp.Header, data, c.Token, creating)
 	}
 	if out != nil {
 		if err := json.Unmarshal(data, out); err != nil {
@@ -194,8 +190,10 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte, out a
 	return nil
 }
 
-func statusError(resp *http.Response, body []byte, token string, creating bool) error {
-	status := resp.StatusCode
+// classifyResponse maps a GitHub HTTP response to a safe, user-facing error.
+// It is intentionally independent of the network so all status handling can
+// be tested deterministically.
+func classifyResponse(status int, headers http.Header, body []byte, token string, creating bool) *Error {
 	raw := safeRaw(string(body), token)
 	e := &Error{Raw: raw}
 	switch status {
@@ -203,9 +201,9 @@ func statusError(resp *http.Response, body []byte, token string, creating bool) 
 		e.Code = "TOKEN_INVALID"
 		e.Message = "GitHub 令牌无效或已过期；请更新令牌后重试"
 	case 403, 429:
-		if status == 429 || strings.TrimSpace(resp.Header.Get("Retry-After")) != "" || resp.Header.Get("X-RateLimit-Remaining") == "0" {
+		if status == 429 || strings.TrimSpace(headers.Get("Retry-After")) != "" || headers.Get("X-RateLimit-Remaining") == "0" {
 			e.Code = "RATE_LIMITED"
-			e.RetryAt = retryAt(resp.Header)
+			e.RetryAt = retryAt(headers)
 			when := "恢复时间暂不可知"
 			if !e.RetryAt.IsZero() {
 				when = "预计恢复时间：" + e.RetryAt.UTC().Format(time.RFC3339)
@@ -234,6 +232,17 @@ func statusError(resp *http.Response, body []byte, token string, creating bool) 
 		}
 	}
 	return e
+}
+
+// classifyTransport maps a request transport failure to a safe error. DNS and
+// connection refusal prove that a request was not sent; other failures during
+// creation remain UNCERTAIN because GitHub may have accepted the request.
+func classifyTransport(err error, creating bool, token string) *Error {
+	code, msg := "UNREACHABLE", "GitHub 连接失败，请检查网络后重试"
+	if creating && !definitelyNotSent(err) {
+		code, msg = "UNCERTAIN", "创建请求可能已到达 GitHub，但未收到结果；请先按隐藏标记查找，确认后再重试"
+	}
+	return &Error{Code: code, Message: msg, Raw: safeRaw(err.Error(), token)}
 }
 
 func retryAt(h http.Header) time.Time {

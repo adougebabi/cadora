@@ -3,6 +3,7 @@ package ghissue
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -45,17 +46,21 @@ func TestErrorCodes(t *testing.T) {
 		status int
 		code   string
 	}{{401, "TOKEN_INVALID"}, {403, "NO_PERMISSION"}, {404, "REPO_UNAVAILABLE"}, {410, "ISSUES_DISABLED"}, {422, "REJECTED"}, {429, "RATE_LIMITED"}} {
-		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Retry-After", "30")
-			w.WriteHeader(tc.status)
-			_, _ = w.Write([]byte(`{"message":"secret-token"}`))
-		}))
-		err := func() error { _, e := testClient(s).Get(context.Background(), "acme/repo", 1); return e }()
-		s.Close()
-		var ge *Error
-		if !errorsAs(err, &ge) || ge.Code != tc.code || strings.Contains(ge.Raw, "secret-token") {
+		headers := make(http.Header)
+		if tc.status == 429 {
+			headers.Set("Retry-After", "30")
+		}
+		err := classifyResponse(tc.status, headers, []byte(`{"message":"secret-token"}`), "secret-token", false)
+		if err.Code != tc.code || err.Message == "" || strings.Contains(err.Raw, "secret-token") {
 			t.Fatalf("status %d: %#v", tc.status, err)
 		}
+	}
+	dns := &net.DNSError{Err: "no such host", Name: "github.invalid"}
+	if err := classifyTransport(dns, true, "secret-token"); err.Code != "UNREACHABLE" || strings.Contains(err.Raw, "secret-token") || !strings.Contains(err.Message, "连接") {
+		t.Fatalf("dns: %#v", err)
+	}
+	if err := classifyTransport(context.DeadlineExceeded, true, "secret-token"); err.Code != "UNCERTAIN" || strings.Contains(err.Raw, "secret-token") || !strings.Contains(err.Message, "隐藏标记") {
+		t.Fatalf("timeout: %#v", err)
 	}
 }
 
@@ -77,12 +82,4 @@ func TestManualURL(t *testing.T) {
 	if len([]byte(u)) > 8000 || !strings.Contains(u, "marker") {
 		t.Fatalf("len=%d", len([]byte(u)))
 	}
-}
-
-func errorsAs(err error, target **Error) bool {
-	if e, ok := err.(*Error); ok {
-		*target = e
-		return true
-	}
-	return false
 }
