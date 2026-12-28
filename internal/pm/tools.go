@@ -837,6 +837,11 @@ func (t *tools) run(name, args string) (string, string) {
 		if err != nil {
 			return fail(err)
 		}
+		if in.TaskID = strings.ToUpper(strings.TrimSpace(in.TaskID)); in.TaskID != "" {
+			if _, err := t.ownTask(in.TaskID); err != nil {
+				return fail(err)
+			}
+		}
 		p, err := t.st.ProposeKnowledgeFrom(t.projectID, in.Path, content, in.Reason, "pm", in.TaskID)
 		if err != nil {
 			return fail(err)
@@ -1194,6 +1199,20 @@ func (t *tools) run(name, args string) (string, string) {
 			Reversible          bool
 		}
 		json.Unmarshal([]byte(args), &in)
+		if in.TaskID = strings.TrimSpace(in.TaskID); in.TaskID != "" {
+			if _, err := t.ownTask(in.TaskID); err != nil {
+				return fail(err)
+			}
+		}
+		// The card and its inbox item name no other project's task, by number or by title (T-801).
+		refs, err := t.st.ForeignRefs(t.projectID)
+		if err != nil {
+			return fail(err)
+		}
+		in.Question, in.Situation = refs.Scrub(in.Question), refs.Scrub(in.Situation)
+		for i := range in.Options {
+			in.Options[i].Label, in.Options[i].Detail = refs.Scrub(in.Options[i].Label), refs.Scrub(in.Options[i].Detail)
+		}
 		if in.TaskID = strings.TrimSpace(in.TaskID); in.TaskID != "" {
 			if _, err := t.ownTask(in.TaskID); err != nil {
 				return fail(err)

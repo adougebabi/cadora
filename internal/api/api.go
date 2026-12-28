@@ -361,7 +361,7 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 	})
 	a("POST /api/v1/projects/{id}/dispatch/heal", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		res, err := s.Store.HealDispatch(r.PathValue("id"))
-		if err == nil && (len(res.Released) > 0 || len(res.Requeued) > 0) {
+		if err == nil && (len(res.Released)+res.ReleasedOther > 0 || len(res.Requeued) > 0) {
 			s.wakeSpaces()
 		}
 		return res, err
