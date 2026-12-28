@@ -2,7 +2,7 @@ import { Action } from '@/components/patterns'
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { ChevronDown, ChevronRight, ChevronUp, ClipboardList, CornerDownRight, GitBranch, Loader2, MousePointerClick } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, ChevronUp, ClipboardList, CornerDownRight, GitBranch, Loader2, MousePointerClick, TriangleAlert } from 'lucide-react'
 import { CardLabels } from '@/components/task/labels'
 import { api } from '@/lib/backend'
 import { useTaskAction } from '@/lib/queries'
@@ -126,26 +126,33 @@ export function DesignChatCard({
     requestAnimationFrame(() => toggleRef.current?.focus({ preventScroll: true }))
   }
 
-  if (supersededBy && !unfolded) {
-    return (
-      <ChatCard>
-        <div className="flex min-h-11 min-w-0 items-center gap-2 ps-4 pe-1.5 text-xs text-muted-foreground">
-          {headerStart}
-          <span className="shrink-0 tabular-nums">{versionLabel}</span>
-          <button
-            type="button"
-            aria-expanded={false}
-            aria-label={`${t('design.expandOld', { v: version })}：${note}`}
-            onClick={() => setUnfolded(true)}
-            className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg px-1.5 text-start outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-muted"
-          >
-            <span className="min-w-0 flex-1 truncate text-[13px]">{note || pillLabel}</span>
-            <span className="hidden shrink-0 tabular-nums @sm:inline">{t('design.superseded', { v: supersededBy })}</span>
-            <ChevronDown className="size-3.5 shrink-0" aria-hidden />
-          </button>
-        </div>
-      </ChatCard>
+  // Cadora Iris 原型与评审 (05): settled versions are short cards; only the draft keeps previews and actions.
+  const short = (tone: 'success' | 'warning' | 'neutral', status: string, title: ReactNode, body: ReactNode, action?: ReactNode, extra?: ReactNode) => (
+    <ChatCard data-design-card={state}>
+      <div className="flex min-w-0 items-center gap-(--ui-space-8)">
+        <ChatCardEyebrow icon={tone === 'success' ? Check : tone === 'warning' ? TriangleAlert : ClipboardList} tone={tone}>{headerStart} · {status}</ChatCardEyebrow>
+        <CardLabels labels={labels} variant="chat" />
+      </div>
+      <ChatCardTitle>{title}</ChatCardTitle>
+      {body && <ChatCardBody className="line-clamp-2">{body}</ChatCardBody>}
+      {extra}
+      {action && <div className="flex justify-end">{action}</div>}
+    </ChatCard>
+  )
+  if (supersededBy && !unfolded) return short('neutral', versionLabel, '旧版原型仅供回看', `当前版本是第 ${supersededBy} 版。`,
+    <Action variant="ghost" size="compact" aria-expanded={false} aria-label={`${t('design.expandOld', { v: version })}：${note}`} onClick={() => setUnfolded(true)}>
+      展开<ChevronDown data-icon="inline-end" aria-hidden />
+    </Action>)
+  if (!supersededBy && state === 'rejected') return short('warning', '需修改', note?.split('\n')[0] || '原型需修改', '修改意见已发给设计 Bot，更新后再通知你。')
+  if (!supersededBy && state === 'skipped') return short('success', '已转开发', '已跳过原型环节', note || '开发按现有样式继续。')
+  if (!supersededBy && state === 'approved') {
+    const reviewAction = (review || onReview) && (
+      <Action variant="secondary" size="compact" className="iris-running-action" aria-expanded={review ? showReview : undefined} onClick={review ? () => setShowReview(!showReview) : onReview}>看评审</Action>
     )
+    return short('success', `${versionLabel} · 已通过`, delivery ? '原型已交给开发' : '原型已通过',
+      recipient ? <>已移交给 {recipient}{branch ? `，基于 ${branch} 开始开发` : ''}。</> : note,
+      reviewAction,
+      review && showReview ? <p className="border-t pt-(--ui-space-8) text-(length:--ui-text-3) text-(--ui-ink-2) [overflow-wrap:anywhere]">{versionLabel} · {review}</p> : undefined)
   }
 
   return (
