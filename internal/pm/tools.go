@@ -837,6 +837,11 @@ func (t *tools) run(name, args string) (string, string) {
 		if err != nil {
 			return fail(err)
 		}
+		if in.TaskID = strings.ToUpper(strings.TrimSpace(in.TaskID)); in.TaskID != "" {
+			if _, err := t.ownTask(in.TaskID); err != nil {
+				return fail(err)
+			}
+		}
 		p, err := t.st.ProposeKnowledgeFrom(t.projectID, in.Path, content, in.Reason, "pm", in.TaskID)
 		if err != nil {
 			return fail(err)
@@ -1143,6 +1148,9 @@ func (t *tools) run(name, args string) (string, string) {
 			notes = append(notes, note)
 		}
 		id := strings.ToUpper(strings.TrimSpace(in.ID))
+		if _, err := t.ownTask(id); err != nil {
+			return fail(err)
+		}
 		r, err := t.st.ReviewPrototype(id, in.Verdict, in.Summary, notes)
 		if err != nil {
 			return fail(err)
@@ -1174,7 +1182,11 @@ func (t *tools) run(name, args string) (string, string) {
 			}
 			notes = append(notes, note)
 		}
-		task, err := t.st.RejectTaskByPM(strings.ToUpper(strings.TrimSpace(in.ID)), notes)
+		task, err := t.ownTask(strings.ToUpper(strings.TrimSpace(in.ID)))
+		if err != nil {
+			return fail(err)
+		}
+		task, err = t.st.RejectTaskByPM(task.ID, notes)
 		if err != nil {
 			return fail(err)
 		}
@@ -1187,6 +1199,20 @@ func (t *tools) run(name, args string) (string, string) {
 			Reversible          bool
 		}
 		json.Unmarshal([]byte(args), &in)
+		if in.TaskID = strings.TrimSpace(in.TaskID); in.TaskID != "" {
+			if _, err := t.ownTask(in.TaskID); err != nil {
+				return fail(err)
+			}
+		}
+		// The card and its inbox item name no other project's task, by number or by title (T-801).
+		refs, err := t.st.ForeignRefs(t.projectID)
+		if err != nil {
+			return fail(err)
+		}
+		in.Question, in.Situation = refs.Scrub(in.Question), refs.Scrub(in.Situation)
+		for i := range in.Options {
+			in.Options[i].Label, in.Options[i].Detail = refs.Scrub(in.Options[i].Label), refs.Scrub(in.Options[i].Detail)
+		}
 		ask := t.st.AskPMDecision
 		if in.Reversible {
 			ask = func(p, task, q, sit string, opts []model.Option, _ *model.Message) (*model.Decision, error) {
@@ -1421,6 +1447,16 @@ func DispatchQuestion(q string) bool {
 		}
 	}
 	return false
+}
+
+// ownTask is a task of PM's own project. Another project's task, or one of unknown owner, does not exist
+// for this PM: it can neither read nor change it (T-800).
+func (t *tools) ownTask(id string) (*model.Task, error) {
+	task, err := t.st.Task(id)
+	if err != nil || task.ProjectID != t.projectID {
+		return nil, fmt.Errorf("没有任务 %s", id)
+	}
+	return task, nil
 }
 
 // taskDetail is one task as get_task shows it, with its latest runs so a second lookup is rarely needed.

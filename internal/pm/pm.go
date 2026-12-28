@@ -539,7 +539,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		w.reasoning = nil
 		msgs = append(msgs, m)
 		for _, tc := range m.ToolCalls {
-			if l := toolActivity(tc.Function.Name, tc.Function.Arguments); l != actions[len(actions)-1] {
+			if l := w.clean(toolActivity(tc.Function.Name, tc.Function.Arguments)); l != actions[len(actions)-1] {
 				if len(actions) == 1 && actions[0] == "看看你说的" {
 					actions = actions[:0]
 				}

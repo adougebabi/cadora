@@ -103,7 +103,12 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 	s.metrics = newRequestMetrics(s.SlowRequest, s.StallRequest, func() time.Duration { return s.Store.DBStats().WaitDuration })
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
 	mux.HandleFunc("POST /api/v1/login", s.login)
-	a := func(pattern string, fn handler) { mux.Handle(pattern, s.auth(fn)) }
+	a := func(pattern string, fn handler) {
+		if strings.Contains(pattern, " /api/v1/tasks/{id}") {
+			fn = s.taskInProject(fn)
+		}
+		mux.Handle(pattern, s.auth(fn))
+	}
 
 	a("POST /api/v1/logout", s.logout)
 	a("GET /api/v1/me", func(_ http.ResponseWriter, _ *http.Request, ses *store.Session) (any, error) {
@@ -356,7 +361,7 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 	})
 	a("POST /api/v1/projects/{id}/dispatch/heal", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		res, err := s.Store.HealDispatch(r.PathValue("id"))
-		if err == nil && (len(res.Released) > 0 || len(res.Requeued) > 0) {
+		if err == nil && (len(res.Released)+res.ReleasedOther > 0 || len(res.Requeued) > 0) {
 			s.wakeSpaces()
 		}
 		return res, err
@@ -788,6 +793,20 @@ func decode(r *http.Request, v any, limit int64) error {
 		return &store.Error{Status: 400, Code: "INVALID_JSON", Message: err.Error()}
 	}
 	return nil
+}
+
+// taskInProject serves a /tasks/{id} route within ?project=<id>: a task of another project, or of unknown
+// owner, is not found there, for reading and for changing (T-800). Without the parameter any task is served.
+func (s *Server) taskInProject(fn handler) handler {
+	return func(w http.ResponseWriter, r *http.Request, ses *store.Session) (any, error) {
+		if p := r.URL.Query().Get("project"); p != "" {
+			id := r.PathValue("id")
+			if owner := s.Store.ConversationProject("task:" + id); owner != p || p == store.UnknownProject {
+				return nil, store.Fail(404, "NOT_FOUND", "task %s not found", id)
+			}
+		}
+		return fn(w, r, ses)
+	}
 }
 
 func (s *Server) auth(fn handler) http.Handler {
