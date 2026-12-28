@@ -458,7 +458,11 @@ func (s *Store) Spaces() ([]model.Space, error) {
 	return s.ReadDB(context.Background(), "spaces", "").Spaces()
 }
 
-func (s DBReader) Spaces() ([]model.Space, error) {
+func (s DBReader) Spaces() ([]model.Space, error) { return s.spaces("") }
+
+// spaces lists every space; an engine's AffectedCount counts the tasks of one project, or of all when
+// project is "".
+func (s DBReader) spaces(project string) ([]model.Space, error) {
 	rows, err := s.query("SELECT id,name,state,last_seen,labels,slots,heavy_runs,cpu,memory,detected,COALESCE(version,'') FROM spaces ORDER BY name")
 	if err != nil {
 		return nil, err
@@ -484,7 +488,7 @@ func (s DBReader) Spaces() ([]model.Space, error) {
 		out = append(out, sp)
 	}
 	rows.Close()
-	impact, err := s.engineImpact()
+	impact, err := s.engineImpact(project)
 	if err != nil {
 		return nil, err
 	}
@@ -563,15 +567,18 @@ func (s DBReader) Spaces() ([]model.Space, error) {
 	return out, nil
 }
 
-// ProjectSpaces is Spaces with each space's worker slots split for one project (T-744).
+// ProjectSpaces is Spaces seen from one project: worker slots split into its own and others' (T-744),
+// queues and affected tasks counted for it alone, and other projects' runs listed without saying which
+// task they are (T-801) — the slot is taken, that is all this project needs to know.
 func (s *Store) ProjectSpaces(projectID string) ([]model.Space, error) {
-	spaces, err := s.Spaces()
+	spaces, err := s.ReadDB(context.Background(), "spaces", projectID).spaces(projectID)
 	if err != nil {
 		return nil, err
 	}
 	for i := range spaces {
 		split := spaces[i].SlotsFor(projectID)
 		spaces[i].ProjectSlots = &split
+		scopeSpace(&spaces[i], projectID)
 	}
 	return spaces, nil
 }
@@ -581,7 +588,8 @@ type engineKey struct{ space, engine string }
 // engineImpact finds, per engine account, the open tasks that cannot be dispatched because the account is
 // limited or locally paused (T-306): queued tasks the scheduler holds for it, and parked tasks whose last
 // run was suspended on it. Same rules the task cards use (waitReasons and refreshSuspension).
-func (s DBReader) engineImpact() (map[engineKey]map[string]bool, error) {
+// project "" counts every project's tasks.
+func (s DBReader) engineImpact(project string) (map[engineKey]map[string]bool, error) {
 	out := map[engineKey]map[string]bool{}
 	add := func(spaceID, name, task string) {
 		k := engineKey{spaceID, name}
@@ -596,7 +604,8 @@ func (s DBReader) engineImpact() (map[engineKey]map[string]bool, error) {
 	}
 	rows, err := s.query(`SELECT r.task_id, r.space_id, r.engine FROM runs r JOIN tasks t ON t.id=r.task_id
 		JOIN engine_accounts e ON e.space_id=r.space_id AND e.engine=r.engine AND e.state='limited'
-		WHERE t.state='parked' AND ` + quotaWaitingRun + ` AND NOT EXISTS(SELECT 1 FROM runs n WHERE n.task_id=r.task_id AND n.rowid>r.rowid)`)
+		WHERE t.state='parked' AND `+quotaWaitingRun+` AND NOT EXISTS(SELECT 1 FROM runs n WHERE n.task_id=r.task_id AND n.rowid>r.rowid)
+		AND (?='' OR t.project_id=?)`, project, project)
 	if err != nil {
 		return nil, err
 	}
@@ -612,7 +621,8 @@ func (s DBReader) engineImpact() (map[engineKey]map[string]bool, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	projects, err := s.query(`SELECT DISTINCT project_id FROM tasks WHERE state NOT IN ('done','canceled','parked') AND kind<>'parent'`)
+	projects, err := s.query(`SELECT DISTINCT project_id FROM tasks WHERE state NOT IN ('done','canceled','parked') AND kind<>'parent'
+		AND (?='' OR project_id=?)`, project, project)
 	if err != nil {
 		return nil, err
 	}

@@ -554,12 +554,20 @@ func (s *Store) Anomalies(projectID string, openOnly bool) ([]model.Anomaly, err
 	if openOnly {
 		where += " AND resolved_at=0"
 	}
-	return queryAnomalies(s.db, where, projectID, projectID)
+	list, err := queryAnomalies(s.db, where, projectID, projectID)
+	if err != nil {
+		return nil, err
+	}
+	return s.scopeAnomalies(projectID, list)
 }
 
 // TaskAnomalies lists the patrol records that involve a task, oldest first.
 func (s *Store) TaskAnomalies(taskID string) ([]model.Anomaly, error) {
-	return queryAnomalies(s.db, `task_id=? OR EXISTS (SELECT 1 FROM json_each(patrol_anomalies.tasks) WHERE value=?)`, taskID, taskID)
+	list, err := queryAnomalies(s.db, `task_id=? OR EXISTS (SELECT 1 FROM json_each(patrol_anomalies.tasks) WHERE value=?)`, taskID, taskID)
+	if err != nil {
+		return nil, err
+	}
+	return s.scopeAnomalies(s.ConversationProject("task:"+taskID), list)
 }
 
 // LastPatrol is when the last pass ran and what started it (zero when none ran yet).
