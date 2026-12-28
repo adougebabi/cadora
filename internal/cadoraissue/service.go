@@ -26,9 +26,11 @@ type Service struct {
 
 type Input struct {
 	Report
-	TaskID string            `json:"task_id"`
-	Source string            `json:"source"`
-	Fields map[string]string `json:"fields"`
+	TaskID  string            `json:"task_id"`
+	Source  string            `json:"source"`
+	Fields  map[string]string `json:"fields"`
+	SameAs  []string          `json:"same_as"`
+	NotSame []string          `json:"not_same"`
 }
 type Result struct {
 	Result   string             `json:"result"`
@@ -79,7 +81,7 @@ func (s *Service) Submit(ctx context.Context, projectID string, in Input) (*Resu
 
 func (s *Service) reviewUnavailable(ctx context.Context, projectID string, in Input, rendered Rendered) (*Result, error) {
 	fields, _ := json.Marshal(in.Fields)
-	result, issue, _, err := s.Store.BeginCadoraIssue(projectID, store.CadoraIssueInput{Kind: string(in.Kind), Area: string(in.Area), Title: rendered.Title, Body: rendered.Body, Fields: string(fields), TaskID: in.TaskID, Source: in.Source, Repo: TargetRepo, Reviewed: false})
+	result, issue, _, err := s.Store.BeginCadoraIssue(projectID, store.CadoraIssueInput{Kind: string(in.Kind), Area: string(in.Area), Title: rendered.Title, Body: rendered.Body, Fields: string(fields), TaskID: in.TaskID, Source: in.Source, Repo: TargetRepo, Reviewed: false, SameAs: in.SameAs, NotSame: in.NotSame})
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +94,7 @@ func (s *Service) reviewUnavailable(ctx context.Context, projectID string, in In
 
 func (s *Service) beginAndSend(ctx context.Context, projectID string, in Input, rendered Rendered, reviewed bool) (*Result, error) {
 	fields, _ := json.Marshal(in.Fields)
-	result, issue, similar, err := s.Store.BeginCadoraIssue(projectID, store.CadoraIssueInput{Kind: string(in.Kind), Area: string(in.Area), Title: rendered.Title, Body: rendered.Body, Fields: string(fields), TaskID: in.TaskID, Source: in.Source, Repo: TargetRepo, Reviewed: reviewed})
+	result, issue, similar, err := s.Store.BeginCadoraIssue(projectID, store.CadoraIssueInput{Kind: string(in.Kind), Area: string(in.Area), Title: rendered.Title, Body: rendered.Body, Fields: string(fields), TaskID: in.TaskID, Source: in.Source, Repo: TargetRepo, Reviewed: reviewed, SameAs: in.SameAs, NotSame: in.NotSame})
 	if err != nil {
 		return nil, err
 	}

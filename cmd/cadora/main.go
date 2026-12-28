@@ -178,6 +178,8 @@ func serve(args []string) error {
 		log.Printf("helper model (summaries, failure explanations): %s", name)
 	}
 	ci := &cadoraissue.Service{Store: st, Version: Version, BaseURL: os.Getenv(brand.EnvPrefix + "GITHUB_API_URL")}
+	agent.Issues = ci
+	ci.Review = agent.Review
 	srv := &api.Server{Store: st, CadoraIssues: ci, Events: hub, DataDir: *dir, Version: Version, PublicURL: strings.TrimRight(*publicURL, "/"),
 		OnUserMessage: agent.Handle, Models: models, DraftDoc: agent.DraftDoc}
 	// Read cache lifetime and request timing thresholds (T-92), e.g. CADORA_READ_CACHE_TTL=30s (0 turns
