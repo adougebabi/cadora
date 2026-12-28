@@ -40,6 +40,7 @@ import { formatElapsed, progressText, readAcceptance } from '@/lib/acceptance'
 import { type Tone } from '@/lib/status'
 import { awaitingDesignText, displayState, isRunningTask } from '@/lib/queue'
 import { EvidenceImage } from '@/components/common/evidence-image'
+import { SlotLimit } from '@/components/task/slot-limit'
 
 const runTone: Record<Run['state'], Tone> = { queued: 'neutral', running: 'info', succeeded: 'success', failed: 'destructive', lost: 'warning', suspended: 'warning', transient: 'warning', canceled: 'neutral' }
 
@@ -147,6 +148,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
   // Design vs implementation: pair the approved prototype's screenshots with the latest verification's, by name+width.
   const [rejectOpen, setRejectOpen] = useState(false)
   const [steerOpen, setSteerOpen] = useState(false)
+  const [reassignOpen, setReassignOpen] = useState(false)
   // The page is shaped by what he has to do now (docs/task-detail-content.md): decide, unblock, or nothing.
   const deciding = ['awaiting_merge', 'awaiting_approval'].includes(task.state) && task.kind !== 'parent'
   const working = isRunningTask(task) && latest?.state === 'running'
@@ -175,7 +177,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
 
   return (
     <>
-      <TaskToolbar projectName={project.data?.name ?? pid} task={task} pid={pid} latest={latest} />
+      <TaskToolbar projectName={project.data?.name ?? pid} task={task} pid={pid} latest={latest} reassignOpen={reassignOpen} onReassignOpenChange={setReassignOpen} />
       <div className={cn('grid content-start gap-(--ui-space-20)', desktop && 'p-(--ui-space-20) @4xl:min-h-[calc(100dvh-var(--ui-page-header-h))] @4xl:grid-cols-[minmax(0,1fr)_var(--ui-card-w-compact)]')}>
         <article data-task-document className={cn('min-w-0 space-y-6 [&_[data-pattern-section-header]>h2]:text-(length:--ui-text-card) [&_[data-pattern-section-header]>h2]:font-semibold [&_[data-pattern-section-header]>h2]:text-foreground', card || 'px-4 pt-3')}>
           <TaskHeading task={task} parent={parent} summary={summary} bot={bot} botName={bot ? botLabel(bot) : executorId} attempt={attempt} />
@@ -197,7 +199,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
           )}
           {!task.engineFailure && <QuotaActions task={queued} />}
           {hasValue(reason) && (
-            <WaitingReasonBox task={queued} reason={reason} pid={pid} />
+            <WaitingReasonBox task={queued} reason={reason} pid={pid} onReassign={() => setReassignOpen(true)} />
           )}
           {task.kind === 'design' && task.state === 'awaiting_approval' && designProto.data?.pmReview && (
             <PMReviewCard task={task} review={designProto.data.pmReview} />
@@ -566,7 +568,7 @@ function ParkedReasonBox({ task }: { task: Task }) {
   )
 }
 
-function WaitingReasonBox({ task, reason, pid }: { task: Task; reason: string; pid: string }) {
+function WaitingReasonBox({ task, reason, pid, onReassign }: { task: Task; reason: string; pid: string; onReassign: () => void }) {
   const { t } = useTranslation()
   const full = replaceUtcWithBeijing(reason.trim())
   const brief = shortWaitReason(reason, {
@@ -585,6 +587,7 @@ function WaitingReasonBox({ task, reason, pid }: { task: Task; reason: string; p
         <p className="text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
           <WaitingText text={expandable ? brief : full} pid={pid} />
         </p>
+        {task.slotLimit && <SlotLimit limit={task.slotLimit} projectId={pid} onReassign={onReassign} />}
         {expandable && (
           <details data-reason-detail className="group pt-1">
             <summary className="inline-flex min-h-9 cursor-pointer list-none items-center gap-1 rounded-md text-xs font-medium text-foreground/80 select-none hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-fine:min-h-7">

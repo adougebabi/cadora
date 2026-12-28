@@ -9,7 +9,7 @@ import type { Bot, SlotRun, Space } from '@/lib/types'
  * - full: every slot is taken, and one project holds none on one space (a real 0).
  * - unknown: like shared, but the server does not send the share fields.
  */
-export type SlotShareScenario = 'shared' | 'full' | 'unknown'
+export type SlotShareScenario = 'shared' | 'full' | 'space-full' | 'unknown'
 
 interface Load { slots: number; runs: Record<string, number>; queued: Record<string, number> }
 
@@ -22,6 +22,10 @@ const LOADS: Record<SlotShareScenario, Record<string, Load>> = {
   full: {
     'demo-node-amber': { slots: 4, runs: { 'mist-tide-dev-1': 2, 'cad-dev': 2 }, queued: { 'mist-tide-dev-1': 3, 'cad-dev': 2 } },
     'demo-node-ivory': { slots: 2, runs: { 'cad-qa': 2 }, queued: {} },
+  },
+  'space-full': {
+    'demo-node-amber': shared['demo-node-amber'],
+    'demo-node-ivory': { slots: 2, runs: { 'mist-tide-dev-2': 2 }, queued: { 'mist-tide-dev-2': 1 } },
   },
   unknown: shared,
 }
