@@ -3,6 +3,7 @@ import { EmptyState } from '@/components/patterns'
 import { useUi } from '@/store/ui'
 import '@/components/layout/project-header.css'
 import { useIsDesktop } from '@/lib/use-desktop'
+import { ViewHeader } from '@/components/layout/view-header'
 import { useCallback, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useParams } from '@tanstack/react-router'
@@ -70,15 +71,11 @@ function PmBar({ name, pm, loading, error }: { name: string; pm?: Bot; loading: 
   const avatar = pm && <span className="relative flex shrink-0"><MemberAvatar bot={pm} size={44} /><span aria-hidden data-status-dot={pm.status} className="iris-status-dot" /></span>
   const title = <h1 className="truncate" title={pm?.name}>{pm?.name ?? 'PM'}<span className="sr-only"> / PM 直连</span></h1>
   const settings = <button type="button" className="iris-icon-btn" aria-label="项目设置" onClick={() => navigate({ to: '/p/$pid/settings', params: { pid } })}><Settings aria-hidden /></button>
+  // PC: Cadora Channels 视图标题; members and settings live in the project column.
   if (desktop) return (
-    <header data-testid="pm-bar" data-page-header="desktop" data-page-top-bar="desktop" className="iris-project-header flex h-(--ui-page-header-h) shrink-0 items-center gap-3.5 px-8">
-      {avatar}
-      <div className="min-w-0 flex-1 [&_h1]:text-(length:--ui-text-1)!">{title}{status}</div>
-      <div className="flex items-center gap-4">
-        <button type="button" className="iris-members-btn" data-members-pill onClick={() => openMembers(pid)}><UsersRound aria-hidden />成员与动态</button>
-        {settings}
-      </div>
-    </header>
+    <ViewHeader testId="pm-bar" title={pm?.name ?? 'PM'} accessibleSuffix="PM 直连"
+      icon={pm && <span className="relative flex shrink-0"><MemberAvatar bot={pm} size={24} /><span aria-hidden data-status-dot={pm.status} className="iris-status-dot" /></span>}
+      status={<span data-testid="pm-bar-status" className="iris-project-sub" data-idle={online ? undefined : ''}>{presence}</span>} />
   )
   return (
     <header data-testid="pm-bar" data-page-top-bar="mobile" data-mobile-page-header className="iris-project-header pt-safe flex h-(--ui-page-header-mobile-h) shrink-0 items-center ps-(--ui-space-10) pe-(--ui-space-10)">

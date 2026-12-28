@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Ban, Bot, CornerDownRight, Ellipsis, GitBranch, Pause, Play, RotateCcw, RotateCw, ScrollText, SkipForward, UserRoundCog } from 'lucide-react'
+import { Ban, Bot, CornerDownRight, Ellipsis, GitBranch, Pause, Play, RotateCcw, RotateCw, ScrollText, SkipForward, UserRoundCog , MessageCircle } from 'lucide-react'
 import { Action, Control, Field, FormOverlay, Inset, ModalDialog } from '@/components/patterns'
 import { Combobox } from '@/components/ui/combobox'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -20,7 +20,7 @@ import { hasValue } from '@/lib/task-detail'
 import { displayState } from '@/lib/queue'
 import { instanceStatus, unavailable } from '@/lib/types'
 
-export function TaskToolbar({ projectName, task, pid, latest }: { projectName: string; task: Task; pid: string; latest?: Run }) {
+export function TaskToolbar({ task, pid, latest }: { projectName?: string; task: Task; pid: string; latest?: Run }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const act = useTaskAction()
@@ -101,18 +101,21 @@ export function TaskToolbar({ projectName, task, pid, latest }: { projectName: s
         desktop={desktop}
         title="任务详情"
         mobileTitle="任务详情"
-        subtitle={
-          <nav aria-label="任务导航" className="flex items-center gap-2">
-            <Link to="/p/$pid/group" params={{ pid }} search={{}} className="hover:underline">{projectName.split(' · ')[0]}</Link>
-            <span>/</span>
-            <Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }} className="hover:underline">任务看板</Link>
-            <span>/</span>
-            <Link to="/p/$pid/task/$tid" params={{ pid, tid: task.id }} aria-current="page" className="hover:underline">{task.id}</Link>
+        heading={
+          <nav aria-label="任务导航" className="flex min-w-0 items-center gap-(--ui-space-6) text-(length:--ui-text-detail) font-normal">
+            <Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }} className="text-(--iris-muted) hover:underline">任务看板</Link>
+            <span className="text-(--iris-muted)">/</span>
+            <Link to="/p/$pid/task/$tid" params={{ pid, tid: task.id }} aria-current="page" className="font-bold text-(--ui-ink-1) hover:underline">{task.id}</Link>
           </nav>
         }
         mobileSubtitle={undefined}
         back={{ label: '返回任务看板', onClick: () => navigate({ to: '/p/$pid/group', params: { pid }, search: { tab: 'board' } }) }}
-        action={menu}
+        action={desktop ? <>
+          <Link to="/p/$pid/group" params={{ pid }} search={{ thread: task.id }} className="inline-flex h-(--ui-space-32) items-center gap-(--ui-space-6) rounded-(--ui-radius-control) px-(--ui-space-10) text-(length:--ui-text-3) text-(--ui-ink-2) hover:bg-(--ui-surface-3)">
+            <MessageCircle aria-hidden className="size-(--ui-icon-sm)" />群聊记录
+          </Link>
+          {menu}
+        </> : menu}
         mobileAction={phoneMenu}
       />
       <RunRecordSheet task={task} open={recordOpen} onOpenChange={setRecordOpen} />
