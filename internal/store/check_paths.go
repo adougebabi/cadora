@@ -146,11 +146,12 @@ func RepositoryPathExists(paths []string, name string) bool { return repositoryP
 
 // TargetPaths is the complete tracked-file inventory of a project's target branch, as a space reported it.
 type TargetPaths struct {
-	Branch string
-	Head   string
-	Space  string
-	At     int64
-	Paths  []string // sorted
+	Branch     string
+	Head       string
+	Space      string
+	At         int64
+	Paths      []string // sorted
+	HasService bool     // the target recipe defines a service with a start command
 }
 
 // TargetRepositoryPaths returns the newest complete, current inventory of the project's target branch, or nil
@@ -188,7 +189,7 @@ func (s *Store) TargetRepositoryPaths(projectID string) (*TargetPaths, error) {
 		name := spaceID
 		s.db.QueryRow("SELECT name FROM spaces WHERE id=?", spaceID).Scan(&name)
 		slices.Sort(facts.RepositoryPaths)
-		best = &TargetPaths{Branch: facts.Target, Head: facts.TargetHead, Space: name, At: at, Paths: facts.RepositoryPaths}
+		best = &TargetPaths{Branch: facts.Target, Head: facts.TargetHead, Space: name, At: at, Paths: facts.RepositoryPaths, HasService: facts.PreviewService}
 	}
 	return best, nil
 }

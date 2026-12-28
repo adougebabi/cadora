@@ -57,7 +57,7 @@ func (n *Node) fetchFiles(ctx context.Context, spec *store.RunSpec, rep *reporte
 }
 
 // NoPreviewServiceMsg is the fixed failure reason when code-mode design has no preview service in verify.yaml.
-const NoPreviewServiceMsg = "项目没有可预览的服务：在验收配方里加一个 preview 服务，或者把设计方式改成独立原型"
+const NoPreviewServiceMsg = "项目没有可预览的服务：可补建验收配方中的预览服务，或使用独立原型"
 
 type designRunFn func(work, brief string, env map[string]string) (summary string, costUSD float64, ok bool, quota *store.RunResult)
 
