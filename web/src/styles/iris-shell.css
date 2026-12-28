@@ -1,19 +1,4 @@
-/* Cadora Iris 1:1 — shell area tokens. Values copied from the Figma design; light in :root, dark in .dark. */
-:root {
-  --iris-muted: #676b85;
-  --iris-live: #24b284;
-  --iris-header-bg: #fbfbfe;
-}
-
-.dark {
-  --iris-muted: #a3a8c3;
-  --iris-live: #24b284;
-  --iris-header-bg: #1a1c2a;
-}
-:root { --iris-seam-soft: #eceef6; }
-.dark { --iris-seam-soft: #2c2f44; }
-:root { --iris-notice-border: #dfdcfc; }
-.dark { --iris-notice-border: #4a4475; }
+/* Cadora Iris 1:1 — shell rules (tokens live in tokens.css). */
 
 /* Shared 34px header icon button (Cadora Iris). */
 .iris-icon-btn { display: grid; place-items: center; width: var(--ui-control-h-icon); height: var(--ui-control-h-icon); border-radius: var(--ui-radius-control); color: var(--ui-ink-2); flex: none; }
@@ -21,8 +6,8 @@
 @media (hover: hover) and (pointer: fine) { .iris-icon-btn:hover { background: color-mix(in oklab, var(--ui-ink-1) 6%, transparent); } }
 
 /* ---- Cadora Iris 1:1 dialogs (B 01–B 29): 22px radius, 26px padding, 20px bold title, dim overlay, no divider. ---- */
-[data-slot=dialog-overlay] { background: rgb(30 31 51 / 0.32); backdrop-filter: none; }
-[data-slot=dialog-content] { border-radius: var(--ui-radius-dialog); padding: var(--ui-space-24); gap: var(--ui-space-20); border: 0; box-shadow: 0 18px 50px rgb(32 34 54 / 0.18); }
+[data-slot=dialog-overlay] { background: var(--ui-scrim-soft); backdrop-filter: none; }
+[data-slot=dialog-content] { border-radius: var(--ui-radius-dialog); padding: var(--ui-space-24); gap: var(--ui-space-20); border: 0; box-shadow: var(--ui-shadow-dialog); }
 [data-slot=dialog-header] { border: 0; padding: 0; margin: 0; }
 [data-slot=dialog-title] { font-size: var(--ui-text-1); line-height: 30px; font-weight: 700; color: var(--ui-ink-1); }
 [data-slot=dialog-description] { margin-block-start: var(--ui-space-4); font-size: var(--ui-text-detail); color: var(--iris-muted); }
@@ -40,9 +25,7 @@
 [data-slot=dialog-content]:has(> .form-popup-body) { padding: var(--ui-space-24); }
 
 /* ---- Cadora Iris toasts (G 33–G 47) ---- */
-:root { --iris-toast-bg: #202236; --iris-toast-ink: #ffffff; --iris-toast-w: 426px; --iris-toast-offset: 76px; --iris-toast-offset-mobile: 106px; --iris-toast-action: #b5adff; }
-.dark { --iris-toast-bg: #35364b; --iris-toast-ink: #f3f2fa; }
-[data-sonner-toast].cn-toast { min-block-size: var(--ui-row-h); padding-inline: var(--ui-space-16) var(--ui-space-20); gap: var(--ui-space-14); font-size: var(--ui-text-chat); box-shadow: 0 10px 30px rgb(32 34 54 / 0.22); }
+[data-sonner-toast].cn-toast { min-block-size: var(--ui-row-h); padding-inline: var(--ui-space-16) var(--ui-space-20); gap: var(--ui-space-14); font-size: var(--ui-text-chat); box-shadow: var(--ui-shadow-toast); }
 [data-sonner-toast].cn-toast [data-icon] { color: var(--iris-toast-ink); }
 [data-sonner-toast].cn-toast [data-description] { color: color-mix(in oklab, var(--iris-toast-ink) 72%, transparent); }
 [data-sonner-toast].cn-toast [data-button] { background: transparent; color: var(--iris-toast-action); font-weight: 500; }
@@ -75,7 +58,6 @@
   /* Centre over the content pane, not the window (the 304px project rail sits on the left). */
   html body [data-sonner-toaster][data-x-position=center] { left: calc(50% + var(--iris-rail-w) / 2); }
 }
-:root { --iris-rail-w: 304px; }
 /* Confirmations (G 01): the keep / cancel action is an outlined button beside the filled one. */
 [data-slot=dialog-content][role=alertdialog] [data-slot=dialog-footer] [data-button-variant=secondary] { background: var(--ui-surface-2); box-shadow: inset 0 0 0 1px var(--ui-border-card); color: var(--ui-ink-1); }
 [data-slot=dialog-content] [data-pattern-action-group] [data-slot=button] { min-block-size: var(--ui-control-h-touch); border-radius: var(--ui-radius-control); padding-inline: var(--ui-space-24); font-size: var(--ui-text-2); font-weight: 500; }

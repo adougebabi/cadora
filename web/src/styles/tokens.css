@@ -33,6 +33,10 @@
   --ui-slot-count-width: max(4ic, 8ch); /* Reserve room for the running count and the unknown state. */
   --ui-shadow-card: 0 2px 6px rgb(48 40 113 / 5%);
   --ui-shadow-pop: 0 4px 16px rgb(48 40 113 / 9%);
+  --ui-shadow-lift: 0 4px 16px rgb(0 0 0 / 8%);
+  --ui-shadow-dialog: 0 18px 50px rgb(32 34 54 / 18%);
+  --ui-shadow-toast: 0 10px 30px rgb(32 34 54 / 22%);
+  --ui-scrim-soft: rgb(30 31 51 / 32%);
   --ui-card-w-compact: 360px;
   --ui-admin-nav-w: 272px; /* Admin directory card beside settings, project settings and spaces (xl and up). */
   /* Theme picker previews (Cadora Iris 通用与外观): each tile shows its own theme whatever the current one is. */
@@ -235,6 +239,31 @@
   --bg-avatar-ops: #faf3eb;
   --hair-cloud: #4a6583;
   --bg-avatar-cloud: #eff4f7;
+
+  /* Cadora Iris shell / settings / chat tokens */
+  --iris-muted: #676b85;
+  --iris-live: #24b284;
+  --iris-header-bg: #fbfbfe;
+  --iris-seam-soft: #eceef6;
+  --iris-notice-border: #dfdcfc;
+  --iris-admin-border: #e6e6f3;
+  --iris-row-seam: #ebecf4;
+  --iris-bar-total: #c9c5f7;
+  --iris-toast-bg: #202236;
+  --iris-toast-ink: #ffffff;
+  --iris-toast-w: 426px;
+  --iris-toast-offset: 76px;
+  --iris-toast-offset-mobile: 106px;
+  --iris-toast-action: #b5adff;
+  --iris-rail-w: 304px;
+  --iris-role-pm-bg: #f0eafe;
+  --iris-role-pm-ink: #7653bb;
+  --iris-role-design-bg: #fce9f0;
+  --iris-role-design-ink: #b54e70;
+  --iris-role-dev-bg: #e4efff;
+  --iris-role-dev-ink: #3a6cb2;
+  --iris-role-verify-bg: #e3f6ef;
+  --iris-role-verify-ink: #16765e;
 }
 
 .dark {
@@ -291,6 +320,26 @@
   --ui-role-inbox-soft: #3f2717;
   --ui-proposal-bg: oklch(0.702 0.183 293.541 / 20%);
   --ui-proposal-ink: oklch(0.894 0.057 293.283);
+
+  /* Cadora Iris shell / settings / chat tokens (dark) */
+  --iris-muted: #a3a8c3;
+  --iris-live: #24b284;
+  --iris-header-bg: #1a1c2a;
+  --iris-seam-soft: #2c2f44;
+  --iris-notice-border: #4a4475;
+  --iris-admin-border: #393c53;
+  --iris-row-seam: #35364b;
+  --iris-bar-total: #4a4475;
+  --iris-toast-bg: #35364b;
+  --iris-toast-ink: #f3f2fa;
+  --iris-role-pm-bg: #302942;
+  --iris-role-pm-ink: #c9b7fe;
+  --iris-role-design-bg: #41242c;
+  --iris-role-design-ink: #fba9bf;
+  --iris-role-dev-bg: #1f2e44;
+  --iris-role-dev-ink: #9ac7ff;
+  --iris-role-verify-bg: #1a3533;
+  --iris-role-verify-ink: #71d3b2;
 }
 
 @layer base {

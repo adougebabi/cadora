@@ -1,17 +1,4 @@
-/* Cadora Iris 1:1 — chat area tokens. Values copied from the Figma design; light in :root, dark in .dark. */
-:root {
-  --iris-role-pm-bg: #f0eafe; --iris-role-pm-ink: #7653bb;
-  --iris-role-design-bg: #fce9f0; --iris-role-design-ink: #b54e70;
-  --iris-role-dev-bg: #e4efff; --iris-role-dev-ink: #3a6cb2;
-  --iris-role-verify-bg: #e3f6ef; --iris-role-verify-ink: #16765e;
-}
-
-.dark {
-  --iris-role-pm-bg: #302942; --iris-role-pm-ink: #c9b7fe;
-  --iris-role-design-bg: #41242c; --iris-role-design-ink: #fba9bf;
-  --iris-role-dev-bg: #1f2e44; --iris-role-dev-ink: #9ac7ff;
-  --iris-role-verify-bg: #1a3533; --iris-role-verify-ink: #71d3b2;
-}
+/* Cadora Iris 1:1 — chat area rules (tokens live in tokens.css). */
 
 /* Role tag next to a group-chat author (设计 / 开发 / 需求统筹 / 验收) and the avatar status dot. */
 .iris-role-tag { display: inline-flex; align-items: center; height: var(--ui-icon-md); padding-inline: var(--ui-space-6); border-radius: var(--ui-radius-tag); font-size: var(--ui-text-compact-meta); line-height: 16px; background: var(--iris-tag-bg); color: var(--iris-tag-ink); white-space: nowrap; }
