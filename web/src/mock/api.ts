@@ -620,6 +620,7 @@ function slotSnapshot() {
 
 export const api = {
   async projects() {
+    recordMockRequest('/projects')
     checkCoverageError('settingsProjectsError')
     return respond(scenario === 'settingsProjectsEmpty' ? [...coverageEmpty.settingsProjectsEmpty] : db.projects, [])
   },
@@ -663,6 +664,7 @@ export const api = {
     return mockAutomations.delete(...args)
   },
   async overview(id: string) {
+    recordMockRequest(`/projects/${id}/overview`)
     const slowRecovery = scenario === 'appErrorLoading' && id === 'cadora'
     const firstRead = slowRecovery && coverageOverviewReads++ === 0
     if (slowRecovery && !firstRead) await wait(coverage.appErrorLoading)
@@ -1078,7 +1080,7 @@ export const api = {
   },
   subscribe: (fn: (topics: string[]) => void, onLive?: (live: boolean) => void) => {
     onLive?.(true)
-    return subscribe(() => fn([]))
+    return subscribe(fn)
   },
 
   /** Images live in memory as object URLs, like the server's image store: messages keep only the id. */
@@ -1470,11 +1472,11 @@ export const api = {
     } else db.inbox = db.inbox.filter((i) => i.id !== id)
   },
 
-  cadoraIssues: (projectId: string) => cadoraIssuesMock.list(projectId),
+  cadoraIssues: (projectId: string) => { recordMockRequest(`/projects/${projectId}/cadora-issues`); return cadoraIssuesMock.list(projectId) },
   retryCadoraIssue: (projectId: string, id: string) => cadoraIssuesMock.retry(projectId, id),
   syncCadoraIssues: (projectId: string) => cadoraIssuesMock.sync(projectId),
   deleteCadoraIssue: (projectId: string, id: string) => cadoraIssuesMock.remove(projectId, id),
-  cadoraIssueSettings: () => cadoraIssuesMock.getSettings(),
+  cadoraIssueSettings: () => { recordMockRequest('/settings/cadora-issues'); return cadoraIssuesMock.getSettings() },
   saveCadoraIssueSettings: (input: { token?: string; clearToken?: boolean }) => cadoraIssuesMock.saveSettings(input),
   testCadoraIssueSettings: () => cadoraIssuesMock.testSettings(),
   async saveSettings(projectId: string, patch: Partial<ProjectSettings>) {
@@ -2000,13 +2002,23 @@ function buildConversations(): Conversation[] {
 }
 
 // A tiny push channel standing in for SSE: listeners invalidate queries when data changes in the background.
-const listeners = new Set<() => void>()
-export function subscribe(fn: () => void) {
+const listeners = new Set<(topics: string[]) => void>()
+const mockRequestLog: string[] = []
+function recordMockRequest(path: string) {
+  mockRequestLog.push(path)
+  ;(globalThis as typeof globalThis & { __cadoraMockRequests?: string[] }).__cadoraMockRequests = mockRequestLog
+}
+export function subscribe(fn: (topics: string[]) => void) {
   listeners.add(fn)
   return () => listeners.delete(fn)
 }
-function notify() {
-  listeners.forEach((fn) => fn())
+function notify(topics: string[] = []) {
+  listeners.forEach((fn) => fn(topics))
+}
+if (import.meta.env?.VITE_DATA === 'mock') {
+  const hooks = globalThis as typeof globalThis & { __cadoraMockEmitTopics?: (topics: string[]) => void; __cadoraMockRequests?: string[] }
+  hooks.__cadoraMockEmitTopics = notify
+  hooks.__cadoraMockRequests = mockRequestLog
 }
 
 /** Placeholder screenshot for mock design cards: a phone or desktop sized SVG. */
