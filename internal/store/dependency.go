@@ -209,7 +209,7 @@ func dependencyAlerts(tx *sql.Tx, project string) (map[string]chatLine, error) {
 // Publish in the same transaction as the change, without waiting for the
 // periodic project-wide stall check or for unrelated runs to finish.
 func checkDependencyChanges(tx *sql.Tx, now int64) (bool, error) {
-	rows, err := tx.Query("SELECT project_id, alerts FROM dependency_watch WHERE dirty=1")
+	rows, err := tx.Query("SELECT project_id, alerts FROM dependency_watch WHERE dirty=1 AND project_id<>?", UnknownProject) // nobody reads alerts of unknown tasks
 	if err != nil {
 		return false, err
 	}

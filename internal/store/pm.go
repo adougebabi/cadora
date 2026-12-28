@@ -15,14 +15,15 @@ import (
 // UpdateMessage replaces the kind-specific fields of a message (PM's live progress line).
 func (s *Store) UpdateMessage(id string, body map[string]any) error {
 	return s.write([]string{TopicMessages}, func(tx *sql.Tx) error {
-		var author, kind string
-		if err := tx.QueryRow("SELECT author, kind FROM messages WHERE id=?", id).Scan(&author, &kind); err != nil {
+		var author, kind, conv string
+		if err := tx.QueryRow("SELECT author, kind, conversation_id FROM messages WHERE id=?", id).Scan(&author, &kind, &conv); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return notFound("message", id)
 			}
 			return err
 		}
 		formatPMBody(author, kind, body)
+		scopeBody(tx, conv, author, body)
 		_, err := tx.Exec("UPDATE messages SET body=? WHERE id=?", encodeJSON(body), id)
 		return err
 	})
@@ -257,6 +258,11 @@ func (s *Store) askPMDecision(projectID, taskID, question, situation string, opt
 	}
 	var d model.Decision
 	err := s.write([]string{TopicMessages, TopicInbox}, func(tx *sql.Tx) error {
+		if foreign, err := foreignIDs(tx, projectID, taskID); err != nil {
+			return err
+		} else if len(foreign) > 0 {
+			return fail(400, "INVALID", "%s 不是这个项目的任务", taskID)
+		}
 		d = model.Decision{Kind: "pm", ProjectID: projectID, TaskID: taskID, Question: question, Options: opts, CreatedAt: s.now()}
 		if reversible && recommendedOption(opts) != nil {
 			if h := decisionTimeout(tx, projectID); h > 0 {

@@ -472,9 +472,9 @@ func (s *Store) EngineQuotas(projectID, engine string) ([]EngineQuota, error) {
 			if e.State == "limited" {
 				q.Reason, q.Until = e.LimitReason, s.diagTime(e.Until)
 			}
-			var runID, task, raw string
-			err := s.db.QueryRow(`SELECT r.id, r.task_id, r.limit_record FROM runs r WHERE r.space_id=? AND r.engine=? AND r.limit_record<>''
-				ORDER BY r.rowid DESC LIMIT 1`, sp.ID, e.Name).Scan(&runID, &task, &raw)
+			var runID, task, raw, owner string
+			err := s.db.QueryRow(`SELECT r.id, r.task_id, r.limit_record, COALESCE((SELECT project_id FROM tasks WHERE id=r.task_id),'') FROM runs r WHERE r.space_id=? AND r.engine=? AND r.limit_record<>''
+				ORDER BY r.rowid DESC LIMIT 1`, sp.ID, e.Name).Scan(&runID, &task, &raw, &owner)
 			if errors.Is(err, sql.ErrNoRows) {
 				q.Released = !q.Limited
 				q.BasisMissing = "没有找到额度判定记录（这个引擎在这台空间上没有被判过受限）"
@@ -486,6 +486,10 @@ func (s *Store) EngineQuotas(projectID, engine string) ([]EngineQuota, error) {
 			}
 			if err != nil {
 				return nil, err
+			}
+			if owner != "" && owner != projectID {
+				// The account is shared: the judgement counts here too, whose task ran into it does not (T-801).
+				runID, task = "", OtherProjectMention
 			}
 			var rec limitRecord
 			decodeJSON(raw, &rec)

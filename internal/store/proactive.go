@@ -131,6 +131,7 @@ func mergeProactive(tx *sql.Tx, now int64, conv, kind string, body map[string]an
 	merged["detail"] = strings.Join(parts, "\n\n")
 	addStatusUpdate(conv, "pm", kind, merged)
 	formatPMBody("pm", kind, merged)
+	scopeBody(tx, conv, "pm", merged)
 	_, err = tx.Exec("UPDATE messages SET body=?, at=? WHERE id=?", encodeJSON(merged), now, id)
 	return err == nil, err
 }
@@ -267,7 +268,7 @@ type queueStuck struct {
 // ReportQueueProgress inspects every project's queue and proactively posts a short PM message
 // whenever a project transitions into a stuck state or recovers from one. Deduplicated by fingerprint.
 func (s *Store) ReportQueueProgress() error {
-	rows, err := s.ReadDB(context.Background(), "sweep.queue_progress", "").query("SELECT id FROM projects ORDER BY id")
+	rows, err := s.ReadDB(context.Background(), "sweep.queue_progress", "").query("SELECT id FROM projects WHERE " + realProject + " ORDER BY id")
 	if err != nil {
 		return err
 	}

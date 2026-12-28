@@ -1,11 +1,17 @@
 package store
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
+	"log"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"cadora/internal/model"
 )
 
 // What PM reports, answers and is given as context stays within its own project (T-756): counts of runs and
@@ -196,4 +202,168 @@ func longestFirst(list []string) {
 		}
 		return list[i] < list[j]
 	})
+}
+
+// scopeSpace narrows a space to what one project may see of it (T-801). Slot totals stay: they are the
+// space's capacity, and ProjectSlots says how much of it is this project's.
+func scopeSpace(sp *model.Space, projectID string) {
+	for i := range sp.Running {
+		switch r := &sp.Running[i]; {
+		case !r.ProjectKnown:
+			r.TaskID, r.Title = "", "归属未知的任务"
+		case r.ProjectID != projectID:
+			r.TaskID, r.Title = "", OtherProjectMention
+		}
+	}
+	sp.Bots = slices.DeleteFunc(sp.Bots, func(b model.SpaceBot) bool { return b.ProjectID != projectID })
+	sp.QueuedByBot = map[string]int{}
+	for _, b := range sp.Bots {
+		sp.QueuedByBot[b.ID] = b.Queued
+	}
+	if ms := sp.MergeSlots; ms != nil {
+		n, known := ms.QueuedByProject[projectID]
+		ms.Queued, ms.QueuedByProject = nil, nil
+		switch {
+		case known:
+			ms.Queued, ms.QueuedByProject = &n, map[string]int{projectID: n}
+		case !slices.Contains(sp.Projects, projectID):
+			ms.Queued = new(int) // not on this space: nothing of it queues here
+		}
+	}
+}
+
+// scopeAnomalies takes other projects' tasks out of patrol records shown in one project: a record about a
+// shared space lists every task on it (T-801).
+func (s *Store) scopeAnomalies(projectID string, list []model.Anomaly) ([]model.Anomaly, error) {
+	for i := range list {
+		a := &list[i]
+		foreign, err := foreignIDs(s.db, projectID, strings.Join(append([]string{a.TaskID, a.Detail}, a.Tasks...), " "))
+		if err != nil {
+			return nil, err
+		}
+		if len(foreign) == 0 {
+			continue
+		}
+		a.Tasks = slices.DeleteFunc(a.Tasks, func(id string) bool { return foreign[id] })
+		if foreign[a.TaskID] {
+			a.TaskID, a.RunID, a.ProjectID = "", "", ""
+		}
+		a.Detail = scrubIDs(a.Detail, foreign)
+	}
+	return list, nil
+}
+
+// foreignIDs are the task numbers in text that belong to a project other than projectID. Numbers no task
+// has are not foreign.
+func foreignIDs(q queryer, projectID, text string) (map[string]bool, error) {
+	out, seen := map[string]bool{}, map[string]bool{}
+	for _, id := range taskRef.FindAllString(text, -1) {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		var owner string
+		err := q.QueryRow("SELECT project_id FROM tasks WHERE id=?", id).Scan(&owner)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if owner != projectID {
+			out[id] = true
+		}
+	}
+	return out, nil
+}
+
+func scrubIDs(text string, foreign map[string]bool) string {
+	return (&ForeignRefs{ids: foreign}).Scrub(text)
+}
+
+// shownFields are the message body fields people read. The others (ids, a draft's stored arguments) are
+// data other code matches on and stay as they are.
+var shownFields = map[string]bool{"text": true, "detail": true, "summary": true, "headline": true, "title": true, "note": true,
+	"question": true, "situation": true, "label": true, "statusSummary": true, "replyNotice": true, "earlier": true}
+
+// scopeBody is the last guard on what a project's chats show (T-801): whatever wrote the message, another
+// project's task number in its shown text becomes OtherProjectMention, and a card does not link to such a
+// task. What the person typed is theirs and stays. The inbox chat speaks for all projects.
+func scopeBody(tx *sql.Tx, conv, author string, body map[string]any) {
+	if author == "user" || conv == "inbox" {
+		return
+	}
+	raw := encodeJSON(body)
+	if !taskRef.MatchString(raw) {
+		return
+	}
+	project := conversationProjectTx(tx, conv)
+	if project == "" {
+		return
+	}
+	foreign, err := foreignIDs(tx, project, raw)
+	if err != nil {
+		log.Printf("messages: owners of the tasks named in %s: %v", conv, err)
+		return
+	}
+	if len(foreign) == 0 {
+		return
+	}
+	var plain map[string]any
+	decodeJSON(raw, &plain)
+	for k, v := range plain {
+		if next, changed := scopeValue(k, v, foreign); changed {
+			body[k] = next
+		}
+	}
+	if id, _ := body["taskId"].(string); foreign[id] {
+		delete(body, "taskId")
+	}
+	if refs, ok := plain["refs"].([]any); ok {
+		body["refs"] = slices.DeleteFunc(refs, func(v any) bool {
+			ref, _ := v.(map[string]any)
+			id, _ := ref["id"].(string)
+			return foreign[id]
+		})
+	}
+}
+
+// scopeValue rewrites the shown text in a decoded JSON value held under key.
+func scopeValue(key string, v any, foreign map[string]bool) (any, bool) {
+	changed := false
+	switch x := v.(type) {
+	case string:
+		if shownFields[key] {
+			next := scrubIDs(x, foreign)
+			return next, next != x
+		}
+	case []any:
+		for i := range x {
+			if next, ok := scopeValue(key, x[i], foreign); ok {
+				x[i], changed = next, true
+			}
+		}
+	case map[string]any:
+		for k := range x {
+			if next, ok := scopeValue(k, x[k], foreign); ok {
+				x[k], changed = next, true
+			}
+		}
+	}
+	return v, changed
+}
+
+// conversationProjectTx is the project a chat belongs to, "" when it has none or cannot be told.
+func conversationProjectTx(tx *sql.Tx, conv string) string {
+	kind, id, _ := strings.Cut(conv, ":")
+	project := ""
+	switch kind {
+	case "pm", "group":
+		project = id
+	case "task":
+		tx.QueryRow("SELECT project_id FROM tasks WHERE id=?", id).Scan(&project)
+	case "bot":
+		tx.QueryRow("SELECT project_id FROM bots WHERE id=?", id).Scan(&project)
+	}
+	return project
 }

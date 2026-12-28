@@ -472,7 +472,7 @@ func (s DBReader) slotRuns(spaceID string) ([]model.SlotRun, error) {
 	rows, err := s.query(`SELECT r.id, r.task_id, COALESCE(p.id,''), COALESCE(p.name,''), COALESCE(t.title,''), r.kind, r.started, r.heartbeat,
 		CASE WHEN r.kind='integrate' THEN '' ELSE COALESCE(b.name,'') END,
 		CASE WHEN r.kind='integrate' THEN '' ELSE COALESCE(NULLIF(r.bot_id,''),t.bot_id,'') END FROM runs r
-		LEFT JOIN tasks t ON t.id=r.task_id LEFT JOIN projects p ON p.id=t.project_id AND t.project_id<>''
+		LEFT JOIN tasks t ON t.id=r.task_id LEFT JOIN projects p ON p.id=t.project_id AND t.project_id<>'' AND p.`+realProject+`
 		LEFT JOIN bots b ON b.id=r.bot_id AND b.enabled AND NOT b.deleted
 		WHERE r.space_id=? AND (`+liveRun+` OR r.state='running' AND t.id IS NULL) ORDER BY r.started`, spaceID)
 	if err != nil {
