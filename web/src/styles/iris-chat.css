@@ -98,9 +98,11 @@
 
 /* Cadora Iris 成员资料 (K 11) */
 .iris-profile { --iris-cover: var(--iris-role-pm-bg); }
-.iris-profile[data-role=design] { --iris-cover: var(--iris-role-design-bg); }
-.iris-profile[data-role=dev] { --iris-cover: var(--iris-role-dev-bg); }
-.iris-profile[data-role=verify] { --iris-cover: var(--iris-role-verify-bg); }
+.iris-profile-design { --iris-cover: var(--iris-role-design-bg); }
+.iris-profile-dev { --iris-cover: var(--iris-role-dev-bg); }
+.iris-profile-verify { --iris-cover: var(--iris-role-verify-bg); }
+/* The dialog's own title and description stay for screen readers; the card shows its own heading under the cover. */
+.iris-profile > [data-slot=dialog-header] { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .iris-profile-cover { block-size: var(--ui-space-96); background: var(--iris-cover); }
 .iris-profile-close { position: absolute; inset-block-start: var(--ui-space-14); inset-inline-end: var(--ui-space-14); display: grid; place-items: center; inline-size: var(--ui-control-h-icon); block-size: var(--ui-control-h-icon); border-radius: 50%; background: var(--ui-surface-1); color: var(--ui-ink-1); box-shadow: var(--ui-shadow-card); }
 .iris-profile-close svg { inline-size: var(--ui-icon-sm); block-size: var(--ui-icon-sm); }
@@ -128,7 +130,7 @@ a.iris-profile-task:focus-visible { outline: var(--ui-focus-width) solid var(--u
 .iris-running-progress { display: grid; gap: var(--ui-space-8); padding: var(--ui-space-10) var(--ui-space-12); border-radius: var(--ui-radius-inset); background: var(--ui-surface-3); font-size: var(--ui-text-3); color: var(--ui-ink-2); }
 .iris-running-bar { block-size: var(--ui-space-4); border-radius: var(--ui-radius-pill); background: var(--iris-row-seam); overflow: hidden; }
 .iris-running-bar > span { display: block; block-size: 100%; border-radius: inherit; background: var(--ui-primary); transition: inline-size var(--ui-motion-standard) var(--ui-motion-ease-out); }
-.iris-running-bar > span[data-indeterminate] { inline-size: 30%; animation: iris-running-sweep 1.6s var(--ui-motion-ease-out) infinite; }
+.iris-running-bar > span[data-indeterminate] { inline-size: 30%; animation: iris-running-sweep var(--ui-motion-sweep) var(--ui-motion-sweep-easing) infinite; }
 @keyframes iris-running-sweep { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 @media (prefers-reduced-motion: reduce) { .iris-running-bar > span[data-indeterminate] { animation: none; inline-size: 100%; opacity: .35; } }
 .iris-running-action { --action-height: var(--ui-control-h-compact); background: var(--iris-role-pm-bg); color: var(--ui-primary-ink); border-color: transparent; }

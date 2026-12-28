@@ -4,8 +4,7 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { TimeAgo } from '@/components/common'
-import { Action, SideSheet } from '@/components/patterns'
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { Action, ModalDialog, SideSheet } from '@/components/patterns'
 import { isRunningTask } from '@/lib/queue'
 import { useAllBots, useProject, useTasks } from '@/lib/queries'
 import type { Bot, Task } from '@/lib/types'
@@ -163,23 +162,24 @@ export function MemberProfile({ bot, open, onClose, onConfigure }: {
   const prototype = bot.role === 'design' ? (current?.prototypeId ? current : mine.find(task => task.prototypeId)) : undefined
   const go = (to: () => void) => { onClose(); to() }
   return (
-    <Dialog open={open} onOpenChange={next => !next && onClose()}>
-      <DialogContent showCloseButton={false} data-member-profile="" data-role={bot.role} className="iris-profile max-w-(--ui-card-w-compact) gap-0 overflow-hidden p-0">
+    <ModalDialog open={open} onOpenChange={next => !next && onClose()} showCloseButton={false} size="sm"
+      title={`${bot.name}的资料`} description={bot.activity || t(`botStatus.${bot.status}`)}
+      className={`iris-profile iris-profile-${bot.role} max-w-(--ui-card-w-compact) overflow-hidden`} bodyClassName="space-y-0">
         <div className="iris-profile-cover" aria-hidden />
         <button type="button" className="iris-profile-close" aria-label="关闭" onClick={onClose}><X aria-hidden /></button>
         <div className="grid gap-(--ui-space-16) px-(--ui-space-24) pb-(--ui-space-24)">
           <div className="iris-profile-avatar"><MemberAvatar bot={bot} size={88} /></div>
           <div className="grid gap-(--ui-space-6)">
-            <DialogTitle className="flex items-center gap-(--ui-space-8) text-(length:--ui-text-display) font-semibold">
+            <p aria-hidden className="flex items-center gap-(--ui-space-8) text-(length:--ui-text-display) font-semibold text-(--ui-ink-1)">
               {bot.name}<RoleTag role={bot.role} />
-            </DialogTitle>
-            <DialogDescription className="flex flex-wrap items-center gap-x-(--ui-space-12) gap-y-(--ui-space-4) text-(length:--ui-text-3)">
-              <span className="text-(--ui-primary-ink)">{bot.activity || t(`botStatus.${bot.status}`)}</span>
+            </p>
+            <p className="flex flex-wrap items-center gap-x-(--ui-space-12) gap-y-(--ui-space-4) text-(length:--ui-text-3)">
+              <span aria-hidden className="text-(--ui-primary-ink)">{bot.activity || t(`botStatus.${bot.status}`)}</span>
               <span aria-hidden className="text-(--ui-ink-3)">·</span>
               <Link to="/p/$pid/group" params={{ pid: bot.projectId }} search={current ? { thread: current.id } : {}} onClick={onClose} className="inline-flex items-center text-(--ui-primary-ink) hover:underline">
                 查看相关消息<ChevronRight className="size-(--ui-icon-sm)" aria-hidden />
               </Link>
-            </DialogDescription>
+            </p>
           </div>
           {current ? (
             <Link to="/p/$pid/task/$tid" params={{ pid: bot.projectId, tid: current.id }} onClick={onClose} className="iris-profile-task">
@@ -210,7 +210,6 @@ export function MemberProfile({ bot, open, onClose, onConfigure }: {
             <Action variant="secondary" aria-label="配置成员" title="配置成员" onClick={onConfigure}><Settings2 aria-hidden /></Action>
           </div>
         </div>
-      </DialogContent>
-    </Dialog>
+    </ModalDialog>
   )
 }
