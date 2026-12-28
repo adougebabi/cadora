@@ -138,14 +138,15 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
   const [toolbar, setToolbar] = useState<'search' | 'filter'>()
   const knowledgeBar = null
   const moreButton = useRef<HTMLButtonElement>(null)
-  const searchInput = useRef<HTMLInputElement>(null)
   // ⌘F focuses 搜索消息 in the view header (Cadora Channels 当前视图标题).
   useEffect(() => {
     if (!desktop || tab !== 'chat') return
     const onKey = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f' && searchInput.current) {
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f') {
+        const input = document.querySelector<HTMLInputElement>('#group-chat-search input')
+        if (!input) return
         event.preventDefault()
-        searchInput.current.focus()
+        input.focus()
       }
     }
     window.addEventListener('keydown', onKey)
@@ -229,7 +230,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
                     <button type="button" className="frame-view-toggle" aria-label="筛选群聊" aria-pressed={filtering} onClick={() => toggleFilter(!filtering)}><ListFilter aria-hidden /></button>
                     <label className="frame-search" id="group-chat-search">
                       <Search aria-hidden />
-                      <input ref={searchInput} type="search" aria-label="搜索消息" placeholder="搜索消息" value={query} onChange={e => setQuery(e.target.value)} />
+                      <Control kind="input" type="search" aria-label="搜索消息" placeholder="搜索消息" value={query} onChange={e => setQuery(e.target.value)} />
                       {!query && <kbd>⌘F</kbd>}
                     </label>
                   </> : undefined} />

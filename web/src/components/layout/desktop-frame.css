@@ -74,7 +74,7 @@
 @media (hover: hover) and (pointer: fine) { .frame-view-toggle:hover { background: color-mix(in oklab, var(--ui-ink-1) 5%, transparent); } }
 .frame-search { position: relative; display: flex; align-items: center; width: 176px; height: var(--ui-space-32); border-radius: var(--ui-radius-control); background: var(--ui-surface-3); color: var(--iris-muted); }
 .frame-search > svg { position: absolute; inset-inline-start: var(--ui-space-10); width: var(--ui-icon-sm); height: var(--ui-icon-sm); pointer-events: none; }
-.frame-search input { width: 100%; height: 100%; min-width: 0; border: 0; background: transparent; padding-inline: var(--ui-space-32) var(--ui-space-36); font-size: var(--ui-text-3); color: var(--ui-ink-1); outline: none; border-radius: inherit; }
+.frame-search input, .frame-search [data-slot=input] { width: 100%; height: 100%; min-height: 0; min-width: 0; border: 0; box-shadow: none; background: transparent; padding-inline: var(--ui-space-32) var(--ui-space-36); font-size: var(--ui-text-3); color: var(--ui-ink-1); outline: none; border-radius: inherit; }
 .frame-search input:focus-visible { box-shadow: 0 0 0 2px var(--ui-focus); }
 .frame-search input::-webkit-search-cancel-button { display: none; }
 .frame-search kbd { position: absolute; inset-inline-end: var(--ui-space-10); font-size: var(--ui-text-compact-meta); color: var(--iris-muted); pointer-events: none; }
