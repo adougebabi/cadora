@@ -76,8 +76,8 @@ function PmBar({ name, pm, loading, error }: { name: string; pm?: Bot; loading: 
   )
   // Cadora Mobile M13: "← 项目 / 薄荷 PM" with the presence kept for screen readers and tests.
   return (
-    <MobileTrailHeader pid={pid} testId="pm-bar" title={<>{pm?.name ?? 'PM'}<span className="sr-only"> / PM 直连</span>{status}</>}
-      actions={<button type="button" className="iris-icon-btn" aria-label="成员与动态" data-members-pill onClick={() => openMembers(pid)}><UsersRound aria-hidden /></button>} />
+    <MobileTrailHeader pid={pid} testId="pm-bar" title={<>{pm?.name ?? 'PM'}<span className="sr-only"> / PM 直连</span></>}
+      actions={<>{status}<button type="button" className="iris-icon-btn" aria-label="成员与动态" data-members-pill onClick={() => openMembers(pid)}><UsersRound aria-hidden /></button></>} />
   )
 }
 
