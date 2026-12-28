@@ -56,13 +56,17 @@ export function withT697Slots(snapshot: Space[], team: Bot[]): Space[] {
   return snapshot.map(space => {
     if (!space.projects.includes(PROJECT) && space.id !== mergeSpace) return space
     const running = [
-      ...(space.running ?? []).filter(r => r.projectId !== PROJECT),
+      // Merges without a project would add to the scenario's merge count.
+      ...(space.running ?? []).filter(r => r.projectId !== PROJECT && !(r.kind === 'integrate' && !r.projectId)),
       ...runs.filter(r => r.spaceId === space.id).map(r => r.run),
     ]
     const merges = running.filter(r => r.kind === 'integrate').length
+    const ordinary = running.filter(r => r.kind !== 'integrate' && r.projectId === PROJECT).length
+    const { [PROJECT]: _, ...others } = space.runningByProject ?? {}
     return {
       ...space,
       running,
+      runningByProject: ordinary ? { ...others, [PROJECT]: ordinary } : others,
       slotsUsed: running.length - merges,
       mergeSlots: {
         limit: space.mergeSlots?.limit ?? 1,

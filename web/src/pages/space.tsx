@@ -7,7 +7,7 @@ import { CurrentProject, readRecentProject } from '@/lib/overview'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { BotSlots } from '@/components/space/bot-slots'
 import { MemberAvatar } from '@/components/bot/avatar'
-import { availableNote, countProjectRuns, hasUnknownRunOwners, runProjectLabel, slotRunProjectId, spaceProjectRunCount, useSlotSnapshot } from '@/lib/slots'
+import { availableNote, countProjectWorkers, hasUnknownRunOwners, runProjectLabel, slotRunProjectId, spaceProjectRunCount, useSlotSnapshot } from '@/lib/slots'
 import { SpaceResources } from '@/components/space/resources'
 import { SpaceEngineBindings } from '@/components/space/engine-bindings'
 import { EngineImpact, EngineLimit, EngineLog } from '@/components/engine-limit'
@@ -152,7 +152,7 @@ export default function SpacesPage() {
                   {(sheet?.kind === 'projects' || sheet?.kind === 'concurrency') && <div className="grid gap-(--ui-space-8)">
                     {visible?.map(project => (
                       <BotSlots updatedAt={spaces.dataUpdatedAt} key={project.id} spaces={spaces.data} bots={bots.data} pid={project.id} title={project.name}
-                        runningCount={countProjectRuns(spaces.data, project.id)} />
+                        runningCount={countProjectWorkers(spaces.data, project.id)} />
                     ))}
                   </div>}
                 </SideSheet>

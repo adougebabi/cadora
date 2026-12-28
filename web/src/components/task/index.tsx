@@ -5,7 +5,7 @@ import { Chip, ChipButton } from '@/components/ui/chip'
 import { Tabs } from '@/components/ui/tabs'
 import { collectLimitedEngineImpacts } from '@/lib/engine-impact'
 import { BotSlots } from '@/components/space/bot-slots'
-import { countProjectRuns, projectRuns, projectSlots, useSlotSnapshot } from '@/lib/slots'
+import { countProjectWorkers, projectRuns, projectSlots, useSlotSnapshot } from '@/lib/slots'
 import { BoardEngineLimitNotice } from '@/components/engine-limit'
 import { MemberAvatar } from '@/components/bot/avatar'
 import type { BoardFilters } from '@/router'
@@ -1684,7 +1684,7 @@ export function TaskBoard({
           </>} />}
         <div className="mx-(--ui-space-12) pb-(--ui-space-8) lg:mx-(--ui-space-20)">
           <BotSlots updatedAt={slots.dataUpdatedAt} spaces={slots.data} bots={botRecords} pid={projectId}
-            runningCount={countProjectRuns(slots.data, projectId)} board={{ cachedSpaces: spaces.data, mergeSpaceIds }} />
+            runningCount={countProjectWorkers(slots.data, projectId)} board={{ cachedSpaces: spaces.data, mergeSpaceIds }} />
         </div>
       </ScrollHeader>
       <p className="sr-only" id="board-keyboard-help">

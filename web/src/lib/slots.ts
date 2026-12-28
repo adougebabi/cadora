@@ -29,15 +29,20 @@ export function hasUnknownRunOwners(space: Space) {
     || (space.mergeSlots?.used != null && space.mergeSlots.used > runs.filter(run => run.kind === 'integrate').length)
 }
 
-export function countProjectRuns(spaces: Space[] | undefined, projectId: string) {
+/**
+ * A project's running tasks in Bot slots on all its spaces. Merges have their own slots and are left out, so the
+ * number matches 在用 of the shares. Null (shown as unknown) when a space cannot tell.
+ */
+export function countProjectWorkers(spaces: Space[] | undefined, projectId: string) {
   const sources = spaces?.filter(space => space.projects.includes(projectId)
     || space.runningByProject?.[projectId] != null || space.running?.some(run => slotRunProjectId(run) === projectId))
   if (!sources?.length) return null
   let count = 0
   for (const space of sources) {
-    const reported = spaceProjectRunCount(space, projectId)
-    if (reported == null) return null
-    count += reported
+    // The API lists only projects with runs; a missing one is 0 only when no run's project is unknown.
+    const workers = space.runningByProject?.[projectId] ?? (space.runningByProject && space.runningUnknown === 0 ? 0 : null)
+    if (workers == null) return null
+    count += workers
   }
   return count
 }

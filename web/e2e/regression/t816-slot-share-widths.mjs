@@ -68,6 +68,19 @@ try {
       const sheet = await openSpaces(page, scenario)
       await assertFits(page, sheet, `${width}px ${scenario} 空间页`)
     }
+    // Merges count only as merge slots: the summary's 运行中 equals the sum of 在用.
+    for (const [scenario, running, usage] of [['mixed', 2, ['1/1', '3']], ['merge-only', 0, ['1/1', '1']], ['ordinary-only', 2, ['0/1', '0']]]) {
+      await page.goto('about:blank')
+      await page.goto(`${base}/#/p/mist-tide/group?tab=board&t697-slots=${scenario}`)
+      const trigger = page.getByRole('region', { name: 'Bot 槽位', exact: true }).getByRole('button')
+      await expect(trigger, `${width}px ${scenario}`).toContainText(`运行中 ${running} ·`, { timeout: 15_000 })
+      await trigger.click()
+      const details = page.getByRole('dialog', { name: 'Bot 槽位详情' })
+      await expect(details.getByRole('region', { name: '合并槽位', exact: true }).getByRole('row', { name: /琥珀演示节点/ }).getByRole('cell'),
+        `${width}px ${scenario}`).toHaveText(usage)
+      const shares = await details.locator('[data-space-share]').allTextContents()
+      expect(shares.reduce((sum, text) => sum + Number(text.match(/在用 (\d+)/)[1]), 0), `${width}px ${scenario} 在用合计`).toBe(running)
+    }
     await page.close()
   }))
   console.log('ok t816-slot-share-widths')
