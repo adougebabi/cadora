@@ -768,7 +768,7 @@ function BoardHeader({
 }
 
 /** Cadora Iris 「其他状态」: the lanes kept off the board, as rows under 验收中 that open them. */
-function OtherLanes({ counts, visibility, onToggle }: { counts: BoardCounts; visibility: BoardLaneVisibility; onToggle: (lane: ToggleableLaneKey) => void }) {
+function OtherLanes({ counts, visibility, onToggle, renderLane }: { counts: BoardCounts; visibility: BoardLaneVisibility; onToggle: (lane: ToggleableLaneKey) => void; renderLane?: (lane: ToggleableLaneKey) => ReactNode }) {
   const { t } = useTranslation()
   return (
     <section aria-label="其他状态" className="board-other" data-testid="lane-toggles">
@@ -782,6 +782,7 @@ function OtherLanes({ counts, visibility, onToggle }: { counts: BoardCounts; vis
               <span className="tabular-nums" data-testid={`lane-toggle-count-${lane}`}>{counts.lanes[lane]}</span>
               {visibility[lane] ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
             </button>
+            {visibility[lane] && renderLane?.(lane)}
           </li>
         ))}
       </ul>
@@ -1177,7 +1178,7 @@ export function TaskBoard({
       .slice(0, motionStaggerLimit).map((task, index) => [task.id, index]),
   ))
   const [todoExpanded, setTodoExpanded] = useState(false)
-  const boardRowClass = desktop ? BOARD_ROW_BY_COUNT[displayedLanes.length] : 'min-w-0 flex-1 p-3'
+  const boardRowClass = desktop ? BOARD_ROW_BY_COUNT[displayedLanes.filter(lane => !TOGGLEABLE_LANES.some(key => key === lane.key)).length] : 'min-w-0 flex-1 p-3'
   const activeCount = BOARD_LANES.reduce((n, l) => (l.key === 'done' || l.key === 'canceled' ? n : n + lanesMap[l.key].length), 0)
   const tasksRef = useRef(tasks)
   const lanesRef = useRef(lanesMap)
@@ -1706,7 +1707,8 @@ export function TaskBoard({
         aria-label={t('board.ariaLabel')}
         className={cn('isolate', boardRowClass)}
       >
-        {displayedLanes.map((lane) => {
+        {(() => {
+        const renderLane = (lane: (typeof displayedLanes)[number]): ReactNode => {
           const cards = lanesMap[lane.key]
           const items = lane.key === 'canceled' ? cards : cards.filter(task => !task.queueWait)
           const waiting = lane.key === 'canceled' ? [] : cards.filter(task => task.queueWait)
@@ -1831,7 +1833,8 @@ export function TaskBoard({
               {desktop && lane.key === 'todo' && !todoExpanded && filter === 'all' && !query.trim() && items.length > 3 && (
                 <button type="button" className="board-more" onClick={() => setTodoExpanded(true)}>查看其余 {items.length - 3} 项</button>
               )}
-              {desktop && lane.key === 'verify' && <OtherLanes counts={boardCounts} visibility={laneVisibility} onToggle={toggleLane} />}
+              {desktop && lane.key === 'verify' && <OtherLanes counts={boardCounts} visibility={laneVisibility} onToggle={toggleLane}
+                renderLane={key => { const other = displayedLanes.find(item => item.key === key); return other ? renderLane(other) : null }} />}
               {waiting.length > 0 && !(desktop && lane.key === 'todo' && !todoExpanded && filter === 'all' && !query.trim() && items.length > 3) && <section aria-label="等待中" className="grid gap-5">
                 <h4 className="px-1 text-sm font-medium">等待中 ({waiting.length})</h4>
                 {!desktop ? <ol className="board-card-list grid">{waiting.map(task => renderCard(task))}</ol> : waiting.map(task => <div key={task.id} data-task-id={task.id} className="min-w-0">
@@ -1848,7 +1851,10 @@ export function TaskBoard({
               </section>}
             </section>
           )
-        })}
+        }
+        // PC (Cadora Work Views W14): merge / done / canceled open inline under 其他状态 in the 验收中 column.
+        return displayedLanes.filter(lane => !(desktop && TOGGLEABLE_LANES.some(key => key === lane.key))).map(renderLane)
+        })()}
       </div>
 
       {dragView && dragView.kind !== 'keyboard' && (

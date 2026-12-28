@@ -146,3 +146,6 @@
   .task-card[data-core-card] h4 { font-size: var(--ui-text-chat); line-height: 22px; margin-block-start: var(--ui-space-8); }
   .task-card[data-core-card] [data-assignment] { margin-block-start: var(--ui-space-12); font-size: var(--ui-text-3); }
 }
+/* W14: an opened status lists its cards under its row in 其他状态. */
+.board-other li > [data-lane] { gap: var(--ui-space-8); padding: var(--ui-space-4) 0 var(--ui-space-12); border-radius: 0; background: transparent; }
+.board-other li > [data-lane] > .board-lane-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
