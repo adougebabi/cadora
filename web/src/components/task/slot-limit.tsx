@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { Action, ConfirmDialog, Control, Field } from '@/components/patterns'
+import { Select, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
 import { useCreateSlotOverride, useDeleteSlotOverride } from '@/lib/queries'
 import type { SlotOverride, TaskSlotLimit } from '@/lib/types'
 import { formatBeijingFullDateTime } from '@/lib/wait-reason'
@@ -36,9 +37,14 @@ export function SlotLimit({ limit, projectId, onReassign }: { limit: TaskSlotLim
             onSuccess: result => { setCreatedOverride(result); setOpen(false); toast.success(`本项目优先到期时间：${formatBeijingFullDateTime(result.until)}`) },
             onError: error => toast.error(error.message),
           })}>
-          <Field id="slot-priority-hours" label="优先时长（小时）"><Control kind="select" native value={hours} onChange={event => setHours(Number(event.target.value))}>
-            {Array.from({ length: 24 }, (_, i) => i + 1).map(value => <option key={value} value={value}>{value} 小时</option>)}
-          </Control></Field>
+          <Select value={String(hours)} onValueChange={value => { if (value) setHours(Number(value)) }}>
+            <Field id="slot-priority-hours" label="优先时长（小时）">
+              <Control kind="select"><SelectValue>{hours} 小时</SelectValue></Control>
+            </Field>
+            <SelectContent align="start">
+              {Array.from({ length: 24 }, (_, i) => i + 1).map(value => <SelectItem key={value} value={String(value)}>{value} 小时</SelectItem>)}
+            </SelectContent>
+          </Select>
         </ConfirmDialog>
       </>}
       {limit.kind === 'space_full' && <Action variant="secondary" size="responsive" nativeButton={false} render={<Link to="/spaces" />}>调整槽位</Action>}

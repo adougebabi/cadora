@@ -16,7 +16,7 @@ try {
   await reason.getByRole('button', { name: '让本项目优先' }).click()
   const dialog = page.getByRole('alertdialog', { name: '让本项目优先' })
   await expect(dialog).toContainText('下一个空槽先给本项目')
-  await expect(dialog.getByLabel('优先时长（小时）')).toHaveValue('4')
+  await expect(dialog.getByRole('combobox', { name: '优先时长（小时）' })).toContainText('4 小时')
   await dialog.getByRole('button', { name: '让本项目优先' }).click()
   await expect(dialog).toBeHidden()
   const active = page.locator('[data-task-document] [role="status"]')
