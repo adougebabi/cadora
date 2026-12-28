@@ -47,7 +47,7 @@ export function DegradedNotice() {
     } else {
       toast.dismiss(RECONNECT_TOAST_ID)
     }
-    return () => toast.dismiss(RECONNECT_TOAST_ID)
+    return () => { toast.dismiss(RECONNECT_TOAST_ID) }
   }, [snap.kind, t, visible])
 
   return (
