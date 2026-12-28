@@ -155,7 +155,17 @@ export function PlanCard({ m, task, version, onTaskClick }: {
           </Text>
         )}
         <ChatCardTitle>{(detail.data ?? task)?.title?.trim() || '技术方案'}</ChatCardTitle>
-        <ChatCardBody>
+        {/* Cadora Iris: only a plan waiting on you shows its full summary; settled versions are short cards. */}
+        {!waiting && (
+          <ChatCardBody data-plan-short="">
+            {historical ? `这一版已被 v${latest?.version} 取代。`
+              : created ? `已按这一版创建 ${current?.tasks?.join('、')}。`
+                : rejection ? null
+                  : rewriting ? (answer ? '答复已交给方案 bot，新版写好后会发到这里。' : `方案 bot ${state === 'ready' ? '排队等写新版' : '正在写新版'}。`)
+                    : summary || unavailable}
+          </ChatCardBody>
+        )}
+        {waiting && <ChatCardBody>
           <dl className="grid gap-(--ui-space-4) md:gap-(--ui-space-8)">
             <div data-plan-point="change">
               <dt className="inline font-medium text-(--ui-ink-1)">核心改动：</dt>
@@ -179,7 +189,7 @@ export function PlanCard({ m, task, version, onTaskClick }: {
                 : <dd className="inline"><InlineMarkdown text={criteria[0] || (plan ? '本版方案未提供具体的验收条件。' : unavailable)} /></dd>}
             </div>
           </dl>
-        </ChatCardBody>
+        </ChatCardBody>}
       </ChatCardText>
       {canAnswer && current && (
         <PlanAnswers
@@ -198,9 +208,7 @@ export function PlanCard({ m, task, version, onTaskClick }: {
         />
       )}
       {answer && <AnsweredQuestions questions={answer.length === questions.length ? questions : [{ question: '答复' }]} texts={answer} showRewriteProgress={rewriting && !rejection} />}
-      {rewriting && !rejection && !historical && !answer && (
-        <Text kind="meta" role="status" className="text-(--ui-ink-2)">方案 bot {state === 'ready' ? '排队等写新版' : '正在写新版'}，新版完成后会发到这里。</Text>
-      )}
+
       {waiting && (!canAnswer || canApprove) && (
         <footer data-plan-actions="" className="flex min-w-0 flex-wrap items-center gap-(--ui-space-4) md:gap-(--ui-space-8)">
           <Text kind="meta" className="min-w-0 text-(--ui-ink-2)">
