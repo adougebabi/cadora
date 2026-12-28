@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -263,6 +264,8 @@ var schemaV80 string
 var schemaV81 string
 
 // migrations[i] moves the schema from version i to i+1.
+var migrationMu sync.Mutex
+
 var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, schemaV29, schemaV30, schemaV31, schemaV32, schemaV33, schemaV34, schemaV35, schemaV36, schemaV37, schemaV38, schemaV39, schemaV40, schemaV41, schemaV42, schemaV43, schemaV44, schemaV45, schemaV46, schemaV47, schemaV48, schemaV49, schemaV50, schemaV51, schemaV52, schemaV53, schemaV54, schemaV55, schemaV56, schemaV57, schemaV58, schemaV59, schemaV60, schemaV61, schemaV62, schemaV63, schemaV64, schemaV65, schemaV66, schemaV67, schemaV68, schemaV69, schemaV70, schemaV71, schemaV72, schemaV73, schemaV74, schemaV75, schemaV76, schemaV77, schemaV78, schemaV79, schemaV80, schemaV81}
 
 // SchemaVersion is the schema version this binary migrates databases to (the number of migrations).
@@ -402,6 +405,8 @@ func (s *Store) Close() error {
 }
 
 func (s *Store) migrate() error {
+	migrationMu.Lock()
+	defer migrationMu.Unlock()
 	var v int
 	if err := s.db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
 		return fmt.Errorf("database schema probe failed: cannot read user_version: %w", err)
