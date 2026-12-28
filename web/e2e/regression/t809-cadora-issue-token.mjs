@@ -1,3 +1,6 @@
+// cadora: T-820 C1
+// cadora: T-820 C2
+// cadora: T-820 C3
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { expect } from '@playwright/test'
@@ -17,25 +20,29 @@ try {
 
   const section = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Cadora 问题反馈', exact: true }) })
   const input = section.getByLabel('个人访问令牌')
-  const savedToken = 'mock-regression-token-1234'
-  const masked = '已保存（末四位 1234）'
+  const savedToken = `ghp_${'long-secret-segment-'.repeat(80)}1234`
+  const savedPlaceholder = '已保存（末四位 1234）'
   const clear = section.getByRole('button', { name: '清除令牌', exact: true })
 
-  await expect(input, 'C1: 通用设置应提供令牌输入').toBeVisible()
+  await expect(input, 'C1: 令牌输入框应可见').toBeVisible()
   await input.fill(savedToken)
   await section.getByRole('button', { name: '保存令牌', exact: true }).click()
-  await expect(section.getByPlaceholder(masked, { exact: true })).toBeVisible()
   await expect(input).toHaveValue('')
+  await expect(input).toHaveAttribute('placeholder', savedPlaceholder)
+  await expect(input).not.toHaveAttribute('placeholder', new RegExp(savedToken.slice(0, 24)))
 
   await page.reload()
-  await expect(section.getByPlaceholder(masked, { exact: true })).toBeVisible()
+  await expect(input).toHaveAttribute('placeholder', savedPlaceholder)
   await expect(input).toHaveValue('')
   await expect(clear).toBeEnabled()
 
-  const draft = 'mock-unsaved-token-5678'
+  const draft = `ghp_${'unsaved-multiline-test-'.repeat(24)}5678`
   await input.fill(draft)
   await section.getByRole('button', { name: '测试连接', exact: true }).click()
-  await expect(section.getByRole('status'), 'C2: 原处应显示模拟连接失败的具体原因').toContainText('令牌无效或已过期')
+  const failure = section.getByRole('status')
+  await expect(failure, 'C2: 原处应显示 mock 注入的具体多行失败原因').toContainText('令牌无效或已过期。')
+  await expect(failure).toContainText('请检查令牌权限是否包含 Issues 写入。')
+  await expect(failure).toContainText('若令牌已轮换，请粘贴最新令牌后重试。')
   await expect(input).toHaveValue(draft)
 
   await clear.click()
@@ -44,10 +51,32 @@ try {
   await expect(clear).toBeDisabled()
   await expect(input).toHaveAttribute('placeholder', '粘贴令牌')
   await page.reload()
-  await expect(section.getByPlaceholder('粘贴令牌', { exact: true })).toBeVisible()
+  await expect(input).toHaveAttribute('placeholder', '粘贴令牌')
   await expect(clear).toBeDisabled()
   await expect(input).toHaveValue('')
-  console.log('C1 和 C2 通过')
+
+  // C3: the mock's push channel injects the real topic event; request log records mock API calls.
+  await expect.poll(() => page.evaluate(() => typeof window.__cadoraMockEmitTopics)).toBe('function')
+  await page.evaluate(() => { window.__cadoraMockRequests.length = 0 })
+  await page.evaluate(() => window.__cadoraMockEmitTopics(['issues']))
+  await expect.poll(() => page.evaluate(() => window.__cadoraMockRequests.length)).toBeGreaterThan(0)
+  await expect.poll(() => page.evaluate(() => window.__cadoraMockRequests.some(path => path.startsWith('query:cadoraIssueSettings')))).toBe(true)
+  const actualRequests = await page.evaluate(() => window.__cadoraMockRequests.slice())
+  if (!actualRequests.includes('/settings/cadora-issues') || actualRequests.some(path => path !== '/settings/cadora-issues' && path !== 'query:cadoraIssueSettings')) {
+    throw new Error(`C3: issues 通知应只请求反馈设置数据；实际请求列表：${JSON.stringify(actualRequests)}`)
+  }
+  console.log(`C1、C2、C3 通过；issues 通知实际请求：${JSON.stringify(actualRequests)}`)
+} catch (error) {
+  if (browser) {
+    const pages = browser.contexts().flatMap(context => context.pages())
+    const page = pages[0]
+    if (page) {
+      const diagnostics = await page.locator('body').innerText().catch(() => '(页面文本不可读取)')
+      const requests = await page.evaluate(() => window.__cadoraMockRequests ?? []).catch(() => [])
+      console.error(`诊断：页面实际文本=${JSON.stringify(diagnostics.slice(0, 2500))}；mock 请求=${JSON.stringify(requests)}`)
+    }
+  }
+  throw error
 } finally {
   try {
     await browser?.close()

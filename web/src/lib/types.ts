@@ -675,7 +675,8 @@ export interface ApiInstanceInput {
   baseUrl: string
   model: string
   key?: string
-  concurrency: number
+  /** Omitted keeps the saved value; new instances use the server default. */
+  concurrency?: number
   enabled?: boolean
   /** Omitted keeps the saved value. */
   vision?: boolean

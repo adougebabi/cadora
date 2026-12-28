@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"cadora/internal/engine"
@@ -21,13 +23,14 @@ const RunStalledAfter = 10 * time.Minute
 const RunOvertimeGrace = 10 * time.Minute
 
 type waitSnapshot struct {
-	graph   waitGraph
-	order   map[string]string
-	blocked map[string]string
-	notices []waitNotice
-	reasons map[string]string
-	ranks   map[string]int
-	targets map[string]*model.QuotaTarget
+	graph      waitGraph
+	order      map[string]string
+	blocked    map[string]string
+	notices    []waitNotice
+	reasons    map[string]string
+	ranks      map[string]int
+	targets    map[string]*model.QuotaTarget
+	slotLimits map[string]*model.TaskSlotLimit
 	// failures: tasks held before any request because the API engine's settings are incomplete
 	// (engine.FailureConfig), so the task page shows the way to the settings.
 	failures map[string]string
@@ -51,7 +54,7 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 	snapshot := waitSnapshot{
 		order: map[string]string{}, blocked: map[string]string{},
 		reasons: map[string]string{}, ranks: map[string]int{}, targets: map[string]*model.QuotaTarget{},
-		failures: map[string]string{},
+		failures: map[string]string{}, slotLimits: map[string]*model.TaskSlotLimit{},
 	}
 	out, targets := snapshot.reasons, snapshot.targets
 	p, err := projectTx(tx, projectID)
@@ -59,31 +62,28 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 		return snapshot
 	}
 	st := p.Settings
-	sit, err := situation(tx, projectID, st, s.now())
+	now := s.now()
+	sit, err := situation(tx, projectID, st, now)
 	if err != nil {
 		return snapshot
 	}
 
 	type spaceInfo struct {
-		id, name, state, holder    string
-		free, slots, busy, merging int
+		id, name, state string
+		slots, merging  int
 	}
 	var spaces []spaceInfo
-	// Count all occupants, but only name a sole holder from this project.
-	rows, err := tx.Query(`SELECT s.id, s.name, s.state, s.slots, COUNT(r.id), `+mergesOnSpace("s.id")+`,
-		CASE WHEN COUNT(r.id)=1 THEN COALESCE(MAX(CASE WHEN t.project_id=? THEN t.id END),'') ELSE '' END
-		FROM spaces s LEFT JOIN (runs r JOIN tasks t ON t.id=r.task_id AND `+regularSlot+`) ON r.space_id=s.id
-		GROUP BY s.id ORDER BY s.name, s.id`, projectID)
+	rows, err := tx.Query(`SELECT s.id, s.name, s.state, s.slots, ` + mergesOnSpace("s.id") +
+		` FROM spaces s ORDER BY s.name, s.id`)
 	if err != nil {
 		return snapshot
 	}
 	for rows.Next() {
 		var sp spaceInfo
-		if err := rows.Scan(&sp.id, &sp.name, &sp.state, &sp.slots, &sp.busy, &sp.merging, &sp.holder); err != nil {
+		if err := rows.Scan(&sp.id, &sp.name, &sp.state, &sp.slots, &sp.merging); err != nil {
 			rows.Close()
 			return snapshot
 		}
-		sp.free = max(sp.slots-sp.busy, 0)
 		spaces = append(spaces, sp)
 	}
 	rows.Close()
@@ -97,9 +97,46 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 	}
 	graph := dependencyGraph(queued, sit.DoneTasks)
 	snapshot.graph = graph
-	over, spend := overBudget(tx, projectID, s.day(s.now()), st)
+	over, spend := overBudget(tx, projectID, s.day(now), st)
+	slotWaits := map[string]slotWait{}
+	loadSlots := sync.OnceFunc(func() {
+		candidates, err := dispatchCandidates(tx, now, false, true)
+		if err != nil {
+			return
+		}
+		overrides, err := activeOverridesTx(tx, now)
+		if err != nil {
+			return
+		}
+		var override SlotOverride
+		for _, o := range overrides {
+			if o.ProjectID == projectID {
+				override = o
+				break
+			}
+		}
+		fair := slotPolicyTx(tx)
+		situations := map[string]*flow.Situation{projectID: sit}
+		for _, sp := range spaces {
+			if sp.state != "online" {
+				continue
+			}
+			checks := newDispatchChecks(sp.id, now, s.day(now), situations)
+			reasons, err := s.slotWaitsTx(tx, projectID, sp.name, sp.slots, fair, override, checks, candidates)
+			if err != nil {
+				continue
+			}
+			for task, wait := range reasons {
+				previous := slotWaits[task]
+				if previous.reason == "" || wait.limit == nil ||
+					(previous.limit != nil && previous.limit.Used >= previous.limit.Limit && wait.limit.Used < wait.limit.Limit) {
+					slotWaits[task] = wait
+				}
+			}
+		}
+	})
 	for _, q := range queued {
-		if q.retryAt > s.now() {
+		if q.retryAt > now {
 			out[q.task] = q.retryLabel
 			continue
 		}
@@ -149,6 +186,27 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 			}
 			out[q.task] = why
 			continue
+		}
+		if q.kind != "integrate" {
+			loadSlots()
+			if wait, ok := slotWaits[q.task]; ok {
+				out[q.task] = wait.reason
+				if wait.limit != nil {
+					snapshot.slotLimits[q.task] = wait.limit
+					if wait.limit.Used >= wait.limit.Limit {
+						text := wait.reason
+						if wait.limit.Used == 1 && wait.limit.ProjectRunning == 1 {
+							var holder string
+							if err := tx.QueryRow(`SELECT t.id FROM runs r JOIN tasks t ON t.id=r.task_id
+								WHERE r.space_id=? AND t.project_id=? AND `+regularSlot, wait.limit.SpaceID, projectID).Scan(&holder); err == nil {
+								text += "，等 " + holder + " 释放槽位"
+							}
+						}
+						snapshot.notices = append(snapshot.notices, waitNotice{"slots", chatLine{TaskID: q.task, Text: text}})
+					}
+				}
+				continue
+			}
 		}
 		// A started task whose bot is out of quota waits for that bot (T-158): no other bot of the pool.
 		var kept quotaHold
@@ -347,39 +405,7 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 			}
 			continue
 		}
-		var free *spaceInfo
-		for _, sp := range withEngine {
-			if sp.free > 0 {
-				free = sp
-				break
-			}
-		}
-		if free == nil {
-			used, total, ahead := 0, 0, 0
-			for _, sp := range withEngine {
-				total += sp.slots
-				used += sp.busy
-				ahead += max(sp.slots-sp.busy, 0)
-			}
-			if snapshot.ranks[q.task] == 1 && len(withEngine) == 1 && total == 1 && withEngine[0].holder != "" {
-				out[q.task] = fmt.Sprintf("槽位已满（1/1），等 %s 运行结束释放槽位", withEngine[0].holder)
-			} else if ahead > 0 {
-				out[q.task] = fmt.Sprintf("槽位已用 %d/%d，前面的任务预计占用 %d 个，等待槽位空出", used, total, ahead)
-			} else {
-				out[q.task] = fmt.Sprintf("槽位已满（%d/%d），等待槽位空出", used, total)
-			}
-			// Slots reserved for earlier queued work aren't occupied yet.
-			if ahead == 0 {
-				text := fmt.Sprintf("%s 的槽位已满（%d/%d），我等槽位空出后再安排", q.task, used, total)
-				if len(withEngine) == 1 && total == 1 && withEngine[0].holder != "" {
-					text = fmt.Sprintf("槽位已满（1/1），我等 %s 释放槽位后再安排 %s", withEngine[0].holder, q.task)
-				}
-				snapshot.notices = append(snapshot.notices, waitNotice{"slots", chatLine{TaskID: q.task, Text: text}})
-			}
-			continue
-		}
-		free.free--
-		out[q.task] = "马上开始"
+		out[q.task] = "正在等待派工检查，稍后再看"
 	}
 
 	// Ready tasks with nothing queued or running would wait forever; Sweep queues a run for them.
@@ -396,12 +422,153 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 	return snapshot
 }
 
+type slotWait struct {
+	reason string
+	limit  *model.TaskSlotLimit
+}
+
+// slotWaitsTx reads the next ordinary claim without reserving a slot or updating the queue.
+func (s *Store) slotWaitsTx(tx *sql.Tx, projectID, name string, slots int, fair bool, override SlotOverride, checks *dispatchChecks, candidates []dispatchCandidate) (map[string]slotWait, error) {
+	spaceID := checks.spaceID
+	plan, err := s.spaceSharesTx(tx, spaceID, checks.now, checks, candidates)
+	if err != nil {
+		return nil, err
+	}
+	project := plan.project(projectID)
+	result := map[string]slotWait{}
+	free := slots - plan.occupied
+	if free > 0 {
+		candidates = slices.Clone(candidates)
+		if fair {
+			plan.orderCandidates(candidates)
+		}
+	}
+	var winner dispatchCandidate
+	botBlocks := map[string]bool{}
+	botPlans := map[string]map[string]flow.BotShare{}
+	if free > 0 {
+		for _, c := range candidates {
+			check, ok := plan.ready[c.runID]
+			if !ok || winner.runID != "" && c.projectID != projectID {
+				continue
+			}
+			var shares map[string]flow.BotShare
+			if c.kind == "dev" || c.kind == "verify" {
+				shares = botPlans[c.projectID]
+				if shares == nil {
+					p := plan.project(c.projectID)
+					bots, err := s.slotSharesTx(tx, c.projectID, spaceID, max(p.Available, p.Running+1), p.Running, free, true,
+						checks.settings[c.projectID], checks.situations[c.projectID], candidates, plan.ready)
+					if err != nil {
+						return nil, err
+					}
+					shares = map[string]flow.BotShare{}
+					for _, b := range bots.Bots {
+						shares[b.BotID] = b
+					}
+					botPlans[c.projectID] = shares
+				}
+			}
+			blocked, ready := slotDispatchReady(tx, spaceID, c, check, shares)
+			botBlocks[c.runID] = blocked
+			if ready && winner.runID == "" {
+				winner = c
+			}
+		}
+	}
+	others, otherQueued := plan.occupied-project.Running, 0
+	for id, d := range plan.demands {
+		if id != projectID {
+			otherQueued += d.Demand - d.Running
+		}
+	}
+	for _, c := range candidates {
+		if c.projectID != projectID {
+			continue
+		}
+		if _, ok := plan.ready[c.runID]; !ok {
+			continue
+		}
+		if c.runID == winner.runID {
+			result[c.taskID] = slotWait{reason: "马上开始"}
+			continue
+		}
+		limit := &model.TaskSlotLimit{Kind: "space_full", SpaceID: spaceID, Used: plan.occupied, Limit: slots,
+			ProjectRunning: project.Running, OverrideID: override.ID, Until: override.Until}
+		if others > 0 || otherQueued > 0 {
+			limit.Kind = "project_turn"
+			limit.Overridable = override.ID == 0
+		}
+		prefix := "槽位已满"
+		next := "空出后按队列顺序安排"
+		if fair && otherQueued > 0 {
+			next = "空出后先看临时优先，再给占用更少的项目，占用相同按排队先后"
+		}
+		if free > 0 {
+			prefix = "槽位已用"
+			switch {
+			case winner.projectID != "" && winner.projectID != projectID:
+				d := plan.demands[winner.projectID]
+				switch {
+				case fair && d.Priority && !plan.demands[projectID].Priority:
+					next = "下一个空槽先给有临时优先的项目"
+				case fair && d.Running < project.Running:
+					next = "下一个空槽先给占用更少的项目"
+				default:
+					next = "下一个空槽先给排队更靠前的项目"
+				}
+			case botBlocks[c.runID]:
+				limit.Kind, limit.Overridable = "bot_share", false
+				next = "下一个空槽先给本项目有份额的 bot，可改派或等份额释放"
+			case winner.runID != "":
+				next = "下一个空槽先给本项目队列更靠前的任务"
+			default:
+				continue
+			}
+		}
+		result[c.taskID] = slotWait{reason: fmt.Sprintf("%s（%d/%d）：本项目在 %s 占 %d 个，其他项目占 %d 个，%s",
+			prefix, plan.occupied, slots, name, project.Running, others, next), limit: limit}
+	}
+	return result, nil
+}
+
+func slotDispatchReady(tx *sql.Tx, spaceID string, c dispatchCandidate, check dispatchCheck, shares map[string]flow.BotShare) (botBlocked, ready bool) {
+	switch c.kind {
+	case "dev":
+		if !check.pool && shares[c.botID].Additional == 0 {
+			return true, false
+		}
+	case "verify":
+		if b, exists := shares[c.owner]; exists && b.Additional == 0 {
+			return true, false
+		}
+	}
+	if check.pool {
+		if owner := check.groupOwner; owner != "" {
+			shares = map[string]flow.BotShare{owner: shares[owner]}
+		}
+		b, ok := pickRankedBot(tx, spaceID, c.projectID, c.kind, c.size, c.botID, shares, false, c.apiInstance)
+		if !ok {
+			return shares != nil, false
+		}
+		c.botID, c.engineKey, c.fallback = b.id, b.engineKey, b.fallback
+	} else if check.useBinding {
+		c.engineKey = check.bindingKey
+	} else if c.kind == "resolve" {
+		// The readiness check already selected and checked the resolver.
+		return false, true
+	}
+	_, _, _, _, why := dispatchEngine(tx, spaceID, c, check.useBinding)
+	return false, why == ""
+}
+
 func (w waitSnapshot) apply(t *model.Task) {
 	t.QueueWait = w.blocked[t.ID]
 	t.QueueReason = w.order[t.ID]
 	t.QueueRank = w.ranks[t.ID]
 	t.Waiting = w.reasons[t.ID]
 	t.QuotaTarget = w.targets[t.ID]
+	t.SlotLimit = w.slotLimits[t.ID]
 	if f := w.failures[t.ID]; f != "" {
 		t.EngineFailure = f
 	}

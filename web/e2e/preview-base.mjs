@@ -8,7 +8,7 @@ import { join } from 'node:path'
 
 const web = new URL('..', import.meta.url).pathname
 const vite = join(web, 'node_modules', '.bin', 'vite')
-const fallback = 'http://127.0.0.1:4173'
+const fallbackForPort = port => `http://127.0.0.1:${port}`
 
 async function reachable(url) {
   try {
@@ -18,16 +18,16 @@ async function reachable(url) {
   }
 }
 
-export async function previewBase(arg = process.argv[2]) {
+export async function previewBase(arg = process.argv[2], port = 4173) {
   if (arg) return { base: arg.replace(/\/$/, ''), close() {} }
+  const fallback = fallbackForPort(port)
   if (await reachable(fallback)) return { base: fallback, close() {} }
 
   const outDir = mkdtempSync(join(tmpdir(), 'cadora-preview-'))
   const env = { ...process.env, VITE_DATA: 'mock' }
-  const build = spawnSync(vite, ['build', '--outDir', outDir, '--emptyOutDir', '--logLevel', 'error'], { cwd: web, env, stdio: 'inherit' })
+  const build = spawnSync(vite, ['build', '--outDir', outDir, '--emptyOutDir', '--logLevel', 'error', '--bypass-lock'], { cwd: web, env, stdio: 'inherit' })
   if (build.status !== 0) throw new Error(`mock build failed (exit ${build.status})`)
-  const { port } = new URL(fallback)
-  const server = spawn(vite, ['preview', '--outDir', outDir, '--host', '127.0.0.1', '--port', port, '--strictPort', '--bypass-lock'], { cwd: web, env, stdio: 'ignore' })
+  const server = spawn(vite, ['preview', '--outDir', outDir, '--host', '127.0.0.1', '--port', String(port), '--strictPort', '--bypass-lock'], { cwd: web, env, stdio: 'ignore' })
   const close = () => {
     server.kill()
     rmSync(outDir, { recursive: true, force: true })

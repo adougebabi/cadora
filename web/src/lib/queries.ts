@@ -626,7 +626,7 @@ const topicKeys: Record<string, readonly (readonly string[])[]> = {
   inbox: [['inbox'], ['conversations'], [OVERVIEW_KEY]],
   spaces: [['spaces'], ['mentionCandidates'], [OVERVIEW_KEY]],
   engines: [['engines'], ['bots'], ['mentionCandidates']],
-  issues: [['cadoraIssues']],
+  issues: [['cadoraIssues'], ['cadoraIssueSettings']],
 }
 
 /** Query families a set of topics touches; null means everything (a reconnect, or a topic this build does not know). */

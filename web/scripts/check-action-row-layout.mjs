@@ -1,4 +1,5 @@
 import { chromium } from '@playwright/test'
+import { previewBase } from '../e2e/preview-base.mjs'
 
 const VIEWPORTS = [375, 768, 1024, 1280, 1440]
 const MAX_TEXT_LINE_RATIO = 1.6
@@ -21,14 +22,15 @@ const CADORA_ROUTES = [
 ]
 
 function resolveTarget() {
-  // The rule's {target} is the target branch (origin/dev), not an address: only take an http(s) URL from the arguments.
+  // Rule runners pass the diff target (for example origin/dev), not a preview URL: only take an http(s) argument.
   const given = process.argv[2]?.trim()
   const raw = /^https?:\/\//i.test(given ?? '') ? given : process.env.BASE_URL_PREVIEW?.trim() || process.env.BASE_URL?.trim()
-  if (!raw) {
-    console.error('Usage: node web/scripts/check-action-row-layout.mjs <base-url> (or set BASE_URL_PREVIEW / BASE_URL)')
-    process.exit(2)
+  if (!raw) return undefined
+  try {
+    return new URL(raw).href.replace(/\/$/, '')
+  } catch {
+    return undefined
   }
-  return raw.replace(/\/$/, '')
 }
 
 async function preparePage(page, path) {
@@ -243,7 +245,8 @@ async function resolveRoutes(page, target) {
 }
 
 async function main() {
-  const target = resolveTarget()
+  const preview = await previewBase(resolveTarget() ?? '', 4175)
+  const target = preview.base
   const browser = await chromium.launch()
   const allViolations = []
 
@@ -276,6 +279,7 @@ async function main() {
     }
   } finally {
     await browser.close()
+    preview.close()
   }
 
   if (allViolations.length > 0) {
