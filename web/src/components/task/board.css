@@ -149,3 +149,17 @@
 /* W14: an opened status lists its cards under its row in 其他状态. */
 .board-other li > [data-lane] { gap: var(--ui-space-8); padding: var(--ui-space-4) 0 var(--ui-space-12); border-radius: 0; background: transparent; }
 .board-other li > [data-lane] > .board-lane-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* W15: 需人工介入 as a list on a narrow PC board. */
+.board-attention { margin: var(--ui-space-24) var(--ui-space-32); }
+.board-attention > header { display: flex; align-items: center; justify-content: space-between; margin-block-end: var(--ui-space-16); }
+.board-attention > header h3 { font-size: var(--ui-text-card); font-weight: 700; color: var(--ui-ink-1); }
+.board-attention > header button { display: inline-flex; align-items: center; gap: var(--ui-space-4); font-size: var(--ui-text-detail); color: var(--ui-primary-ink); }
+.board-attention > header button svg { width: var(--ui-space-14); height: var(--ui-space-14); }
+.board-attention > ul { padding-inline: var(--ui-space-16); border: 1px solid var(--ui-border-card); border-radius: var(--ui-radius-card); background: var(--ui-surface-2); }
+.board-attention li + li { border-block-start: 1px solid var(--ui-border-card); }
+.board-attention li > a { display: flex; align-items: center; gap: var(--ui-space-14); padding-block: var(--ui-space-16); }
+.board-attention-title { display: flex; align-items: center; gap: var(--ui-space-8); min-width: 0; font-size: var(--ui-text-chat); font-weight: 700; color: var(--ui-ink-1); }
+.board-attention-id { flex: none; padding: 0 var(--ui-space-8); border-radius: var(--ui-radius-tag); background: var(--ui-surface-3); font-size: var(--ui-text-3); font-weight: 400; color: var(--ui-ink-2); }
+.board-attention-reason { display: block; margin-block-start: var(--ui-space-4); overflow: hidden; font-size: var(--ui-text-detail); color: var(--ui-ink-2); text-overflow: ellipsis; white-space: nowrap; }
+.board-attention-state { flex: none; padding: var(--ui-space-2) var(--ui-space-8); border-radius: var(--ui-radius-tag); background: var(--ui-pill-warning-bg); font-size: var(--ui-text-3); color: var(--ui-warning-ink); }
+.board-attention-empty { padding: var(--ui-space-24); text-align: center; color: var(--ui-ink-3); }

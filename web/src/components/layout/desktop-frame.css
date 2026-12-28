@@ -147,9 +147,9 @@
 .frame-main [data-system-list] [data-directory-row-detail], .frame-main [data-system-list] [data-directory-row-end] { font-size: var(--ui-text-3); }
 /* W15: on narrow PC widths the tools shrink instead of wrapping under the title. */
 .board-iris-toolbar[data-in-view-header] { flex-wrap: nowrap; }
-.board-iris-toolbar[data-in-view-header] .board-iris-tabs { flex: 0 1 auto; min-width: 0; overflow: hidden; flex-wrap: nowrap; }
+.board-iris-toolbar[data-in-view-header] .board-iris-tabs { flex: none; flex-wrap: nowrap; }
 .board-iris-toolbar[data-in-view-header] .board-iris-tabs > button { flex: none; white-space: nowrap; }
-.board-iris-toolbar[data-in-view-header] .board-iris-search { flex: 0 1 176px; min-width: 6.5rem; }
+.board-iris-toolbar[data-in-view-header] .board-iris-search { flex: 0 1 176px; min-width: 5rem; }
 .board-iris-toolbar[data-in-view-header] .board-iris-action :is(button, a) { white-space: nowrap; }
 @container view-header (max-width: 60rem) {
   .board-iris-toolbar[data-in-view-header] .board-iris-filter :is(button, [data-slot=button]) { gap: 0; font-size: 0; }
