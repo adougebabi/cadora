@@ -46,14 +46,10 @@ func takesLevel(levels []string, size string) bool {
 // pickPoolBot returns the bot that should run this task's next run on spaceID, ok=false when no bot of
 // the pool can run it there now.
 func pickPoolBot(tx *sql.Tx, spaceID, projectID, kind, size, previous string) (poolBot, bool) {
-	return pickGrantedBot(tx, spaceID, projectID, kind, size, previous, nil)
+	return pickRankedBot(tx, spaceID, projectID, kind, size, previous, nil, false, 0)
 }
 
-func pickGrantedBot(tx *sql.Tx, spaceID, projectID, kind, size, previous string, shares map[string]flow.BotShare) (poolBot, bool) {
-	return pickRankedBot(tx, spaceID, projectID, kind, size, previous, shares, false)
-}
-
-func pickRankedBot(tx *sql.Tx, spaceID, projectID, kind, size, previous string, shares map[string]flow.BotShare, keepPrevious bool) (poolBot, bool) {
+func pickRankedBot(tx *sql.Tx, spaceID, projectID, kind, size, previous string, shares map[string]flow.BotShare, keepPrevious bool, apiInstance int64) (poolBot, bool) {
 	rows, err := tx.Query(`SELECT id, name, engine, engine_key, fallback_engine, model, levels, status FROM bots
 		WHERE project_id=? AND role=? AND enabled=1 AND deleted=0 ORDER BY position, id`, projectID, runRole(kind))
 	if err != nil {
@@ -112,10 +108,11 @@ func pickRankedBot(tx *sql.Tx, spaceID, projectID, kind, size, previous string, 
 		if !takesLevel(r.levels, size) {
 			continue
 		}
-		primary := engineUsable(tx, spaceID, r.b.engineKey, r.b.id)
+		key, fallback := pinAPIKey(r.b.engineKey, apiInstance), pinAPIKey(r.b.fallback, apiInstance)
+		primary := engineUsable(tx, spaceID, key, r.b.id)
 		keep := keepPrevious && r.b.id == previous
-		if (primary && (keep || engineUtilization(tx, spaceID, r.b.engineKey) < NearlyOutOfQuota)) ||
-			engineUsable(tx, spaceID, r.b.fallback, r.b.id) {
+		if (primary && (keep || engineUtilization(tx, spaceID, key) < NearlyOutOfQuota)) ||
+			engineUsable(tx, spaceID, fallback, r.b.id) {
 			return r.b, true
 		}
 		if primary && reserve.id == "" {

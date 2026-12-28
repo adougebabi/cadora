@@ -11,6 +11,7 @@ import { useAllBots } from '@/lib/queries'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { applyTheme, useUi, type Theme } from '@/store/ui'
 import { toggleThemeWithCircle } from '@/lib/theme-transition'
+import { CadoraIssuesSettings } from './cadora-issues'
 
 const avatarStateLabels: Partial<Record<AvatarMood, string>> = { stuck: '受阻', offline: '休眠' }
 
@@ -213,6 +214,7 @@ export function GeneralSettings() {
           </Select>
         </div>
       </PanelSection>
+      <CadoraIssuesSettings />
     </div>
   )
 }

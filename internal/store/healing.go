@@ -266,7 +266,7 @@ func (f *flowTx) findAvailableBot(kind, previous string, keepPrevious bool) (str
 		if kind == "design" && designRunsInCode(f.tx, f.t.PrototypeID, f.t.Branch, p.Settings) && !spaceHasFeature(f.tx, sp, FeatureDesignCode) {
 			continue
 		}
-		b, ok := pickRankedBot(f.tx, sp, p.ID, kind, f.t.Size, previous, nil, keepPrevious)
+		b, ok := pickRankedBot(f.tx, sp, p.ID, kind, f.t.Size, previous, nil, keepPrevious, 0)
 		if !ok {
 			continue
 		}
