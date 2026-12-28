@@ -38,5 +38,9 @@ export const cadoraIssuesMock = {
   async remove(projectId: string, id: string) { const rows = seed(projectId); const row = rows.find(item => item.id === id); if (!row) throw new ApiError(404, 'NOT_FOUND', '找不到这条反馈'); if (row.state !== 'failed') throw new ApiError(409, 'STATE', '只能删除失败记录'); byProject.set(projectId, rows.filter(item => item.id !== id)); return { ok: true as const } },
   async getSettings() { return settings() },
   async saveSettings(input: { token?: string; clearToken?: boolean }) { if (input.clearToken) token = ''; else if (input.token?.trim()) token = input.token.trim(); try { if (token) localStorage.setItem(tokenStorageKey, token); else localStorage.removeItem(tokenStorageKey) } catch { /* storage unavailable in isolated previews */ } updatedAt = Date.now(); return settings() },
-  async testSettings(): Promise<CadoraIssueTestResponse> { if (scenario() === 'issue-failed') return { ok: false, code: 'TOKEN_INVALID', summary: '令牌无效或已过期', expiresAt: '' }; if (!token) return { ok: false, code: 'NOT_CONFIGURED', summary: '尚未配置令牌', expiresAt: '' }; return { ok: true, code: '', summary: '令牌有效，仓库可达且已开启 Issues。写权限会在首次提交时确认。', expiresAt: '' } },
+  async testSettings(): Promise<CadoraIssueTestResponse> {
+    if (scenario() === 'issue-failed') return { ok: false, code: 'TOKEN_INVALID', summary: '令牌无效或已过期。\n请检查令牌权限是否包含 Issues 写入。\n若令牌已轮换，请粘贴最新令牌后重试。', expiresAt: '' }
+    if (!token) return { ok: false, code: 'NOT_CONFIGURED', summary: '尚未配置令牌', expiresAt: '' }
+    return { ok: true, code: '', summary: '令牌有效，仓库可达且已开启 Issues。写权限会在首次提交时确认。', expiresAt: '' }
+  },
 }

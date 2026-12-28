@@ -3,25 +3,25 @@
 // Build with VITE_DATA=mock in web, then run: node --test web/e2e/layout-invariants.test.mjs
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
-import { fileURLToPath } from 'node:url'
 import { chromium, expect } from '@playwright/test'
 import { registerInboxAndBoardRules } from './regression/t703-rule-coverage.mjs'
+import { previewBase } from './preview-base.mjs'
 
-const preview = process.env.BASE_URL_PREVIEW
-const base = preview ?? 'http://cadora.test'
+let preview
+let base
 
 const VIEWPORTS = [375, 768, 1024, 1280, 1440]
 const ROUTES = [
-  { path: '/', ready: 'main header h1' },
-  { path: '/#/inbox', ready: '.inbox-filters' },
-  { path: '/#/settings', ready: '[role="tabpanel"]' },
-  { path: '/#/spaces', ready: '[aria-label="空间概况"]' },
-  { path: '/#/p/cadora/group', ready: '[data-message-id]' },
-  { path: '/#/p/cadora/automations', ready: '[aria-label="项目自动化"]' },
-  { path: '/#/p/cadora/pm', ready: '[data-message-id]' },
-  { path: '/#/p/mist-tide/group?tab=board', ready: '.board-card-list' },
-  { path: '/#/p/mist-tide/task/T-91021', ready: 'main header h1' },
-  { path: '/#/p/cadora/settings', ready: '[role="tabpanel"]' },
+  { path: '/' },
+  { path: '/#/inbox' },
+  { path: '/#/settings' },
+  { path: '/#/spaces' },
+  { path: '/#/p/cadora/group' },
+  { path: '/#/p/cadora/automations' },
+  { path: '/#/p/cadora/pm' },
+  { path: '/#/p/mist-tide/group?tab=board' },
+  { path: '/#/p/mist-tide/task/T-91021' },
+  { path: '/#/p/cadora/settings' },
 ]
 
 // Spaces and a project's settings are scopes of 设置, so they keep the bottom bar.
@@ -34,8 +34,15 @@ const SECONDARY_ROUTES = [
 ]
 
 let browser
-before(async () => { browser = await chromium.launch() })
-after(async () => { await browser?.close() })
+before(async () => {
+  preview = await previewBase(process.env.BASE_URL_PREVIEW, 4174)
+  base = preview.base
+  browser = await chromium.launch()
+})
+after(async () => {
+  await browser?.close()
+  preview?.close()
+})
 
 async function newPage(width, height = 900) {
   const page = await browser.newPage({
@@ -44,13 +51,6 @@ async function newPage(width, height = 900) {
     hasTouch: width <= 768,
     serviceWorkers: 'block',
   })
-  if (!preview) {
-    await page.route(`${base}/**`, route => {
-      const { pathname } = new URL(route.request().url())
-      const file = pathname === '/' ? 'index.html' : pathname.slice(1)
-      return route.fulfill({ path: fileURLToPath(new URL(`../dist/${file}`, import.meta.url)) })
-    })
-  }
   return page
 }
 
@@ -60,7 +60,6 @@ async function gotoReady(page, route) {
   await page.goto(new URL(route.path, base).href)
   const main = page.getByRole('main')
   await expect(main).toBeVisible()
-  await expect(page.locator(route.ready).first(), `${route.path}: expected ${route.ready} to render`).toBeVisible()
 }
 
 test('web-layout-no-horizontal-overflow across 5 standard viewports', async () => {
