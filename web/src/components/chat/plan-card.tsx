@@ -1,65 +1,67 @@
 import { Link } from '@tanstack/react-router'
-import { Check, ChevronRight, CircleCheck, FileText, Hourglass, TriangleAlert } from 'lucide-react'
-import { useId, useState, type FormEvent, type ReactNode } from 'react'
+import { ChevronRight, CircleCheck, FileText, Hourglass, TriangleAlert } from 'lucide-react'
+import { useId, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Action, Control, Field, Text } from '@/components/patterns'
+import { Action, Text } from '@/components/patterns'
+import { cardAnswer, fromDraft, toDraft, type Draft, type PlanQuestionItem } from '@/components/plan/answer-drafts'
+import { PlanAnswerFlow } from '@/components/plan/answer-flow'
 import { planRejection } from '@/lib/plan-rejection'
-import { useFeedback, useTask } from '@/lib/queries'
-import type { ResultCardMessage, Task, TechPlan } from '@/lib/types'
+import { useBots, useFeedback, useTask } from '@/lib/queries'
+import type { ResultCardMessage, Task } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { ChatCard, ChatCardBody, ChatCardEyebrow, ChatCardText, ChatCardTitle, SourceTaskRef } from './card'
 import { InlineMarkdown } from './markdown'
 
-function PlanQuestions({ questions, answer, showRewriteProgress, children }: {
-  questions: NonNullable<TechPlan['questions']>
-  answer?: string
+/** 已回答的问题: the answers given to this version, read back under the card while the rewrite runs. */
+function AnsweredQuestions({ questions, texts, showRewriteProgress }: {
+  questions: PlanQuestionItem[]
+  texts: string[]
   showRewriteProgress: boolean
-  children: ReactNode
 }) {
   const headingId = useId()
-
   return (
-    <section aria-labelledby={headingId} className="grid min-w-0 gap-(--ui-space-8) md:gap-(--ui-space-12) md:pt-(--ui-space-4)">
-      <h3 id={headingId} className="font-medium text-(--ui-ink-1)">{answer ? '已回答的问题' : '待拍板问题'}</h3>
-      <ol className="grid min-w-0 list-decimal gap-(--ui-space-8) ps-(--ui-space-20) [overflow-wrap:anywhere] md:gap-(--ui-space-12)">
-        {questions.map(({ question, options }, index) => (
+    <section aria-labelledby={headingId} role="status" className="grid min-w-0 gap-(--ui-space-8) rounded-(--ui-radius-inset) bg-(--ui-surface-3) p-(--ui-space-12)">
+      <h3 id={headingId} className="flex items-center gap-(--ui-space-4) font-medium text-(--ui-ink-1)">
+        <CircleCheck className="size-(--ui-space-16) shrink-0" aria-hidden />
+        已回答的问题
+      </h3>
+      <ol className="grid min-w-0 list-decimal gap-(--ui-space-4) ps-(--ui-space-20) [overflow-wrap:anywhere]">
+        {questions.map(({ question }, index) => (
           <li key={index}>
-            <p className="font-medium text-(--ui-ink-1)">{question}</p>
-            {!!options?.length && (
-              <ul className="mt-(--ui-space-4) grid min-w-0 grid-cols-1 list-disc ps-(--ui-space-16) md:gap-(--ui-space-4)">
-                {options.map(({ label, detail, recommended }, optionIndex) => (
-                  <li key={optionIndex} className="min-w-0">
-                    {label}
-                    {recommended && (
-                      <span className="ms-(--ui-space-8) inline-flex items-center gap-(--ui-space-4) whitespace-nowrap align-middle font-medium text-(length:--ui-text-3)">
-                        <Check className="size-(--ui-space-12) shrink-0" aria-hidden />
-                        推荐
-                      </span>
-                    )}
-                    {detail && <p className="text-(length:--ui-text-3)">{detail}</p>}
-                  </li>
-                ))}
-              </ul>
-            )}
+            <span className="text-(--ui-ink-2)">{question}</span>
+            <span className="block whitespace-pre-wrap text-(--ui-ink-1)">{texts[index] || '未回答'}</span>
           </li>
         ))}
       </ol>
-      {answer ? (
-        <div role="status" className="grid min-w-0 gap-(--ui-space-4) rounded-(--ui-radius-control) bg-(--ui-surface-3) p-(--ui-space-12)">
-          <h4 className="flex items-center gap-(--ui-space-4) font-medium text-(--ui-ink-1)">
-            <CircleCheck className="size-(--ui-space-16) shrink-0" aria-hidden />
-            已提交的回答
-          </h4>
-          <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{answer}</p>
-          {showRewriteProgress && (
-            <p className="flex items-center gap-(--ui-space-4) text-(length:--ui-text-3)">
-              <Hourglass className="size-(--ui-space-16) shrink-0" aria-hidden />
-              重写已派发，等待新版方案
-            </p>
-          )}
-        </div>
-      ) : children}
+      {showRewriteProgress && (
+        <p className="flex items-center gap-(--ui-space-4) text-(length:--ui-text-3)">
+          <Hourglass className="size-(--ui-space-16) shrink-0" aria-hidden />
+          重写已派发，等待新版方案
+        </p>
+      )}
     </section>
+  )
+}
+
+function PlanAnswers({ questions, saved, quote, sending, error, onSend }: {
+  questions: PlanQuestionItem[]
+  saved: string[]
+  quote: { author: string; text: string }
+  sending: boolean
+  error?: ReactNode
+  onSend: (texts: string[]) => void
+}) {
+  const [drafts, setDrafts] = useState<Draft[]>(() => questions.map((q, i) => toDraft(q, saved[i])))
+  return (
+    <PlanAnswerFlow
+      questions={questions}
+      drafts={drafts}
+      onChangeDraft={(index, next) => setDrafts(current => current.map((d, i) => (i === index ? { ...d, ...next } : d)))}
+      quote={quote}
+      sending={sending}
+      error={error}
+      onSend={() => onSend(drafts.map(fromDraft))}
+    />
   )
 }
 
@@ -70,12 +72,10 @@ export function PlanCard({ m, task, version, onTaskClick }: {
   onTaskClick?: (id: string) => void
 }) {
   const { t } = useTranslation()
-  const formId = useId()
-  const inputId = useId()
-  const [draft, setDraft] = useState('')
   const rewrite = useFeedback()
   // The group task list carries the task state. Only the task detail carries the plan document.
   const detail = useTask(m.taskId)
+  const bots = useBots(m.conversationId.split(':')[1])
   const latest = detail.data?.plan
   const historical = latest != null && version != null && latest.version > version
   const current = latest?.version === version ? latest : undefined
@@ -86,11 +86,13 @@ export function PlanCard({ m, task, version, onTaskClick }: {
   const questions = plan?.questions ?? []
   const rewriting = state === 'ready' || state === 'designing'
   const rejection = current && detail.data && planRejection(detail.data)
-  const answer = (rewriting || rejection) && questions.length ? feedback : undefined
+  const saved = questions.map((_, i) => (current ? cardAnswer(current, i + 1)?.text ?? '' : ''))
+  const answeredTexts = saved.some(text => text.trim()) ? saved : feedback ? [feedback] : []
+  const answer = (rewriting || rejection) && questions.length && answeredTexts.length ? answeredTexts : undefined
   const pendingApproval = !historical && !created && state === 'awaiting_approval'
   const waiting = !!current && pendingApproval
   const approval = current?.approval
-  const canApprove = waiting && !!approval && !approval.message && !draft.trim()
+  const canApprove = waiting && !!approval && !approval.message
   const canAnswer = waiting && questions.length > 0
   const risks = plan?.risks?.map(({ risk }) => risk.trim()).filter(Boolean) ?? []
   const planCriteria = [...new Set(plan?.tasks?.flatMap(item => item.criteria ?? []).map(text => text.trim()).filter(Boolean))]
@@ -122,12 +124,12 @@ export function PlanCard({ m, task, version, onTaskClick }: {
     </Action>
   )
 
-  function submitAnswer(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (version == null || !canAnswer || !draft.trim() || rewrite.isPending) return
-    // The card collects one free-form response for the whole version.
-    // The feedback endpoint stores it and queues the rewrite in one transaction.
-    rewrite.mutate({ taskId: m.taskId, text: draft, plan: { planVersion: version, answers: [] } })
+  const author = m.author.startsWith('bot:') ? bots.data?.find(b => b.id === m.author.slice(4))?.name : undefined
+  function sendAnswers(texts: string[]) {
+    if (version == null || !canAnswer || rewrite.isPending) return
+    // The answers go in as this version's card answers; the feedback endpoint saves them and
+    // queues the rewrite in one transaction (按答复完善方案).
+    rewrite.mutate({ taskId: m.taskId, text: '', plan: { planVersion: version, answers: texts.map((text, i) => ({ question: i + 1, text })), refine: true } })
   }
 
   return (
@@ -153,7 +155,17 @@ export function PlanCard({ m, task, version, onTaskClick }: {
           </Text>
         )}
         <ChatCardTitle>{(detail.data ?? task)?.title?.trim() || '技术方案'}</ChatCardTitle>
-        <ChatCardBody>
+        {/* Cadora Iris: only a plan waiting on you shows its full summary; settled versions are short cards. */}
+        {!waiting && (
+          <ChatCardBody data-plan-short="">
+            {historical ? `这一版已被 v${latest?.version} 取代。`
+              : created ? `已按这一版创建 ${current?.tasks?.join('、')}。`
+                : rejection ? null
+                  : rewriting ? (answer ? '答复已交给方案 bot，新版写好后会发到这里。' : `方案 bot ${state === 'ready' ? '排队等写新版' : '正在写新版'}。`)
+                    : summary || unavailable}
+          </ChatCardBody>
+        )}
+        {waiting && <ChatCardBody>
           <dl className="grid gap-(--ui-space-4) md:gap-(--ui-space-8)">
             <div data-plan-point="change">
               <dt className="inline font-medium text-(--ui-ink-1)">核心改动：</dt>
@@ -177,58 +189,36 @@ export function PlanCard({ m, task, version, onTaskClick }: {
                 : <dd className="inline"><InlineMarkdown text={criteria[0] || (plan ? '本版方案未提供具体的验收条件。' : unavailable)} /></dd>}
             </div>
           </dl>
-        </ChatCardBody>
+        </ChatCardBody>}
       </ChatCardText>
-      {(canAnswer || answer) && (
-        <PlanQuestions questions={questions} answer={answer} showRewriteProgress={rewriting && !rejection}>
-          {canAnswer && (
-            <form id={formId} onSubmit={submitAnswer} className="grid min-w-0 gap-(--ui-space-4) md:gap-(--ui-space-8)">
-              <Field
-                id={inputId}
-                label="回答待拍板问题"
-                error={rewrite.isError ? (
-                  <span className="flex items-center gap-(--ui-space-4)">
-                    <TriangleAlert className="size-(--ui-space-16) shrink-0" aria-hidden />
-                    {rewrite.error?.message || '回答提交失败，请再试一次'}
-                  </span>
-                ) : undefined}
-              >
-                <Control
-                  kind="textarea"
-                  className="box-border w-full min-h-(--ui-control-h-touch)"
-                  rows={2}
-                  value={draft}
-                  readOnly={rewrite.isPending}
-                  onChange={event => {
-                    setDraft(event.target.value)
-                    if (rewrite.isError) rewrite.reset()
-                  }}
-                />
-              </Field>
-              {returnAction}
-            </form>
-          )}
-        </PlanQuestions>
+      {canAnswer && current && (
+        <PlanAnswers
+          key={`${m.taskId}:${version}`}
+          questions={questions}
+          saved={saved}
+          quote={{ author: author || '方案 bot', text: `${(detail.data ?? task)?.title?.trim() || '技术方案'} · v${version} 待拍板的 ${questions.length} 个问题` }}
+          sending={rewrite.isPending}
+          error={rewrite.isError ? (
+            <p role="alert" className="flex items-center gap-(--ui-space-4) text-(length:--ui-text-3) text-(--ui-danger-text)">
+              <TriangleAlert className="size-(--ui-space-16) shrink-0" aria-hidden />
+              {rewrite.error?.message || '答复发送失败，请再试一次'}
+            </p>
+          ) : undefined}
+          onSend={sendAnswers}
+        />
       )}
-      {rewriting && !rejection && !historical && !answer && (
-        <Text kind="meta" role="status" className="text-(--ui-ink-2)">方案 bot {state === 'ready' ? '排队等写新版' : '正在写新版'}，新版完成后会发到这里。</Text>
-      )}
-      {waiting && (
+      {answer && <AnsweredQuestions questions={answer.length === questions.length ? questions : [{ question: '答复' }]} texts={answer} showRewriteProgress={rewriting && !rejection} />}
+
+      {waiting && (!canAnswer || canApprove) && (
         <footer data-plan-actions="" className="flex min-w-0 flex-wrap items-center gap-(--ui-space-4) md:gap-(--ui-space-8)">
           <Text kind="meta" className="min-w-0 text-(--ui-ink-2)">
             {canApprove
               ? count == null ? '开发任务数量未知，方案未附任务清单。' : `确认后自动创建 ${count} 个开发任务`
-              : draft.trim() ? '请先把填写的答复交给方案 bot。'
-                : approvalHint || '审批状态未知，暂未读取到方案审批信息。'}
+              : approvalHint || '审批状态未知，暂未读取到方案审批信息。'}
           </Text>
           <div className="ms-auto flex max-w-full flex-wrap justify-end gap-(--ui-space-8)">
             {!canAnswer && returnAction}
-            {canAnswer && (draft.trim() || !approval?.pendingAnswers) && (
-              <Action type="submit" form={formId} variant="primary" size="compact" busy={rewrite.isPending} disabled={!draft.trim()}>
-                按这个重写
-              </Action>
-            )}
-            {!!approval?.pendingAnswers && !draft.trim() && (
+            {!!approval?.pendingAnswers && !canAnswer && (
               <Action variant="primary" size="compact" render={<Link {...taskRoute} hash="plan-approve" />} nativeButton={false} role="link">
                 按答复完善方案
               </Action>

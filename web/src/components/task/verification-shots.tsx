@@ -1,4 +1,4 @@
-import { api } from '@/lib/backend'
+import { EvidenceImage } from '@/components/common/evidence-image'
 import type { Verification } from '@/lib/types'
 import { useVerification } from '@/lib/queries'
 
@@ -21,12 +21,10 @@ export function VerificationShots({ data }: { data: Verification }) {
           {data.screenshots.map(({ name, viewport, artifactId }) => {
             if (!artifactId) return null
             const label = viewport ? `${name} · ${viewport}px` : name
-            const url = api.artifactUrl(artifactId)
             return (
-              <a key={artifactId} href={url} target="_blank" rel="noreferrer" className="min-w-0 space-y-1.5">
-                <img src={url} alt={label} loading="lazy" className="max-h-72 w-full rounded-lg border bg-muted object-contain" />
-                <span className="block text-center text-xs text-primary-ink underline underline-offset-2">{label}</span>
-              </a>
+              <EvidenceImage key={artifactId} artifactId={artifactId} alt={label} link caption={label}
+                className="max-h-72 w-full rounded-lg border object-contain"
+                captionClassName="block text-center text-xs text-primary-ink underline underline-offset-2" />
             )
           })}
         </div>

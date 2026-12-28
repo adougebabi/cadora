@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ChevronRight, Minus, Plus, TriangleAlert } from 'lucide-react'
+import { ChevronRight, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
-import { Action, Chip, Control, Field, ModalDialog, SelectionCardGroup, SideSheet, SwitchField } from '@/components/patterns'
+import { Action, Chip, Control, Field, ModalDialog, SelectionCardGroup, SideSheet, Stepper, SwitchField } from '@/components/patterns'
 import { RecipeSetupLink, verificationRecipePath } from '@/components/task/recipe-setup'
 import { Chip as ChipGroup } from '@/components/ui/chip'
 import { useDocsCheck, useSaveSettings, useSpaces, useSpend } from '@/lib/queries'
@@ -54,10 +54,10 @@ export function WorkflowSettings({ project }: { project: Project }) {
         <h2 className="text-(length:--ui-text-card) leading-6 font-bold text-(--ui-ink-1)">限额与阈值</h2>
         <ul className="mt-(--ui-space-20)">
           <SettingRow label={t('settings.reworkCap')} value={`${s.reworkCap} 次`}>
-            <Stepper label={t('settings.reworkCap')} value={s.reworkCap} onChange={v => set({ reworkCap: v })} />
+            <Stepper hideLabel label={t('settings.reworkCap')} value={s.reworkCap} onChange={v => set({ reworkCap: v })} />
           </SettingRow>
           <SettingRow label="每个 Bot 并行数" value={`${s.botWipCap ?? 0} 项`}>
-            <Stepper label={t('settings.botWip')} min={0} value={s.botWipCap ?? 0} onChange={v => set({ botWipCap: v })} />
+            <Stepper hideLabel label={t('settings.botWip')} min={0} value={s.botWipCap ?? 0} onChange={v => set({ botWipCap: v })} />
           </SettingRow>
           <SettingRow label={t('settings.budget')} value={s.dailyBudget > 0 ? `$${s.dailyBudget.toFixed(2)}` : t('settings.noLimit')}>
             <BudgetField project={project} onSave={set} />
@@ -120,7 +120,7 @@ function OtherPolicies({ project, spaces, spacesState }: { project: Project; spa
         </>}>
         <div className="grid gap-(--ui-space-20)" data-testid="other-policies">
           <PolicyRow label={t('settings.humanWip')}>
-            <Stepper label={t('settings.humanWip')} value={draft.humanWipCap} onChange={v => set({ humanWipCap: v })} />
+            <Stepper hideLabel label={t('settings.humanWip')} value={draft.humanWipCap} onChange={v => set({ humanWipCap: v })} />
           </PolicyRow>
           <SwitchField id="auto-dispatch" label="自动派工" hint="暂不可单独设置" checked={false} disabled onCheckedChange={() => {}} />
           <PolicyRow label={t('settings.verifySpaces')} hint={!draft.verifySpaces.length ? t('settings.sameAsDev') : undefined}>
@@ -138,7 +138,7 @@ function OtherPolicies({ project, spaces, spacesState }: { project: Project; spa
             />
           </PolicyRow>
           <PolicyRow label={t('settings.taskMaxRuns')} hint={t('settings.taskMaxRunsHint')}>
-            <Stepper label={t('settings.taskMaxRuns')} value={draft.taskMaxRuns ?? 8} max={20} onChange={v => set({ taskMaxRuns: v })} />
+            <Stepper hideLabel label={t('settings.taskMaxRuns')} value={draft.taskMaxRuns ?? 8} max={20} onChange={v => set({ taskMaxRuns: v })} />
           </PolicyRow>
           {changed.length > 0 && <p className="text-(length:--ui-text-3) text-(--iris-muted)" role="status">{changed.length} 项修改，保存后生效</p>}
         </div>
@@ -172,16 +172,6 @@ function SpacePicker({ spaces, selected, label, empty, onChange }: { spaces: Spa
           {space.state !== 'online' && <span className="text-xs">（{t(`spaceState.${space.state}`)}）</span>}
         </Chip>
       ))}
-    </div>
-  )
-}
-
-function Stepper({ value, onChange, min = 1, max = 10, label }: { value: number; onChange: (v: number) => void; min?: number; max?: number; label: string }) {
-  return (
-    <div className="flex items-center rounded-(--ui-radius-control) border" role="group" aria-label={label}>
-      <Action size="compact" iconOnly className="rounded-e-none! border-0! border-e!" aria-label={`减少${label}`} disabled={value <= min} onClick={() => onChange(value - 1)}><Minus /></Action>
-      <span className="min-w-8 text-center tabular-nums" aria-live="polite">{value}</span>
-      <Action size="compact" iconOnly className="rounded-s-none! border-0! border-s!" aria-label={`增加${label}`} disabled={value >= max} onClick={() => onChange(value + 1)}><Plus /></Action>
     </div>
   )
 }

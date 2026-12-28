@@ -1,9 +1,11 @@
-import { Action, Text } from '@/components/patterns'
+import { useState } from 'react'
+import { Action, SideSheet, Text } from '@/components/patterns'
+import { CardActions } from './card-actions'
 import { useTranslation } from 'react-i18next'
 import { CircleCheck, FileText, Hourglass, CircleHelp, MessageSquareWarning, TriangleAlert } from 'lucide-react'
 import { api } from '@/lib/backend'
 import type { InvestigationMessage, Task } from '@/lib/types'
-import { ChatCardBody, ChatCardEyebrow, ChatCardText, ChatCardTitle, ReportCard, SourceTaskRef, useGroupChatLayout } from './card'
+import { ChatCardBody, ChatCardEyebrow, ChatCardInset, ChatCardText, ChatCardTitle, ReportCard, SourceTaskRef, useGroupChatLayout } from './card'
 import { Markdown } from './markdown'
 
 /** The card's processing state: always a word plus an icon, never colour alone (C2). */
@@ -37,7 +39,16 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
   })
   const reproduction = r?.reproduction?.trim()
   const status = investigationStatus(m, group)
+  const [reportOpen, setReportOpen] = useState(false)
+  const openFromReport = (id: string) => { setReportOpen(false); onTaskClick?.(id) }
 
+  // Cadora Iris 调查建议 (04 / 12): status, conclusion, an evidence summary, and the next step.
+  // The full report (every source, reproduction, routing notes) opens in a side panel.
+  const summary = (r?.conclusion ?? '').replace(/[#>*`_-]+/g, ' ').split(/\n\s*\n/)[0]?.replace(/\s+/g, ' ').trim()
+  const points = [
+    ...evidence.slice(0, 2).map(e => e.note?.trim() || e.file?.trim() || (e.task_id ? `关联任务 ${e.task_id}` : '调查附件')),
+    ...(reproduction ? [`复现：${reproduction.split('\n')[0]}`] : []),
+  ].slice(0, 3)
   return (
     <ReportCard>
       <ChatCardText>
@@ -48,114 +59,147 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
               : '结论未关联调查任务'}
             {' · '}{t('investigation.title')} · <span data-investigation-status="">{status.label}</span>
           </ChatCardEyebrow>
-          <span className="ms-auto shrink-0 text-(length:--ui-text-3) text-(--iris-muted)">{level || '证据来源：结论未注明证据类型'}</span>
         </div>
         <ChatCardTitle>{title}</ChatCardTitle>
-        <ChatCardBody className={group ? '[&>*]:[--md-sunken:var(--ui-surface-2)]!' : undefined}>
-          {r?.conclusion?.trim() ? <Markdown text={r.conclusion} /> : '本次调查未提供结论摘要。'}
-        </ChatCardBody>
+        <ChatCardBody className="line-clamp-3">{summary || '本次调查未提供结论摘要。'}</ChatCardBody>
       </ChatCardText>
-
-      <Text kind="meta" render={<div />} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="font-medium">证据来源</span>
-        {evidence.length === 0 && <span>本次调查未附上可查看的证据。</span>}
-        {evidence.map((e, index) => {
-          const label = e.note?.trim() || e.file?.trim()
-          if (e.task_id) {
-            return <SourceTaskRef key={index} id={e.task_id} task={taskById.get(e.task_id)} source={label} onClick={onTaskClick} />
-          }
-          if (e.artifact && e.image) {
-            return (
-              <a
-                key={index}
-                href={api.artifactUrl(e.artifact)}
-                target="_blank"
-                rel="noreferrer"
-                title={label}
-                className="flex w-28 max-w-full flex-col gap-1 rounded-md focus-visible:outline-2 focus-visible:outline-(--ui-focus)"
-              >
-                <img src={api.artifactUrl(e.artifact)} alt={label ? '' : '调查证据截图'} className="aspect-[4/3] w-full rounded-md object-cover object-top" loading="lazy" />
-                {label && <span className="line-clamp-2 [overflow-wrap:anywhere]">{label}</span>}
-              </a>
-            )
-          }
-          if (e.artifact) {
-            return (
-              <Action
-                key={index}
-                render={<a href={api.artifactUrl(e.artifact)} target="_blank" rel="noreferrer" />}
-                nativeButton={false}
-                role="link"
-                size="compact"
-                variant="secondary"
-                className="min-w-0"
-              >
-                <FileText aria-hidden />
-                <span className="min-w-0 truncate" title={label}>{label || '查看调查附件'}</span>
-              </Action>
-            )
-          }
-          return (
-            <span key={index} className="inline-flex min-w-0 items-start gap-1.5 [overflow-wrap:anywhere]">
-              <FileText className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-              <span className="min-w-0">{label || '证据条目未附文件或任务链接。'}</span>
-            </span>
-          )
-        })}
-      </Text>
-
-      <ChatCardBody className="flex items-start gap-1.5">
-        <FileText className="mt-0.5 size-4 shrink-0 text-(--ui-ink-3)" aria-hidden />
-        <p className="min-w-0">
-          <span className="font-medium text-(--ui-ink-1)">现象复现：</span>
-          {reproduction || (evidence.length > 0 ? '本次调查没有单独写复现说明，依据见上方证据来源。' : group ? '本次调查没有记录复现过程，也未附证据。' : '本次调查没有复现到问题，也未附证据。')}
-        </p>
-      </ChatCardBody>
-
-      {needed.length > 0 && (
-        <ChatCardBody>
-          <p className="flex items-center gap-1.5 font-medium text-(--ui-warning-ink)">
-            <MessageSquareWarning className="size-4 shrink-0" aria-hidden />
-            {t('investigation.needEvidence')}
-          </p>
-          <ul className="list-disc ps-5">
-            {needed.map((item) => <li key={item}>{item}</li>)}
+      {(points.length > 0 || needed.length > 0) && (
+        <ChatCardInset>
+          <ul className="grid gap-(--ui-space-8)" aria-label="证据摘要">
+            {points.map((point, index) => (
+              <li key={index} className="flex min-w-0 gap-(--ui-space-8) text-(length:--ui-text-detail) text-(--ui-ink-2) before:mt-(--ui-space-8) before:size-(--ui-space-4) before:shrink-0 before:rounded-full before:bg-current">
+                <span className="min-w-0 line-clamp-2 [overflow-wrap:anywhere]">{point}</span>
+              </li>
+            ))}
+            {needed.length > 0 && (
+              <li className="flex min-w-0 items-center gap-(--ui-space-6) text-(length:--ui-text-detail) text-(--ui-warning-ink)">
+                <MessageSquareWarning className="size-(--ui-icon-sm) shrink-0" aria-hidden />{t('investigation.needEvidence')} · {needed.length} 项
+              </li>
+            )}
           </ul>
-          <Text kind="meta">{t('investigation.needEvidenceHint')}</Text>
-        </ChatCardBody>
-      )}
-
-      {taskIds.length > 0 && (
-        <div className="grid min-w-0 gap-1">
-          {taskIds.map((id) => {
-            const task = taskById.get(id)
-            return (
-              <div key={id} className="flex min-w-0 items-center gap-(--ui-space-4)">
-                <Text kind="meta" className="shrink-0 whitespace-nowrap">已派生主线任务：</Text>
-                <SourceTaskRef id={id} task={task} label={task?.title?.trim() || '查看任务详情'} onClick={onTaskClick} />
-              </div>
-            )
-          })}
-        </div>
+        </ChatCardInset>
       )}
       {routingErrors.length > 0 && (
-        <ChatCardBody className="flex items-start gap-1.5 text-(--ui-warning-ink)">
-          <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-          <div className="min-w-0">
-            <p className="font-medium">部分调查结果未能记录：</p>
-            {routingErrors.map((error, index) => <p key={index}>{error}</p>)}
-          </div>
-        </ChatCardBody>
+        <p className="flex items-center gap-(--ui-space-6) text-(length:--ui-text-3) text-(--ui-warning-ink)"><TriangleAlert className="size-(--ui-icon-sm) shrink-0" aria-hidden />部分调查结果未能记录，见完整报告</p>
       )}
-      <Text kind="meta" render={<footer />} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-        {taskIds.length > 0 ? (
-          <span data-slot="investigation-recorded">{group ? `已记录待办：${taskIds.length} 项` : `已记录主线任务：${taskIds.join('、')}`}</span>
-        ) : (
-          <span>{routed?.errors?.length ? '主线任务未记录，调查分流时遇到了问题。' : routed ? '本次调查未记录主线任务。' : group && !r ? '这条消息未附调查报告，无法显示派生任务。' : '调查结论尚未附上主线任务记录。'}</span>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-(--ui-space-8)">
+        <Text kind="meta" data-slot="investigation-recorded">
+          {taskIds.length > 0 ? (group ? `已记录待办：${taskIds.length} 项` : `已记录主线任务：${taskIds.join('、')}`)
+            : routed?.decisions?.length ? t('investigation.decisions', { count: routed.decisions.length })
+            : routed ? '本次调查未记录主线任务。' : group && !r ? '这条消息未附调查报告。' : '等待分流'}
+        </Text>
+        <CardActions actions={[
+          { key: 'report', label: '查看完整报告', onClick: () => setReportOpen(true) },
+          ...(taskIds[0] ? [{ key: 'task', label: taskIds.length > 1 ? `查看 ${taskIds.length} 个任务` : '查看任务', tone: 'primary' as const, onClick: () => onTaskClick?.(taskIds[0]) }] : []),
+        ]} />
+      </div>
+      <SideSheet open={reportOpen} onOpenChange={setReportOpen} title="调查报告" description={`${title} · ${level || '证据来源：结论未注明证据类型'}`}>
+        <div className="grid min-w-0 gap-(--ui-space-16)">
+          <div className={group ? '[&>*]:[--md-sunken:var(--ui-surface-2)]!' : undefined}>
+            {r?.conclusion?.trim() ? <Markdown text={r.conclusion} /> : '本次调查未提供结论摘要。'}
+          </div>
+      <Text kind="meta" render={<div />} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="font-medium">证据来源</span>
+          {evidence.length === 0 && <span>本次调查未附上可查看的证据。</span>}
+          {evidence.map((e, index) => {
+            const label = e.note?.trim() || e.file?.trim()
+            if (e.task_id) {
+              return <SourceTaskRef key={index} id={e.task_id} task={taskById.get(e.task_id)} source={label} onClick={openFromReport} />
+            }
+            if (e.artifact && e.image) {
+              return (
+                <a
+                  key={index}
+                  href={api.artifactUrl(e.artifact)}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={label}
+                  className="flex w-28 max-w-full flex-col gap-1 rounded-md focus-visible:outline-2 focus-visible:outline-(--ui-focus)"
+                >
+                  <img src={api.artifactUrl(e.artifact)} alt={label ? '' : '调查证据截图'} className="aspect-[4/3] w-full rounded-md object-cover object-top" loading="lazy" />
+                  {label && <span className="line-clamp-2 [overflow-wrap:anywhere]">{label}</span>}
+                </a>
+              )
+            }
+            if (e.artifact) {
+              return (
+                <Action
+                  key={index}
+                  render={<a href={api.artifactUrl(e.artifact)} target="_blank" rel="noreferrer" />}
+                  nativeButton={false}
+                  role="link"
+                  size="compact"
+                  variant="secondary"
+                  className="min-w-0"
+                >
+                  <FileText aria-hidden />
+                  <span className="min-w-0 truncate" title={label}>{label || '查看调查附件'}</span>
+                </Action>
+              )
+            }
+            return (
+              <span key={index} className="inline-flex min-w-0 items-start gap-1.5 [overflow-wrap:anywhere]">
+                <FileText className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                <span className="min-w-0">{label || '证据条目未附文件或任务链接。'}</span>
+              </span>
+            )
+          })}
+        </Text>
+  
+        <ChatCardBody className="flex items-start gap-1.5">
+          <FileText className="mt-0.5 size-4 shrink-0 text-(--ui-ink-3)" aria-hidden />
+          <p className="min-w-0">
+            <span className="font-medium text-(--ui-ink-1)">现象复现：</span>
+            {reproduction || (evidence.length > 0 ? '本次调查没有单独写复现说明，依据见上方证据来源。' : group ? '本次调查没有记录复现过程，也未附证据。' : '本次调查没有复现到问题，也未附证据。')}
+          </p>
+        </ChatCardBody>
+  
+        {needed.length > 0 && (
+          <ChatCardBody>
+            <p className="flex items-center gap-1.5 font-medium text-(--ui-warning-ink)">
+              <MessageSquareWarning className="size-4 shrink-0" aria-hidden />
+              {t('investigation.needEvidence')}
+            </p>
+            <ul className="list-disc ps-5">
+              {needed.map((item) => <li key={item}>{item}</li>)}
+            </ul>
+            <Text kind="meta">{t('investigation.needEvidenceHint')}</Text>
+          </ChatCardBody>
         )}
-        {!!routed?.decisions?.length && <span>{t('investigation.decisions', { count: routed.decisions.length })}</span>}
-        {!!routed?.memories?.length && <span>{t('investigation.memories', { count: routed.memories.length })}</span>}
-      </Text>
+  
+        {taskIds.length > 0 && (
+          <div className="grid min-w-0 gap-1">
+            {taskIds.map((id) => {
+              const task = taskById.get(id)
+              return (
+                <div key={id} className="flex min-w-0 items-center gap-(--ui-space-4)">
+                  <Text kind="meta" className="shrink-0 whitespace-nowrap">已派生主线任务：</Text>
+                  <SourceTaskRef id={id} task={task} label={task?.title?.trim() || '查看任务详情'} onClick={openFromReport} />
+                </div>
+              )
+            })}
+          </div>
+        )}
+        {routingErrors.length > 0 && (
+          <ChatCardBody className="flex items-start gap-1.5 text-(--ui-warning-ink)">
+            <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <div className="min-w-0">
+              <p className="font-medium">部分调查结果未能记录：</p>
+              {routingErrors.map((error, index) => <p key={index}>{error}</p>)}
+            </div>
+          </ChatCardBody>
+        )}
+        <Text kind="meta" render={<footer />} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          {taskIds.length > 0 ? (
+            <span data-slot="investigation-recorded">{group ? `已记录待办：${taskIds.length} 项` : `已记录主线任务：${taskIds.join('、')}`}</span>
+          ) : (
+            <span>{routed?.errors?.length ? '主线任务未记录，调查分流时遇到了问题。' : routed ? '本次调查未记录主线任务。' : group && !r ? '这条消息未附调查报告，无法显示派生任务。' : '调查结论尚未附上主线任务记录。'}</span>
+          )}
+          {!!routed?.decisions?.length && <span>{t('investigation.decisions', { count: routed.decisions.length })}</span>}
+          {!!routed?.memories?.length && <span>{t('investigation.memories', { count: routed.memories.length })}</span>}
+        </Text>
+          </div>
+      </SideSheet>
     </ReportCard>
   )
 }
