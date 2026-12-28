@@ -83,3 +83,35 @@
 .iris-answer-option { display: flex; align-items: center; gap: var(--ui-space-10); min-block-size: var(--ui-row-h); padding-block: var(--ui-space-8); border-radius: var(--ui-radius-control); color: var(--ui-ink-1); }
 .iris-answer-radio { flex: none; inline-size: var(--ui-space-16); block-size: var(--ui-space-16); border-radius: 50%; border: 1px solid var(--ui-border-control); background: var(--ui-surface-1); transition: border-color var(--ui-motion-instant), box-shadow var(--ui-motion-instant); }
 .iris-answer-option[aria-checked=true] .iris-answer-radio { border-color: var(--ui-primary); box-shadow: inset 0 0 0 3px var(--ui-surface-1), inset 0 0 0 8px var(--ui-primary); }
+
+/* Cadora Iris 成员与动态 (K 09 / K 12) */
+.iris-team-heading { display: flex; align-items: baseline; gap: var(--ui-space-8); margin-block-end: var(--ui-space-4); font-size: var(--ui-text-3); font-weight: 600; color: var(--ui-ink-2); }
+.iris-team-heading > span { font-weight: 400; font-size: var(--ui-text-compact-meta); color: var(--iris-muted); }
+.iris-team-row { display: flex; align-items: center; gap: var(--ui-space-14); inline-size: 100%; padding-block: var(--ui-space-14); border-radius: var(--ui-radius-control); }
+@media (hover: hover) and (pointer: fine) { .iris-team-row:hover { background: var(--press-bg-subtle); } }
+.iris-team-row:focus-visible { outline: var(--ui-focus-width) solid var(--ui-focus); outline-offset: 2px; }
+.iris-team-dot { display: inline-block; inline-size: var(--ui-dot); block-size: var(--ui-dot); border-radius: 50%; background: var(--ui-success); }
+.iris-team-dot[data-tone=warning] { background: var(--ui-warning); }
+.iris-team-dot[data-tone=running] { background: var(--ui-running); }
+.iris-team-link { --action-height: var(--ui-control-h-touch); background: var(--iris-role-pm-bg); color: var(--ui-primary-ink); border-color: transparent; }
+.iris-team-link svg { inline-size: var(--ui-icon-sm); block-size: var(--ui-icon-sm); }
+
+/* Cadora Iris 成员资料 (K 11) */
+.iris-profile { --iris-cover: var(--iris-role-pm-bg); }
+.iris-profile[data-role=design] { --iris-cover: var(--iris-role-design-bg); }
+.iris-profile[data-role=dev] { --iris-cover: var(--iris-role-dev-bg); }
+.iris-profile[data-role=verify] { --iris-cover: var(--iris-role-verify-bg); }
+.iris-profile-cover { block-size: var(--ui-space-96); background: var(--iris-cover); }
+.iris-profile-close { position: absolute; inset-block-start: var(--ui-space-14); inset-inline-end: var(--ui-space-14); display: grid; place-items: center; inline-size: var(--ui-control-h-icon); block-size: var(--ui-control-h-icon); border-radius: 50%; background: var(--ui-surface-1); color: var(--ui-ink-1); box-shadow: var(--ui-shadow-card); }
+.iris-profile-close svg { inline-size: var(--ui-icon-sm); block-size: var(--ui-icon-sm); }
+.iris-profile-close:focus-visible { outline: var(--ui-focus-width) solid var(--ui-focus); outline-offset: 2px; }
+.iris-profile-avatar { margin-block-start: calc(var(--ui-space-56) * -1); inline-size: max-content; padding: var(--ui-space-4); border-radius: 50%; background: var(--ui-surface-1); }
+.iris-profile-task { display: grid; gap: var(--ui-space-8); padding: var(--ui-space-14) var(--ui-space-16); border-radius: var(--ui-radius-inset); background: var(--ui-surface-3); }
+a.iris-profile-task:focus-visible { outline: var(--ui-focus-width) solid var(--ui-focus); outline-offset: 2px; }
+.iris-profile-stats { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; }
+.iris-profile-stats > div { display: flex; flex-direction: column-reverse; gap: var(--ui-space-4); }
+.iris-profile-stats > div + div { border-inline-start: 1px solid var(--iris-row-seam); }
+.iris-profile-stats dd { font-size: var(--ui-text-display); font-weight: 600; color: var(--ui-ink-1); font-variant-numeric: tabular-nums; }
+.iris-profile-stats dt { font-size: var(--ui-text-3); color: var(--iris-muted); }
+[data-slot=dialog-content].iris-profile { padding: 0; gap: 0; }
+.iris-profile a { text-decoration: none; }
