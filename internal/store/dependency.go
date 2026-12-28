@@ -150,11 +150,18 @@ func (g waitGraph) cycles(reverse waitGraph) [][]string {
 }
 
 func dependencyAlerts(tx *sql.Tx, project string) (map[string]chatLine, error) {
+	alerts := map[string]chatLine{}
+	// A project without dependencies has no wait graph. Skip reading and
+	// sorting its full dispatch queue after every claim.
+	var hasDeps bool
+	err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM tasks WHERE project_id=? AND deps<>'[]')", project).Scan(&hasDeps)
+	if err != nil || !hasDeps {
+		return alerts, err
+	}
 	queue, err := queuedRuns(tx, project)
 	if err != nil {
 		return nil, err
 	}
-	alerts := map[string]chatLine{}
 	if !slices.ContainsFunc(queue, func(q queuedRun) bool { return q.deps != "[]" }) {
 		return alerts, nil
 	}
