@@ -17,7 +17,7 @@ import {
 } from './sidebar-cache'
 import { actionLines, assignmentLine, withActionEcho } from '@/store/action-echo'
 import { EMPTY_OUTBOX, mergeMessages, retryOptimistic, sendOptimistic, useOutbox } from '@/store/outbox'
-import type { ApiInstance, ApiInstanceInput, Bot, ChatImage, Conversation, CustomEngine, Me, Message, NewProject, Project, ProjectSettings, QuotaWindowKey, Role, StepSkip, Task } from './types'
+import type { ApiInstance, ApiInstanceInput, Bot, ChatImage, Conversation, CustomEngine, Me, Message, NewProject, Project, ProjectSettings, QuotaWindowKey, Role, SlotOverrideInput, StepSkip, Task } from './types'
 import { useLive } from './live'
 import { noteReason } from './request'
 import { withStatusUpdateDefaults } from './status-update'
@@ -534,6 +534,22 @@ export function useSetHeavyRuns() {
   const done = useInvalidateAll()
   return useMutation({ mutationFn: (v: { id: string; heavyRuns: number }) => api.setHeavyRuns(v.id, v.heavyRuns), onSuccess: done })
 }
+export const useSlotPolicy = () => useQuery({ queryKey: ['slot-policy'], queryFn: api.slotPolicy })
+export function useSetSlotPolicy() {
+  const done = useInvalidateAll()
+  return useMutation({ mutationFn: (projectFair: boolean) => api.setSlotPolicy(projectFair), onSuccess: done })
+}
+/** Gives a project the next free slots for a while (4 hours unless hours says otherwise). */
+export function useCreateSlotOverride() {
+  const done = useInvalidateAll()
+  return useMutation({ mutationFn: (v: SlotOverrideInput) => api.createSlotOverride(v), onSuccess: done })
+}
+export function useDeleteSlotOverride() {
+  const done = useInvalidateAll()
+  return useMutation({ mutationFn: (id: number) => api.deleteSlotOverride(id), onSuccess: done })
+}
+export const useProjectSlotShares = (projectId: string, enabled = true) =>
+  useQuery({ queryKey: ['slot-shares', projectId], queryFn: () => api.slotShares(projectId), enabled })
 export function useDeleteSpace() {
   const done = useInvalidateAll()
   return useMutation({ mutationFn: (id: string) => api.deleteSpace(id), onSuccess: done })

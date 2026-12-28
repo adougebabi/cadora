@@ -7,7 +7,7 @@ import { CurrentProject, readRecentProject } from '@/lib/overview'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { BotSlots } from '@/components/space/bot-slots'
 import { MemberAvatar } from '@/components/bot/avatar'
-import { countProjectRuns, hasUnknownRunOwners, runProjectLabel, slotRunProjectId, spaceProjectRunCount, useSlotSnapshot } from '@/lib/slots'
+import { availableNote, countProjectRuns, hasUnknownRunOwners, runProjectLabel, slotRunProjectId, spaceProjectRunCount, useSlotSnapshot } from '@/lib/slots'
 import { SpaceResources } from '@/components/space/resources'
 import { SpaceEngineBindings } from '@/components/space/engine-bindings'
 import { EngineImpact, EngineLimit, EngineLog } from '@/components/engine-limit'
@@ -144,9 +144,9 @@ export default function SpacesPage() {
                     </section>
                   ))}
                   {sheet?.kind === 'concurrency' && (
-                    <section className="mt-(--ui-space-24) grid gap-(--ui-space-12)">
+                    <section className="mt-(--ui-space-24) mb-(--ui-space-12) grid gap-(--ui-space-12)">
                       <h3 className="text-(length:--ui-text-card) font-semibold text-(--ui-ink-1)">项目槽位</h3>
-                      <p className="text-(length:--ui-text-detail) text-(--ui-ink-3)">各项目的 Bot 占用哪些空间</p>
+                      <p className="text-(length:--ui-text-detail) text-(--ui-ink-3)">{availableNote}</p>
                     </section>
                   )}
                   {(sheet?.kind === 'projects' || sheet?.kind === 'concurrency') && <div className="grid gap-(--ui-space-8)">
@@ -524,6 +524,15 @@ function ConcurrencyOverlay({ space, onClose }: { space: Space; onClose: () => v
         <p className="text-(length:--ui-text-3) leading-relaxed text-(--ui-ink-3)">
           节点上限为 {maxSlots}，建议 {recommended}。默认同时验收数取总槽位的一半，向上取整。
         </p>
+        <section aria-label="槽位说明" className="grid gap-(--ui-space-8) rounded-(--ui-radius-inset) bg-(--ui-surface-3) p-(--ui-space-12) text-(length:--ui-text-3) leading-relaxed text-(--ui-ink-2)">
+          <p className="text-(--ui-ink-1)">槽位数就是这台空间同时跑的任务数，没有空槽时任务排队等待</p>
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-(--ui-space-12) gap-y-(--ui-space-8)">
+            <dt className="font-medium text-(--ui-ink-1)">占槽位</dt>
+            <dd>命令行引擎和 API 引擎跑的任务；验收在等「同时验收数」时也占着槽位</dd>
+            <dt className="font-medium text-(--ui-ink-1)">不占槽位</dt>
+            <dd>PM 对话；合并任务，它另有独立的合并槽位</dd>
+          </dl>
+        </section>
       </div>
     </FormOverlay>
   )

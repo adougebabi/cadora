@@ -1,5 +1,5 @@
 // Client for the control plane API (/api/v1). Same surface as the mock in src/mock/api.ts.
-import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, EffortChoices, Bot, BotPatch, BotQuota, Branches, ChatImage, Conversation, CustomEngine, EngineApi, EngineApiInput, EngineChoice, InboxItem, Me, MentionCandidate, Message, NewProject, PlanRewriteFeedback, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderSettings, QueueEntry, Role, Run, Space, Spend, StepSkip, Task, TextMessage, Verification, KnowledgeView, Memory, Proposal, DocsCheck, ProjectQuota, QuotaWindowKey, Rejection, RejectNote } from './types'
+import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, EffortChoices, Bot, BotPatch, BotQuota, Branches, ChatImage, Conversation, CustomEngine, EngineApi, EngineApiInput, EngineChoice, InboxItem, Me, MentionCandidate, Message, NewProject, PlanRewriteFeedback, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderSettings, ProjectSlotShares, QueueEntry, Role, Run, SlotOverride, SlotOverrideInput, SlotPolicy, Space, Spend, StepSkip, Task, TextMessage, Verification, KnowledgeView, Memory, Proposal, DocsCheck, ProjectQuota, QuotaWindowKey, Rejection, RejectNote } from './types'
 import { apiInstanceKeyOf } from './types'
 import type { GlobalTiers } from './model-tiers'
 import type { AutomationInput, AutomationItem, AutomationListResponse, CreateAutomationInput } from './types'
@@ -178,6 +178,11 @@ export const httpApi = {
   cleanupSpace: (id: string) => call<{ freedBytes: number | null }>('POST', `/spaces/${enc(id)}/cleanup`),
   setSlots: (id: string, slots: number) => call<Space>('PATCH', `/spaces/${enc(id)}`, { slots }),
   setHeavyRuns: (id: string, heavyRuns: number) => call<Space>('PATCH', `/spaces/${enc(id)}`, { heavyRuns }),
+  slotPolicy: () => call<SlotPolicy>('GET', '/slot-policy'),
+  setSlotPolicy: (projectFair: boolean) => call<SlotPolicy>('PATCH', '/slot-policy', { projectFair }),
+  createSlotOverride: (v: SlotOverrideInput) => call<SlotOverride>('POST', '/slot-overrides', v),
+  deleteSlotOverride: (id: number) => call<void>('DELETE', `/slot-overrides/${id}`),
+  slotShares: (projectId: string) => call<ProjectSlotShares>('GET', `/projects/${enc(projectId)}/slot-shares`),
   saveAssist: (engine: string) => call<ProviderSettings>('PUT', '/provider/assist', { engine }),
   deleteBot: (id: string) => call('DELETE', `/bots/${enc(id)}`),
   restoreBot: (id: string) => call<Bot>('POST', `/bots/${enc(id)}/restore`),

@@ -1682,10 +1682,10 @@ export function TaskBoard({
             <button type="button" className="board-m-filter" aria-label="筛选任务" aria-expanded={toolbar === 'filter'} onClick={() => onToolbarChange?.(toolbar === 'filter' ? undefined : 'filter')}><ListFilter aria-hidden /></button>
             {headerAction && <span className="board-m-add">{headerAction}</span>}
           </>} />}
-        {false && <div className="mx-(--ui-space-12) pb-(--ui-space-8) lg:mx-0">
+        <div className="mx-(--ui-space-12) pb-(--ui-space-8) lg:mx-(--ui-space-20)">
           <BotSlots updatedAt={slots.dataUpdatedAt} spaces={slots.data} bots={botRecords} pid={projectId}
             runningCount={countProjectRuns(slots.data, projectId)} board={{ cachedSpaces: spaces.data, mergeSpaceIds }} />
-        </div>}
+        </div>
       </ScrollHeader>
       <p className="sr-only" id="board-keyboard-help">
         {t('board.keyboardHelp')}

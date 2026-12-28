@@ -263,6 +263,8 @@ export interface Task {
   queueWait?: 'dependency' | 'dependency_error' | 'quota'
   /** Why a queued task has not started yet ("马上开始" when it starts at the next poll). */
   waiting?: string
+  /** Set while the task waits for a slot. */
+  slotLimit?: TaskSlotLimit
   botId?: string
   /** Bot of the latest queued/running run (the verify bot while verifying); absent with no unfinished run.
    * Display only: reassignment, quota and slots stay on botId. */
@@ -428,6 +430,8 @@ export interface Space {
   runningUnknown?: number | null
   /** The same split seen from one project, only when the request names it (?project=). */
   projectSlots?: SpaceProjectSlots
+  /** Each project's share of this space's worker slots; a project whose share cannot be worked out is left out (unknown). */
+  projectShares?: SpaceProjectShare[] | null
   /** Per-bot slot data for the teams of the projects on this space; a bot left out shows as unknown. */
   bots?: SpaceBot[]
   queuedByBot?: Record<string, number>
@@ -447,13 +451,101 @@ export interface Space {
 export interface SpaceBot {
   id: string
   projectId: string
-  slotLimit: number
+  /** Its share of the slots on the space it is bound to; for bots that are not developers, what the project may use there. */
+  slotLimit?: number
   queued: number
   /** Its engine account on this space is limited for it. */
   limited: boolean
   /** The limited account's name in the space's engines. */
   engine?: string
   until?: number
+}
+
+/** One project's share of one space's worker slots. */
+export interface SpaceProjectShare {
+  projectId: string
+  running: number
+  queued: number
+  share: number
+  /** Slots of this space the project may use now: all of them less the other projects' shares. */
+  available: number
+  /** Set while the project has temporary priority (ms). */
+  priorityUntil?: number
+}
+
+/** Why a queued task waits for a slot. */
+export interface TaskSlotLimit {
+  /** project_turn: other projects use or queue for the space; space_full: only this project uses it; bot_share: the free slot goes to another bot. */
+  kind: 'project_turn' | 'space_full' | 'bot_share'
+  spaceId: string
+  used: number
+  limit: number
+  projectRunning: number
+  /** Whether the project can be given temporary priority now. */
+  overridable: boolean
+  /** The project's temporary priority, only while it is in effect. */
+  overrideId?: number
+  until?: number
+}
+
+/** A project's temporary priority for the next free slots. */
+export interface SlotOverride {
+  id: number
+  projectId: string
+  actor: string
+  created: number
+  until: number
+}
+
+/** GET /slot-policy: overrides lists only the ones in effect. */
+export interface SlotPolicy {
+  projectFair: boolean
+  overrides: SlotOverride[]
+}
+
+/** POST /slot-overrides: hours is a whole number from 1 to 24, 4 when left out. */
+export interface SlotOverrideInput {
+  projectId: string
+  hours?: number
+}
+
+/** One developer's part of a slot plan. */
+export interface BotSlotPlan {
+  botId: string
+  queued: number
+  running: number
+  hasQuota: boolean
+  basis: string
+  activeParent?: string
+  utilization: number
+  lastStart: number
+  guaranteed: number
+  flexible: number
+  target: number
+  additional: number
+  reason: string
+}
+
+/** GET /projects/{p}/slot-shares: the top-level counts add up all spaces. */
+export interface ProjectSlotShares {
+  total: number
+  occupied: number
+  offlineFree: number
+  free: number
+  eligible: number
+  flexible: number
+  bots: BotSlotPlan[]
+  spaces: {
+    spaceId: string
+    slots: number
+    running: number
+    share: number
+    available: number
+    /** Slots other projects occupy; which projects is not told. */
+    others: number
+    reason: string
+    bots: BotSlotPlan[]
+  }[]
 }
 
 /** A space's occupied worker slots seen from one project: its own, other projects', and unknown ones. */
