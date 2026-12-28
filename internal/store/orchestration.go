@@ -104,7 +104,7 @@ func decisionAsked(tx *sql.Tx, projectID, key string) bool {
 // started tasks that wait for it while another dev bot could work now, and asks the person once whether
 // to cap started tasks per bot. Called from the sweep, after quotaTriage.
 func (s *Store) orchestrationCheck(tx *sql.Tx, now int64) error {
-	rows, err := tx.Query("SELECT id FROM projects ORDER BY created, id")
+	rows, err := tx.Query("SELECT id FROM projects WHERE " + realProject + " ORDER BY created, id")
 	if err != nil {
 		return err
 	}

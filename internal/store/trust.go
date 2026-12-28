@@ -90,7 +90,7 @@ func personSentBack(tx *sql.Tx, projectID, taskID string) bool {
 // was last revoked) are clean. Asked once per category and record (the key carries the newest task).
 // Called from the sweep.
 func (s *Store) trustCheck(tx *sql.Tx, now int64) error {
-	rows, err := tx.Query("SELECT id FROM projects ORDER BY created, id")
+	rows, err := tx.Query("SELECT id FROM projects WHERE " + realProject + " ORDER BY created, id")
 	if err != nil {
 		return err
 	}

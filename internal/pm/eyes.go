@@ -61,7 +61,7 @@ func (t *tools) viewPrototype(args string) (string, string) {
 		Refs     *bool
 	}
 	json.Unmarshal([]byte(args), &in)
-	task, err := t.st.Task(strings.TrimSpace(in.TaskID))
+	task, err := t.ownTask(strings.TrimSpace(in.TaskID))
 	if err != nil {
 		return fail(err)
 	}
@@ -136,7 +136,7 @@ func (t *tools) designTaskOf(task *model.Task) *model.Task {
 		return task
 	}
 	for _, d := range task.Deps {
-		if dt, err := t.st.Task(d); err == nil && dt.Kind == "design" {
+		if dt, err := t.ownTask(d); err == nil && dt.Kind == "design" {
 			return dt
 		}
 	}
