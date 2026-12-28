@@ -27,13 +27,27 @@ type BotShare struct {
 }
 
 type SlotPlan struct {
-	Total       int        `json:"total"`
-	Occupied    int        `json:"occupied"`
-	OfflineFree int        `json:"offlineFree"`
-	Free        int        `json:"free"`
-	Eligible    int        `json:"eligible"`
-	Flexible    int        `json:"flexible"`
-	Bots        []BotShare `json:"bots"`
+	Total       int              `json:"total"`
+	Occupied    int              `json:"occupied"`
+	OfflineFree int              `json:"offlineFree"`
+	Free        int              `json:"free"`
+	Eligible    int              `json:"eligible"`
+	Flexible    int              `json:"flexible"`
+	Bots        []BotShare       `json:"bots"`
+	Spaces      []SpaceSlotShare `json:"spaces"`
+}
+
+// SpaceSlotShare contains the per-space part of a project slot response.
+// Bots uses the existing bot share representation.
+type SpaceSlotShare struct {
+	SpaceID   string     `json:"spaceId"`
+	Slots     int        `json:"slots"`
+	Running   int        `json:"running"`
+	Share     int        `json:"share"`
+	Available int        `json:"available"`
+	Others    int        `json:"others"`
+	Reason    string     `json:"reason"`
+	Bots      []BotShare `json:"bots,omitempty"`
 }
 
 // PlanSlots computes entitlements, not dispatches. Occupied includes Running
