@@ -40,6 +40,7 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
   const reproduction = r?.reproduction?.trim()
   const status = investigationStatus(m, group)
   const [reportOpen, setReportOpen] = useState(false)
+  const openFromReport = (id: string) => { setReportOpen(false); onTaskClick?.(id) }
 
   // Cadora Iris 调查建议 (04 / 12): status, conclusion, an evidence summary, and the next step.
   // The full report (every source, reproduction, routing notes) opens in a side panel.
@@ -103,7 +104,7 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
           {evidence.map((e, index) => {
             const label = e.note?.trim() || e.file?.trim()
             if (e.task_id) {
-              return <SourceTaskRef key={index} id={e.task_id} task={taskById.get(e.task_id)} source={label} onClick={onTaskClick} />
+              return <SourceTaskRef key={index} id={e.task_id} task={taskById.get(e.task_id)} source={label} onClick={openFromReport} />
             }
             if (e.artifact && e.image) {
               return (
@@ -173,7 +174,7 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
               return (
                 <div key={id} className="flex min-w-0 items-center gap-(--ui-space-4)">
                   <Text kind="meta" className="shrink-0 whitespace-nowrap">已派生主线任务：</Text>
-                  <SourceTaskRef id={id} task={task} label={task?.title?.trim() || '查看任务详情'} onClick={onTaskClick} />
+                  <SourceTaskRef id={id} task={task} label={task?.title?.trim() || '查看任务详情'} onClick={openFromReport} />
                 </div>
               )
             })}

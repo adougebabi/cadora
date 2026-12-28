@@ -22,10 +22,14 @@
 .iris-composer-send { display: grid; place-items: center; width: var(--ui-control-h); height: var(--ui-control-h); border-radius: 50%; background: var(--ui-preview-accent); color: var(--ui-white); flex: none; }
 .iris-composer-send > svg { width: var(--ui-icon-md); height: var(--ui-icon-md); stroke-width: 1.75; translate: -1px 1px; }
 .iris-composer-send[aria-disabled=true] { opacity: 1; }
+.iris-composer-send:focus-visible, .iris-composer-attach:focus-visible, .iris-composer-tool:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
 @media (max-width: 768px) {
   .iris-composer { border-radius: var(--ui-radius-dialog); padding: var(--ui-space-8) var(--ui-space-8) var(--ui-space-8) var(--ui-space-10); }
   .iris-composer-attach { margin-block-end: 0; }
-  .iris-composer-send { width: var(--ui-control-h-icon); height: var(--ui-control-h-icon); }
+  /* Touch targets stay 44px on phones (T-615); 提及成员 is typed as @ there. */
+  .iris-composer-send, .iris-composer-attach, .iris-composer-tool { width: var(--ui-control-h-touch); height: var(--ui-control-h-touch); margin-block-end: 0; }
+  .iris-composer-tool[data-desktop-only] { display: none; }
+  .iris-composer textarea { min-height: var(--ui-control-h-touch); }
   .iris-composer-send > svg { width: var(--ui-icon-md); height: var(--ui-icon-md); }
 }
 
