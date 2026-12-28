@@ -2,10 +2,13 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
 import { Loader2 } from 'lucide-react'
+import { toast } from 'sonner'
 import { Action, ModalDialog } from '@/components/patterns'
 import { isMock } from '@/lib/backend'
 import { DegradedTracker } from '@/lib/degraded'
 import { useLive } from '@/lib/live'
+
+const RECONNECT_TOAST_ID = 'live-reconnect'
 
 /**
  * Self-contained top light notice for control-plane timeouts, failures, and SSE disconnects.
@@ -38,11 +41,19 @@ export function DegradedNotice() {
       ? t('state.retryAfter', { seconds: snap.cooldownSeconds })
       : t('state.retry')
 
-  // Cadora Iris 重连冷却 (G 24): a dialog — what happened, that the draft is safe, when it retries; 稍后 / 重新连接.
+  useEffect(() => {
+    if (visible && snap.kind === 'stream') {
+      toast.loading(t('state.streamDetail'), { id: RECONNECT_TOAST_ID, duration: Number.POSITIVE_INFINITY })
+    } else {
+      toast.dismiss(RECONNECT_TOAST_ID)
+    }
+    return () => toast.dismiss(RECONNECT_TOAST_ID)
+  }, [snap.kind, t, visible])
+
   return (
     <>
       <p role="status" aria-live="polite" className="sr-only">{visible ? `${headline} ${retryLabel}` : ''}</p>
-      <ModalDialog open={visible} onOpenChange={open => { if (!open) tracker.collapse() }} role="alertdialog" title="连接中断"
+      <ModalDialog open={visible && snap.kind !== 'stream'} onOpenChange={open => { if (!open) tracker.collapse() }} role="alertdialog" title="连接中断"
         className="[&_[data-slot=dialog-footer]]:mt-(--ui-space-8)"
         footer={<>
           <Action variant="secondary" onClick={tracker.collapse}>稍后</Action>
