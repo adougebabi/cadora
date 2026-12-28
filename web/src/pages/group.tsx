@@ -319,7 +319,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
                   })
                   if (!matches.length && current && !term && !list.some(m => messageTasks(m).includes(current.id))) return (
                     <EmptyState scope="section" reason="new" title={current.state === 'ready' || current.state === 'triage' ? '这项任务还在排队' : '这项任务还没有记录'}
-                      detail="有新的进展时，记录会出现在这里。" action={{ children: '返回全部消息', size: 'compact', variant: 'ghost', onClick: () => void setChatFilters({ thread: undefined }) }} />
+                      detail={current.state === 'ready' || current.state === 'triage' ? '开始后，相关的群聊记录会显示在这里。' : '有新的进展时，记录会出现在这里。'} action={{ children: '返回全部消息', size: 'compact', variant: 'ghost', onClick: () => void setChatFilters({ thread: undefined }) }} />
                   )
                   return matches.length ? <MessageList key={current?.id} groupLayout autoScroll jumpOffset="bottom-2" messages={matches} tasks={tasks.data} projectId={pid} onTaskClick={goTask} focusMessageId={focusMessageId} onFocusMessageHandled={clearFocusMessage} /> : <EmptyState scope="section" reason="filtered" title="没有匹配的消息" detail="试试其他任务或关键词"
                     action={{ children: '清除筛选', size: 'compact', onClick: () => void setChatFilters({ thread: undefined, message: undefined }) }} />
