@@ -15,12 +15,8 @@ import (
 func open(t *testing.T) *store.Store {
 	t.Helper()
 	store.PasswordRounds = 1000
-	s, err := store.Open(":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := store.OpenTestFixture(t)
 	s.Now = func() time.Time { return time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC) }
-	t.Cleanup(func() { s.Close() })
 	return s
 }
 

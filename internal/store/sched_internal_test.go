@@ -13,11 +13,7 @@ import (
 func schedSetup(t *testing.T, sizes ...string) (*Store, string) {
 	t.Helper()
 	PasswordRounds = 1000
-	s, err := Open(":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { s.Close() })
+	s := OpenTestFixture(t)
 	s.Now = func() time.Time { return time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC) }
 	s.DataDir = t.TempDir()
 	if _, err := s.CreateProject("demo", "Demo", "file:///tmp/none.git", "main"); err != nil {
