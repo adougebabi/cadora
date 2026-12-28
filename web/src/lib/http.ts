@@ -1,5 +1,5 @@
 // Client for the control plane API (/api/v1). Same surface as the mock in src/mock/api.ts.
-import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, EffortChoices, Bot, BotPatch, BotQuota, Branches, ChatImage, Conversation, CustomEngine, EngineApi, EngineApiInput, EngineChoice, InboxItem, Me, MentionCandidate, Message, NewProject, PlanRewriteFeedback, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderSettings, QueueEntry, Role, Run, Space, Spend, StepSkip, Task, TextMessage, Verification, KnowledgeView, Memory, Proposal, DocsCheck, ProjectQuota, QuotaWindowKey, Rejection, RejectNote } from './types'
+import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, EffortChoices, Bot, BotPatch, BotQuota, Branches, ChatImage, Conversation, CustomEngine, EngineApi, EngineApiInput, EngineChoice, InboxItem, Me, MentionCandidate, Message, NewProject, PlanRewriteFeedback, Project, ProjectCheck, ProjectSettings, PrototypeInfo, CadoraIssuesResponse, CadoraIssueSettings, CadoraIssueTestResponse, ProviderSettings, QueueEntry, Role, Run, Space, Spend, StepSkip, Task, TextMessage, Verification, KnowledgeView, Memory, Proposal, DocsCheck, ProjectQuota, QuotaWindowKey, Rejection, RejectNote } from './types'
 import { apiInstanceKeyOf } from './types'
 import type { GlobalTiers } from './model-tiers'
 import type { AutomationInput, AutomationItem, AutomationListResponse, CreateAutomationInput } from './types'
@@ -149,6 +149,13 @@ export const httpApi = {
   resolveInbox: (id: string) => call('POST', `/inbox/${enc(id)}/dismiss`),
   markInboxRead: (ids: string[]) => call('POST', '/inbox/read', { ids }),
   saveSettings: (projectId: string, patch: Partial<ProjectSettings>) => call('PATCH', `/projects/${enc(projectId)}/settings`, patch),
+  cadoraIssues: (projectId: string) => call<CadoraIssuesResponse>('GET', `/projects/${enc(projectId)}/cadora-issues`),
+  retryCadoraIssue: (projectId: string, id: string) => call<{ result: string; issue: import('./types').CadoraIssue }>('POST', `/projects/${enc(projectId)}/cadora-issues/${enc(id)}/retry`, {}),
+  syncCadoraIssues: (projectId: string) => call<CadoraIssuesResponse>('POST', `/projects/${enc(projectId)}/cadora-issues/sync`, {}),
+  deleteCadoraIssue: (projectId: string, id: string) => call<{ ok: true }>('DELETE', `/projects/${enc(projectId)}/cadora-issues/${enc(id)}`),
+  cadoraIssueSettings: () => call<CadoraIssueSettings>('GET', '/settings/cadora-issues'),
+  saveCadoraIssueSettings: (input: { token?: string; clearToken?: boolean }) => call<CadoraIssueSettings>('PUT', '/settings/cadora-issues', input),
+  testCadoraIssueSettings: () => call<CadoraIssueTestResponse>('POST', '/settings/cadora-issues/test', {}),
   provider: () => call<ProviderSettings>('GET', '/provider'),
   modelTiers: () => call<GlobalTiers>('GET', '/model-tiers'),
   saveModelTiers: (tiers: GlobalTiers) => call<GlobalTiers>('PUT', '/model-tiers', tiers),

@@ -858,6 +858,13 @@ type Investigation struct {
 	Questions     []InvestigationQuestion `json:"questions"`
 	NeedEvidence  []string                `json:"need_evidence"`
 	Memories      []string                `json:"memories"`
+	// CadoraIssue is set when the cause is the cadora platform itself, not the project.
+	CadoraIssue *InvestigationCadoraIssue `json:"cadora_issue,omitempty"`
+}
+
+type InvestigationCadoraIssue struct {
+	Kind   string `json:"kind"`   // bug | improvement
+	Reason string `json:"reason"` // why it is the platform's fault, one line
 }
 
 type InvestigationEvidence struct {
