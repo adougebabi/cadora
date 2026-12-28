@@ -1,15 +1,19 @@
 // cadora: T-717 C1 C2 C3, T-753 C2
 // Check the visible order after pinning or keyboard reordering, including rollback and conflict recovery.
 import assert from 'node:assert/strict'
-import { chromium, expect } from '@playwright/test'
+import { createRequire } from 'node:module'
+import { expect } from '@playwright/test'
 import { previewBase } from '../preview-base.mjs'
 import { mockScenarioUrl } from '../mock-scenarios.mjs'
 import { boardKeyboardTaskId, boardPinTaskId } from '../../src/mock/scenarios.ts'
 import { waitDiagnostics } from './support/wait-diagnostics.mjs'
 
+const require = createRequire(import.meta.url)
+const launch = require(process.env.CADORA_EVIDENCE_DIR + '/browser.cjs')
+
 const timeout = 10_000
 const preview = await previewBase(process.argv[2] || process.env.BASE_URL_PREVIEW)
-const browser = await chromium.launch({ timeout }).catch(error => {
+const browser = await launch({ timeout }).catch(error => {
   preview.close()
   throw error
 })
@@ -30,10 +34,10 @@ async function showTodoLane(page, step, width) {
   const board = page.getByTestId('kanban-board')
   await step(board, target => expect(target, 'board 场景未打开看板').toBeVisible({ timeout }))
   if (width < 768) {
-    const header = page.getByTestId('group-bar')
-    await step(header.getByRole('button', { name: '更多', exact: true }), target => target.click())
-    await step(page.getByRole('menuitem', { name: '筛选任务' }), target => target.click())
     await step(page.locator('[data-lane-tab="todo"][role="tab"]'), target => target.click())
+  } else {
+    const more = board.locator('[data-lane="todo"]').getByRole('button', { name: /^查看其余 \d+ 项$/ })
+    await step(more, target => target.click())
   }
   await step(todoCard(page, 'T-75301'), target =>
     expect(target, 'board 场景未渲染待开发验收卡 T-75301').toBeVisible({ timeout }))
@@ -64,12 +68,30 @@ try {
         await step(boardUrl(scenario), url => page.goto(url))
         await showTodoLane(page, step, width)
         const target = boardPinTaskId
-        const pin = todoCard(page, target).locator('[data-pin-button]')
-        await step(pin, button => expect(button, `验收卡 ${target} 应有置顶按钮`).toBeVisible({ timeout }))
         const before = await laneOrder(todoCards(page))
         assert.ok(before.indexOf(target) > 0, `${context}: 验收卡 ${target} 应在非首位，实际 ${before}`)
-        await step(pin, button => button.click())
-        await expectToast(page, step, toasts[scenario](target))
+        const mobile = width < 768
+        if (mobile) {
+          const title = await step(todoCard(page, target).getByRole('heading'), heading => heading.innerText())
+          const open = page.getByRole('button', { name: '调整待办顺序', exact: true })
+          await step(open, button => button.click())
+          const sheet = page.getByRole('dialog', { name: '调整待办顺序', exact: true })
+          const row = sheet.locator('[data-reorder-row]').filter({ has: page.getByText(title, { exact: true }) })
+          const pin = row.getByRole('button', { name: '置顶', exact: true })
+          await step(pin, button => expect(button, `验收卡 ${target} 应有置顶按钮`).toBeVisible({ timeout }))
+          await step(pin, button => button.click())
+          await step(sheet.getByTestId('reorder-save'), button => button.click())
+          await expectToast(page, step, scenario === 'success' ? '待办顺序已保存' : toasts[scenario](target))
+          if (scenario !== 'success') {
+            await step(sheet.getByRole('button', { name: '取消', exact: true }), button => button.click())
+          }
+          await step(sheet, dialog => expect(dialog).toBeHidden({ timeout }))
+        } else {
+          const pin = todoCard(page, target).locator('[data-pin-button]')
+          await step(pin, button => expect(button, `验收卡 ${target} 应有置顶按钮`).toBeVisible({ timeout }))
+          await step(pin, button => button.click())
+          await expectToast(page, step, toasts[scenario](target))
+        }
 
         let after
         if (scenario === 'success') {
@@ -89,6 +111,7 @@ try {
         await step(boardUrl(scenario), () => page.reload())
         await showTodoLane(page, step, width)
         await expectOrder(page, step, after, `${context}: 刷新后应保留 mock 保存的顺序`)
+        console.log(`ok ${context} · 置顶和刷新`)
       } finally {
         await page.close()
       }
@@ -111,13 +134,16 @@ try {
       const index = before.indexOf(moved)
       assert.ok(index > 0, `${context}: 待移动卡片 ${moved} 必须有上一项，实际 ${before}`)
       const expected = [...before.slice(0, index - 1), moved, before[index - 1], ...before.slice(index + 1)]
-      await step(handle, target => target.focus())
-      await page.keyboard.press('Space')
-      await page.keyboard.press('ArrowUp')
-      await page.keyboard.press('Space')
+      await step(handle, async target => {
+        await target.focus()
+        await page.keyboard.press('Space')
+        await page.keyboard.press('ArrowUp')
+        await page.keyboard.press('Space')
+      })
       const message = scenario === 'success' ? `${moved} 已移到第 ${index} 位` : toasts.error()
       await expectToast(page, step, message)
       await expectOrder(page, step, scenario === 'success' ? expected : before, `${context}: 键盘排序后的可见顺序`)
+      console.log(`ok ${context}`)
     } finally {
       await page.close()
     }

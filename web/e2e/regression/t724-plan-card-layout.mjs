@@ -1,12 +1,19 @@
 // cadora: T-724 C1, T-753 C2
 import assert from 'node:assert/strict'
-import { fileURLToPath } from 'node:url'
-import { chromium, expect } from '@playwright/test'
+import { createRequire } from 'node:module'
+import { expect } from '@playwright/test'
 import { openPlanCardReply } from '../mock-scenarios.mjs'
+import { previewBase } from '../preview-base.mjs'
+import { waitDiagnostics } from './support/wait-diagnostics.mjs'
 
-const preview = process.argv[2] || process.env.BASE_URL_PREVIEW
-const base = (preview || 'http://cadora.test').replace(/\/$/, '')
-const browser = await chromium.launch({ args: ['--no-sandbox', '--disable-setuid-sandbox'] })
+const require = createRequire(import.meta.url)
+const launch = require(process.env.CADORA_EVIDENCE_DIR + '/browser.cjs')
+
+const { base, close } = await previewBase(process.argv[2] || process.env.BASE_URL_PREVIEW)
+const browser = await launch().catch(error => {
+  close()
+  throw error
+})
 
 async function visibleRect(locator) {
   return locator.evaluate(element => {
@@ -32,23 +39,17 @@ try {
   for (const width of [375, 390, 500, 768, 1280, 1440]) {
     const height = width < 800 ? 812 : 960
     const page = await browser.newPage({ viewport: { width, height }, hasTouch: width <= 768, serviceWorkers: 'block' })
+    const step = waitDiagnostics(page)
     try {
-      if (!preview) {
-        await page.route(`${base}/**`, route => {
-          const { pathname } = new URL(route.request().url())
-          const file = pathname === '/' ? 'index.html' : pathname.slice(1)
-          return route.fulfill({ path: fileURLToPath(new URL(`../../dist/${file}`, import.meta.url)) })
-        })
-      }
-      const { card, input, answer } = await openPlanCardReply(page, base)
-      await expect(input).toHaveValue(answer)
-      const rewrite = card.locator('[data-plan-actions]').getByRole('button', { name: '按这个重写' })
-      await expect(rewrite).toBeEnabled()
-      const actionBounds = await rewrite.boundingBox()
+      const reply = await openPlanCardReply(page, base, step)
+      const send = reply.getByRole('button', { name: '发送答复', exact: true })
+      await step(send, target => expect(target).toBeEnabled())
+      const footer = send.locator('..')
+      await step(footer, target => target.evaluate(element => element.scrollIntoView({ block: 'nearest', behavior: 'instant' })))
+      const actionBounds = await step(send, target => target.boundingBox())
       const composer = page.locator('.group-chat-composer')
-      const footer = card.locator('[data-plan-actions]')
-      const composerRect = await visibleRect(composer)
-      const footerRect = await visibleRect(footer)
+      const composerRect = await step(composer, visibleRect)
+      const footerRect = await step(footer, visibleRect)
       const composerArea = intersectionArea(footerRect, composerRect)
       assert.ok(actionBounds && composerRect && footerRect && composerArea === 0,
         `${width}px: 方案卡操作区不得与群聊输入区重叠`)
@@ -57,12 +58,12 @@ try {
       const nav = page.locator('[aria-label="主导航"]')
       let navRect = null
       if (await nav.isVisible()) {
-        navRect = await visibleRect(nav)
+        navRect = await step(nav, visibleRect)
         assert.equal(intersectionArea(footerRect, navRect), 0,
           `${width}px: 方案卡操作区不得与底部悬浮导航重叠`)
       }
-      const jump = page.locator('[data-chat-jump] button')
-      const jumpRect = await jump.count() ? await visibleRect(jump) : null
+      const jump = page.getByRole('button', { name: '回到底部', exact: true })
+      const jumpRect = await jump.count() ? await step(jump, visibleRect) : null
       const jumpArea = intersectionArea(footerRect, jumpRect)
       const navArea = intersectionArea(footerRect, navRect)
       console.log(`${width}px: action=${JSON.stringify(footerRect)} jump=${JSON.stringify(jumpRect)} jumpArea=${jumpArea}px² composer=${JSON.stringify(composerRect)} composerArea=${composerArea}px² nav=${JSON.stringify(navRect)} navArea=${navArea}px²`)
@@ -73,4 +74,5 @@ try {
   }
 } finally {
   await browser.close()
+  close()
 }
