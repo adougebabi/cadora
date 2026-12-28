@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode 
 import { Action, Badge, Control } from '@/components/patterns'
 import { fromDraft, type Draft, type PlanQuestionItem } from './answer-drafts'
 import { cn } from '@/lib/utils'
+import { InlineMarkdown } from '@/components/chat/markdown'
 
 /**
  * Cadora Iris 逐题答复 (K 04) and 预览答复 (K 05): one question at a time with the earlier answers
@@ -112,8 +113,8 @@ export function PlanAnswerFlow({ questions, drafts, onChangeDraft, quote, onSend
         </ul>
       )}
       <div data-plan-question={at + 1} className="grid min-w-0 gap-(--ui-space-4)">
-        <p id={labelId} className="font-semibold text-(--ui-ink-1) [overflow-wrap:anywhere]">{at + 1}. {question?.question}</p>
-        {question?.reopen_reason && <p className="text-(length:--ui-text-3) text-(--ui-ink-3)">再次确认的原因：{question.reopen_reason}</p>}
+        <p id={labelId} className="font-semibold text-(--ui-ink-1) [overflow-wrap:anywhere]">{at + 1}. <InlineMarkdown text={question?.question ?? ''} /></p>
+        {question?.reopen_reason && <p className="text-(length:--ui-text-3) text-(--ui-ink-3)">再次确认的原因：<InlineMarkdown text={question.reopen_reason} /></p>}
         {options.length > 0 && (
           <div role="radiogroup" aria-labelledby={labelId} className="grid min-w-0">
             {options.map(o => (

@@ -7,6 +7,7 @@ import { useInbox, useResetQuota, useResolveInbox, useRuns, useSpaces } from '@/
 import type { Bot, Task, TextMessage } from '@/lib/types'
 import { formatBeijingDateTime, formatBeijingTime } from '@/lib/wait-reason'
 import { ChatCard, ChatCardActions, ChatCardBody, ChatCardEyebrow, ChatCardInset, ChatCardTitle } from './card'
+import { Markdown } from './markdown'
 import { TaskChip } from './thinking'
 
 type Quota = NonNullable<TextMessage['quota']>
@@ -15,7 +16,7 @@ function QuotaLog({ taskId, runId, detail }: { taskId: string; runId: string; de
   const runs = useRuns(taskId)
   return (
     <div className="mt-2 border-t pt-2 text-xs leading-5 text-muted-foreground">
-      {detail && <p className="mb-2 whitespace-pre-wrap">{detail}</p>}
+      {detail && <div className="mb-2"><Markdown text={detail} /></div>}
       {runs.isPending ? '正在读取日志…' : runs.isError ? '日志读取失败' : !runs.data.length ? '暂无运行记录' :
         runs.data.map(run => (
           <p key={run.id} className={run.id === runId ? 'font-medium text-foreground' : undefined}>

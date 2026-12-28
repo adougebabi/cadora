@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { ChevronRight, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { Action, Chip, Control, Field, ModalDialog, SelectionCardGroup, SideSheet, Stepper, SwitchField } from '@/components/patterns'
+import { RecipeSetupLink, verificationRecipePath } from '@/components/task/recipe-setup'
 import { Chip as ChipGroup } from '@/components/ui/chip'
 import { useDocsCheck, useSaveSettings, useSpaces, useSpend } from '@/lib/queries'
 import type { DesignMode, Project, ProjectSettings, Space } from '@/lib/types'
@@ -38,6 +39,7 @@ export function WorkflowSettings({ project }: { project: Project }) {
           ))}
         </div>
         <p className="mt-4 text-(length:--ui-text-detail) leading-5 text-(--iris-muted)">{s.autoMerge ? '验收通过后自动合并。' : '验收后由你决定是否合并。'}</p>
+        <RecipeNotice projectId={project.id} />
         <ul className="mt-(--ui-space-20)">
           <SettingRow label={t('settings.mergeMode')} value={s.mergeMode === 'pr' ? '开 PR' : t('settings.mergeDirect')}>
             <ChipGroup label={t('settings.mergeMode')} value={s.mergeMode}
@@ -216,9 +218,6 @@ const DESIGN_MODES: readonly { value: DesignMode; labelKey: string; hintKey: str
 
 function DesignModeField({ projectId, value, onChange }: { projectId: string; value: DesignMode; onChange: (v: DesignMode) => void }) {
   const { t } = useTranslation()
-  const docs = useDocsCheck(projectId)
-  const needPreview = value === 'code' && docs.data !== undefined && !docs.data.previewService
-  const recipePath = docs.data?.recipePath || '.cadora/recipes/verify.yaml'
 
   return (
     <div className="space-y-2">
@@ -233,16 +232,28 @@ function DesignModeField({ projectId, value, onChange }: { projectId: string; va
           description: t(hintKey),
         }))}
       />
-      {needPreview && (
-        <div role="status" aria-live="polite" className="flex items-start gap-2 rounded-md bg-muted px-3 py-2.5 text-(length:--ui-text-detail)">
-          <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning-ink" aria-hidden />
-          <span className="min-w-0 text-pretty">
-            {t('settings.designModeNeedPreview')}
-            <code className="ms-1.5 rounded-sm bg-background px-1.5 py-px font-mono text-xs select-text">{recipePath}</code>
-          </span>
-        </div>
-      )}
+      {value === 'code' && <RecipeNotice projectId={projectId} />}
     </div>
   )
 }
 
+function RecipeNotice({ projectId }: { projectId: string }) {
+  const { t } = useTranslation()
+  const { data } = useDocsCheck(projectId)
+  if (!data || (data.state !== 'ok' && data.state !== 'missing') || data.previewService) return null
+
+  const recipePath = data.recipePath || verificationRecipePath
+  return (
+    <div className="flex flex-wrap items-center gap-(--ui-space-8) rounded-md bg-muted p-(--ui-space-12) text-(length:--ui-text-detail)">
+      <div role="status" className="flex min-w-0 flex-1 items-start gap-(--ui-space-8) [overflow-wrap:anywhere]">
+        <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning-ink" aria-hidden />
+        <span>
+          {t(data.verifyRecipe ? 'settings.designModeNeedPreview' : 'settings.recipeMissing', { branch: data.target })}
+          {' '}
+          <code className="rounded-sm bg-background px-1.5 py-px font-mono text-xs select-text">{recipePath}</code>
+        </span>
+      </div>
+      <RecipeSetupLink projectId={projectId} path={recipePath} />
+    </div>
+  )
+}

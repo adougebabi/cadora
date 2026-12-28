@@ -23,6 +23,7 @@ import (
 	"cadora/internal/brand"
 	"cadora/internal/chatmodel"
 	"cadora/internal/events"
+	"cadora/internal/flow"
 	"cadora/internal/model"
 	"cadora/internal/plugin"
 	"cadora/internal/pm"
@@ -62,6 +63,8 @@ func main() {
 		err = botCmd(os.Args[2:])
 	case "service":
 		err = serviceCmd(os.Args[2:])
+	case "recipe":
+		err = recipeCmd(os.Args[2:])
 	case "healthcheck":
 		err = healthcheck(os.Args[2:])
 	case "knowledge":
@@ -97,6 +100,7 @@ Usage: %s <command> [flags]
   bot           add <project> --role dev|design|verify --engine KEY --name NAME
   service       install server [--addr A] [--public-url U] | install space | uninstall server|space [--print]
   knowledge     import-ael <checkout>: copy an AEL project's .ael/ knowledge into .cadora/
+  recipe        validate [file] | preview-check --repo URL --target BRANCH
   healthcheck   [url]: exit 0 when the server answers /healthz (default http://127.0.0.1:8740), for containers
   version       print the version
 
@@ -404,6 +408,44 @@ func spaceCmd(args []string) error {
 		return err
 	}
 	return fmt.Errorf("unknown space command %q", args[0])
+}
+
+func recipeCmd(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("usage: %s recipe validate [file] | recipe preview-check --repo URL --target BRANCH", brand.Binary)
+	}
+	switch args[0] {
+	case "validate":
+		file := flow.RecipePath
+		if len(args) > 2 {
+			return fmt.Errorf("usage: %s recipe validate [file]", brand.Binary)
+		}
+		if len(args) == 2 {
+			file = args[1]
+		}
+		return space.ValidateRecipe(file)
+	case "preview-check":
+		fs := flag.NewFlagSet("recipe preview-check", flag.ContinueOnError)
+		repo := fs.String("repo", "", "project repository URL")
+		target := fs.String("target", "", "project target branch")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if *repo == "" || *target == "" || fs.NArg() != 0 {
+			return fmt.Errorf("usage: %s recipe preview-check --repo URL --target BRANCH", brand.Binary)
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
+		defer cancel()
+		msg, err := space.CheckTargetPreview(ctx, *repo, *target)
+		if err == nil {
+			fmt.Println(msg)
+		}
+		return err
+	default:
+		return fmt.Errorf("unknown recipe command %q", args[0])
+	}
 }
 
 func projectCmd(args []string) error {
