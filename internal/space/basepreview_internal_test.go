@@ -33,9 +33,7 @@ func get(t *testing.T, url string) string {
 	return string(b)
 }
 
-// The target branch's site is built once per commit and served for "before" screenshots; client routes get
-// index.html.
-func TestBasePreviewBuildsOncePerTargetCommit(t *testing.T) {
+func TestBasePreview(t *testing.T) {
 	tmp := t.TempDir()
 	n := &Node{Dir: tmp}
 	url := "https://example.org/demo.git"
@@ -56,33 +54,57 @@ func TestBasePreviewBuildsOncePerTargetCommit(t *testing.T) {
 	recipe := &Recipe{Services: []Service{{Name: "preview", Site: "out", Health: "/", Timeout: 30,
 		Start: `echo x >> ` + builds + ` && mkdir -p out && cp page.html out/index.html && cd out && exec python3 -m http.server {{port}} --bind 127.0.0.1`}}}
 	spec := store.RunSpec{Repo: store.RepoSpec{URL: url, Target: "main"}}
-	for round := 1; round <= 2; round++ {
-		addr, stop := n.basePreview(context.Background(), spec, recipe, &reporter{})
-		if addr == "" {
-			t.Fatalf("round %d: no before preview", round)
+	t.Run("setup-failures", func(t *testing.T) {
+		for _, raw := range []string{"Permission denied", "ERR_PNPM_STORE_DIR_OPEN_OPERATION_LOCK", "ETIMEDOUT"} {
+			setup := `test -d "$XDG_RUNTIME_DIR" && touch "$npm_config_store_dir/probe" && printf '%s\n' '` + raw + `' >&2; exit 1`
+			broken := &Recipe{Setup: []string{setup}, Services: recipe.Services}
+			addr, stop, err := n.basePreview(context.Background(), spec, broken, &reporter{})
+			stop()
+			if addr != "" || err == nil || !strings.Contains(err.Error(), raw) {
+				t.Fatalf("setup failure: addr=%q err=%v, want %q", addr, err, raw)
+			}
+			if stores, _ := filepath.Glob(filepath.Join(n.basePreviewRoot(), ".cadora-pnpm.*")); len(stores) != 0 {
+				t.Fatalf("temporary baseline store was not cleaned up: %v", stores)
+			}
 		}
-		if got := get(t, addr+"/"); got != "before-v1" {
-			t.Fatalf("round %d: / = %q", round, got)
+		badRef := spec
+		badRef.Repo.Target = "missing"
+		if _, _, err := n.basePreview(context.Background(), badRef, recipe, &reporter{}); err == nil || !strings.Contains(err.Error(), "fatal:") {
+			t.Fatalf("missing base ref: %v", err)
 		}
-		if got := get(t, addr+"/p/cadora/group"); got != "before-v1" {
-			t.Fatalf("client route not served index.html: %q", got)
+	})
+	t.Run("serves-cached-before-preview", func(t *testing.T) {
+		for round := 1; round <= 2; round++ {
+			addr, stop, err := n.basePreview(context.Background(), spec, recipe, &reporter{})
+			if addr == "" || err != nil {
+				t.Fatalf("round %d: no before preview: %v", round, err)
+			}
+			defer stop()
+			if got := get(t, addr+"/"); got != "before-v1" {
+				t.Fatalf("round %d: / = %q", round, got)
+			}
+			if got := get(t, addr+"/p/cadora/group"); got != "before-v1" {
+				t.Fatalf("client route not served index.html: %q", got)
+			}
 		}
-		stop()
-	}
-	if raw, _ := os.ReadFile(builds); strings.Count(string(raw), "x") != 1 {
-		t.Fatalf("built %d times for one target commit", strings.Count(string(raw), "x"))
-	}
-	if addr, _ := n.basePreview(context.Background(), spec, &Recipe{}, &reporter{}); addr != "" {
-		t.Fatal("a recipe without a site service has no before preview")
+		if raw, _ := os.ReadFile(builds); strings.Count(string(raw), "x") != 1 {
+			t.Fatalf("built %d times for one target commit", strings.Count(string(raw), "x"))
+		}
+	})
+	if addr, _, err := n.basePreview(context.Background(), spec, &Recipe{}, &reporter{}); addr != "" || err != nil {
+		t.Fatalf("recipe without a site service: addr=%q err=%v", addr, err)
 	}
 }
 
 func TestVisualBriefUsesPrebuiltBefore(t *testing.T) {
-	if b := visualBrief("/out", "C1", true); !strings.Contains(b, "$"+beforeURLEnv) || strings.Contains(b, "git archive") {
+	if b := visualBrief("/out", "C1", true, false); !strings.Contains(b, "$"+beforeURLEnv) || strings.Contains(b, "git archive") {
 		t.Fatalf("prebuilt brief: %s", b)
 	}
-	if b := visualBrief("/out", "C1"); !strings.Contains(b, "git archive") {
+	if b := visualBrief("/out", "C1", false, false); !strings.Contains(b, "git archive") {
 		t.Fatalf("fallback brief: %s", b)
+	}
+	if b := visualBrief("/out", "C1", false, true); !strings.Contains(b, "环境问题") || strings.Contains(b, "git archive") {
+		t.Fatalf("unavailable before brief: %s", b)
 	}
 	if !visualURL("http://127.0.0.1:4555/#/p/x", "/#/p/x", true, map[string]string{beforeURLEnv: "http://127.0.0.1:4555", "BASE_URL": "http://127.0.0.1:4000"}) {
 		t.Fatal("a before image at BEFORE_URL must be accepted")

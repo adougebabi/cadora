@@ -12,6 +12,7 @@ module.exports = async function capture({ page, component, state, fix, compare }
   save()
   for (const width of fix ? [390, 500, 768, 1024, 1280, 1440] : [375, 768, 1280]) {
     for (const before of fix || compare ? [true, false] : [false]) {
+      if (before && process.env.VISUAL_BEFORE_UNAVAILABLE === '1') continue
       let view
       try {
         const locator = await locate({ width, before })

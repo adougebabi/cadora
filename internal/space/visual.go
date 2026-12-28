@@ -117,10 +117,17 @@ func domCheck(targets []visualTarget) *flow.CheckResult {
 //go:embed capture.cjs
 var captureScript []byte
 
-func visualBrief(dir, criteria string, prebuilt ...bool) string {
-	beforeLine := `- before=false 只用本次验收服务 BASE_URL 或 BASE_URL_PREVIEW。before=true 用 git archive "$VISUAL_BASE" 导出到输出目录，按同一配方构建，在独立本地端口预览同一位置和状态。不要切分支或改动验收服务。完成后关闭自己启动的预览。`
-	if len(prebuilt) > 0 && prebuilt[0] {
-		beforeLine = `- before=false 只用本次验收服务 BASE_URL 或 BASE_URL_PREVIEW。before=true 用 $` + beforeURLEnv + `：空间已经按同一配方把目标分支（$VISUAL_BASE）构建好并在本地端口提供，路由、查询串和 hash 与改动后一样，直接打开同一位置和状态，不要自己导出或构建改动前的版本。不要切分支或改动验收服务。`
+const beforeUnavailableEnv = "VISUAL_BEFORE_UNAVAILABLE"
+
+func visualBrief(dir, criteria string, prebuilt, beforeUnavailable bool) string {
+	var beforeLine string
+	switch {
+	case beforeUnavailable:
+		beforeLine = `- 改动前预览准备失败，空间已记录环境问题。capture 会继续截改动后，保留原本的 fix、compare 参数。依赖改动前证据的标准填 unverified，cause 填 env。`
+	case prebuilt:
+		beforeLine = `- before=true 用 $` + beforeURLEnv + `：空间已经按同一配方把目标分支（$VISUAL_BASE）构建好并在本地端口提供，路由、查询串和 hash 与改动后一样，直接打开同一位置和状态。不要切分支或改动验收服务。`
+	default:
+		beforeLine = `- before=true 用 git archive "$VISUAL_BASE" 导出到输出目录，按同一配方构建，在独立本地端口预览同一位置和状态。用 pnpm 安装依赖时先在导出目录创建临时 store 和可写 XDG_RUNTIME_DIR，显式传 --store-dir，结束后清理。权限、store 锁或网络超时导致失败时，依赖基线的标准填 unverified，cause 填 env，reason 写原始报错。不要切分支或改动验收服务。完成后关闭自己启动的预览。`
 	}
 	return fmt.Sprintf(`
 ## 界面取证（独立于标准判断）
@@ -134,6 +141,7 @@ await capture({page:'实际路由，含开头 /、查询串和 hash，不含域�
   // 打开对应版本，操作到指定状态，断言变化可见，返回具体改动元素的 Playwright Locator。定位失败抛出中文原因。
 })
 - UI 修复 fix=true，自动截 390、500、768、1024、1280、1440 六档前后对比；其他界面 fix=false 截 375、768、1280。有前后对比就 compare=true。
+- before=false 只用本次验收服务 BASE_URL 或 BASE_URL_PREVIEW。
 %s
 - 每处都调用，包括无法复现的位置。打开图片确认能看出改动，不可用默认页、加载占位、其他任务或已有图片。截图由 capture.cjs 自动记录，不写进 verdict.json。
 `, criteria, dir, beforeLine)
@@ -169,6 +177,9 @@ func (n *Node) visualEvidence(ctx context.Context, run, dir, head, base string, 
 		var missing []string
 		for _, w := range widths {
 			for _, before := range phases {
+				if before && vars[beforeUnavailableEnv] == "1" {
+					continue
+				}
 				phase, rev := "改动后", head
 				comparison := "after"
 				if before {

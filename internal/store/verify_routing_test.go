@@ -9,19 +9,20 @@ import (
 	"cadora/internal/store"
 )
 
-// A verification whose environment broke (the browser would not start) is not the task's fault: it goes to
-// PM's triage, not back to the dev bot for another round.
+// A verification whose before preview cannot be prepared goes to PM with the original setup error.
 func TestVerifyEnvFailureGoesToPM(t *testing.T) {
 	s, _, sp, _ := spaceSetup(t)
 	s.PMTriagesStops = true
 	s.AssignSpace("demo", sp)
 	task, _ := s.CreateTask("demo", store.NewTask{Title: "看板", Bot: "demo-dev-1", Criteria: []model.Criterion{{Text: "当打开看板时，应显示 todo 泳道"}}})
 	ver := devToVerify(t, s, sp, task.ID)
+	const baselineError = "ERR_PNPM_STORE_DIR_OPEN_OPERATION_LOCK\nRead-only file system (os error 30)"
 	checks := []flow.CheckResult{
-		{ID: "e2e-regression", Status: "fail", Summary: "退出码 1", Output: "browserType.launch: Failed to launch chromium: No usable sandbox!"},
+		{ID: "before-preview", Status: "error", Cause: flow.CauseEnv, Summary: "环境问题，改动前预览准备失败", Output: baselineError},
 		{ID: "ai-C1", Status: "fail", Summary: "看不到泳道", Criteria: []string{"C1"}, AI: true},
 	}
-	if err := s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "succeeded", Checks: checks}); err != nil {
+	issue := "环境问题，改动前预览准备失败：\n" + baselineError
+	if err := s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "succeeded", Checks: checks, ScreenshotIssue: issue}); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := s.Task(task.ID)
@@ -33,6 +34,11 @@ func TestVerifyEnvFailureGoesToPM(t *testing.T) {
 	}
 	if run, _ := s.NextRun(sp); run != nil {
 		t.Fatalf("nothing should run before PM decides: %+v", run)
+	}
+	v, err := s.LatestVerification(task.ID)
+	if err != nil || v == nil || v.ScreenshotIssue != issue || v.Checks[0].Output != baselineError ||
+		v.AcceptanceResult == nil || v.AcceptanceResult.ReworkCount != 0 {
+		t.Fatalf("verification result: %+v, err=%v", v, err)
 	}
 }
 

@@ -62,4 +62,8 @@ func TestVisualEvidence(t *testing.T) {
 	if count, issue := collect(); count != 18 || !strings.Contains(issue, "待合并卡") || !strings.Contains(issue, "500px 改动前") || !strings.Contains(issue, "1024px 改动前") || strings.Contains(issue, "任务详情") {
 		t.Fatalf("%d %s", count, issue)
 	}
+	vars[beforeUnavailableEnv] = "1"
+	if count, issue := collect(); count != 9 || !strings.Contains(issue, "改动后") || strings.Contains(issue, "改动前") {
+		t.Fatalf("before preview unavailable: %d %s", count, issue)
+	}
 }
