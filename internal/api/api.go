@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"cadora/internal/brand"
+	"cadora/internal/cadoraissue"
 	"cadora/internal/events"
 	"cadora/internal/model"
 	"cadora/internal/provider"
@@ -30,10 +31,11 @@ import (
 const csrfHeader = "X-CSRF-Token"
 
 type Server struct {
-	Store   *store.Store
-	Events  *events.Hub
-	DataDir string
-	Version string
+	Store        *store.Store
+	CadoraIssues *cadoraissue.Service
+	Events       *events.Hub
+	DataDir      string
+	Version      string
 
 	releaseSums sumCache // SHA-256 of the binaries offered to spaces as updates
 	// PublicURL is how spaces reach this server (used in join commands); empty means "the address the browser used".
@@ -118,6 +120,7 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 	s.modelTierRoutes(a)
 	s.automationRoutes(a)
 	s.slotPolicyRoutes(a)
+	s.cadoraIssueRoutes(a)
 	a("GET /api/v1/projects", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) { return s.Store.Projects() })
 	a("GET /api/v1/projects/{p}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return s.Store.Project(r.PathValue("p"))
