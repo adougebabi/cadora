@@ -46,7 +46,7 @@ export function ChatPane({
           </div>
         </div>
       )}
-      {isGroup && aboveComposer && <div className="group-chat-above-composer shrink-0 px-(--ui-space-16) pb-(--ui-space-8) lg:reading-width lg:px-0">{aboveComposer}</div>}
+      {isGroup && aboveComposer && <div className="group-chat-above-composer group-chat-column shrink-0 pb-(--ui-space-8)">{aboveComposer}</div>}
       <div className={isGroup ? 'shrink-0' : 'contents lg:block lg:shrink-0 lg:overflow-y-hidden lg:[scrollbar-width:thin] lg:[scrollbar-gutter:stable_both-edges]'}>
         <div className={isGroup ? undefined : cn(PM_COLUMN, 'chat-column-composer sticky bottom-0 z-10 max-lg:shrink-0 lg:[&>div]:bg-transparent')}>
           <Composer conversationId={conversationId} placeholder={placeholder} onSent={onSent} />
