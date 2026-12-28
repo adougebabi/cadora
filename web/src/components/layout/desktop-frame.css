@@ -145,3 +145,12 @@
 .frame-main [data-run-list] [data-directory-row-title], .frame-main [data-run-list] [data-directory-row-detail] { font-size: var(--ui-text-3); }
 .frame-main [data-system-list] [data-directory-row-title] { font-size: var(--ui-text-2); }
 .frame-main [data-system-list] [data-directory-row-detail], .frame-main [data-system-list] [data-directory-row-end] { font-size: var(--ui-text-3); }
+/* W15: on narrow PC widths the tools shrink instead of wrapping under the title. */
+.board-iris-toolbar[data-in-view-header] { flex-wrap: nowrap; }
+.board-iris-toolbar[data-in-view-header] .board-iris-tabs { flex: 0 1 auto; min-width: 0; overflow: hidden; flex-wrap: nowrap; }
+.board-iris-toolbar[data-in-view-header] .board-iris-tabs > button { flex: none; white-space: nowrap; }
+.board-iris-toolbar[data-in-view-header] .board-iris-search { flex: 0 1 176px; min-width: 6.5rem; }
+.board-iris-toolbar[data-in-view-header] .board-iris-action :is(button, a) { white-space: nowrap; }
+@media (max-width: 1279px) {
+  .board-iris-toolbar[data-in-view-header] .board-iris-filter :is(button, [data-slot=button]) { gap: 0; font-size: 0; }
+}

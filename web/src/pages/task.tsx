@@ -49,7 +49,7 @@ export default function TaskPage() {
   const task = useTask(tid)
   const desktop = useIsDesktop('(min-width: 769px)')
   return (
-    <div className={cn('@container min-h-svh', desktop ? 'bg-(--bg-canvas)' : 'bg-[var(--ui-surface-1)]', 'max-[768px]:pb-[calc(5rem+env(safe-area-inset-bottom))] text-sm [overflow-wrap:anywhere]')}>
+    <div className={cn('@container min-h-svh', desktop ? 'bg-(--bg-canvas)' : 'bg-[var(--ui-surface-1)] pb-[calc(5rem+env(safe-area-inset-bottom))]', 'text-sm [overflow-wrap:anywhere]')}>
       {!desktop && !task.data && (
         <PageTopBar
           desktop={false}

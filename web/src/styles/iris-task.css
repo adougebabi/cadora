@@ -66,7 +66,8 @@
 .task-flat-section > h2 { margin-block-end: var(--ui-space-8); }
 .task-flat-timeline > li { display: flex; align-items: flex-start; gap: var(--ui-space-14); padding-block: var(--ui-space-14); border-block-end: 1px solid var(--ui-border-card); font-size: var(--ui-text-2); line-height: 22px; }
 .task-flat-timeline strong { font-weight: 600; color: var(--ui-ink-1); }
-.task-flat-footer { position: sticky; bottom: 0; z-index: 10; display: flex; align-items: center; gap: var(--ui-space-12); margin-block-start: auto !important; padding-block: var(--ui-space-16) var(--ui-space-20); border-block-start: 1px solid var(--ui-border-card); background: var(--bg-canvas); }
+.task-flat-footer { position: sticky; bottom: 0; z-index: 10; display: flex; align-items: center; gap: var(--ui-space-12);  padding-block: var(--ui-space-16) var(--ui-space-20); border-block-start: 1px solid var(--ui-border-card); background: var(--bg-canvas); }
+.task-flat-main > .task-flat-footer { margin-block-start: auto; }
 .task-flat-main > :nth-last-child(2) { margin-block-end: var(--ui-space-40); }
 .task-flat-footer > p { flex: 1; min-width: 0; font-size: var(--ui-text-detail); color: var(--ui-ink-2); }
 .task-flat-footer-actions { display: flex; flex: none; gap: var(--ui-space-8); }
