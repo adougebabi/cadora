@@ -151,6 +151,7 @@
 .board-iris-toolbar[data-in-view-header] .board-iris-tabs > button { flex: none; white-space: nowrap; }
 .board-iris-toolbar[data-in-view-header] .board-iris-search { flex: 0 1 176px; min-width: 6.5rem; }
 .board-iris-toolbar[data-in-view-header] .board-iris-action :is(button, a) { white-space: nowrap; }
-@media (max-width: 1279px) {
+@container view-header (max-width: 60rem) {
   .board-iris-toolbar[data-in-view-header] .board-iris-filter :is(button, [data-slot=button]) { gap: 0; font-size: 0; }
 }
+.frame-view-header { container: view-header / inline-size; }
