@@ -1,6 +1,10 @@
 import { createRequire } from 'node:module'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 const require = createRequire(import.meta.url)
-const launch = require(process.env.CADORA_EVIDENCE_DIR + '/browser.cjs')
+const evidenceDir = process.env.CADORA_EVIDENCE_DIR
+const browserHelper = evidenceDir ? resolve(evidenceDir, 'browser.cjs') : resolve(dirname(fileURLToPath(import.meta.url)), '../../../internal/space/browser.cjs')
+const launch = require(browserHelper)
 const base = process.argv[2] || 'http://localhost:4173'
 const browser = await launch()
 const page = await browser.newPage({ viewport: { width: 375, height: 812 } })
