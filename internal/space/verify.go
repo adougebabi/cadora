@@ -101,30 +101,35 @@ func loadRecipe(ctx context.Context, work, target string) (*Recipe, bool, error)
 		}
 		return nil, false, err
 	}
+	r, err := parseRecipe([]byte(out))
+	return r, true, err
+}
+
+func parseRecipe(raw []byte) (*Recipe, error) {
 	var r Recipe
-	if err := yaml.Unmarshal([]byte(out), &r); err != nil {
-		return nil, true, fmt.Errorf("验收配方格式不对：%v", err)
+	if err := yaml.Unmarshal(raw, &r); err != nil {
+		return nil, fmt.Errorf("验收配方格式不对：%v", err)
 	}
-	r.raw = []byte(out)
+	r.raw = raw
 	for i, c := range r.Checks {
 		if c.ID == "" {
 			r.Checks[i].ID = fmt.Sprintf("check-%d", i+1)
 		}
 		if strings.TrimSpace(c.Run) == "" && (c.HTTP == nil || c.HTTP.URL == "") {
-			return nil, true, fmt.Errorf("验收配方里的检查 %s 既没有 run 也没有 http", r.Checks[i].ID)
+			return nil, fmt.Errorf("验收配方里的检查 %s 既没有 run 也没有 http", r.Checks[i].ID)
 		}
 		// Recipe checks are project-wide; acceptance criteria belong to tasks.
 		r.Checks[i].Criteria = nil
 	}
 	for i, sv := range r.Services {
 		if strings.TrimSpace(sv.Start) == "" {
-			return nil, true, fmt.Errorf("验收配方里的服务 %d 没有 start 命令", i+1)
+			return nil, fmt.Errorf("验收配方里的服务 %d 没有 start 命令", i+1)
 		}
 		if sv.Name == "" {
 			r.Services[i].Name = fmt.Sprintf("service-%d", i+1)
 		}
 	}
-	return &r, true, nil
+	return &r, nil
 }
 
 // previewService returns the service named "preview" if present, otherwise the first service with a start command.
@@ -204,9 +209,13 @@ func (e *verifyEnv) serviceVars() map[string]string {
 	return vars
 }
 
+func absoluteHTTPURL(s string) bool {
+	return strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://")
+}
+
 func (e *verifyEnv) url(pathOrURL string) string {
 	u := e.expand(pathOrURL)
-	if strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://") {
+	if absoluteHTTPURL(u) {
 		return u
 	}
 	if !strings.HasPrefix(u, "/") {
@@ -261,18 +270,11 @@ func startEnv(ctx context.Context, work string, r *Recipe, rep *reporter, extraE
 			close(proc.done)
 		}()
 		e.procs = append(e.procs, proc)
-		health := sv.Health
-		if health == "" {
-			health = "/"
-		}
 		timeout := time.Duration(sv.Timeout) * time.Second
 		if timeout <= 0 {
 			timeout = 60 * time.Second
 		}
-		healthURL := e.expand(health)
-		if !strings.HasPrefix(healthURL, "http://") && !strings.HasPrefix(healthURL, "https://") {
-			healthURL = "http://127.0.0.1:" + strconv.Itoa(e.ports[sv.Name]) + "/" + strings.TrimPrefix(healthURL, "/")
-		}
+		healthURL := e.healthURL(sv)
 		if ok, exited := waitHealthy(ctx, healthURL, timeout, proc.done); !ok {
 			out.flush()
 			summary := fmt.Sprintf("服务 %s 在 %v 内没有就绪", sv.Name, timeout)
@@ -284,6 +286,14 @@ func startEnv(ctx context.Context, work string, r *Recipe, rep *reporter, extraE
 		rep.log(fmt.Sprintf("服务 %s 就绪：http://127.0.0.1:%d", sv.Name, e.ports[sv.Name]))
 	}
 	return e, nil
+}
+
+func (e *verifyEnv) healthURL(sv Service) string {
+	health := e.expand(firstNonEmptyStr(sv.Health, "/"))
+	if absoluteHTTPURL(health) {
+		return health
+	}
+	return fmt.Sprintf("http://127.0.0.1:%d/%s", e.ports[sv.Name], strings.TrimPrefix(health, "/"))
 }
 
 func waitHealthy(ctx context.Context, url string, timeout time.Duration, exited <-chan struct{}) (ok, earlyExit bool) {
@@ -426,7 +436,9 @@ func (e *verifyEnv) check(ctx context.Context, c model.Check, rep *reporter) flo
 		timeout = 10 * time.Minute
 	}
 	if c.HTTP != nil && c.HTTP.URL != "" {
-		if msg := e.httpCheck(ctx, *c.HTTP, timeout); msg != "" {
+		if len(e.names) == 0 && (strings.Contains(c.HTTP.URL, "{{port") || !absoluteHTTPURL(c.HTTP.URL)) {
+			res.Status, res.Summary = "fail", "目标分支的验收配方没有预览服务，无法执行 HTTP 检查："+c.HTTP.URL
+		} else if msg := e.httpCheck(ctx, *c.HTTP, timeout); msg != "" {
 			res.Status, res.Summary, res.Output = "fail", msg, msg
 		}
 	} else {
