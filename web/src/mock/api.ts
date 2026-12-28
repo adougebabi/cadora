@@ -12,6 +12,7 @@ import { withHistoricalPlan } from './plan-fixture'
 import { withDraftOutcomes } from './draft-outcome-fixture'
 import { withPmStreamFixture } from './pm-stream-fixture'
 import { withT697Slots } from './t697-slots-fixture'
+import { withUnknownSlots } from './t824-slot-unknown-fixture'
 import { withoutSlotShares, withSlotShareLoad } from './slot-share-fixture'
 import { projectSlotShares, taskSlotLimit, withProjectShares } from './slot-shares'
 import * as coverage from './coverage-states'
@@ -618,7 +619,7 @@ function slotSnapshot() {
     }
     return { ...space, running, runningByProject, runningUnknown, slotsUsed: workers.length, queuedByBot }
   })
-  return withShares(withSlotShareLoad(withT697Slots(snapshot, db.bots), db.bots))
+  return withUnknownSlots(withShares(withSlotShareLoad(withT697Slots(snapshot, db.bots), db.bots)))
 }
 
 /** The slot override records in effect now; expired ones are dropped, as the server leaves them out. */
