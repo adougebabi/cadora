@@ -6,7 +6,7 @@
 .m-home-title .frame-project-mark[data-size=sm] { width: 26px; height: 26px; border-radius: 8px; }
 .m-home-title .frame-project-mark[data-size=sm] > svg { width: 15px; height: 15px; }
 .m-home-title h1 { min-width: 0; overflow: hidden; font-size: var(--ui-text-page-header-mobile); font-weight: 700; color: var(--ui-ink-1); text-overflow: ellipsis; white-space: nowrap; }
-.m-home-caret { width: 14px; height: 14px; flex: none; color: var(--iris-muted); transition: rotate .15s; }
+.m-home-caret { width: 14px; height: 14px; flex: none; color: var(--iris-muted); transition: rotate var(--ui-motion-standard); }
 .m-home[data-drawer] .m-home-caret { rotate: 180deg; }
 .m-project-drawer { display: grid; justify-items: center; padding: var(--ui-space-8) var(--ui-space-12) var(--ui-space-10); }
 .m-project-drawer ul { display: flex; gap: var(--ui-space-4); width: 100%; overflow-x: auto; scrollbar-width: none; }
