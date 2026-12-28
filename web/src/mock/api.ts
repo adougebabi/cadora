@@ -12,6 +12,7 @@ import { withHistoricalPlan } from './plan-fixture'
 import { withDraftOutcomes } from './draft-outcome-fixture'
 import { withPmStreamFixture } from './pm-stream-fixture'
 import { withT697Slots } from './t697-slots-fixture'
+import { withUnknownSlots } from './t824-slot-unknown-fixture'
 import * as coverage from './coverage-states'
 import { injectScenario } from './scenarios'
 import {
@@ -615,7 +616,7 @@ function slotSnapshot() {
     }
     return { ...space, running, runningByProject, runningUnknown, slotsUsed: workers.length, queuedByBot }
   })
-  return withT697Slots(snapshot, db.bots)
+  return withUnknownSlots(withT697Slots(snapshot, db.bots))
 }
 
 export const api = {
