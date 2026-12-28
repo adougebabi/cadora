@@ -283,11 +283,8 @@ func definitelyNotSent(err error) bool {
 		return true
 	}
 	var op *net.OpError
-	if errors.As(err, &op) {
-		var se *syscall.Errno
-		if errors.As(op.Err, &se) && (se == syscall.ECONNREFUSED || se == syscall.ENETUNREACH || se == syscall.EHOSTUNREACH) {
-			return true
-		}
+	if errors.As(err, &op) && (errors.Is(op.Err, syscall.ECONNREFUSED) || errors.Is(op.Err, syscall.ENETUNREACH) || errors.Is(op.Err, syscall.EHOSTUNREACH)) {
+		return true
 	}
 	return false
 }
