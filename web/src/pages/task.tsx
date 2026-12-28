@@ -33,11 +33,12 @@ import { useIsDesktop } from '@/lib/use-desktop'
 import { useTaskUsage, useEngines, useBots, useProject, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useTaskAction, useTasks, useVerification } from '@/lib/queries'
 import { parentSummary, queueLabel, queueReason, isBlockedSubtask, blockedReason, subtasksByParent } from '@/lib/queue'
 import { formatBeijingDateTime, formatBeijingFullDateTime, isRawDiagnosticReason, replaceUtcWithBeijing, shortWaitReason } from '@/lib/wait-reason'
-import { api, isMock } from '@/lib/backend'
+import { isMock } from '@/lib/backend'
 import type { AcceptanceResult, Bot as TaskBot, CheckResult, CriteriaChange, Run, RunUsage, StepSkip, Task, TaskCheck } from '@/lib/types'
 import { formatElapsed, progressText, readAcceptance } from '@/lib/acceptance'
 import { type Tone } from '@/lib/status'
 import { awaitingDesignText, displayState, isRunningTask } from '@/lib/queue'
+import { EvidenceImage } from '@/components/common/evidence-image'
 
 const runTone: Record<Run['state'], Tone> = { queued: 'neutral', running: 'info', succeeded: 'success', failed: 'destructive', lost: 'warning', suspended: 'warning', transient: 'warning', canceled: 'neutral' }
 
@@ -225,10 +226,9 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
                 {pairs.map((x) => (
                   <div key={`${x.proto}-${x.viewport}`} className={x.viewport > 600 ? 'grid gap-3' : 'grid grid-cols-2 gap-3'}>
                     {[{ id: x.proto, label: t('task.prototype') }, { id: x.impl!, label: t('task.implementation') }].map((s) => (
-                      <a key={s.id} href={api.artifactUrl(s.id)} target="_blank" rel="noreferrer" className="space-y-1.5">
-                        <img src={api.artifactUrl(s.id)} alt={`${s.label} · ${x.viewport}px`} loading="lazy" className={x.viewport > 600 ? 'aspect-video w-full rounded-lg border bg-muted object-cover object-left-top' : 'aspect-[9/16] w-full rounded-lg border bg-muted object-cover object-top'} />
-                        <span className="block text-center text-xs text-primary-ink underline underline-offset-2">{s.label} · {x.viewport}px</span>
-                      </a>
+                      <EvidenceImage key={s.id} artifactId={s.id} alt={`${s.label} · ${x.viewport}px`} link caption={`${s.label} · ${x.viewport}px`}
+                        className={x.viewport > 600 ? 'aspect-video w-full rounded-lg border object-cover object-left-top' : 'aspect-[9/16] w-full rounded-lg border object-cover object-top'}
+                        captionClassName="block text-center text-xs text-primary-ink underline underline-offset-2" />
                     ))}
                   </div>
                 ))}

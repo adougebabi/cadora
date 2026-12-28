@@ -15,6 +15,7 @@ import { hasValue } from '@/lib/task-detail'
 import { cn } from '@/lib/utils'
 import type { Criterion, PrototypeInfo, RejectCategory, RejectNote, Task, Verification } from '@/lib/types'
 import { categoryName, criterionProof, rejectCategories, unproven } from '@/lib/criteria'
+import { EvidenceImage } from '@/components/common/evidence-image'
 
 /**
  * The status box of a task waiting for him: green only when every criterion was proved by a check, amber
@@ -130,11 +131,9 @@ export function ShotCompare({ verification }: { verification: Verification }) {
   const pairs = pairShots(shots.filter(s => !current || s.viewport === current))
   if (!shots.length) return null
   const img = (s: Shot, label: string) => (
-    <a href={api.artifactUrl(s.artifactId!)} target="_blank" rel="noreferrer" className="block min-w-0 space-y-1">
-      <span className="block pb-2 text-(length:--ui-text-detail) text-(--iris-muted)">{label}</span>
-      <img src={api.artifactUrl(s.artifactId!)} alt={`${s.name} · ${s.viewport}px`} loading="lazy"
-        className={cn('w-full rounded-lg border bg-muted object-cover object-top', s.viewport > 600 ? 'aspect-video object-left-top' : 'aspect-[9/16]')} />
-    </a>
+    <EvidenceImage artifactId={s.artifactId!} alt={`${s.name} · ${s.viewport}px`} link captionFirst caption={label}
+      captionClassName="block pb-2 text-(length:--ui-text-detail) text-(--iris-muted)"
+      className={cn('w-full rounded-lg border object-cover object-top', s.viewport > 600 ? 'aspect-video object-left-top' : 'aspect-[9/16]')} />
   )
   return (
     <section aria-label="改动对比" className="grid gap-4">

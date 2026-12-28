@@ -115,3 +115,11 @@ a.iris-profile-task:focus-visible { outline: var(--ui-focus-width) solid var(--u
 .iris-profile-stats dt { font-size: var(--ui-text-3); color: var(--iris-muted); }
 [data-slot=dialog-content].iris-profile { padding: 0; gap: 0; }
 .iris-profile a { text-decoration: none; }
+
+/* Cadora Iris 验收报告 (K 10) */
+.iris-report-block { display: grid; gap: var(--ui-space-6); padding-block-end: var(--ui-space-16); border-block-end: 1px solid var(--iris-row-seam); }
+.iris-report-outcome { padding: var(--ui-space-16); border-radius: var(--ui-radius-inset); background: var(--ui-surface-3); color: var(--ui-ink-2); }
+.iris-report-outcome[data-tone=success] { background: var(--ui-pill-success-bg); color: var(--ui-success-ink); }
+.iris-report-outcome[data-tone=warning] { background: var(--ui-pill-warning-bg); color: var(--ui-warning-ink); }
+.iris-report-passed > summary { cursor: pointer; min-block-size: var(--ui-control-h-compact); display: flex; align-items: center; color: var(--ui-ink-2); font-size: var(--ui-text-3); }
+.iris-report-passed > summary:focus-visible { outline: var(--ui-focus-width) solid var(--ui-focus); outline-offset: 2px; border-radius: var(--ui-radius-control); }
