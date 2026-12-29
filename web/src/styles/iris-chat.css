@@ -67,11 +67,6 @@
 .iris-card-eyebrow :is(span, button, a):not(.sr-only) { border: 0; background: none; box-shadow: none; padding: 0; min-block-size: 0; font: inherit; color: inherit; }
 .iris-card-eyebrow span:empty { display: none; }
 
-/* Composer quote (F 09 消息引用): a soft panel above the composer — 引用 who, the excerpt, a close X. */
-[data-testid=composer-quote] { margin-block-end: var(--ui-space-12); padding: var(--ui-space-10) var(--ui-space-8) var(--ui-space-12) var(--ui-space-16); border: 0; border-radius: var(--ui-radius-card); background: var(--ui-surface-3); gap: var(--ui-space-8); }
-[data-testid=composer-quote] > svg:first-child { display: none; }
-[data-testid=composer-quote] #composer-quote > span:last-child { margin-block-start: var(--ui-space-6); font-size: var(--ui-text-2); line-height: 1.5; color: var(--ui-ink-1); }
-[data-testid=composer-quote] #composer-quote { font-size: var(--ui-text-detail); color: var(--iris-muted); }
 /* Phone mention sheet rows: avatar, name, role · engine, chevron, divider from the text. */
 [data-mention-sheet] [role=option] { min-block-size: var(--ui-row-h-lg); gap: var(--ui-space-14); padding-inline: 0; border-radius: var(--ui-radius-control); background: none; }
 @media (hover: hover) and (pointer: fine) { [data-mention-sheet] [role=option]:hover { background: var(--press-bg-subtle); } }
@@ -141,14 +136,78 @@ a.iris-profile-task:focus-visible { outline: var(--ui-focus-width) solid var(--u
 .iris-running-action { --action-height: var(--ui-control-h-compact); background: var(--iris-role-pm-bg); color: var(--ui-primary-ink); border-color: transparent; }
 
 /* Cadora Iris 派工 (01 派工与排队) */
-.iris-dispatch-bot { display: flex; align-items: center; gap: var(--ui-space-10); min-inline-size: 0; }
 .iris-dispatch-details { display: grid; gap: var(--ui-space-8); font-size: var(--ui-text-detail); overflow-wrap: anywhere; }
 .iris-dispatch-detail { display: grid; gap: var(--ui-space-8); padding: var(--ui-space-12); border: 1px solid var(--iris-row-seam); border-radius: var(--ui-radius-inset); }
 .iris-dispatch-facts { display: grid; gap: var(--ui-space-4); }
 .iris-dispatch-facts > div { display: grid; grid-template-columns: var(--ui-space-36) minmax(0, 1fr); gap: var(--ui-space-8); align-items: baseline; }
 .iris-dispatch-facts dt { color: var(--iris-muted); }
-.iris-commit-stat { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-space-8) var(--ui-space-16); padding: var(--ui-space-12) var(--ui-space-14); border-radius: var(--ui-radius-inset); background: var(--ui-surface-3); font-size: var(--ui-text-3); }
 /* Cadora Channels G08: on PC the panel floats inside the window. */
 .iris-team-float[data-side=right] { top: var(--ui-space-24); right: var(--ui-space-24); bottom: var(--ui-space-24); height: auto; border: 1px solid var(--ui-border-card); border-radius: var(--ui-radius-card); box-shadow: var(--ui-shadow-pop); }
 .iris-team-float .iris-team-row { padding-block: var(--ui-space-8); }
 .iris-team-more { justify-self: start; font-size: var(--ui-text-3); color: var(--ui-primary-ink); }
+
+/* ---- Cadora Channels G01–G03 / Mobile M05–M07: the group chat vocabulary ----
+   普通对话保留气泡；任务交接与提交记录按内容收宽；成员提及使用圆头像与姓名。 */
+[data-bot-bubble] {
+  border: 1px solid var(--ui-border-card);
+  border-radius: var(--ui-radius-tail) var(--ui-radius-card) var(--ui-radius-card) var(--ui-radius-card);
+  background: var(--ui-surface-2);
+  box-shadow: var(--ui-shadow-card);
+  color: var(--ui-ink-1);
+}
+.iris-work-text { font-size: var(--ui-text-chat); line-height: 21px; color: var(--ui-ink-1); overflow-wrap: anywhere; }
+.iris-handoff {
+  display: inline-flex; align-items: center; gap: var(--ui-space-6); max-inline-size: 100%; min-block-size: var(--ui-control-h-icon);
+  padding-inline: var(--ui-space-12); border-radius: var(--ui-radius-inset); background: var(--ui-surface-3);
+  font-size: var(--ui-text-3); line-height: 17px; color: var(--ui-ink-2); white-space: nowrap;
+}
+.iris-handoff b { font-weight: 500; color: var(--ui-ink-2); }
+.iris-handoff [data-task-chip] { margin-inline: 0; }
+.iris-handoff-icon { inline-size: var(--ui-icon-sm); block-size: var(--ui-icon-sm); flex: none; stroke-width: 1.6; }
+.iris-handoff-arrow { inline-size: var(--ui-icon-sm); block-size: var(--ui-icon-sm); flex: none; stroke-width: 1.6; color: var(--ui-ink-3); }
+.iris-handoff-meter { position: relative; flex: none; inline-size: var(--ui-space-56); block-size: var(--ui-space-4); border-radius: var(--ui-radius-bar); background: var(--ui-surface-4); overflow: hidden; }
+.iris-handoff-meter > i { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: inherit; background: var(--ui-success); }
+.iris-commit-stats { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-space-6) var(--ui-space-8); font-size: var(--ui-text-detail); line-height: 18px; color: var(--ui-ink-3); }
+.iris-commit-stats-icon { inline-size: var(--ui-icon-sm); block-size: var(--ui-icon-sm); flex: none; stroke-width: 1.6; }
+.iris-commit-stats-rule { inline-size: 1px; block-size: var(--ui-space-12); background: var(--ui-seam); }
+.iris-commit-stats :is(button, a) { position: relative; color: var(--ui-ink-3); }
+.iris-commit-stats :is(button, a)::after { content: ''; position: absolute; inset: calc(-1 * var(--ui-space-12)) calc(-1 * var(--ui-space-4)); }
+.iris-commit-stats :is(button, a):hover { color: var(--ui-ink-1); }
+
+/* Inline task id and member mention inside group messages (组件与规格: 任务引用 / 成员提及). */
+[data-chat-layout="group"] [data-task-chip][data-chip] {
+  block-size: calc(var(--ui-space-20) + var(--ui-space-2)); padding-inline: var(--ui-space-8); border: 0; border-radius: var(--ui-radius-pill);
+  background: var(--ui-surface-3); font-family: inherit; font-size: var(--ui-text-3); color: var(--ui-ink-2); gap: var(--ui-space-6);
+}
+[data-chat-layout="group"] [data-mention][data-inline-ref] { block-size: var(--ui-space-24); font-size: var(--ui-text-detail); padding-inline-end: var(--ui-space-8); }
+
+/* Cards in the group flow (等待确认): white, hairline, card shadow, compact buttons on PC. */
+[data-chat-layout="group"] [data-pattern-card]:not([data-surface=open]) { box-shadow: var(--ui-shadow-card); }
+@media (min-width: 769px) {
+  [data-chat-layout="group"] [data-pattern-card] { padding: var(--ui-space-20); }
+  [data-chat-layout="group"] [data-pattern-card] [data-pattern-action-group] [data-slot=button] { min-block-size: var(--ui-control-h-icon); padding-inline: var(--ui-space-16); font-size: var(--ui-text-detail); }
+}
+
+/* 回复上下文 (G03 / M07): one grey row above the composer. */
+.iris-reply-context {
+  display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--ui-space-8); min-inline-size: 0; min-block-size: var(--ui-control-h);
+  margin-block-end: var(--ui-space-8); padding: var(--ui-space-4) var(--ui-space-4) var(--ui-space-4) var(--ui-space-14);
+  border-radius: var(--ui-radius-inset); background: var(--ui-surface-3); font-size: var(--ui-text-3); line-height: 17px; color: var(--ui-ink-2);
+}
+.iris-reply-context > svg { inline-size: var(--ui-icon-sm); block-size: var(--ui-icon-sm); flex: none; }
+.iris-reply-context-who { font-size: var(--ui-text-detail); font-weight: 700; color: var(--ui-ink-2); white-space: nowrap; }
+.iris-reply-context-text { flex: 1 1 0%; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iris-reply-context-close { margin-inline-start: auto; }
+@media (max-width: 768px) {
+  .iris-reply-context { row-gap: 0; padding-block: var(--ui-space-2); }
+  .iris-reply-context-text { margin-block-start: calc(-1 * var(--ui-space-8)); padding-block-end: var(--ui-space-8); }
+  .iris-reply-context-text { order: 9; flex-basis: 100%; }
+}
+
+/* Composer per G01: 18px radius, hairline and lifted shadow; send stays grey until there is something to send. */
+.group-chat-composer .iris-composer { border-radius: var(--ui-radius-card-lg); box-shadow: inset 0 0 0 1px var(--ui-border-card), var(--ui-shadow-pop); padding: var(--ui-space-12); }
+.group-chat-composer .iris-composer:focus-within { box-shadow: inset 0 0 0 1px var(--ui-border-primary), var(--ui-shadow-pop); }
+.group-chat-composer .iris-composer-send[aria-disabled=true] { background: var(--ui-surface-3); color: var(--ui-ink-2); }
+@media (max-width: 768px) {
+  .group-chat-composer .iris-composer { padding: var(--ui-space-6) var(--ui-space-6) var(--ui-space-6) var(--ui-space-8); }
+}
