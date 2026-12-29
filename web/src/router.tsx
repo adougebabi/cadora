@@ -73,11 +73,12 @@ const knowledgeRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/
   component: lazyRouteComponent(pageChunks.group, 'KnowledgePage') })
 const automationsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/automations',
   component: lazyRouteComponent(pageChunks.group, 'AutomationsPage') })
+const historyRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/history', component: lazyRouteComponent(pageChunks.history) })
 const newProjectRoute = createRoute({ getParentRoute: () => rootRoute, path: '/projects/new', component: lazyRouteComponent(pageChunks.newProject) })
 const setupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/setup', component: lazyRouteComponent(pageChunks.setup) })
 const protoRoute = createRoute({ getParentRoute: () => rootRoute, path: '/proto/$protoId', validateSearch: (s: Record<string, unknown>): { task?: string } => (typeof s.task === 'string' ? { task: s.task } : {}), component: lazyRouteComponent(pageChunks.proto) })
 
-const routeTree = rootRoute.addChildren([homeRoute, inboxRoute, legacyInboxRoute, spacesRoute, settingsRoute, pmRoute, groupRoute, taskRoute, projectSettingsRoute, knowledgeRoute, automationsRoute, newProjectRoute, setupRoute, protoRoute])
+const routeTree = rootRoute.addChildren([homeRoute, inboxRoute, legacyInboxRoute, spacesRoute, settingsRoute, pmRoute, groupRoute, taskRoute, projectSettingsRoute, knowledgeRoute, automationsRoute, historyRoute, newProjectRoute, setupRoute, protoRoute])
 
 export const router = createRouter({
   routeTree,

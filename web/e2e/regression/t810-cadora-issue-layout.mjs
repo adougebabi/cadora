@@ -50,6 +50,13 @@ async function check(width) {
     for (let i = 0; i < await toggles.count(); i++) await toggles.nth(i).click()
     if (scenario !== 'issue-empty') await expect(page.locator('[data-issue-body]').first()).toBeVisible()
     await assertFits(page, width, scenario || '列表')
+    // Issues are told apart by space, not by a line under each one (UI spec U-02).
+    const rows = await page.locator('main li[data-issue-id]').evaluateAll(list => list.map(el => {
+      const { top, bottom } = el.getBoundingClientRect()
+      const style = getComputedStyle(el)
+      return { top, bottom, line: parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth) }
+    }))
+    assert.ok(rows.every((row, i) => row.line === 0 && (!i || row.top - rows[i - 1].bottom >= 24)), `C6: ${width}px 列表项应以留白区分，不逐项画线 ${JSON.stringify(rows)}`)
     // Buttons of a failed record stay on one line, unwrapped.
     for (const group of await page.getByRole('group', { name: '失败记录操作' }).all()) {
       const boxes = await group.locator('[data-button-variant]').evaluateAll(list => list.map(el => {

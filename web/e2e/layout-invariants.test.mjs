@@ -3,12 +3,12 @@
 // Build with VITE_DATA=mock in web, then run: node --test web/e2e/layout-invariants.test.mjs
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
-import { fileURLToPath } from 'node:url'
 import { chromium, expect } from '@playwright/test'
 import { registerInboxAndBoardRules } from './regression/t703-rule-coverage.mjs'
+import { previewBase } from './preview-base.mjs'
 
-const preview = process.env.BASE_URL_PREVIEW
-const base = preview ?? 'http://cadora.test'
+let preview
+let base
 
 const VIEWPORTS = [375, 768, 1024, 1280, 1440]
 const ROUTES = [
@@ -34,8 +34,15 @@ const SECONDARY_ROUTES = [
 ]
 
 let browser
-before(async () => { browser = await chromium.launch() })
-after(async () => { await browser?.close() })
+before(async () => {
+  preview = await previewBase(process.env.BASE_URL_PREVIEW, 4174)
+  base = preview.base
+  browser = await chromium.launch()
+})
+after(async () => {
+  await browser?.close()
+  preview?.close()
+})
 
 async function newPage(width, height = 900) {
   const page = await browser.newPage({
@@ -44,13 +51,6 @@ async function newPage(width, height = 900) {
     hasTouch: width <= 768,
     serviceWorkers: 'block',
   })
-  if (!preview) {
-    await page.route(`${base}/**`, route => {
-      const { pathname } = new URL(route.request().url())
-      const file = pathname === '/' ? 'index.html' : pathname.slice(1)
-      return route.fulfill({ path: fileURLToPath(new URL(`../dist/${file}`, import.meta.url)) })
-    })
-  }
   return page
 }
 
@@ -58,9 +58,17 @@ registerInboxAndBoardRules(newPage)
 
 async function gotoReady(page, route) {
   await page.goto(new URL(route.path, base).href)
-  const main = page.getByRole('main')
-  await expect(main).toBeVisible()
-  await expect(page.locator(route.ready).first(), `${route.path}: expected ${route.ready} to render`).toBeVisible()
+  await expectReady(page.getByRole('main'), route, 'main')
+  await expectReady(page.locator(route.ready).first(), route, route.ready)
+}
+
+// Under node --test, Playwright drops expect's custom message, so name the route and element here.
+async function expectReady(locator, route, name) {
+  try {
+    await expect(locator).toBeVisible({ timeout: 15_000 })
+  } catch (error) {
+    throw new Error(`${route.path}: expected ${name} to render\n${error.message}`, { cause: error })
+  }
 }
 
 test('web-layout-no-horizontal-overflow across 5 standard viewports', async () => {
@@ -103,7 +111,7 @@ test('web-layout-single-vertical-scroller across 5 standard viewports', async ()
             if (el.scrollHeight <= el.clientHeight + 1) continue
             // Whitelisted scrollers: chat log, dialogs/sheets, sidebar scroll area, code blocks.
             if (
-              el.closest('[role="log"], [role="dialog"], [data-slot="sheet-content"], .rail-side-scroll, pre') ||
+              el.closest('[role="log"], [role="dialog"], [data-slot="sheet-content"], .rail-side-scroll, .frame-project, .frame-rail, pre') ||
               el.matches('[role="log"], .group-chat-scroll, .chat-column-scroll, .rail-side-scroll') ||
               el.querySelector('[role="log"]')
             ) {

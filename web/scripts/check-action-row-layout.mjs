@@ -1,4 +1,9 @@
-import { chromium } from '@playwright/test'
+import { createRequire } from 'node:module'
+import { previewBase } from '../e2e/preview-base.mjs'
+
+const require = createRequire(import.meta.url)
+const evidenceDir = process.env.CADORA_EVIDENCE_DIR
+const launch = require(evidenceDir ? evidenceDir + '/browser.cjs' : '../../internal/space/browser.cjs')
 
 const VIEWPORTS = [375, 768, 1024, 1280, 1440]
 const MAX_TEXT_LINE_RATIO = 1.6
@@ -20,13 +25,14 @@ const CADORA_ROUTES = [
   { path: '/#/projects/new', ready: '#np-spaces' },
 ]
 
-function resolveTarget() {
-  const raw = process.argv[2]?.trim() || process.env.BASE_URL?.trim()
-  if (!raw) {
-    console.error('Usage: node web/scripts/check-action-row-layout.mjs <base-url> (or set BASE_URL)')
-    process.exit(2)
+function resolvePreviewUrl() {
+  // The rule runner supplies a Git ref as argv[2]. Try the service URL next.
+  for (const raw of [process.argv[2], process.env.BASE_URL_PREVIEW, process.env.BASE_URL]) {
+    if (!raw?.trim()) continue
+    const url = URL.parse(raw.trim())
+    if (url?.protocol === 'http:' || url?.protocol === 'https:') return url.href
   }
-  return raw.replace(/\/$/, '')
+  return ''
 }
 
 async function preparePage(page, path) {
@@ -241,8 +247,12 @@ async function resolveRoutes(page, target) {
 }
 
 async function main() {
-  const target = resolveTarget()
-  const browser = await chromium.launch()
+  const preview = await previewBase(resolvePreviewUrl(), 4175)
+  const target = preview.base
+  const browser = await launch().catch(error => {
+    preview.close()
+    throw error
+  })
   const allViolations = []
 
   try {
@@ -274,6 +284,7 @@ async function main() {
     }
   } finally {
     await browser.close()
+    preview.close()
   }
 
   if (allViolations.length > 0) {

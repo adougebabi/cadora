@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
+import { ViewHeader } from './view-header'
 
 export function DesktopPageHeader({ project, title, subtitle, actions, testId, className, compact = false, leading, heading, center }: {
   project?: ReactNode
@@ -16,6 +17,13 @@ export function DesktopPageHeader({ project, title, subtitle, actions, testId, c
   className?: string
   compact?: boolean
 }) {
+  // PC pages share the Cadora Channels 48px view header; `center` (old tab slot) joins the actions.
+  if (!compact) return (
+    <ViewHeader testId={testId} className={className} title={title} leading={leading}
+      heading={heading ?? (project ? <>{project} <span className="font-normal text-(--iris-muted)">/ {title}</span></> : undefined)}
+      status={subtitle ? <span className="truncate text-(length:--ui-text-3) text-(--iris-muted)">{subtitle}</span> : undefined}
+      actions={center || actions ? <>{center}{actions}</> : undefined} />
+  )
   return (
     <header data-testid={testId} data-page-header="desktop" data-page-top-bar="desktop" className={cn(
       'flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 bg-background px-4',

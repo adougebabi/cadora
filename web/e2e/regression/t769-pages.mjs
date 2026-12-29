@@ -20,7 +20,7 @@ async function startAutomation(page) {
   const form = page.getByRole('dialog', { name: '新建自动化' })
   await form.getByLabel('名称', { exact: true }).fill('发布证据例行复核')
   await form.getByLabel('要做什么').fill('核对发布批次和预览截图。\n记录移动端和桌面端缺少的验收证据。')
-  await form.getByRole('button', { name: '保存自动化' }).click()
+  await form.getByRole('button', { name: /^(创建自动化|保存修改)$/ }).click()
   return form
 }
 

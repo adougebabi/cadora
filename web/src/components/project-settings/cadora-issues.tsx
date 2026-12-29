@@ -77,7 +77,7 @@ export function CadoraIssues({ projectId }: { projectId: string }) {
               </Notice>
             )}
             {items.length > 0
-              ? <ul aria-label="已提交的问题反馈">{items.map(issue => <IssueRow key={issue.id} projectId={projectId} issue={issue} />)}</ul>
+              ? <ul aria-label="已提交的问题反馈" className="grid min-w-0 gap-(--ui-space-32) pt-(--ui-space-8)">{items.map(issue => <IssueRow key={issue.id} projectId={projectId} issue={issue} />)}</ul>
               : <Empty projectId={projectId} isCadora={isCadora} />}
           </div>
         )}
@@ -126,7 +126,7 @@ function IssueRow({ projectId, issue }: { projectId: string; issue: CadoraIssue 
   const status = issueStatus(issue)
   const submitted = issue.state === 'submitted'
   return (
-    <li aria-labelledby={titleId} data-issue-id={issue.id} className="grid min-w-0 gap-(--ui-space-8) border-b border-(--iris-row-seam) py-(--ui-space-16) first:pt-0">
+    <li aria-labelledby={titleId} data-issue-id={issue.id} className="grid min-w-0 gap-(--ui-space-8)">
       <div className="flex min-w-0 items-start justify-between gap-(--ui-space-12)">
         <h3 id={titleId} className="min-w-0 text-(length:--ui-text-chat) leading-6 font-medium wrap-anywhere text-(--ui-ink-1)">{issue.title}</h3>
         <span data-issue-status className="shrink-0"><Pill tone={status.tone} icon={status.icon}>{status.label}</Pill></span>

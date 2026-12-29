@@ -12,6 +12,9 @@ import { withHistoricalPlan } from './plan-fixture'
 import { withDraftOutcomes } from './draft-outcome-fixture'
 import { withPmStreamFixture } from './pm-stream-fixture'
 import { withT697Slots } from './t697-slots-fixture'
+import { withUnknownSlots } from './t824-slot-unknown-fixture'
+import { withoutSlotShares, withSlotShareLoad } from './slot-share-fixture'
+import { projectSlotShares, taskSlotLimit, withProjectShares } from './slot-shares'
 import * as coverage from './coverage-states'
 import { injectScenario } from './scenarios'
 import {
@@ -28,7 +31,7 @@ import { ApiError } from '@/lib/http'
 import { applyMoveToTasks, isOpenTask, laneOf, normalizePriority, normalizeSize, sortByQueue } from '@/lib/queue'
 import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, EffortChoices, PrototypeInfo } from '@/lib/types'
 import { unavailable } from '@/lib/types'
-import type { Bot, BotPatch, ChatImage, CheckKey, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Memory, MentionCandidate, Message, NewProject, Overview, ProgressMessage, Project, ProjectCheck, ProjectSettings, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TaskUsage, TextMessage } from '@/lib/types'
+import type { Bot, BotPatch, ChatImage, CheckKey, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Memory, MentionCandidate, Message, NewProject, Overview, ProgressMessage, Project, ProjectCheck, ProjectSettings, ProviderSettings, QueueEntry, QuotaWindowKey, Role, SlotOverride, SlotOverrideInput, SlotPolicy, Space, Task, TaskUsage, TextMessage } from '@/lib/types'
 import { injectSkeletonFailure, skeletonScenario } from './skeleton'
 import { cadoraIssuesMock } from './cadora-issues'
 
@@ -68,6 +71,7 @@ const db = {
   inbox: structuredClone(inboxMode() === 'empty' ? emptyInbox : seed.inbox),
   messages: addQuotedReplies(structuredClone(seed.messages)),
   knowledge: structuredClone(seed.knowledge),
+  slotPolicy: { projectFair: true, overrides: [] } as SlotPolicy,
 }
 
 if (inboxMode() === 'investigation-proposal') {
@@ -615,11 +619,31 @@ function slotSnapshot() {
     }
     return { ...space, running, runningByProject, runningUnknown, slotsUsed: workers.length, queuedByBot }
   })
-  return withT697Slots(snapshot, db.bots)
+  return withUnknownSlots(withShares(withSlotShareLoad(withT697Slots(snapshot, db.bots), db.bots)))
+}
+
+/** The slot override records in effect now; expired ones are dropped, as the server leaves them out. */
+function activeOverrides() {
+  return db.slotPolicy.overrides.filter(item => item.until > Date.now())
+}
+
+function withShares(spaces: Space[]) {
+  const shared = withoutSlotShares(withProjectShares(spaces, db.bots, activeOverrides()))
+  if (scenario !== 'botsNumericLimits') return shared
+  return shared.map(space => ({ ...space, bots: space.bots?.map(entry => ({ ...entry, slotLimit: bot(entry.id)?.slotLimit ?? entry.slotLimit })) }))
+}
+
+function projectTasks(projectId: string) {
+  const spaces = slotSnapshot()
+  return db.tasks.filter(task => task.projectId === projectId).map(task => {
+    const slotLimit = taskSlotLimit(task, spaces, db.bots, activeOverrides())
+    return slotLimit ? { ...task, slotLimit } : task
+  })
 }
 
 export const api = {
   async projects() {
+    recordMockRequest('/projects')
     checkCoverageError('settingsProjectsError')
     return respond(scenario === 'settingsProjectsEmpty' ? [...coverageEmpty.settingsProjectsEmpty] : db.projects, [])
   },
@@ -663,6 +687,7 @@ export const api = {
     return mockAutomations.delete(...args)
   },
   async overview(id: string) {
+    recordMockRequest(`/projects/${id}/overview`)
     const slowRecovery = scenario === 'appErrorLoading' && id === 'cadora'
     const firstRead = slowRecovery && coverageOverviewReads++ === 0
     if (slowRecovery && !firstRead) await wait(coverage.appErrorLoading)
@@ -670,7 +695,7 @@ export const api = {
       segments: {
         tasks: id === 'cadora' && (scenario === 'boardFiltersError' || scenario === 'commonListsError')
           ? { data: null, error: { code: 'UNAVAILABLE' } }
-          : { data: db.tasks.filter((t) => t.projectId === id) },
+          : { data: projectTasks(id) },
         spaces: { data: slotSnapshot() },
         spend: firstRead ? { data: null, error: { code: 'UNAVAILABLE' } } : { data: mockSpend(id) },
         inbox: scenario === 'inboxListError'
@@ -717,7 +742,7 @@ export const api = {
   },
   async tasks(projectId: string) {
     if (projectId === 'cadora') checkCoverageError('boardFiltersError')
-    return respond(db.tasks.filter((t) => t.projectId === projectId).map(withGate), [])
+    return respond(projectTasks(projectId).map(withGate), [])
   },
   taskLabelChoices: (projectId: string) => respond({
     presets,
@@ -811,7 +836,7 @@ export const api = {
   spaces: () => {
     if (scenario === 'spacesEmpty') return respond([...coverageEmpty.spacesEmpty])
     const spaces = slotSnapshot()
-    return respond(motionFixture('space-project-runs') === 't746' ? withSpaceProjectRuns(spaces) : spaces, [])
+    return respond(motionFixture('space-project-runs') === 't746' ? withShares(withSpaceProjectRuns(spaces)) : spaces, [])
   },
   async inbox() {
     checkCoverageError('inboxListError')
@@ -1078,7 +1103,7 @@ export const api = {
   },
   subscribe: (fn: (topics: string[]) => void, onLive?: (live: boolean) => void) => {
     onLive?.(true)
-    return subscribe(() => fn([]))
+    return subscribe(fn)
   },
 
   /** Images live in memory as object URLs, like the server's image store: messages keep only the id. */
@@ -1470,11 +1495,11 @@ export const api = {
     } else db.inbox = db.inbox.filter((i) => i.id !== id)
   },
 
-  cadoraIssues: (projectId: string) => cadoraIssuesMock.list(projectId),
+  cadoraIssues: (projectId: string) => { recordMockRequest(`/projects/${projectId}/cadora-issues`); return cadoraIssuesMock.list(projectId) },
   retryCadoraIssue: (projectId: string, id: string) => cadoraIssuesMock.retry(projectId, id),
   syncCadoraIssues: (projectId: string) => cadoraIssuesMock.sync(projectId),
   deleteCadoraIssue: (projectId: string, id: string) => cadoraIssuesMock.remove(projectId, id),
-  cadoraIssueSettings: () => cadoraIssuesMock.getSettings(),
+  cadoraIssueSettings: () => { recordMockRequest('/settings/cadora-issues'); return cadoraIssuesMock.getSettings() },
   saveCadoraIssueSettings: (input: { token?: string; clearToken?: boolean }) => cadoraIssuesMock.saveSettings(input),
   testCadoraIssueSettings: () => cadoraIssuesMock.testSettings(),
   async saveSettings(projectId: string, patch: Partial<ProjectSettings>) {
@@ -1619,6 +1644,35 @@ export const api = {
     if (heavyRuns < 0 || heavyRuns > Math.max(sp.slots, 1)) throw new ApiError(400, 'HEAVY_RUNS', `同时验收数可以是 1 到 ${Math.max(sp.slots, 1)}（不超过槽位数），0 表示用默认值`)
     sp.heavyRuns = heavyRuns
     return structuredClone(sp)
+  },
+  slotPolicy: () => respond<SlotPolicy>({ ...db.slotPolicy, overrides: activeOverrides() }),
+  async setSlotPolicy(projectFair: boolean) {
+    if (typeof projectFair !== 'boolean') throw new ApiError(400, 'INVALID', 'projectFair 只能是 true 或 false')
+    db.slotPolicy.projectFair = projectFair
+    return respond<SlotPolicy>({ ...db.slotPolicy, overrides: activeOverrides() })
+  },
+  async createSlotOverride({ projectId, hours = 4 }: SlotOverrideInput) {
+    await wait(200)
+    if (!db.projects.some(project => project.id === projectId)) throw new ApiError(404, 'NOT_FOUND', `找不到项目 ${projectId}`)
+    if (!Number.isInteger(hours) || hours < 1 || hours > 24) throw new ApiError(400, 'INVALID', '优先时长只能是 1 到 24 小时的整数')
+    if (activeOverrides().some(item => item.projectId === projectId)) throw new ApiError(409, 'EXISTS', '这个项目已经在临时优先中')
+    const created = Date.now()
+    const id = Math.max(0, ...db.slotPolicy.overrides.map(item => item.id)) + 1
+    const override: SlotOverride = { id, projectId, actor: session.user, created, until: created + hours * 3_600_000 }
+    db.slotPolicy.overrides.push(override)
+    return structuredClone(override)
+  },
+  async deleteSlotOverride(id: number) {
+    await wait(200)
+    const override = db.slotPolicy.overrides.find(item => item.id === id)
+    if (!override) throw new ApiError(404, 'NOT_FOUND', '找不到这条临时优先')
+    if (override.until <= Date.now()) throw new ApiError(409, 'STATE', '这条临时优先已到期或已撤销')
+    // Revoked records stay on file; ending them now keeps a second revoke a STATE error.
+    override.until = Date.now()
+  },
+  async slotShares(projectId: string) {
+    if (!db.projects.some(project => project.id === projectId)) throw new ApiError(404, 'NOT_FOUND', `找不到项目 ${projectId}`)
+    return respond(projectSlotShares(slotSnapshot(), db.bots, projectId))
   },
   async deleteSpace(id: string) {
     await wait(200)
@@ -2000,13 +2054,23 @@ function buildConversations(): Conversation[] {
 }
 
 // A tiny push channel standing in for SSE: listeners invalidate queries when data changes in the background.
-const listeners = new Set<() => void>()
-export function subscribe(fn: () => void) {
+const listeners = new Set<(topics: string[]) => void>()
+const mockRequestLog: string[] = []
+function recordMockRequest(path: string) {
+  mockRequestLog.push(path)
+  ;(globalThis as typeof globalThis & { __cadoraMockRequests?: string[] }).__cadoraMockRequests = mockRequestLog
+}
+export function subscribe(fn: (topics: string[]) => void) {
   listeners.add(fn)
   return () => listeners.delete(fn)
 }
-function notify() {
-  listeners.forEach((fn) => fn())
+function notify(topics: string[] = []) {
+  listeners.forEach((fn) => fn(topics))
+}
+if (import.meta.env?.VITE_DATA === 'mock') {
+  const hooks = globalThis as typeof globalThis & { __cadoraMockEmitTopics?: (topics: string[]) => void; __cadoraMockRequests?: string[] }
+  hooks.__cadoraMockEmitTopics = notify
+  hooks.__cadoraMockRequests = mockRequestLog
 }
 
 /** Placeholder screenshot for mock design cards: a phone or desktop sized SVG. */

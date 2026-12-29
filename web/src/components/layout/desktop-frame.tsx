@@ -1,0 +1,205 @@
+import { createContext, useContext, useMemo, useState, type ReactNode } from 'react'
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
+import {
+  BookOpen, Bot as BotIcon, Boxes, ChevronDown, ChevronRight, CircleDashed, Clock3, Columns3, FolderKanban, History,
+  Inbox, MessageCircle, Plus, Server, Settings, Sparkles, Waypoints,
+} from 'lucide-react'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { BotAvatar, MemberAvatar } from '@/components/bot/avatar'
+import { useAllBots, useConversations, useKnowledge, useMe, useTasks, useTeam } from '@/lib/queries'
+import { useOverviewSegment } from '@/lib/overview'
+import { boardCardCount } from '@/lib/board-counts'
+import { BOARD_LANES } from '@/lib/queue'
+import { useUi } from '@/store/ui'
+import type { Task } from '@/lib/types'
+import './desktop-frame.css'
+
+/** The project column can be folded away; the view header owns the toggle (Cadora Channels G06). */
+type Frame = { collapsed: boolean; toggle: () => void; hasProjectColumn: boolean }
+const FrameContext = createContext<Frame | null>(null)
+export const FrameProvider = FrameContext.Provider
+export function useFrame() { return useContext(FrameContext) }
+
+const tiles = ['var(--ui-project-tile-1)', 'var(--ui-project-tile-2)', 'var(--ui-project-tile-3)', 'var(--ui-project-tile-4)']
+const glyphs = [Boxes, FolderKanban, Waypoints, Sparkles]
+
+/** A project's tile colour and glyph stay put: they follow its place in the project list. */
+export function ProjectMark({ index, size = 'lg' }: { index: number; size?: 'sm' | 'lg' }) {
+  const Glyph = glyphs[index % glyphs.length]
+  return (
+    <span className="frame-project-mark" data-size={size} style={{ background: tiles[index % tiles.length] }} aria-hidden>
+      <Glyph />
+    </span>
+  )
+}
+
+export function useProjectList() {
+  const conversations = useConversations()
+  const groups = conversations.data?.filter(c => c.kind === 'group' && c.projectId) ?? []
+  return groups.map(c => ({
+    id: c.projectId!,
+    name: c.title.split(' · ')[0],
+    unread: !!conversations.data?.some(item => item.projectId === c.projectId && item.unread > 0),
+  }))
+}
+
+/** 项目身份栏: the current project's name stays visible at the top; its menu holds project-level entries. */
+export function ProjectIdentityBar({ pid }: { pid?: string }) {
+  const projects = useProjectList()
+  const navigate = useNavigate()
+  const openMembers = useUi(s => s.openMembers)
+  const index = projects.findIndex(p => p.id === pid)
+  const project = projects[index]
+  return (
+    <div className="frame-title-bar" data-frame-title="">
+      {project ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<button type="button" className="frame-identity" aria-label={`${project.name} · 项目菜单`} />}>
+            <ProjectMark index={index} size="sm" />
+            <strong>{project.name}</strong>
+            <ChevronDown aria-hidden className="frame-identity-caret" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="center" className="w-auto min-w-48">
+            <DropdownMenuItem className="min-h-11" onClick={() => openMembers(project.id)}>成员与动态</DropdownMenuItem>
+            <DropdownMenuItem className="min-h-11" onClick={() => navigate({ to: '/p/$pid/settings', params: { pid: project.id } })}>项目设置</DropdownMenuItem>
+            <DropdownMenuItem className="min-h-11" onClick={() => navigate({ to: '/projects/new' })}>新建项目</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : <span className="frame-identity" aria-hidden><Boxes className="frame-identity-logo" />Cadora</span>}
+    </div>
+  )
+}
+
+/** 全局导航: product, inbox, one tile per project, new project; spaces, settings and me at the bottom. */
+export function GlobalRail({ current, onSearch }: { current?: string; onSearch: () => void }) {
+  const projects = useProjectList()
+  const conversations = useConversations()
+  const user = useMe().data?.user ?? ''
+  const pending = useOverviewSegment('inbox')?.data?.length ?? conversations.data?.find(c => c.kind === 'inbox')?.pending ?? 0
+  const path = useRouterState({ select: s => s.location.pathname })
+  const hint = (name: string, code?: string) => ({ 'aria-label': code ? `${name} ⌥${code}` : name, title: name, 'data-key': code })
+  return (
+    <nav className="frame-rail" aria-label="全局导航" data-frame-nav="">
+      <Link to="/" className="frame-dock frame-dock-product" {...hint('Cadora 工作台')} data-selected={path === '/' || undefined}><Boxes aria-hidden /></Link>
+      <Link to="/inbox" className="frame-dock" {...hint(pending ? `收件箱 · ${pending} 项待处理` : '收件箱', '1')} data-selected={path.endsWith('/inbox') || undefined}>
+        <Inbox aria-hidden />
+        {pending > 0 && <span className="frame-badge tabular-nums" aria-hidden>{pending > 99 ? '99+' : pending}</span>}
+      </Link>
+      <button type="button" className="frame-dock" onClick={onSearch} aria-label="搜索 ⌘K" title="搜索项目、消息或成员"><SearchGlyph /></button>
+      <hr className="frame-rule" />
+      <div className="frame-projects" role="list" aria-label="项目">
+        {projects.map((project, index) => (
+          <Link key={project.id} role="listitem" to="/p/$pid/group" params={{ pid: project.id }} search={{}}
+            className="frame-dock frame-dock-project" data-selected={project.id === current || undefined}
+            aria-label={project.unread ? `${project.name}，有未读消息` : project.name} aria-current={project.id === current ? 'true' : undefined} title={project.name}>
+            <ProjectMark index={index} />
+            {project.unread && <span className="frame-dot" aria-hidden />}
+          </Link>
+        ))}
+        <Link to="/projects/new" className="frame-dock frame-dock-add" aria-label="新建项目" title="新建项目"><Plus aria-hidden /></Link>
+      </div>
+      <div className="frame-rail-bottom">
+        <Link to="/spaces" className="frame-dock" {...hint('空间', '7')} data-selected={path === '/spaces' || undefined}><Server aria-hidden /></Link>
+        <Link to="/settings" className="frame-dock" {...hint('设置', '8')} data-selected={path === '/settings' || undefined}><Settings aria-hidden /></Link>
+        <Link to="/settings" className="frame-dock frame-me" {...hint('个人设置', '9')}>
+          <span>{user.slice(0, 2).toUpperCase() || 'ME'}</span>
+        </Link>
+      </div>
+    </nav>
+  )
+}
+
+function SearchGlyph() {
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+}
+
+const runningLanes = new Set(BOARD_LANES.filter(l => l.key === 'doing' || l.key === 'verify' || l.key === 'merge').flatMap(l => l.states))
+const queuedLanes = new Set(BOARD_LANES.find(l => l.key === 'todo')!.states)
+
+/** 项目导航: members, the five common entries, then the tasks in progress / in the queue as chat filters. */
+/** variant 'home': the phone's 工作台 (Cadora Mobile M01) — the same entries and groups under the project header. */
+export function ProjectColumn({ pid, variant = 'column' }: { pid: string; variant?: 'column' | 'home' }) {
+  const location = useRouterState({ select: s => s.location })
+  const team = useTeam(pid).data ?? []
+  const allBots = useAllBots().data ?? []
+  const tasks = useTasks(pid)
+  const knowledge = useKnowledge(pid)
+  const conversations = useConversations()
+  const openMembers = useUi(s => s.openMembers)
+  const [open, setOpen] = useState({ running: true, queued: true })
+  const pm = team.find(b => b.role === 'pm')
+  const search = new URLSearchParams(location.searchStr)
+  const board = search.get('tab') === 'board'
+  const thread = search.get('thread') ?? ''
+  const at = (suffix: string) => location.pathname === `/p/${pid}${suffix}`
+  const pmUnread = !!conversations.data?.some(c => c.projectId === pid && c.kind === 'pm' && c.unread > 0)
+  const groupUnread = !!conversations.data?.some(c => c.projectId === pid && c.kind === 'group' && c.unread > 0)
+  const total = useMemo(() => tasks.data ? boardCardCount(tasks.data) : undefined, [tasks.data])
+  const top = (tasks.data ?? []).filter(t => !t.parentId)
+  const running = top.filter(t => runningLanes.has(t.state))
+  const queued = top.filter(t => queuedLanes.has(t.state))
+  const bot = (task: Task) => allBots.find(b => b.id === (task.runBotId ?? task.botId))
+  const entry = (props: { to: string; icon: ReactNode; label: string; count?: number; selected: boolean; unread?: boolean; search?: Record<string, unknown> }) => (
+    <Link to={props.to} params={{ pid }} search={props.search ?? {}} className="frame-entry" data-selected={props.selected || undefined}
+      aria-current={props.selected ? 'page' : undefined}>
+      {props.icon}
+      <span className="frame-entry-label">{props.label}</span>
+      {props.unread && <span className="frame-unread" aria-label="有未读消息" />}
+      {props.count !== undefined && <span className="frame-entry-count tabular-nums">{props.count}</span>}
+    </Link>
+  )
+  const group = (key: 'running' | 'queued', label: string, list: Task[]) => (
+    <section className="frame-task-group" aria-label={label}>
+      <button type="button" className="frame-group-head" aria-expanded={open[key]} onClick={() => setOpen(v => ({ ...v, [key]: !v[key] }))}>
+        {open[key] ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
+        <span>{label}</span><span className="tabular-nums">{list.length}</span>
+      </button>
+      {open[key] && list.map(task => {
+        const who = bot(task)
+        const attention = task.state === 'awaiting_approval' || task.state === 'awaiting_merge' || task.state === 'parked' || task.state === 'paused'
+        return (
+          <Link key={task.id} to="/p/$pid/group" params={{ pid }} search={{ thread: task.id }} className="frame-task"
+            data-selected={(at('/group') && thread === task.id) || undefined} title={`${task.id} · ${task.title}`}>
+            {key === 'running' && who ? <MemberAvatar bot={who} size={23} /> : key === 'running' ? <Clock3 aria-hidden /> : <CircleDashed aria-hidden className="frame-task-queued" />}
+            <span className="frame-task-title">{task.title}</span>
+            {attention && <span className="frame-attention" aria-label="需要处理" />}
+          </Link>
+        )
+      })}
+    </section>
+  )
+  return (
+    <aside className="frame-project" data-variant={variant} aria-label="项目导航">
+      {variant === 'home' ? <div className="frame-project-head">
+        <button type="button" className="frame-team" data-members-pill="" onClick={() => openMembers(pid)} aria-label={`成员与动态 · ${team.length} 位成员`}>
+          {team.length > 0 && <span className="frame-team-faces" aria-hidden>{team.slice(0, 3).map(b => <MemberAvatar key={b.id} bot={b} size={24} />)}</span>}
+          <span>{team.length} 位成员</span>
+          <ChevronRight aria-hidden />
+        </button>
+        <span className="frame-working" data-idle={team.some(b => b.status === 'working') ? undefined : ''}>{team.filter(b => b.status === 'working').length} 人在工作</span>
+      </div> : <div className="frame-project-head">
+        <button type="button" className="frame-team" data-members-pill="" onClick={() => openMembers(pid)} aria-label={`成员与动态 · ${team.length} 位成员`}>
+          {team.length > 0 && <span className="frame-team-faces" aria-hidden>{team.slice(0, 3).map(b => <MemberAvatar key={b.id} bot={b} size={24} />)}</span>}
+          <span>{team.length} 位成员</span>
+          <ChevronRight aria-hidden />
+        </button>
+        <Link to="/p/$pid/settings" params={{ pid }} className="frame-icon-btn" aria-label="项目设置" title="项目设置"><Settings aria-hidden /></Link>
+      </div>}
+      <div className="frame-project-scroll">
+        <nav className="frame-entries" aria-label="项目入口">
+          {entry({ to: '/p/$pid/pm', label: pm?.name || 'PM', selected: at('/pm'), unread: pmUnread,
+            icon: pm ? <MemberAvatar bot={pm} size={25} /> : <BotAvatar role="pm" seed={7} shape="squircle" size={25} /> })}
+          {entry({ to: '/p/$pid/group', label: '项目群聊', selected: at('/group') && !board && !thread, unread: groupUnread, icon: <MessageCircle aria-hidden /> })}
+          {entry({ to: '/p/$pid/group', search: { tab: 'board' }, label: '任务看板', count: total, selected: (at('/group') && board) || location.pathname.startsWith(`/p/${pid}/task/`), icon: <Columns3 aria-hidden /> })}
+          {entry({ to: '/p/$pid/knowledge', label: '项目规范', count: knowledge.data?.docs.length, selected: at('/knowledge'), icon: <BookOpen aria-hidden /> })}
+          {entry({ to: '/p/$pid/automations', label: '自动化', selected: at('/automations'), icon: <BotIcon aria-hidden /> })}
+        </nav>
+        {group('running', '进行中', running)}
+        {group('queued', '排队中', queued)}
+      </div>
+      <Link to="/p/$pid/history" params={{ pid }} className="frame-history">
+        <History aria-hidden /><span>历史任务</span><ChevronRight aria-hidden />
+      </Link>
+    </aside>
+  )
+}

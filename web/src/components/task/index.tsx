@@ -2,10 +2,9 @@ import { motionStaggerLimit, staggerItem } from '@/lib/motion'
 import { ReorderSheet } from './reorder-sheet'
 import { MotionFold } from '@/components/common/motion-fold'
 import { Chip, ChipButton } from '@/components/ui/chip'
-import { Tabs } from '@/components/ui/tabs'
 import { collectLimitedEngineImpacts } from '@/lib/engine-impact'
 import { BotSlots } from '@/components/space/bot-slots'
-import { countProjectRuns, projectRuns, projectSlots, useSlotSnapshot } from '@/lib/slots'
+import { countProjectWorkers, projectRuns, useSlotSnapshot } from '@/lib/slots'
 import { BoardEngineLimitNotice } from '@/components/engine-limit'
 import { MemberAvatar } from '@/components/bot/avatar'
 import type { BoardFilters } from '@/router'
@@ -40,6 +39,7 @@ import {
   Search,
   Repeat,
   type LucideIcon,
+  CircleDashed,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Action, Badge, Card, Control, EmptyState, Field, FormOverlay, ListRow, SwitchField } from '@/components/patterns'
@@ -95,13 +95,12 @@ import {
 } from '@/lib/board-lanes'
 import {
   buildBoardSearchState,
-  findBestMobileTab,
   findSearchScrollTarget,
 } from '@/lib/board-search'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { SubHeaderBar } from '@/components/layout/sub-header-bar'
 import { ScrollHeader } from '@/components/layout/scroll-header'
-import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { TaskChip } from '@/components/chat/thinking'
 import { MentionChip } from '@/components/chat/references'
 import { shortWaitReason } from '@/lib/wait-reason'
@@ -109,6 +108,8 @@ import { stageBotId, stageLabel } from '@/lib/stage-bot'
 import { useSpaces, useMoveTask } from '@/lib/queries'
 import type { Bot, Criterion, Task } from '@/lib/types'
 import './board.css'
+import { createPortal } from 'react-dom'
+import { useViewHeaderSlot } from '@/components/layout/view-header-slot'
 
 const LANE_META: Record<BoardLaneKey, { icon: LucideIcon; iconClass: string; skeletonCount: number }> = {
   todo: { icon: ListOrdered, iconClass: 'text-warning-ink', skeletonCount: 3 },
@@ -735,13 +736,14 @@ function BoardHeader({
 }) {
   // Keep the primary action at the end as the toolbar wraps.
   // Narrow boards wrap controls naturally without horizontal overflow or layout shift when the limit hint disappears.
-  return (
-    <div className="board-iris-head">
-      <SubHeaderBar pinned={false} role="toolbar" aria-label="看板操作" data-testid="board-toolbar" className="board-toolbar board-iris-toolbar">
+  const slot = useViewHeaderSlot()
+  const toolbar = (
+      <SubHeaderBar pinned={false} role="toolbar" aria-label="看板操作" data-testid="board-toolbar" className="board-toolbar board-iris-toolbar" data-in-view-header={slot ? '' : undefined}>
         <div role="group" aria-label="筛选任务" data-testid="status-filters" className="board-iris-tabs">
           {statusFilters.map(({ key, label }) => (
             <button type="button" key={label} data-status-filter={key} aria-pressed={filter === key} disabled={!onFilter} onClick={() => onFilter?.(key)}>
-              {label} <span data-testid={`status-filter-count-${key}`} className="tabular-nums">
+              {/* The running count can turn into 未知 (two characters wide): keep that room so the tab does not move. */}
+              {label} <span data-testid={`status-filter-count-${key}`} className={cn('tabular-nums', key === 'running' && 'inline-block min-w-[2em] text-start')}>
                 {key === 'running' ? runningLabel(runningCount) : statusFilterCount(counts, key)}
               </span>
             </button>
@@ -749,18 +751,53 @@ function BoardHeader({
         </div>
         <label className="board-iris-search">
           <Search aria-hidden />
-          <Control kind="input" id="board-search" aria-label="筛选任务、负责人或标签" type="search" placeholder="搜索任务" value={query} disabled={!onQuery} onChange={e => onQuery?.(e.target.value)} />
+          <Control kind="input" id="board-search" aria-label="筛选任务、负责人或标签" type="search" placeholder={slot ? "任务、负责人或标签" : "搜索任务"} value={query} disabled={!onQuery} onChange={e => onQuery?.(e.target.value)} />
         </label>
         <span className="board-iris-filter">{labelFilter ?? <span className="inline-flex items-center gap-2.5"><ListFilter aria-hidden />筛选</span>}</span>
         {headerAction && <div className="board-iris-action">{headerAction}</div>}
       </SubHeaderBar>
+  )
+  // PC: the toolbar joins the 48px view header (Cadora Work Views W04); the limit notice stays on the board.
+  if (slot) return <>{createPortal(toolbar, slot)}{limitNotice && <div className="board-iris-head"><div className="board-iris-alert">{limitNotice}</div></div>}</>
+  return (
+    <div className="board-iris-head">
+      {toolbar}
       {limitNotice && <div className="board-iris-alert">{limitNotice}</div>}
     </div>
   )
 }
 
+function InterventionList({ tasks, bots, onClear }: { tasks: Task[]; bots: Bot[]; onClear: () => void }) {
+  return (
+    <section aria-label="需人工介入" data-intervention-list="" className="board-attention">
+      <header>
+        <h3>需人工介入</h3>
+        <button type="button" onClick={onClear}>回到全部任务<ChevronRight aria-hidden /></button>
+      </header>
+      {tasks.length ? <ul>
+        {tasks.map(task => {
+          const bot = bots.find(b => b.id === (task.runBotId ?? task.botId))
+          const word = task.state === 'awaiting_approval' ? '待确认' : task.state === 'awaiting_merge' ? '待合并' : task.runLimit ? '待决定' : '待处理'
+          const reason = interventionNotice(task, (task.parkedReason ? blockedReason(task) : '') || cardQueueText(task) || task.queueReason || '').reason
+          return <li key={task.id} data-task-id={task.id}>
+            <Link to="/p/$pid/task/$tid" params={{ pid: task.projectId, tid: task.id }}>
+              {bot ? <MemberAvatar bot={bot} size={32} /> : <CircleDashed className="size-6 text-(--ui-ink-3)" aria-hidden />}
+              <span className="min-w-0 flex-1">
+                <span className="board-attention-title"><span className="board-attention-id">{task.id}</span>{task.title}</span>
+                {reason && <span className="board-attention-reason">{reason}</span>}
+              </span>
+              <span className="board-attention-state">{word}</span>
+              <ChevronRight aria-hidden className="size-4 shrink-0 text-(--ui-ink-3)" />
+            </Link>
+          </li>
+        })}
+      </ul> : <p className="board-attention-empty">现在没有需要你处理的任务。</p>}
+    </section>
+  )
+}
+
 /** Cadora Iris 「其他状态」: the lanes kept off the board, as rows under 验收中 that open them. */
-function OtherLanes({ counts, visibility, onToggle }: { counts: BoardCounts; visibility: BoardLaneVisibility; onToggle: (lane: ToggleableLaneKey) => void }) {
+function OtherLanes({ counts, visibility, onToggle, renderLane }: { counts: BoardCounts; visibility: BoardLaneVisibility; onToggle: (lane: ToggleableLaneKey) => void; renderLane?: (lane: ToggleableLaneKey) => ReactNode }) {
   const { t } = useTranslation()
   return (
     <section aria-label="其他状态" className="board-other" data-testid="lane-toggles">
@@ -774,6 +811,7 @@ function OtherLanes({ counts, visibility, onToggle }: { counts: BoardCounts; vis
               <span className="tabular-nums" data-testid={`lane-toggle-count-${lane}`}>{counts.lanes[lane]}</span>
               {visibility[lane] ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
             </button>
+            {visibility[lane] && renderLane?.(lane)}
           </li>
         ))}
       </ul>
@@ -781,8 +819,6 @@ function OtherLanes({ counts, visibility, onToggle }: { counts: BoardCounts; vis
   )
 }
 
-const mainTabs = ['todo', 'doing', 'verify'] as const
-type MobileTab = BoardLaneKey
 const tabTitles = {
   todo: '待办', doing: '进行中', verify: '验收中', merge: '合并中', done: '已完成', canceled: '已取消',
 }
@@ -792,80 +828,7 @@ const emptyHints = {
   merge: '等待合并和正在合并的任务会显示在这里。', done: '任务完成后会显示在这里。', canceled: '任务取消后会显示在这里。',
 }
 
-function hasProblem(task: Task) {
-  if (task.state === 'canceled') return false
-  return !!task.parkedReason || !!task.queueWait || /失败|阻塞|blocked|failed/i.test(task.waiting ?? '') ||
-    task.criteria.some(c => c.status === 'fail' || c.status === 'error') ||
-    task.flags.some(flag => /失败|阻塞|blocked|failed/i.test(flag))
-}
 
-function LaneSwitcher({ tabs, counts, active, onSelect, subtasks, showCanceled, onToggleCanceled, limitNotice, extra }: {
-  extra?: ReactNode
-  showCanceled: boolean
-  onToggleCanceled: () => void
-  tabs: Record<MobileTab, Task[]>
-  counts: BoardCounts
-  active: MobileTab
-  onSelect: (lane: MobileTab) => void
-  subtasks: Map<string, Task[]>
-  limitNotice?: ReactNode
-}) {
-  const moreActive = TOGGLEABLE_LANES.some(key => key === active)
-  const problemCount = (key: ToggleableLaneKey) => tabs[key].filter(task =>
-    hasProblem(task) || subtasks.get(task.id)?.some(child => isBlockedSubtask(child) || hasProblem(child))
-  ).length
-  const problems = TOGGLEABLE_LANES.reduce((sum, key) => sum + problemCount(key), 0)
-  return (
-    <div data-lane-switcher className="px-2 py-1">
-      <div className="flex items-center gap-1">
-        <Tabs<MobileTab>
-          size="compact"
-          label="任务队列"
-          data-testid="lane-switcher"
-          className="min-w-0"
-          value={active}
-          items={mainTabs.map(key => ({
-            value: key,
-            id: `mobile-lane-tab-${key}`,
-            'aria-controls': 'mobile-lane',
-            dataAttributes: { 'data-lane-tab': key },
-            label: <>{key === 'verify' ? '验收' : tabTitles[key]} <span data-testid={`lane-tab-count-${key}`}>{counts.lanes[key]}</span></>,
-          }))}
-          onChange={onSelect}
-        />
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            data-testid="mobile-more-lanes"
-            render={<button type="button" className="board-m-more" aria-pressed={moreActive} />}
-          >
-            更多
-            {problems > 0 && <span className="sr-only" aria-live="polite">{problems} 项失败或阻塞</span>}
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-40">
-            {TOGGLEABLE_LANES.filter(key => key !== 'canceled').map(key => (
-              <DropdownMenuItem key={key} data-lane-tab={key} className="min-h-11" onClick={() => onSelect(key)}>
-                {tabTitles[key]}
-                {problemCount(key) > 0 && <span className="size-1.5 rounded-full bg-destructive" aria-label="有失败或阻塞的任务" />}
-                <span className="ms-auto tabular-nums" data-testid={`lane-tab-count-${key}`}>{counts.lanes[key]}</span>
-                {active === key && <Check aria-hidden />}
-              </DropdownMenuItem>
-            ))}
-            <DropdownMenuCheckboxItem className="min-h-11" checked={showCanceled} onCheckedChange={onToggleCanceled} closeOnClick data-lane-tab="canceled" data-testid="toggle-canceled-lane">
-              {tabTitles.canceled}
-              <span className="ms-auto tabular-nums" data-testid="lane-tab-count-canceled">{counts.lanes.canceled}</span>
-            </DropdownMenuCheckboxItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        {extra}
-      </div>
-      {limitNotice && (
-        <div data-testid="mobile-limit-row" className="board-iris-alert">
-          {limitNotice}
-        </div>
-      )}
-    </div>
-  )
-}
 
 function LaneHeader({
   laneKey,
@@ -1022,7 +985,6 @@ export function TaskBoard({
   const setLabel = (label?: string) => onFiltersChange({ label })
   const setFilter = (status: BoardStatusFilterKey) => {
     onFiltersChange({ status: status === 'all' ? undefined : status })
-    if (!desktop && status === 'running') setActiveTab('doing')
   }
   const [lanesByProject, setLanesByProject] = useState<Record<string, BoardLaneVisibility>>(() => ({
     [projectId]: loadBoardLaneVisibility(projectId),
@@ -1086,16 +1048,6 @@ export function TaskBoard({
     () => computeBoardCounts(lanesMap, baseLanes),
     [lanesMap, baseLanes],
   )
-  const [activeTab, setActiveTab] = useState<MobileTab>(() => filter === 'running' || lanesMap.doing.length > 0 ? 'doing' : 'todo')
-  const [manualTabDuringSearch, setManualTabDuringSearch] = useState<{ query: string; tab: MobileTab } | null>(null)
-  const handleSelectMobileTab = useCallback((next: MobileTab) => {
-    if (trimmedQuery) {
-      setManualTabDuringSearch({ query: trimmedQuery, tab: next })
-      return
-    }
-    setManualTabDuringSearch(null)
-    setActiveTab(next)
-  }, [trimmedQuery])
   const effectiveLaneVisibility = useMemo<BoardLaneVisibility>(() => {
     if (!searchState.active) return laneVisibility
     return {
@@ -1104,16 +1056,11 @@ export function TaskBoard({
       done: laneVisibility.done || lanesMap.done.length > 0,
     }
   }, [searchState.active, laneVisibility, lanesMap.merge.length, lanesMap.done.length])
-  const selectedKey: MobileTab = useMemo(() => {
-    if (desktop || !searchState.active) return activeTab
-    if (manualTabDuringSearch?.query === trimmedQuery) return manualTabDuringSearch.tab
-    return findBestMobileTab(lanesMap, activeTab, subtasks, searchState, query) ?? activeTab
-  }, [desktop, searchState, activeTab, manualTabDuringSearch, trimmedQuery, lanesMap, subtasks, query])
-  const activeKey = selectedKey === 'canceled' && !laneVisibility.canceled ? 'todo' : selectedKey
-  const displayedLanes = desktop ? visibleBoardLanes(effectiveLaneVisibility) : BOARD_LANES.filter(l => l.key === activeKey)
+  const displayedLanes = desktop ? visibleBoardLanes(effectiveLaneVisibility)
+    : [...(['doing', 'verify', 'todo'] as const).map(key => BOARD_LANES.find(l => l.key === key)!), ...visibleBoardLanes(effectiveLaneVisibility).filter(l => TOGGLEABLE_LANES.some(key => key === l.key))]
   const visibleCards = useMemo(
-    () => (desktop ? displayedLanes.flatMap(l => lanesMap[l.key]) : lanesMap[activeKey]),
-    [desktop, displayedLanes, lanesMap, activeKey],
+    () => displayedLanes.flatMap(l => lanesMap[l.key]),
+    [displayedLanes, lanesMap],
   )
   const scrollTarget = useMemo(
     () => findSearchScrollTarget(visibleCards, subtasks, searchState, query),
@@ -1169,7 +1116,7 @@ export function TaskBoard({
       .slice(0, motionStaggerLimit).map((task, index) => [task.id, index]),
   ))
   const [todoExpanded, setTodoExpanded] = useState(false)
-  const boardRowClass = desktop ? BOARD_ROW_BY_COUNT[displayedLanes.length] : 'min-w-0 flex-1 p-3'
+  const boardRowClass = desktop ? BOARD_ROW_BY_COUNT[displayedLanes.filter(lane => !TOGGLEABLE_LANES.some(key => key === lane.key)).length] : 'min-w-0 flex-1 p-3'
   const activeCount = BOARD_LANES.reduce((n, l) => (l.key === 'done' || l.key === 'canceled' ? n : n + lanesMap[l.key].length), 0)
   const tasksRef = useRef(tasks)
   const lanesRef = useRef(lanesMap)
@@ -1180,6 +1127,10 @@ export function TaskBoard({
   }, [tasks, lanesMap])
 
   const botOf = (id?: string) => bots.find((b) => b.id === id)
+  // Cadora Work Views W15: on a narrow PC board, 需人工介入 reads as one list of what waits for him.
+  const narrowPc = useIsDesktop('(max-width: 1279px)')
+  const interventionList = desktop && narrowPc && filter === 'intervention'
+    ? BOARD_LANES.flatMap(lane => lanesMap[lane.key]) : undefined
 
   const announce = useCallback((msg: string) => {
     setAnnouncement('')
@@ -1672,33 +1623,37 @@ export function TaskBoard({
           showDone={laneVisibility.done} onToggleDone={() => toggleLane('done')}
           onApply={next => onFiltersChange({ q: next.q || undefined, status: next.status === 'all' ? undefined : next.status, label: next.label })} />}
         {!desktop && <ReorderSheet projectId={projectId} tasks={tasks} open={reordering} onOpenChange={setReordering} />}
-        {!desktop && <LaneSwitcher showCanceled={activeKey === 'canceled'} onToggleCanceled={() => {
-          const open = activeKey !== 'canceled'
-          if (open !== laneVisibility.canceled) toggleLane('canceled')
-          handleSelectMobileTab(open ? 'canceled' : 'todo')
-        }} tabs={lanesMap} counts={boardCounts} active={activeKey} onSelect={handleSelectMobileTab} subtasks={subtasks} limitNotice={limitNotice}
-          extra={<>
-            {activeKey === 'todo' && reorderable > 1 && <button type="button" className="board-m-filter" aria-label="调整待办顺序" aria-haspopup="dialog" onClick={() => setReordering(true)}><ArrowUpDown aria-hidden /></button>}
-            <button type="button" className="board-m-filter" aria-label="筛选任务" aria-expanded={toolbar === 'filter'} onClick={() => onToolbarChange?.(toolbar === 'filter' ? undefined : 'filter')}><ListFilter aria-hidden /></button>
-            {headerAction && <span className="board-m-add">{headerAction}</span>}
-          </>} />}
-        {false && <div className="mx-(--ui-space-12) pb-(--ui-space-8) lg:mx-0">
-          <BotSlots updatedAt={slots.dataUpdatedAt} spaces={slots.data} bots={botRecords} pid={projectId}
-            runningCount={countProjectRuns(slots.data, projectId)} board={{ cachedSpaces: spaces.data, mergeSpaceIds }} />
+        {/* Cadora Mobile M09: the three status filters and the filter sheet; the lanes follow as groups. */}
+        {!desktop && <div className="board-m-bar" data-lane-switcher="">
+          <div role="group" aria-label="按状态筛选" className="board-m-status">
+            {statusFilters.map(({ key, label }) => (
+              <button key={key} type="button" aria-pressed={filter === key} data-testid={`status-filter-${key}`} onClick={() => setFilter(key)}>
+                {label} <span className="tabular-nums">{key === 'all' ? boardCounts.all : key === 'intervention' ? boardCounts.intervention : runs?.length ?? 0}</span>
+              </button>
+            ))}
+          </div>
+          {reorderable > 1 && <button type="button" className="board-m-filter" aria-label="调整待办顺序" aria-haspopup="dialog" onClick={() => setReordering(true)}><ArrowUpDown aria-hidden /></button>}
+          <button type="button" className="board-m-filter" aria-label="筛选任务" aria-expanded={toolbar === 'filter'} onClick={() => onToolbarChange?.(toolbar === 'filter' ? undefined : 'filter')}><ListFilter aria-hidden /></button>
+          {limitNotice && <div className="board-m-limit">{limitNotice}</div>}
         </div>}
+        <div className="mx-(--ui-space-12) pb-(--ui-space-8) lg:mx-(--ui-space-20)">
+          <BotSlots updatedAt={slots.dataUpdatedAt} spaces={slots.data} bots={botRecords} pid={projectId}
+            runningCount={countProjectWorkers(slots.data, projectId)} board={{ cachedSpaces: spaces.data, mergeSpaceIds }} />
+        </div>
       </ScrollHeader>
       <p className="sr-only" id="board-keyboard-help">
         {t('board.keyboardHelp')}
       </p>
 
-      <div
+      {interventionList ? <InterventionList tasks={interventionList} bots={bots} onClear={resetFilters} /> : <div
         data-testid="kanban-board"
         aria-busy={orderPending}
         data-scroll-header-content=""
         aria-label={t('board.ariaLabel')}
         className={cn('isolate', boardRowClass)}
       >
-        {displayedLanes.map((lane) => {
+        {(() => {
+        const renderLane = (lane: (typeof displayedLanes)[number]): ReactNode => {
           const cards = lanesMap[lane.key]
           const items = lane.key === 'canceled' ? cards : cards.filter(task => !task.queueWait)
           const waiting = lane.key === 'canceled' ? [] : cards.filter(task => task.queueWait)
@@ -1728,7 +1683,7 @@ export function TaskBoard({
           const laneTitle = t(`board.${lane.key}`)
           const emptyTitle = desktop
             ? lane.key === 'merge' ? '暂无待合并任务' : lane.key === 'done' ? '暂无已完成任务' : t('board.emptyTitle', { lane: laneTitle })
-            : `暂无${tabTitles[activeKey]}任务`
+            : `暂无${tabTitles[lane.key]}任务`
           const hasFilter = filter !== 'all' || !!query.trim() || !!label
           const setLaneEl = (el: HTMLElement | null) => {
             if (el) laneEls.current.set(lane.key, el)
@@ -1741,26 +1696,20 @@ export function TaskBoard({
           return (
             <section
               key={lane.key}
-              id={desktop ? `lane-${lane.key}-section` : 'mobile-lane'}
-              role={desktop ? undefined : 'tabpanel'}
-              aria-label={!desktop && !mainTabs.some(key => key === activeKey) ? tabTitles[activeKey] : undefined}
+              id={`lane-${lane.key}-section`}
               ref={setLaneEl}
               data-lane={lane.key}
-              aria-labelledby={desktop ? `lane-${lane.key}` : mainTabs.some(key => key === activeKey) ? `mobile-lane-tab-${activeKey}` : undefined}
-              className={desktop ? BOARD_LANE : 'flex min-w-0 flex-col gap-2'}
+              aria-labelledby={`lane-${lane.key}`}
+              className={desktop ? BOARD_LANE : 'board-m-group flex min-w-0 flex-col gap-2'}
             >
-              {desktop ? <LaneHeader laneKey={lane.key} sortable={lane.sortable} count={boardCounts.lanes[lane.key]} /> :
-                <div className="board-m-lane-head">
-                  <h3 data-testid={`mobile-lane-heading-${activeKey}`} className="board-m-lane-title">{tabTitles[activeKey]}</h3>
-                  {(() => { const { running, queued } = projectSlots(slots.data, botRecords ?? [], projectId); return <span className="tabular-nums">{running ?? 0} 运行中 · {queued ?? 0} 排队</span> })()}
-                </div>}
+              <LaneHeader laneKey={lane.key} sortable={desktop && lane.sortable} count={boardCounts.lanes[lane.key]} />
 
               {cards.length === 0 ? (
                 <EmptyState
                   scope="section"
                   reason={hasFilter ? 'filtered' : 'new'}
                   title={hasFilter ? '没有匹配的任务' : emptyTitle}
-                  detail={hasFilter ? '更改筛选条件后查看其他任务' : desktop ? t(`board.empty.${lane.key}`) : emptyHints[activeKey]}
+                  detail={hasFilter ? '更改筛选条件后查看其他任务' : desktop ? t(`board.empty.${lane.key}`) : emptyHints[lane.key]}
                   action={hasFilter ? { size: 'compact', children: '清除筛选', onClick: resetFilters } : undefined}
                   actionContent={lane.key === 'todo' && activeCount === 0 && !hasFilter ? emptyAction : undefined}
                 />
@@ -1823,7 +1772,8 @@ export function TaskBoard({
               {desktop && lane.key === 'todo' && !todoExpanded && filter === 'all' && !query.trim() && items.length > 3 && (
                 <button type="button" className="board-more" onClick={() => setTodoExpanded(true)}>查看其余 {items.length - 3} 项</button>
               )}
-              {desktop && lane.key === 'verify' && <OtherLanes counts={boardCounts} visibility={laneVisibility} onToggle={toggleLane} />}
+              {desktop && lane.key === 'verify' && <OtherLanes counts={boardCounts} visibility={laneVisibility} onToggle={toggleLane}
+                renderLane={key => { const other = displayedLanes.find(item => item.key === key); return other ? renderLane(other) : null }} />}
               {waiting.length > 0 && !(desktop && lane.key === 'todo' && !todoExpanded && filter === 'all' && !query.trim() && items.length > 3) && <section aria-label="等待中" className="grid gap-5">
                 <h4 className="px-1 text-sm font-medium">等待中 ({waiting.length})</h4>
                 {!desktop ? <ol className="board-card-list grid">{waiting.map(task => renderCard(task))}</ol> : waiting.map(task => <div key={task.id} data-task-id={task.id} className="min-w-0">
@@ -1840,8 +1790,15 @@ export function TaskBoard({
               </section>}
             </section>
           )
-        })}
-      </div>
+        }
+        // PC (Cadora Work Views W14): merge / done / canceled open inline under 其他状态 in the 验收中 column.
+        const main = displayedLanes.filter(lane => !TOGGLEABLE_LANES.some(key => key === lane.key))
+        if (desktop) return main.map(renderLane)
+        // Phone (M09): 进行中 / 验收中 / 待办 stacked, then 其他状态 opening its lanes in place, as on the PC.
+        return <>{main.map(renderLane)}<OtherLanes counts={boardCounts} visibility={laneVisibility} onToggle={toggleLane}
+          renderLane={key => { const other = displayedLanes.find(item => item.key === key); return other ? renderLane(other) : null }} /></>
+        })()}
+      </div>}
 
       {dragView && dragView.kind !== 'keyboard' && (
         <div className="pointer-events-none fixed inset-0 z-40" aria-hidden="true">
@@ -1906,6 +1863,8 @@ function BoardCard({
 }) {
   const { t } = useTranslation()
   const visibleChildren = subtasks?.filter(child => child.state !== 'canceled')
+  // PC (Cadora Work Views W04/W05): a parent card always carries the 子任务 row, which unfolds the list.
+  const pcFold = useIsDesktop('(min-width: 769px)') && !!visibleChildren?.length
   const summary = parentSummary(task, subtasks)
   const intervention = !summary && needsIntervention(task)
   const running = !summary && !intervention && isRunningTask(task)
@@ -2007,7 +1966,7 @@ function BoardCard({
       <div data-assignment className="flex min-w-0 items-center gap-(--ui-space-8) text-(length:--ui-text-detail) text-(--ui-ink-2)">
         {(summary ? pm : bot) && <MemberAvatar bot={(summary ? pm : bot)!} completed={task.state === 'done'} size={24} />}
         <span className="min-w-0 flex-1 truncate" title={metaLine}>{metaLine}</span>
-        {progress && progress.total > 0 && (
+        {progress && progress.total > 0 && !pcFold && (
           <span aria-hidden className="h-(--ui-space-4) w-1/4 shrink-0 overflow-hidden rounded-(--ui-radius-pill) bg-(--ui-surface-3)">
             <span className="block h-full rounded-(--ui-radius-pill) bg-(--ui-primary)" style={{ width: `${Math.round(progress.done / progress.total * 100)}%` }} />
           </span>
@@ -2023,7 +1982,7 @@ function BoardCard({
       <ParentTaskLink task={task} />
       {/* Cadora Iris cards show progress only; the sub-tasks unfold when a search or label filter matched one of
           them, so the match stays visible. */}
-      {(!!matchedSubtaskIds?.size || unfold) && !!visibleChildren?.length && (
+      {(!!matchedSubtaskIds?.size || unfold || pcFold) && !!visibleChildren?.length && (
         <SubtaskFold
           parent={task}
           progressTasks={subtasks}

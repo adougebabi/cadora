@@ -68,7 +68,7 @@ func TestPMContextOnlyThisProject(t *testing.T) {
 	if strings.Contains(text, theirs) || strings.Contains(text, "结算页面") || strings.Contains(text, "Other") {
 		t.Fatalf("other project leaked into context:\n%s", text)
 	}
-	if !strings.Contains(text, "本项目运行中 0、排队 1（槽位共 3）；另有槽位被其他项目占用 1") {
+	if !strings.Contains(text, "本项目运行中 0、排队 1（当前可用 2，槽位共 3）；另有槽位被其他项目占用 1") {
 		t.Fatalf("slot line missing:\n%s", text)
 	}
 

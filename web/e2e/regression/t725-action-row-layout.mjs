@@ -85,6 +85,12 @@ try {
   assert.ok(badOutput.includes('ratio='), `Expected text-height/line-height ratio measurement:\n${badOutput}`)
   assert.ok(badOutput.includes('spread='), `Expected multiline spread measurement:\n${badOutput}`)
 
+  const ruleRun = await runCheck(['origin/dev'], { BASE_URL_PREVIEW: fixtureUrl })
+  const ruleOutput = ruleRun.stdout + ruleRun.stderr
+  assert.equal(ruleRun.status, bad.status, ruleOutput)
+  assert.ok(ruleOutput.includes(fixtureUrl) && ruleOutput.includes('containerWidth='),
+    `Expected the rule invocation to measure BASE_URL_PREVIEW:\n${ruleOutput}`)
+
   // C1: Preview URL must pass with exit code 0.
   assert.ok(previewUrl, 'Expected preview URL in process.argv[2]')
   const previewRun = await runCheck([previewUrl])

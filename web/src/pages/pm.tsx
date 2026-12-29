@@ -3,10 +3,12 @@ import { EmptyState } from '@/components/patterns'
 import { useUi } from '@/store/ui'
 import '@/components/layout/project-header.css'
 import { useIsDesktop } from '@/lib/use-desktop'
+import { MobileTrailHeader } from '@/components/layout/mobile-trail'
+import { ViewHeader } from '@/components/layout/view-header'
 import { useCallback, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useParams } from '@tanstack/react-router'
-import { ChevronLeft, Settings, UsersRound } from 'lucide-react'
+import { UsersRound } from 'lucide-react'
 import { ListSkeleton, QueryView } from '@/components/common'
 import { MessageList } from '@/components/chat'
 import { ChatPane } from '@/components/chat/pane'
@@ -61,35 +63,21 @@ export default function PmPage() {
 
 function PmBar({ name, pm, loading, error }: { name: string; pm?: Bot; loading: boolean; error: boolean }) {
   const { pid } = useParams({ from: '/p/$pid/pm' })
-  const navigate = useNavigate()
   const openMembers = useUi(s => s.openMembers)
   const online = pm?.enabled !== false && !!pm?.status && pm.status !== 'offline'
   const desktop = useIsDesktop('(min-width: 769px)')
   const presence = pm ? (online ? '在线' : pm.status ? '离线' : '状态未知') : error ? '读取 PM 状态失败' : loading ? '正在读取…' : '暂无 PM'
-  const status = <div data-testid="pm-bar-status" className="iris-project-sub mt-(--ui-space-4)" data-idle={online ? undefined : ''}>{presence} · {name || pid}</div>
-  const avatar = pm && <span className="relative flex shrink-0"><MemberAvatar bot={pm} size={44} /><span aria-hidden data-status-dot={pm.status} className="iris-status-dot" /></span>
-  const title = <h1 className="truncate" title={pm?.name}>{pm?.name ?? 'PM'}<span className="sr-only"> / PM 直连</span></h1>
-  const settings = <button type="button" className="iris-icon-btn" aria-label="项目设置" onClick={() => navigate({ to: '/p/$pid/settings', params: { pid } })}><Settings aria-hidden /></button>
+  const status = <span data-testid="pm-bar-status" className="sr-only" data-idle={online ? undefined : ''}>{presence} · {name || pid}</span>
+  // PC: Cadora Channels 视图标题; members and settings live in the project column.
   if (desktop) return (
-    <header data-testid="pm-bar" data-page-header="desktop" data-page-top-bar="desktop" className="iris-project-header flex h-(--ui-page-header-h) shrink-0 items-center gap-3.5 px-8">
-      {avatar}
-      <div className="min-w-0 flex-1 [&_h1]:text-(length:--ui-text-1)!">{title}{status}</div>
-      <div className="flex items-center gap-4">
-        <button type="button" className="iris-members-btn" data-members-pill onClick={() => openMembers(pid)}><UsersRound aria-hidden />成员与动态</button>
-        {settings}
-      </div>
-    </header>
+    <ViewHeader testId="pm-bar" title={pm?.name ?? 'PM'} accessibleSuffix="PM 直连"
+      icon={pm && <span className="relative flex shrink-0"><MemberAvatar bot={pm} size={24} /><span aria-hidden data-status-dot={pm.status} className="iris-status-dot" /></span>}
+      status={<span data-testid="pm-bar-status" className="iris-project-sub" data-idle={online ? undefined : ''}>{presence}</span>} />
   )
+  // Cadora Mobile M13: "← 项目 / 薄荷 PM" with the presence kept for screen readers and tests.
   return (
-    <header data-testid="pm-bar" data-page-top-bar="mobile" data-mobile-page-header className="iris-project-header pt-safe flex h-(--ui-page-header-mobile-h) shrink-0 items-center ps-(--ui-space-10) pe-(--ui-space-10)">
-      <button type="button" className="iris-icon-btn" aria-label="返回工作台" onClick={() => void navigate({ to: '/' })}><ChevronLeft aria-hidden className="size-(--ui-icon-lg)!" /></button>
-      <span className="ms-1.5 flex">{avatar}</span>
-      <div className="ms-2.5 min-w-0 flex-1 [&_h1]:text-(length:--ui-text-page-header-mobile)! [&_h1]:leading-6!" data-mobile-header-titles>{title}{status}</div>
-      <div className="flex items-center gap-(--ui-space-2)">
-        <button type="button" className="iris-icon-btn" aria-label="成员与动态" data-members-pill onClick={() => openMembers(pid)}><UsersRound aria-hidden /></button>
-        {settings}
-      </div>
-    </header>
+    <MobileTrailHeader pid={pid} testId="pm-bar" title={<>{pm?.name ?? 'PM'}<span className="sr-only"> / PM 直连</span></>}
+      actions={<>{status}<button type="button" className="iris-icon-btn" aria-label="成员与动态" data-members-pill onClick={() => openMembers(pid)}><UsersRound aria-hidden /></button></>} />
   )
 }
 

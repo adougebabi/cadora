@@ -13,12 +13,14 @@ const pages = [
   { path: '/#/inbox', title: /^收件箱$/ },
   { path: '/#/settings', title: /设置$/ },
 ]
+// PC (Cadora Channels): the 48px view header is titled with the view; the project column holds the entries.
 const projectViews = [
-  { path: '/#/p/cadora/group', title: /项目组$/, tab: /^项目群聊$/, ready: '[data-message-id]' },
-  { path: '/#/p/cadora/group?tab=board', title: /(?:任务看板|看板(?: \(\d+\))?)$/, tab: /^任务看板/, ready: '.board-card-list' },
-  { path: '/#/p/cadora/knowledge', title: /项目知识$/, tab: /^项目知识/, ready: 'main h2' },
-  { path: '/#/p/cadora/automations', title: /自动化$/, tab: /^自动化$/, ready: '[aria-label="项目自动化"]' },
+  { path: '/#/p/cadora/group', title: /^项目群聊/, tab: /^项目群聊$/, entry: '项目群聊', ready: '[data-message-id]' },
+  { path: '/#/p/cadora/group?tab=board', title: /^任务看板/, tab: /^任务看板/, entry: /^任务看板/, ready: '.board-card-list' },
+  { path: '/#/p/cadora/knowledge', title: /^项目规范/, tab: /^项目知识/, entry: /^项目规范/, ready: 'main h2' },
+  { path: '/#/p/cadora/automations', title: /^自动化/, tab: /^自动化$/, entry: '自动化', ready: '[aria-label="项目自动化"]' },
 ]
+const projectEntries = page => page.getByRole('navigation', { name: '项目入口' })
 
 let browser
 before(async () => { browser = await chromium.launch() })
@@ -41,13 +43,14 @@ async function newPage(width, height = 900) {
 }
 
 // Phone project views title the header with the project name; the view is the selected tab under it.
-const mobileView = view => ({ ...view, title: /^cadora$/ })
+// Cadora Mobile: one-line "← 项目 / 视图" header, so the h1 is the view's own name.
+const mobileView = view => view
 
 async function openPage(page, { path, title }) {
   await page.goto(new URL(path, base).href)
   const main = page.getByRole('main')
   const header = main.locator('header').filter({ has: page.getByRole('heading', { level: 1, name: title }) })
-  await expect(header).toBeVisible()
+  await expect(header).toBeVisible({ timeout: 15_000 })
   return header
 }
 
@@ -228,7 +231,7 @@ for (const width of [375, 390, 768, 1280]) {
       for (const target of projectPages) {
         const header = await openPage(page, target)
         const standardDesktop = !mobile
-        await expect(header, target.path).toHaveCSS('height', standardDesktop ? '88px' : '72px')
+        await expect(header, target.path).toHaveCSS('height', standardDesktop ? '48px' : '72px')
         await expect(header).toHaveCSS('border-bottom-width', '1px')
         if (mobile) await expect(header.getByRole('button', { name: /^返回/ })).toBeVisible()
         assert.ok(await header.evaluate(el => el.scrollWidth <= el.clientWidth), `${target.path}: header actions are not clipped`)
@@ -257,55 +260,24 @@ for (const width of [390, 500, 768, 769, 900, 1023, 1024, 1280, 1440]) {
       const geometry = await headerGeometry(reference)
       for (const view of projectViews) {
         const header = await openPage(page, mobile ? mobileView(view) : view)
-        // Every phone view shares the project-name title: wait for this view's tab before measuring.
-        if (mobile) await expect(page.getByTestId('group-view-tabs').getByRole('tab', { selected: true })).toHaveAccessibleName(view.tab)
         const pick = ({ height, paddingLeft, paddingRight, borderWidth, titleSize }) => ({ height, paddingLeft, paddingRight, borderWidth, titleSize })
         assert.deepEqual(pick(await headerGeometry(header)), pick(geometry), view.path)
         if (mobile) {
-          await expect(header.locator('h1')).toHaveCSS('font-size', '17px')
-          await expectWithinViewport(page.getByTestId('group-view-tabs'))
+          await expect(header.getByRole('button', { name: '返回工作台' })).toBeVisible()
+          await expect(page.getByTestId('group-view-tabs')).toHaveCount(0)
+        } else if (separateNavigation) {
+          // 769–1023: the project column starts folded; the view header unfolds it.
+          await expect(header.getByRole('button', { name: /^展开项目导航/ })).toBeVisible()
+          await expect(page.locator(view.ready).first()).toBeAttached()
+          await expectWithinViewport(header)
         } else {
-          const navigation = page.getByRole('tablist', { name: '项目导航' })
-          const section = separateNavigation ? page.locator('header + [data-sub-header-bar]') : header
-          await expect(section.getByRole('tablist', { name: '项目导航' })).toBeVisible()
-          await expect(navigation.getByRole('tab', { name: view.tab })).toHaveAttribute('aria-selected', 'true')
-          if (separateNavigation) {
-            await expect(page.locator(view.ready).first()).toBeAttached()
-            await expectWithinViewport(header)
-            const bounds = await navigation.locator('..').boundingBox()
-            for (const tab of await navigation.getByRole('tab').all()) {
-              await expectWithinViewport(tab)
-              const box = await tab.boundingBox()
-              assert.ok(box.x >= bounds.x && box.x + box.width <= bounds.x + bounds.width)
-            }
-            const layout = await page.getByRole('main').evaluate(main => ({
-              overflow: Math.max(main.scrollWidth - main.clientWidth, document.documentElement.scrollWidth - innerWidth),
-              scrollers: [main, ...main.querySelectorAll('*')].filter(element =>
-                element.clientHeight > 0 && element.scrollHeight > element.clientHeight + 1 &&
-                /^(auto|scroll)$/.test(getComputedStyle(element).overflowY)).map(element => element === main ? 'main' : element.id),
-            }))
-            assert.ok(layout.overflow <= 0, `${view.path} fits the viewport`)
-            const expected = view === projectViews[0] ? ['group-chat-scroll'] : ['main']
-            // Knowledge and automations may fit without scrolling; whatever scrolls is main.
-            if (view === projectViews[2] || view === projectViews[3]) {
-              assert.ok(layout.scrollers.every(id => id === 'main'), view.path)
-            } else {
-              assert.deepEqual(layout.scrollers, expected, view.path)
-            }
-          }
+          await expect(projectEntries(page).getByRole('link', { name: view.entry })).toHaveAttribute('aria-current', 'page')
         }
       }
       if (width === 900) {
-        const navigation = page.getByRole('tablist', { name: '项目导航' })
-        await navigation.getByRole('tab', { name: projectViews[0].tab }).evaluate(tab => tab.click())
-        await expect(page.getByRole('heading', { level: 1, name: projectViews[0].title })).toBeVisible()
-        await navigation.getByRole('tab', { name: projectViews[0].tab }).evaluate(tab => {
-          tab.focus()
-          tab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
-        })
+        await page.getByRole('button', { name: /^展开项目导航/ }).click()
+        await projectEntries(page).getByRole('link', { name: projectViews[1].entry }).click()
         await expect(page.getByRole('heading', { level: 1, name: projectViews[1].title })).toBeVisible()
-        await navigation.getByRole('tab', { name: projectViews[1].tab }).dispatchEvent('keydown', { key: 'End' })
-        await expect(page.getByRole('heading', { level: 1, name: projectViews[3].title })).toBeVisible()
       }
     } finally {
       await page.close()
@@ -313,24 +285,18 @@ for (const width of [390, 500, 768, 769, 900, 1023, 1024, 1280, 1440]) {
   })
 }
 
-test('390px: project views switch from the tab row under the header', async () => {
+test('390px: project views open from the project home and lead back to it', async () => {
   const page = await newPage(390, 844)
   try {
-    const header = await openPage(page, mobileView(projectViews[0]))
-    await expect(header.getByTestId('group-view-switcher')).toHaveCount(0)
-    const tabs = page.getByTestId('group-view-tabs')
-    await expect(tabs.getByRole('tab')).toHaveCount(projectViews.length)
-    // Equal columns across the row (Cadora Iris), each at least the touch size.
-    const widths = await tabs.getByRole('tab').evaluateAll(items => items.map(item => item.getBoundingClientRect().width))
-    assert.ok(Math.max(...widths) - Math.min(...widths) < 1, `tab widths ${widths}`)
-    for (const tab of await tabs.getByRole('tab').all()) assert.ok((await tab.boundingBox()).height >= 44)
-    await expect(tabs.getByRole('tab', { name: projectViews[0].tab })).toHaveAttribute('aria-selected', 'true')
-    await expect(tabs.getByRole('tab', { name: /^任务看板 \d+$/ })).toBeVisible()
-    await tabs.getByRole('tab', { name: /^项目知识/ }).evaluate(tab => tab.click())
-    await expect(page).toHaveURL(new URL(projectViews[2].path, base).href)
-    await expect(tabs.getByRole('tab', { name: /^项目知识/ })).toHaveAttribute('aria-selected', 'true')
-    await tabs.getByRole('tab', { name: /^项目知识/ }).dispatchEvent('keydown', { key: 'End' })
-    await expect(page).toHaveURL(new URL(projectViews[3].path, base).href)
+    await page.goto(new URL('/#/', base).href)
+    const entries = projectEntries(page)
+    for (const view of projectViews) {
+      await entries.getByRole('link', { name: view.entry }).click()
+      const header = page.getByRole('main').locator('header').filter({ has: page.getByRole('heading', { level: 1, name: view.title }) })
+      await expect(header).toBeVisible()
+      await header.getByRole('button', { name: '返回工作台' }).click()
+      await expect(entries).toBeVisible()
+    }
   } finally {
     await page.close()
   }
@@ -344,9 +310,10 @@ for (const width of [390, 768, 1280]) {
       for (const view of projectViews.slice(0, 3)) {
         await openPage(page, width <= 768 ? mobileView(view) : view)
         if (width <= 768) {
-          await page.getByTestId('group-view-tabs').getByRole('tab', { name: '自动化', exact: true }).click()
+          await page.getByRole('button', { name: '返回工作台' }).click()
+          await projectEntries(page).getByRole('link', { name: '自动化', exact: true }).click()
         } else {
-          await page.getByRole('tablist', { name: '项目导航' }).getByRole('tab', { name: '自动化', exact: true }).click()
+          await projectEntries(page).getByRole('link', { name: '自动化', exact: true }).click()
         }
         await expect(page).toHaveURL(new URL(automations.path, base).href)
       }

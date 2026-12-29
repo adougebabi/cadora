@@ -12,6 +12,7 @@
 
 - 看板排序路由为 `/#/p/cadora/group?tab=board&mock-scenario=board`，方案答复路由为 `/#/p/cadora/group?mock-scenario=plan-card-reply`。录入方案答复时，输入文本用 `scenarios.ts#planCardReply`。
 - `scenarios.ts#injectScenario` 与 `inbox.ts#inboxMode` 解析 hash 查询或页面查询。引擎列表、分支和候选按其条目给出的地址打开。形如 `/?motion-order=error#/…` 的参数位于页面查询，`mock/api.ts` 的对应方法读该参数。调查、历史方案、草案结果与空间项目归属使用各 mock 模块给出的入口。T-769 回归把 mock-scenario 与 tab 等路由参数放在同一段 hash 查询中，避免路由历史拼接两个查询。验收直接走这些入口和页面交互。
+- 项目份额场景 `mock-slot-shares=shared|full|unknown` 写在 `#` 路由的查询串里，由 `slot-share-fixture.ts` 在页面加载时读取一次，站内跳转后仍有效。份额由 `slot-shares.ts` 按场景的运行和排队算出。
 
 `node web/scripts/check-mock-coverage.mjs` 校验所有已覆盖项的运行时导出。`--strict` 逐项报告未覆盖的组件、状态和待补导出名，并在存在缺口时返回非零。导出校验与页面观测分别进行。
 
@@ -756,6 +757,15 @@
 | 空间槽位、项目占用明细和并发设置（SlotList、SlotsEditor、HeavyRunsEditor） | 长文本/多行内容 | `space-project-runs-fixture.ts#withSpaceProjectRuns` · /?space-project-runs=t746#/spaces，多个项目与合并运行说明。 | 已覆盖 |
 | 空间槽位、项目占用明细和并发设置（SlotList、SlotsEditor、HeavyRunsEditor） | 数值极值 | `t697-slots-fixture.ts#withT697Slots` · #/spaces?t697-slots=ordinary-only，合并占用为零，也有 1/1 已满的预设。 | 已覆盖 |
 | 空间槽位、项目占用明细和并发设置（SlotList、SlotsEditor、HeavyRunsEditor） | 无数据（未知） | `space-project-runs-fixture.ts#withSpaceProjectRuns` · /?space-project-runs=t746#/spaces，未上报合并槽位及归属未知。 | 已覆盖 |
+| 项目份额与槽位说明（SpaceShares、SlotRows、ConcurrencyOverlay） | 默认 | `slot-share-fixture.ts#withSlotShareLoad` · #/p/mist-tide/group?tab=board&mock-slot-shares=shared，展开 Bot 槽位，两个项目共用琥珀演示节点；#/spaces?mock-slot-shares=shared 的并发设置里数值相同。 | 已覆盖 |
+| 项目份额与槽位说明（SpaceShares、SlotRows、ConcurrencyOverlay） | 加载 | `api.ts#api.spaces` · #/spaces?mock-slot-shares=shared，首次读取空间时显示占位。 | 已覆盖 |
+| 项目份额与槽位说明（SpaceShares、SlotRows、ConcurrencyOverlay） | 空 | `api.ts#api.projects` · #/spaces，并发设置里溪桥资料库没有分配空间。 | 已覆盖 |
+| 项目份额与槽位说明（SpaceShares、SlotRows、ConcurrencyOverlay） | 错误 | `coverage-requests.ts#coverageErrors.slotsError` · #/spaces?mock-scenario=slotsError，调整并发保存失败，说明和输入保留。 | 已覆盖 |
+| 项目份额与槽位说明（SpaceShares、SlotRows、ConcurrencyOverlay） | 成功 | `api.ts#api.setSlots` · #/spaces，调整琥珀演示节点的槽位数并保存，项目槽位按新值重算。 | 已覆盖 |
+| 项目份额与槽位说明（SpaceShares、SlotRows、ConcurrencyOverlay） | 禁用 | `data.ts#spaces` · #/spaces，灰岩演示节点离线，不上报份额。 | 已覆盖 |
+| 项目份额与槽位说明（SpaceShares、SlotRows、ConcurrencyOverlay） | 长文本/多行内容 | `scenarios.ts#spacesLongText` · #/spaces?mock-scenario=spacesLongText，并发设置里长空间名换行。 | 已覆盖 |
+| 项目份额与槽位说明（SpaceShares、SlotRows、ConcurrencyOverlay） | 数值极值 | `slot-share-fixture.ts#withSlotShareLoad` · #/p/mist-tide/group?tab=board&mock-slot-shares=full，槽位全满，雾汐在白砂演示节点的在用和当前可用是真实的 0。 | 已覆盖 |
+| 项目份额与槽位说明（SpaceShares、SlotRows、ConcurrencyOverlay） | 无数据（未知） | `slot-share-fixture.ts#withoutSlotShares` · #/p/mist-tide/group?tab=board&mock-slot-shares=unknown，接口不返回份额字段，在用、当前可用和 Bot 份额显示「未知」。 | 已覆盖 |
 | 额度窗口、账户、Bot 用量和解除限制（Quota、BotQuotaCard、EngineLimit） | 默认 | `quota.ts#projectQuota` · #/p/cadora/settings?tab=quota，切换时间窗；成员侧栏可看 Bot 额度。 | 已覆盖 |
 | 额度窗口、账户、Bot 用量和解除限制（Quota、BotQuotaCard、EngineLimit） | 加载 | `quota.ts#botQuota` · #/p/cadora/settings?tab=members，打开 Bot 额度标签等待。 | 已覆盖 |
 | 额度窗口、账户、Bot 用量和解除限制（Quota、BotQuotaCard、EngineLimit） | 空 | `quota.ts#projectQuota` · #/p/empty-repository/settings?tab=quota，无项目运行记录。 | 已覆盖 |

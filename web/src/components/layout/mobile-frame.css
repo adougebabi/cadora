@@ -1,0 +1,58 @@
+/* Cadora Mobile: project home (M01–M04, M17–M19), the project drawer and the single-line header. */
+.m-home { position: relative; display: flex; flex-direction: column; min-height: 100%; height: 100%; background: var(--ui-frame-project); }
+.m-home-head { position: relative; z-index: 30; flex: none; background: var(--ui-frame-project); }
+.m-home-title-row { display: flex; align-items: center; gap: var(--ui-space-4); height: 58px; padding-inline: var(--ui-space-12) var(--ui-space-8); }
+.m-home-title { display: flex; flex: 1; align-items: center; gap: var(--ui-space-10); min-width: 0; min-height: var(--ui-control-h-touch); text-align: start; }
+.m-home-title .frame-project-mark[data-size=sm] { width: 26px; height: 26px; border-radius: 8px; }
+.m-home-title .frame-project-mark[data-size=sm] > svg { width: 15px; height: 15px; }
+.m-home-title h1 { min-width: 0; overflow: hidden; font-size: var(--ui-text-page-header-mobile); font-weight: 700; color: var(--ui-ink-1); text-overflow: ellipsis; white-space: nowrap; }
+.m-home-caret { width: 14px; height: 14px; flex: none; color: var(--iris-muted); transition: rotate var(--ui-motion-standard); }
+.m-home[data-drawer] .m-home-caret { rotate: 180deg; }
+.m-project-drawer { display: grid; justify-items: center; padding: var(--ui-space-8) var(--ui-space-12) var(--ui-space-10); }
+.m-project-drawer ul { display: flex; gap: var(--ui-space-4); width: 100%; overflow-x: auto; scrollbar-width: none; }
+.m-project-drawer li { flex: none; width: 74px; }
+.m-project-drawer :is(button, a) { display: grid; justify-items: center; gap: var(--ui-space-6); width: 100%; min-height: var(--ui-control-h-touch); font-size: var(--ui-text-3); color: var(--ui-ink-2); }
+.m-project-drawer :is(button, a) > span:last-child { max-width: 100%; }
+.m-project-drawer [aria-current] { color: var(--ui-primary-ink); font-weight: 600; }
+.m-project-tile { position: relative; display: grid; place-items: center; width: 50px; height: 50px; border-radius: 16px; }
+.m-project-drawer [aria-current] .m-project-tile { box-shadow: 0 0 0 2px var(--ui-frame-project), 0 0 0 4px var(--ui-frame-ring); }
+.m-project-add { background: var(--ui-surface-3); color: var(--ui-ink-3); }
+.m-project-add > svg { width: 18px; height: 18px; }
+.m-project-grip { width: 36px; height: 4px; margin-block-start: var(--ui-space-8); border-radius: 2px; background: var(--ui-surface-4); }
+.m-home-scrim { position: absolute; inset: 0; z-index: 20; background: var(--ui-scrim-soft); }
+
+.frame-project[data-variant=home] { flex: 1; width: 100%; min-height: 0; background: var(--ui-frame-project); box-shadow: none; }
+.frame-project[data-variant=home] .frame-project-head { height: 52px; padding-inline: var(--ui-space-12) var(--ui-space-16); }
+.frame-project[data-variant=home] .frame-team { font-size: var(--ui-text-detail); }
+.frame-working { display: inline-flex; align-items: center; gap: var(--ui-space-6); font-size: var(--ui-text-3); color: var(--ui-ink-2); }
+.frame-working::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ui-success); }
+.frame-working[data-idle]::before { background: var(--iris-muted); }
+.frame-project[data-variant=home] .frame-project-scroll { padding-inline: var(--ui-space-12); }
+.frame-project[data-variant=home] .frame-entry { height: 46px; font-size: var(--ui-text-chat); }
+.frame-project[data-variant=home] .frame-entry > svg { width: 20px; height: 20px; }
+.frame-project[data-variant=home] .frame-group-head { height: var(--ui-control-h-touch); font-size: var(--ui-text-detail); }
+.frame-project[data-variant=home] .frame-task { height: 44px; font-size: var(--ui-text-chat); color: var(--ui-ink-1); }
+.frame-project[data-variant=home] .frame-history { height: 52px; font-size: var(--ui-text-chat); }
+
+.m-trail { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: var(--ui-space-6); flex: none; height: calc(var(--ui-view-header-h) + 6px); padding-inline: var(--ui-space-6) var(--ui-space-8); border-block-end: 1px solid var(--ui-border-card); background: var(--ui-frame-content); }
+.m-trail-project { display: inline-flex; align-items: center; gap: var(--ui-space-8); min-width: 0; max-width: 40%; font-size: var(--ui-text-chat); font-weight: 600; color: var(--ui-ink-1); }
+.m-trail-project .frame-project-mark[data-size=sm] { width: 24px; height: 24px; border-radius: 7px; }
+.m-trail-project .frame-project-mark[data-size=sm] > svg { width: 14px; height: 14px; }
+.m-trail-sep { color: var(--iris-muted); }
+.m-trail-title { flex: 1; min-width: 0; overflow: hidden; font-size: var(--ui-text-chat); font-weight: 700; color: var(--ui-ink-1); text-overflow: ellipsis; white-space: nowrap; }
+.m-trail-actions { display: flex; flex: none; align-items: center; }
+
+/* 历史任务 (M20, and the PC entry under the project column) */
+.task-history { display: grid; gap: var(--ui-space-24); padding: var(--ui-space-24) var(--ui-space-16) var(--ui-space-40); }
+.task-history h2 { margin-block-end: var(--ui-space-12); font-size: var(--ui-text-card); font-weight: 700; color: var(--ui-ink-1); }
+.task-history ul { padding-inline: var(--ui-space-14); border: 1px solid var(--ui-border-card); border-radius: var(--ui-radius-card); background: var(--ui-surface-2); }
+.task-history li + li { border-block-start: 1px solid var(--ui-border-card); }
+.task-history li > a { display: grid; gap: var(--ui-space-8); padding-block: var(--ui-space-14); }
+.task-history-line { display: flex; align-items: center; gap: var(--ui-space-8); min-width: 0; }
+.task-history-line strong { min-width: 0; overflow: hidden; font-size: var(--ui-text-2); font-weight: 700; color: var(--ui-ink-1); text-overflow: ellipsis; white-space: nowrap; }
+.task-history-id { flex: none; padding: 0 var(--ui-space-8); border-radius: var(--ui-radius-tag); background: var(--ui-surface-3); font-size: var(--ui-text-3); color: var(--ui-ink-2); }
+.task-history-meta { display: flex; align-items: center; gap: var(--ui-space-8); min-width: 0; font-size: var(--ui-text-3); color: var(--ui-ink-2); }
+@media (min-width: 769px) { .task-history { max-width: 52rem; padding-inline: var(--ui-space-32); } }
+/* M06: the task filter bar under the header; the input still sends to the whole project group. */
+.m-thread-bar { display: flex; align-items: center; gap: var(--ui-space-8); min-height: var(--ui-control-h-touch); padding-inline: var(--ui-space-16) var(--ui-space-6); background: var(--ui-frame-selected); font-size: var(--ui-text-detail); color: var(--ui-ink-1); }
+.m-thread-bar > svg { width: 16px; height: 16px; flex: none; color: var(--ui-ink-2); }
