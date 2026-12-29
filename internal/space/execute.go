@@ -291,9 +291,13 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 		return failed("%v", err)
 	}
 	// Self-check (selfcheck.go): the task's own checks and regression tests, before verification runs them.
+	var dispute string
 	if res.OK && ctx.Err() == nil {
 		fails := n.selfCheck(ctx, spec, work, rep)
 		for round := 1; len(fails) > 0 && round <= SelfCheckRounds && ctx.Err() == nil; round++ {
+			if allDisputed(res.Summary, fails) {
+				break // the bot says these checks are wrong: another round would not change its mind
+			}
 			rep.activity(fmt.Sprintf("自检没过，交回修改（第 %d 次）", round))
 			fix, err := n.selfCheckFix(ctx, eng, spec, work, sessionID, sessionCost, fails, rep)
 			addUsage(&res.Usage, fix.Usage)
@@ -314,7 +318,12 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 			fails = n.selfCheck(ctx, spec, work, rep)
 		}
 		if len(fails) > 0 {
-			rep.log("自检仍没过：" + strings.Join(checkNames(fails), "、") + "，交给验收")
+			if why := store.DisputedChecks(res.Summary, fails); why != "" {
+				dispute = selfCheckReport(fails) + "\n开发 bot 的异议：\n" + why
+				rep.log("自检仍没过：" + strings.Join(checkNames(fails), "、") + "，开发 bot 提了异议，交给 PM 判断")
+			} else {
+				rep.log("自检仍没过：" + strings.Join(checkNames(fails), "、") + "，交给验收")
+			}
 		}
 	}
 	commits := countLines(gitOr(ctx, work, "rev-list", base+"..HEAD"))
@@ -378,6 +387,7 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 	}
 	out := devResult(ctx, work, base, spec, res, sessionID, sessionCost)
 	out.Gate = &gate
+	out.SelfCheckDispute = dispute
 	out.Pushed = pushed || gate.Remedied && gate.BranchOnRemote && !gate.Unpushed
 	if !gate.BranchOnRemote {
 		out.NoBranch = true

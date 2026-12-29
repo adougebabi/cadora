@@ -4,8 +4,11 @@ import (
 	"database/sql"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
+
+	"cadora/internal/flow"
 
 	"cadora/internal/model"
 )
@@ -46,26 +49,53 @@ func repeatedFails(before, now []model.Criterion) []string {
 	return out
 }
 
-// DisputeMark starts the line in a dev bot's summary that disputes a criterion ("标准异议 C2：原因").
+// DisputeMark starts the line in a dev bot's summary that disputes a criterion or a check
+// ("标准异议 C2：原因", "标准异议 c4：…", "标准异议 e2e-regression：…").
 const DisputeMark = "标准异议"
 
-var disputeLine = regexp.MustCompile(DisputeMark + `\s*(C\d+)\s*[:：]\s*(.+)`)
+// 2026-12-28: only "C<n>" was recognized, so a dispute of check c4 or of another task's regression script
+// went unnoticed and the task went round verification for five hours.
+var disputeLine = regexp.MustCompile(DisputeMark + `\s*([A-Za-z][\w.-]*)\s*[:：]\s*(.+)`)
 
-// disputedFails lists the dev bot's disputes of criteria that failed now ("" when none).
-func disputedFails(summary string, now []model.Criterion) string {
-	failed := map[string]bool{}
-	for _, c := range now {
-		if c.Status == "fail" {
-			failed[c.ID] = true
-		}
-	}
-	var out []string
+// Disputes are the dev bot's dispute lines in a summary: the disputed id as written and the reason.
+func Disputes(summary string) [][2]string {
+	var out [][2]string
 	for _, m := range disputeLine.FindAllStringSubmatch(summary, -1) {
-		if failed[m[1]] {
-			out = append(out, m[1]+"："+strings.TrimSpace(m[2]))
+		out = append(out, [2]string{m[1], strings.TrimSpace(m[2])})
+	}
+	return out
+}
+
+// DisputedChecks lists the disputes ("id：reason" lines) that name one of the failed checks, by its id or
+// one of its criteria, ignoring case ("" when none).
+func DisputedChecks(summary string, failed []flow.CheckResult) string {
+	var out []string
+	for _, d := range Disputes(summary) {
+		for _, c := range failed {
+			if strings.EqualFold(d[0], c.ID) || slices.ContainsFunc(c.Criteria, func(id string) bool { return strings.EqualFold(d[0], id) }) {
+				out = append(out, d[0]+"："+d[1])
+				break
+			}
 		}
 	}
 	return strings.Join(out, "\n")
+}
+
+// disputedFails lists the dev bot's disputes of what failed now: a failed criterion, or a failed check by
+// its id ("" when none).
+func disputedFails(summary string, now []model.Criterion, checks []flow.CheckResult) string {
+	var failed []flow.CheckResult
+	for _, c := range now {
+		if c.Status == "fail" {
+			failed = append(failed, flow.CheckResult{ID: c.ID})
+		}
+	}
+	for _, c := range checks {
+		if c.Status == "fail" || c.Status == "error" {
+			failed = append(failed, c)
+		}
+	}
+	return DisputedChecks(summary, failed)
 }
 
 // triaged: PM already triaged the task at its current rework count.

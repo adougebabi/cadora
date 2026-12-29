@@ -118,3 +118,54 @@ func TestDisputedCriterionGoesToPM(t *testing.T) {
 		t.Fatalf("dispute not triaged: %s %q", got.State, got.LastReport)
 	}
 }
+
+// A dispute of a check by its own id, written in lower case (c4, not C4): it counts too.
+func TestDisputedCheckGoesToPM(t *testing.T) {
+	s, _, sp, _ := spaceSetup(t)
+	s.AssignSpace("demo", sp)
+	task, _ := s.CreateTask("demo", store.NewTask{Title: "槽位", Bot: "demo-dev-1", Criteria: []model.Criterion{{Text: "当打开空间页时，应显示槽位"}}})
+	dev, _ := s.NextRun(sp)
+	s.FinishRun(sp, dev.RunID, store.RunResult{Outcome: "succeeded", Commits: 1, FilesChanged: 1, HeadSHA: "abc1234",
+		Summary: "做好了。\n标准异议 e2e-regression：t697 脚本断言的是旧布局，不是这次改坏的"})
+	ver, _ := s.NextRun(sp)
+	s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "succeeded",
+		Checks: []flow.CheckResult{{ID: "ai-C1", Status: "pass", Criteria: []string{"C1"}, AI: true},
+			{ID: "e2e-regression", Status: "fail", Summary: "t697 没过"}}})
+	got, _ := s.Task(task.ID)
+	if got.State != "parked" || !s.InTriage(task.ID) || !strings.Contains(got.LastReport, "旧布局") {
+		t.Fatalf("dispute of a check not triaged: %s %q", got.State, got.LastReport)
+	}
+	if why := store.DisputedChecks("标准异议 c4：脚本过时", []flow.CheckResult{{ID: "c4", Criteria: []string{"C2"}}}); !strings.Contains(why, "脚本过时") {
+		t.Fatalf("lower-case check id: %q", why)
+	}
+	if why := store.DisputedChecks("标准异议 c2：太窄", []flow.CheckResult{{ID: "c4", Criteria: []string{"C2"}}}); why == "" {
+		t.Fatal("a dispute of the criterion a failed check covers")
+	}
+	if why := store.DisputedChecks("标准异议 C3：别的", []flow.CheckResult{{ID: "c4", Criteria: []string{"C2"}}}); why != "" {
+		t.Fatalf("a dispute of something that did not fail: %q", why)
+	}
+}
+
+// The self-check still failed on checks the dev bot disputes: PM triages before any verification runs.
+func TestSelfCheckDisputeSkipsVerification(t *testing.T) {
+	s, _, sp, _ := spaceSetup(t)
+	s.AssignSpace("demo", sp)
+	task, _ := s.CreateTask("demo", store.NewTask{Title: "槽位", Bot: "demo-dev-1", Criteria: []model.Criterion{{Text: "当打开空间页时，应显示槽位"}}})
+	dev, _ := s.NextRun(sp)
+	s.FinishRun(sp, dev.RunID, store.RunResult{Outcome: "succeeded", Commits: 1, FilesChanged: 1, HeadSHA: "abc1234",
+		Summary: "做好了。\n标准异议 c1：断言的是旧文案", SelfCheckDispute: "- c1（标准 C1）：没过\n开发 bot 的异议：\nc1：断言的是旧文案"})
+	got, _ := s.Task(task.ID)
+	if got.State != "parked" || !s.InTriage(task.ID) || !strings.Contains(got.LastReport, "旧文案") {
+		t.Fatalf("self-check dispute not triaged: %s %q", got.State, got.LastReport)
+	}
+	if next, _ := s.NextRun(sp); next != nil {
+		t.Fatalf("a run was queued instead of waiting for PM: %+v", next)
+	}
+	// PM fixes the check: the same work is verified.
+	if err := s.UpdateTaskCriteria("demo", task.ID, store.TaskCriteriaUpdate{Criteria: []model.Criterion{{ID: "C1", Text: "当打开空间页时，应显示槽位数"}}, Reason: "旧文案", FailedCheckID: "ai-C1"}); err != nil {
+		t.Fatal(err)
+	}
+	if next, _ := s.NextRun(sp); next == nil || next.Kind != "verify" {
+		t.Fatalf("after PM's fix: %+v", next)
+	}
+}
