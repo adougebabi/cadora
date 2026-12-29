@@ -42,6 +42,8 @@ export async function checkScenarios(cases) {
           console.log(`通过 ${scenario} @ ${width}px`)
         } catch (error) {
           const visible = await page.locator('body').innerText({ timeout: 1_000 }).catch(() => '无法读取页面')
+          // Said at once: the errors collected below are lost when the script runs out of time.
+          console.log(`失败 ${scenario} @ ${width}px：${error.message.split('\n')[0]}`)
           const headings = visible.split('\n').filter(line => line.trim()).slice(0, 18).join(' / ')
           failures.push(new Error(
             `${scenario} @ ${width}px (${Date.now() - started}ms) ${page.url()}\n` +

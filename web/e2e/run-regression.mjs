@@ -9,6 +9,9 @@
 // path per line, set by the space for a verification); without it every test runs. The whole suite runs in
 // the daily audit.
 // E2E_JOBS: how many run at once (default: half the CPUs, 1 to 3). E2E_TEST_TIMEOUT: seconds per test (180).
+// E2E_BUDGET: seconds for the whole run. A --changed run is a verification check, which must end by itself within
+// 6 minutes, so it defaults to 345; the daily full run has no limit. When it runs out, the tests still running are
+// stopped, and those and the ones never started are named and fail the run.
 // E2E_REPORT: a file to write the results to as JSON (the daily audit reads it).
 import { spawn } from 'node:child_process'
 import { readdirSync, writeFileSync } from 'node:fs'
@@ -49,10 +52,14 @@ if (byChange && changedEnv !== undefined) {
 }
 const jobs = Math.max(1, Number(process.env.E2E_JOBS) || Math.min(3, Math.floor(availableParallelism() / 2)))
 const limit = (Number(process.env.E2E_TEST_TIMEOUT) || 180) * 1000
+const budget = (Number(process.env.E2E_BUDGET) || (byChange ? 345 : Infinity)) * 1000
+const started = Date.now()
+const left = () => budget - (Date.now() - started)
 
 function runOne(file) {
   return new Promise((resolve) => {
-    const started = Date.now()
+    const begun = Date.now()
+    const allowed = Math.min(limit, left())
     // Its own process group, so a test that leaves a browser behind is stopped with it.
     const child = spawn(process.execPath, [file, base], { cwd: root, env: process.env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
     let out = ''
@@ -63,26 +70,29 @@ function runOne(file) {
     const timer = setTimeout(() => {
       timedOut = true
       try { process.kill(-child.pid, 'SIGKILL') } catch {}
-    }, limit)
+    }, allowed)
     child.on('close', (code) => {
       clearTimeout(timer)
       try { process.kill(-child.pid, 'SIGKILL') } catch {}
-      resolve({ file: relative(root, file), ok: code === 0 && !timedOut, timedOut, ms: Date.now() - started, out })
+      resolve({ file: relative(root, file), ok: code === 0 && !timedOut, timedOut, ms: Date.now() - begun, limit: allowed, out })
     })
   })
 }
 
-const started = Date.now()
 const results = []
 let next = 0
 await Promise.all(Array.from({ length: Math.min(jobs, files.length) }, async () => {
-  while (next < files.length) {
+  while (next < files.length && left() > 0) {
     const r = await runOne(files[next++])
     results.push(r)
     console.log(`${r.ok ? '通过' : r.timedOut ? '超时' : '失败'} ${r.file} ${(r.ms / 1000).toFixed(1)}s`)
   }
 }))
 
+const skipped = files.slice(next)
+for (const file of skipped) {
+  results.push({ file: relative(root, file), ok: false, skipped: true, timedOut: false, ms: 0, out: `没跑：整组 ${budget / 1000}s 的时限已用完` })
+}
 const failed = results.filter((r) => !r.ok)
 if (process.env.E2E_REPORT) {
   writeFileSync(process.env.E2E_REPORT, JSON.stringify({
@@ -93,8 +103,11 @@ if (process.env.E2E_REPORT) {
 const slowest = [...results].sort((a, b) => b.ms - a.ms).slice(0, 5)
 console.log(`\n${results.length} 个回归测试，${jobs} 个并行，用时 ${((Date.now() - started) / 1000).toFixed(0)}s；最慢：` +
   slowest.map((r) => `${r.file.split('/').pop()} ${(r.ms / 1000).toFixed(0)}s`).join('、'))
-for (const r of failed) {
-  console.log(`\n=== ${r.timedOut ? `超时（超过 ${limit / 1000}s）` : '失败'}：${r.file}\n${r.out.trim().split('\n').slice(-25).join('\n')}`)
+for (const r of failed.filter((r) => !r.skipped)) {
+  console.log(`\n=== ${r.timedOut ? `超时（超过 ${Math.round(r.limit / 1000)}s）` : '失败'}：${r.file}\n${r.out.trim().split('\n').slice(-25).join('\n')}`)
+}
+if (skipped.length) {
+  console.log(`\n整组时限 ${budget / 1000}s 用完，${skipped.length} 个没跑：${skipped.map((f) => relative(root, f)).join('、')}`)
 }
 if (failed.length) {
   console.log(`\n${failed.length} 个没过：${failed.map((r) => r.file).join('、')}`)

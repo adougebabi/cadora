@@ -2,13 +2,9 @@
 // 收件箱点开待拍板的决策卡：详情面板内有标题、问题正文（含问题所指的复盘原文）、全部选项及说明、推荐标记、
 // 当前选择和后续动作；页面不横向溢出；选完后重新打开能看到我的选择。
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
+import { launchBrowser, previewUrl } from './support/preview-url.mjs'
 
-const require = createRequire(import.meta.url)
-const evidenceDir = process.env.CADORA_EVIDENCE_DIR
-const launch = require(evidenceDir ? evidenceDir + '/browser.cjs' : '../../../internal/space/browser.cjs')
-
-const base = (process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
+const base = previewUrl()
 const cards = [
   {
     url: '/?inbox=investigation-proposal#/inbox', card: 'T-91015', heading: '调整展签批量套用流程',
@@ -59,7 +55,7 @@ async function checkContent(page, detail, { heading, body, options }, name) {
   assert.ok(overflow.every(extra => extra <= 0), `${name}：页面和详情区都没有横向溢出（${overflow}）`)
 }
 
-const browser = await launch()
+const browser = await launchBrowser()
 try {
   await Promise.all([[1280, 800], [375, 812]].map(async ([width, height]) => {
     for (const scene of cards) {

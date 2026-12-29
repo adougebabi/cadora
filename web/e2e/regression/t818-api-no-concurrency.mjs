@@ -1,15 +1,9 @@
 // T-818 C1: API instance settings no longer expose the unused concurrency limit.
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
-import { previewUrl } from './support/preview-url.mjs'
+import { launchBrowser, previewUrl } from './support/preview-url.mjs'
 
 const base = previewUrl()
-const require = createRequire(import.meta.url)
-const launcher = process.env.CADORA_EVIDENCE_DIR
-  ? require(process.env.CADORA_EVIDENCE_DIR + '/browser.cjs')
-  : require('../../../internal/space/browser.cjs')
-const launch = launcher.default ?? launcher
-const browser = await launch()
+const browser = await launchBrowser()
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' })
 try {
   await page.goto(base + '/#/settings?section=engines', { waitUntil: 'domcontentloaded' })

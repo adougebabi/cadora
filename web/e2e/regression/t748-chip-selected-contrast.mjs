@@ -3,11 +3,7 @@
 // cadora: T-748 C3
 // Every text inside a pressed chip (the inbox 「全部」 chip's 「含已处理」 note included) must read at ≥ 4.5:1
 // against the chip's actual background, in light and dark themes, at five widths.
-import { existsSync } from 'node:fs'
-import { createRequire } from 'node:module'
-import path from 'node:path'
-import { chromium } from '@playwright/test'
-import { previewUrl } from './support/preview-url.mjs'
+import { launchBrowser, previewUrl } from './support/preview-url.mjs'
 
 const base = previewUrl()
 
@@ -46,12 +42,6 @@ const PAGES = [
     ],
   },
 ]
-
-async function launch() {
-  const helper = process.env.CADORA_EVIDENCE_DIR && path.join(process.env.CADORA_EVIDENCE_DIR, 'browser.cjs')
-  if (helper && existsSync(helper)) return createRequire(import.meta.url)(helper)()
-  return chromium.launch()
-}
 
 /** Reads each visible text run inside the chip with its color and the background actually painted under it. */
 function measureChip(chip) {
@@ -116,7 +106,7 @@ function measureChip(chip) {
 }
 
 const failures = []
-const browser = await launch()
+const browser = await launchBrowser()
 try {
   for (const scheme of ['light', 'dark']) {
     for (const width of WIDTHS) {

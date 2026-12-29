@@ -1,16 +1,9 @@
 // cadora: T-824 C1
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
-import { existsSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
-import { previewUrl } from './support/preview-url.mjs'
+import { launchBrowser, previewUrl } from './support/preview-url.mjs'
 
 const base = previewUrl()
-const provided = process.env.CADORA_EVIDENCE_DIR ? `${process.env.CADORA_EVIDENCE_DIR}/browser.cjs` : ''
-const launchPath = provided && existsSync(provided) ? provided
-  : fileURLToPath(new URL('../../../internal/space/browser.cjs', import.meta.url))
-const launch = createRequire(import.meta.url)(launchPath)
-const browser = await launch()
+const browser = await launchBrowser()
 
 async function expectUnknown(container, where) {
   const text = await container.innerText()

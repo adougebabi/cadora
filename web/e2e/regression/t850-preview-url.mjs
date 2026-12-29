@@ -4,7 +4,8 @@
 // loading them 80 times takes over a minute, and a script that gets past the address must not start a browser.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { readdirSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -24,7 +25,7 @@ export const build = reached
 `)
 const hooks = 'data:text/javascript,' + encodeURIComponent(`
 import { registerHooks } from 'node:module'
-registerHooks({ resolve: (name, context, next) => ['@playwright/test', 'vite'].includes(name)
+registerHooks({ resolve: (name, context, next) => /(^|\\/)(playwright|@playwright\\/test|vite)$/.test(name)
   ? { url: ${JSON.stringify(stub)}, shortCircuit: true } : next(name, context) })
 `)
 
@@ -56,6 +57,22 @@ let next = 0
 await Promise.all(Array.from({ length: 3 }, async () => {
   while (next < rest.length) await checkMissing(rest[next++])
 }))
+
+// CADORA_EVIDENCE_DIR can be set without a browser.cjs in it (a verification run): launchBrowser() then uses the
+// repository's launcher, and no script builds the path itself. t697 checks that the file exists on its own.
+for (const file of [first, ...rest]) {
+  if (file === 't697-merge-slot-count.mjs') continue
+  assert.ok(!readFileSync(join(dir, file), 'utf8').includes('browser.cjs'), `${file}：浏览器要用 launchBrowser() 启动，不要自己拼 browser.cjs`)
+}
+const launchUrl = pathToFileURL(join(dir, 'support/preview-url.mjs')).href
+const emptyDir = mkdtempSync(join(tmpdir(), 't850-'))
+try {
+  const launched = await run(['--import', hooks, '--input-type=module', '-e', `import { launchBrowser } from ${JSON.stringify(launchUrl)}; await launchBrowser()`], { CADORA_EVIDENCE_DIR: emptyDir })
+  assert.ok(!launched.out.includes(emptyDir), `目录里没有 browser.cjs 时应改用仓库的启动器，实际输出：\n${launched.out.slice(0, 800)}`)
+  assert.ok(launched.out.includes(join('internal', 'space', 'browser.cjs')), `应走到仓库的启动器（桩在那里报错），实际输出：\n${launched.out.slice(0, 800)}`)
+} finally {
+  rmSync(emptyDir, { recursive: true })
+}
 
 // The order of the sources: argument, BASE_URL, BASE_URL_PREVIEW; an empty value counts as not given.
 const helper = pathToFileURL(join(dir, 'support/preview-url.mjs')).href
