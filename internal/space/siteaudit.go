@@ -2,6 +2,7 @@ package space
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -19,7 +20,7 @@ import (
 var siteAuditWidths = []int{375, 768, 1280}
 
 func (n *Node) siteAudit(parent context.Context, w store.SiteAuditWant) {
-	ctx, cancel := context.WithTimeout(parent, 20*time.Minute)
+	ctx, cancel := context.WithTimeout(parent, 60*time.Minute) // the page audit, then the whole regression suite
 	defer cancel()
 	report := n.runSiteAudit(ctx, w)
 	if _, err := n.call(ctx, "POST", "/projects/"+w.ProjectID+"/site-audit", report, nil); err != nil {
@@ -76,7 +77,13 @@ func (n *Node) runSiteAudit(ctx context.Context, w store.SiteAuditWant) store.Si
 	if sv == nil {
 		return failed("配方里没有可以启动的服务 %s", cfg.Service)
 	}
-	env, broken := startEnv(ctx, work, &Recipe{Setup: recipe.Setup, Services: []Service{*sv}}, rep)
+	release := n.acquireHeavy(ctx, nil, "巡检")
+	defer release()
+	reportFile := filepath.Join(n.Dir, "space", "tmp", "regression-"+safeName(w.ProjectID)+".json")
+	os.MkdirAll(filepath.Dir(reportFile), 0o700)
+	os.Remove(reportFile)
+	defer os.Remove(reportFile)
+	env, broken := startEnv(ctx, work, &Recipe{Setup: recipe.Setup, Services: []Service{*sv}}, rep, "E2E_REPORT="+reportFile)
 	defer env.stop()
 	if broken != nil {
 		return failed("预览服务没有起来：%s", firstNonEmptyStr(broken.Summary, broken.Output))
@@ -104,5 +111,36 @@ func (n *Node) runSiteAudit(ctx context.Context, w store.SiteAuditWant) store.Si
 		}
 		pages = append(pages, p)
 	}
-	return store.SiteAuditReport{Head: head, Reference: cfg.Reference, Pages: pages}
+	out := store.SiteAuditReport{Head: head, Reference: cfg.Reference, Pages: pages}
+	if cmd := strings.TrimSpace(cfg.Regression); cmd != "" {
+		out.Regression = runFullRegression(ctx, env, cmd, cfg.RegressionTimeout, reportFile, rep)
+	}
+	return out
+}
+
+// runFullRegression runs the whole regression suite on the target branch's preview (2026-12-28: a
+// verification runs only the tests its change affects; this is where everything runs, once a day). The
+// command writes its results to E2E_REPORT (web/e2e/run-regression.mjs).
+func runFullRegression(ctx context.Context, env *verifyEnv, cmd string, timeoutSec int, reportFile string, rep *reporter) *store.SiteAuditRegression {
+	timeout := time.Duration(timeoutSec) * time.Second
+	if timeout <= 0 {
+		timeout = 30 * time.Minute
+	}
+	start := time.Now()
+	ok, tail, err := env.shell(ctx, cmd, timeout, rep)
+	r := &store.SiteAuditRegression{Ms: time.Since(start).Milliseconds()}
+	raw, readErr := os.ReadFile(reportFile)
+	if readErr == nil && json.Unmarshal(raw, r) == nil {
+		r.Ms = time.Since(start).Milliseconds()
+		return r
+	}
+	switch {
+	case err != nil:
+		r.Error = err.Error()
+	case ok:
+		r.Error = "回归命令通过了，但没有写出结果（E2E_REPORT）"
+	default:
+		r.Error = "回归命令失败，没有写出结果：" + truncateStr(tail, 800)
+	}
+	return r
 }
