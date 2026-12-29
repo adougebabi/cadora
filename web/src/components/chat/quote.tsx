@@ -51,7 +51,7 @@ function writeExcerpts(excerpts: Record<string, string | undefined>) {
 
 export const useQuoteDrafts = create<QuoteDrafts>((set) => ({
   byConversation: {},
-  sentExcerpts: typeof localStorage === 'undefined' ? {} : readExcerpts(),
+  sentExcerpts: readExcerpts(),
   select: (conversationId, quote) => set(({ byConversation }) => {
     if (quote) return { byConversation: { ...byConversation, [conversationId]: quote } }
     const next = { ...byConversation }

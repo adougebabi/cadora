@@ -13,7 +13,7 @@ const initial = (): Record<string, ProjectNav> => {
 const blank: ProjectNav = { open: { running: true, queued: true }, scroll: 0 }
 
 export const useProjectNavStore = create<{ byProject: Record<string, ProjectNav>; patch: (pid: string, next: Partial<ProjectNav>) => void }>(set => ({
-  byProject: typeof sessionStorage === 'undefined' ? {} : initial(),
+  byProject: initial(),
   patch: (pid, next) => set(state => {
     const byProject = { ...state.byProject, [pid]: { ...blank, ...state.byProject[pid], ...next } }
     try { sessionStorage.setItem(KEY, JSON.stringify(byProject)) } catch { /* storage full or blocked: keep it in memory */ }
