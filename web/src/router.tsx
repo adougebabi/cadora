@@ -1,4 +1,4 @@
-import { redirect, createHashHistory, createRootRoute, createRoute, createRouter, lazyRouteComponent as lazy, Outlet } from '@tanstack/react-router'
+import { redirect, createHashHistory, createMemoryHistory, createRootRoute, createRoute, createRouter, lazyRouteComponent as lazy, Outlet } from '@tanstack/react-router'
 import { AppShell } from '@/components/layout'
 import type { ComponentType } from 'react'
 import { toast } from 'sonner'
@@ -80,9 +80,19 @@ const protoRoute = createRoute({ getParentRoute: () => rootRoute, path: '/proto/
 
 const routeTree = rootRoute.addChildren([homeRoute, inboxRoute, legacyInboxRoute, spacesRoute, settingsRoute, pmRoute, groupRoute, taskRoute, projectSettingsRoute, knowledgeRoute, automationsRoute, historyRoute, newProjectRoute, setupRoute, protoRoute])
 
+function createAppHistory() {
+  try {
+    return createHashHistory()
+  } catch {
+    // Sandboxed prototype previews lack allow-same-origin, so Safari/WebKit blocks history.replaceState.
+    const initial = typeof window !== 'undefined' && window.location.hash.startsWith('#') ? window.location.hash.slice(1) || '/' : '/'
+    return createMemoryHistory({ initialEntries: [initial] })
+  }
+}
+
 export const router = createRouter({
   routeTree,
-  history: createHashHistory(),
+  history: createAppHistory(),
   defaultPreload: 'intent',
   // Renders inside the root Outlet, so a crashing page only replaces the content area.
   defaultErrorComponent: RouteError,
