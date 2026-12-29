@@ -43,13 +43,15 @@ func (e *Error) Error() string { return e.Message }
 
 // Issue is the portion of a GitHub issue returned by the client.
 type Issue struct {
-	Number    int       `json:"number"`
-	Title     string    `json:"title"`
-	Body      string    `json:"body"`
-	State     string    `json:"state"`
-	URL       string    `json:"html_url"`
-	UpdatedAt time.Time `json:"updated_at"`
-	Labels    []struct {
+	Number int    `json:"number"`
+	Title  string `json:"title"`
+	Body   string `json:"body"`
+	State  string `json:"state"`
+	// StateReason says why an issue was closed: completed, not_planned or duplicate.
+	StateReason string    `json:"state_reason"`
+	URL         string    `json:"html_url"`
+	UpdatedAt   time.Time `json:"updated_at"`
+	Labels      []struct {
 		Name string `json:"name"`
 	} `json:"labels,omitempty"`
 	PullRequest json.RawMessage `json:"pull_request,omitempty"`
