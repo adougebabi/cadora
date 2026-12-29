@@ -4,7 +4,7 @@ import { MotionFold } from '@/components/common/motion-fold'
 import { Chip, ChipButton } from '@/components/ui/chip'
 import { collectLimitedEngineImpacts } from '@/lib/engine-impact'
 import { BotSlots } from '@/components/space/bot-slots'
-import { countProjectWorkers, projectRuns, useSlotSnapshot } from '@/lib/slots'
+import { countProjectWorkers, useSlotSnapshot } from '@/lib/slots'
 import { BoardEngineLimitNotice } from '@/components/engine-limit'
 import { MemberAvatar } from '@/components/bot/avatar'
 import type { BoardFilters } from '@/router'
@@ -71,6 +71,7 @@ import {
   subtaskProgress,
   boardCards,
   parentSummary,
+  projectTaskGroups,
   type ParentSummary,
   subtasksByParent,
   type BoardLaneKey,
@@ -961,9 +962,8 @@ export function TaskBoard({
   const limitNotice = limitedImpacts.length > 0
     ? <BoardEngineLimitNotice impacts={limitedImpacts} bots={bots} />
     : null
-  // Polled every 3 s so the running count drops back within seconds after a run ends.
   const slots = useSlotSnapshot()
-  const runs = useMemo(() => projectRuns(slots.data, projectId), [slots.data, projectId])
+  const runningTaskIds = useMemo(() => new Set(projectTaskGroups(tasks).running.map(task => task.id)), [tasks])
   // mutate is stable; the mutation result object is not, and must not re-bind the drag listeners mid-drag.
   const { mutate: moveTask, canMove, isPending: orderPending, variables: orderChange } = useMoveTask(projectId)
   const boardRef = useRef<HTMLDivElement>(null)
@@ -1040,9 +1040,9 @@ export function TaskBoard({
   const baseLanes = useMemo(() => groupTasksByLane(searched), [searched])
   const lanesMap = useMemo(
     () => (filter === 'all' ? baseLanes : groupTasksByLane(searched.filter(filter === 'running'
-      ? (task: Task) => !!runs?.some(run => run.taskId === task.id || subtasks.get(task.id)?.some(child => child.id === run.taskId))
+      ? (task: Task) => runningTaskIds.has(task.id) || !!subtasks.get(task.id)?.some(child => runningTaskIds.has(child.id))
       : needsIntervention))),
-    [baseLanes, filter, searched, runs, subtasks],
+    [baseLanes, filter, searched, runningTaskIds, subtasks],
   )
   const boardCounts = useMemo(
     () => computeBoardCounts(lanesMap, baseLanes),
@@ -1599,7 +1599,7 @@ export function TaskBoard({
     <div className={BOARD_WRAP} ref={boardRef}>
       <ScrollHeader secondary className={desktop ? 'bg-(--ui-surface-2)' : undefined}>
         {desktop ? <BoardHeader
-          runningCount={runs?.length}
+          runningCount={runningTaskIds.size}
           counts={boardCounts}
           filter={filter}
           query={query}
@@ -1619,7 +1619,7 @@ export function TaskBoard({
           </div>
         ) : null}
         {!desktop && <BoardFilterSheet open={toolbar === 'filter'} onOpenChange={open => onToolbarChange?.(open ? 'filter' : undefined)}
-          query={query} filter={filter} label={label} labels={labels} counts={boardCounts} runningCount={runs?.length}
+          query={query} filter={filter} label={label} labels={labels} counts={boardCounts} runningCount={runningTaskIds.size}
           showDone={laneVisibility.done} onToggleDone={() => toggleLane('done')}
           onApply={next => onFiltersChange({ q: next.q || undefined, status: next.status === 'all' ? undefined : next.status, label: next.label })} />}
         {!desktop && <ReorderSheet projectId={projectId} tasks={tasks} open={reordering} onOpenChange={setReordering} />}
@@ -1628,7 +1628,7 @@ export function TaskBoard({
           <div role="group" aria-label="按状态筛选" className="board-m-status">
             {statusFilters.map(({ key, label }) => (
               <button key={key} type="button" aria-pressed={filter === key} data-testid={`status-filter-${key}`} onClick={() => setFilter(key)}>
-                {label} <span className="tabular-nums">{key === 'all' ? boardCounts.all : key === 'intervention' ? boardCounts.intervention : runs?.length ?? 0}</span>
+                {label} <span className="tabular-nums">{key === 'running' ? runningTaskIds.size : statusFilterCount(boardCounts, key)}</span>
               </button>
             ))}
           </div>

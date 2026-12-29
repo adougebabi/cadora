@@ -108,6 +108,8 @@ export function boardCards(tasks: readonly Task[], children = subtasksByParent(t
   return tasks.filter(t => t.state === 'canceled' || !isFoldedSubtask(t, ids) || isDesignCard(t)).map((task): BoardCard => {
     const group = children.get(task.id)
     if (task.kind !== 'parent' || task.state === 'canceled' || !group?.length) return task
+    if (task.parentActivity === 'queued') return { ...task, boardLane: 'todo' }
+    if (task.parentActivity === 'running') return { ...task, boardLane: 'doing' }
     return { ...task, boardLane: subtaskProgress(group).allDone && !waitingOnDeps(task) ? 'done' : 'doing' }
   })
 }
@@ -140,6 +142,27 @@ export function isRunningTask(task: Pick<Task, 'state'>): boolean {
   if (task.state === 'awaiting_approval') return false
   const lane = laneByState.get(task.state)
   return lane === 'doing' || lane === 'verify'
+}
+
+const projectRunningLanes = new Set<BoardLaneKey>(['doing', 'verify', 'merge'])
+
+/** Task rows and counts shared by the project navigation, board filter and space overview. */
+export function projectTaskGroups(tasks: readonly Task[]) {
+  const parents = new Set(tasks.map(task => task.parentId))
+  const running: Task[] = []
+  const queued: Task[] = []
+  for (const task of tasks) {
+    if (task.parentId) {
+      if (task.kind !== 'parent' && isRunningTask(task)) running.push(task)
+      continue
+    }
+    const lane = laneOf(task)
+    if (task.kind === 'parent' && parents.has(task.id)) {
+      if (task.parentActivity === 'queued') queued.push(task)
+    } else if (lane === 'todo') queued.push(task)
+    else if (lane && projectRunningLanes.has(lane)) running.push(task)
+  }
+  return { running, queued }
 }
 
 // Count actual work, including folded subtasks but excluding their parent container.
@@ -243,7 +266,7 @@ export function summarizeSubtasks(subtasks: readonly (SubtaskStatus & Pick<Task,
   return { counts, highest, status } as const
 }
 
-export type ParentSummary = ReturnType<typeof summarizeSubtasks>
+export type ParentSummary = NonNullable<ReturnType<typeof parentSummary>>
 
 // Only the server can verify prerequisites outside the displayed group.
 function waitingOnDeps(task: Task) {
@@ -253,7 +276,10 @@ function waitingOnDeps(task: Task) {
 export function parentSummary(task: Task, subtasks: readonly Task[] = []) {
   if (task.kind !== 'parent' && !subtasks.length) return undefined
   const summary = summarizeSubtasks(subtasks)
-  if (summary.status === 'done' && waitingOnDeps(task)) return { ...summary, status: 'active' as const }
+  if (task.parentActivity === 'queued') return { ...summary, status: 'queued' as const }
+  if (task.parentActivity === 'running' || (summary.status === 'done' && waitingOnDeps(task))) {
+    return { ...summary, status: 'active' as const }
+  }
   return summary
 }
 

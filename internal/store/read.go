@@ -180,7 +180,14 @@ const (
    SELECT result FROM runs WHERE task_id=tasks.id AND kind='integrate' AND state='succeeded'
      AND CASE WHEN json_valid(result) THEN json_type(result,'$.merged')='true' END
    ORDER BY ended DESC, rowid DESC LIMIT 1
- ),'') ELSE '' END`
+ ),'') ELSE '' END,
+ CASE WHEN kind='parent' AND state NOT IN ('done','canceled') THEN CASE
+   WHEN EXISTS (SELECT 1 FROM tasks child WHERE child.parent_id=tasks.id AND child.project_id=tasks.project_id
+     AND child.state IN ('designing','contracting','developing','verifying','integrating','investigating')) THEN 'running'
+   WHEN EXISTS (SELECT 1 FROM tasks child WHERE child.parent_id=tasks.id AND child.project_id=tasks.project_id)
+     AND NOT EXISTS (SELECT 1 FROM tasks child WHERE child.parent_id=tasks.id AND child.project_id=tasks.project_id
+       AND child.state NOT IN ('triage','ready')) THEN 'queued'
+   ELSE '' END ELSE '' END`
 	// taskListCols reads the raw queue_pos instead of queuePosCol: a whole project's list ranks its open
 	// tasks in Go (rankQueue) rather than counting the tasks ahead of each one in SQL, which grows with
 	// open tasks × project tasks.
@@ -235,7 +242,7 @@ func readMergedCommit(t *model.Task, result string) {
 func scanTask(sc interface{ Scan(...any) error }) (model.Task, error) {
 	var t model.Task
 	var criteria, deps, flags, areas, checks, labels, skip, history, merge string
-	err := sc.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.State, &t.ParkedReason, &t.BotID, &criteria, &deps, &t.ReworkCount, &t.Branch, &t.Milestone, &t.PrototypeID, &t.Summary, &flags, &t.UpdatedAt, &t.Brief, &areas, &t.LastReport, &checks, &t.TargetBranch, &t.Priority, &t.Size, &labels, &t.ParentID, &t.Module, &t.BotPinned, &t.QueuePos, &t.DesignReason, &skip, &t.CurrentRunKind, &t.RunBotID, &t.RunKind, &history, &merge)
+	err := sc.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.State, &t.ParkedReason, &t.BotID, &criteria, &deps, &t.ReworkCount, &t.Branch, &t.Milestone, &t.PrototypeID, &t.Summary, &flags, &t.UpdatedAt, &t.Brief, &areas, &t.LastReport, &checks, &t.TargetBranch, &t.Priority, &t.Size, &labels, &t.ParentID, &t.Module, &t.BotPinned, &t.QueuePos, &t.DesignReason, &skip, &t.CurrentRunKind, &t.RunBotID, &t.RunKind, &history, &merge, &t.ParentActivity)
 	if merge != "" {
 		readMergedCommit(&t, merge)
 	}

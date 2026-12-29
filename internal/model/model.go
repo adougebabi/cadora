@@ -297,7 +297,9 @@ type Task struct {
 	Kind          string `json:"kind"`
 	Title         string `json:"title"`
 	State         string `json:"state"`
-	ParkedReason  string `json:"parkedReason,omitempty"`
+	// ParentActivity is derived from child states for an open container. State still controls its lifecycle.
+	ParentActivity string `json:"parentActivity,omitempty"`
+	ParkedReason   string `json:"parkedReason,omitempty"`
 	// QueueReason explains dispatch order. QueueWait separates dependency and quota holds.
 	QueueReason string `json:"queueReason,omitempty"`
 	QueueWait   string `json:"queueWait,omitempty"`

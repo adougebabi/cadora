@@ -16,13 +16,22 @@ import { CopyCommand, QueryView, useTimeAgo } from '@/components/common'
 import { MotionFold } from '@/components/common/motion-fold'
 import { Action, Badge, Card, ConfirmDialog, DirectoryRow, EmptyState, FormOverlay, ListRow, PanelSection, SideSheet, Stepper, Text } from '@/components/patterns'
 import { ButtonPreview } from '@/components/patterns/button-preview'
-import { useCreateInvite, useDeleteSpace, useProjects, useSetHeavyRuns, useSetSlots, useAllBots } from '@/lib/queries'
+import { useCreateInvite, useDeleteSpace, useProjects, useSetHeavyRuns, useSetSlots, useAllBots, useTasks } from '@/lib/queries'
+import { projectTaskGroups } from '@/lib/queue'
 import { formatBytes, hasByteCount } from '@/lib/utils'
 import { spaceStateTone } from '@/lib/status'
 import type { Bot, Project, Space } from '@/lib/types'
 
 function SpaceUsagePlaceholder() {
   return <p role="status" className="text-sm text-muted-foreground">正在读取空间占用…</p>
+}
+
+function ProjectTaskActivity({ project }: { project: Project }) {
+  const { data } = useTasks(project.id)
+  const count = data && projectTaskGroups(data).running.length
+  return <p className="min-w-0 break-words text-sm text-muted-foreground tabular-nums">
+    {project.name} · 进行中 {count ?? <span title="尚未收到项目任务列表">未知</span>}
+  </p>
 }
 
 export default function SpacesPage() {
@@ -82,6 +91,7 @@ export default function SpacesPage() {
       )}
     >
         <div aria-label="空间概况" data-spaces-panel className="grid gap-(--ui-space-24)">
+          {currentProject && <ProjectTaskActivity project={currentProject} />}
           <QueryView
             query={spaces}
             loading={<SpaceUsagePlaceholder />}

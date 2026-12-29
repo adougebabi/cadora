@@ -28,7 +28,7 @@ import { toPlainText } from '@/lib/markdown'
 import { cleanLabel, distinctLabels, labelKey, MAX_LABEL_LENGTH, MAX_TASK_LABELS } from '@/lib/labels'
 import { actionLines, assignmentLine } from '@/store/action-echo'
 import { ApiError } from '@/lib/http'
-import { applyMoveToTasks, isOpenTask, laneOf, normalizePriority, normalizeSize, sortByQueue } from '@/lib/queue'
+import { applyMoveToTasks, isOpenTask, isRunningTask, laneOf, normalizePriority, normalizeSize, sortByQueue } from '@/lib/queue'
 import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, EffortChoices, PrototypeInfo } from '@/lib/types'
 import { unavailable } from '@/lib/types'
 import type { Bot, BotPatch, ChatImage, CheckKey, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Memory, MentionCandidate, Message, NewProject, Overview, ProgressMessage, Project, ProjectCheck, ProjectSettings, ProviderSettings, QueueEntry, QuotaWindowKey, Role, SlotOverride, SlotOverrideInput, SlotPolicy, Space, Task, TaskUsage, TextMessage } from '@/lib/types'
@@ -660,8 +660,18 @@ function projectTasks(projectId: string) {
   const spaces = slotSnapshot()
   return db.tasks.filter(task => task.projectId === projectId).map(task => {
     const slotLimit = taskSlotLimit(task, spaces, db.bots, activeOverrides())
-    return slotLimit ? { ...task, slotLimit } : task
+    return withParentActivity(slotLimit ? { ...task, slotLimit } : task)
   })
+}
+
+function withParentActivity(task: Task): Task {
+  if (task.kind !== 'parent' || !isOpenTask(task)) return task
+  const children = db.tasks.filter(child => child.projectId === task.projectId && child.parentId === task.id)
+  if (children.some(isRunningTask)) return { ...task, parentActivity: 'running' }
+  if (children.length && children.every(child => child.state === 'triage' || child.state === 'ready')) {
+    return { ...task, parentActivity: 'queued' }
+  }
+  return task
 }
 
 export const api = {
@@ -834,7 +844,7 @@ export const api = {
     }
     const t = taskById(id)
     if (t?.plan && t.state === 'awaiting_approval') t.plan.approval = mockPlanApproval(t.plan)
-    return respond(t ? withGate(t) : null, null)
+    return respond(t ? withGate(withParentActivity(t)) : null, null)
   },
   async runs(taskId: string) {
     if (taskId === 'T-91193' && scenario === 'taskRunLoading') await wait(coverageDelays.taskRunLoading)
