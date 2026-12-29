@@ -3,6 +3,7 @@ package cadoraissue
 import (
 	"context"
 	"errors"
+	"log"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -69,6 +70,7 @@ type AuthStatus struct {
 	RefreshExpiresAt int64         `json:"refreshExpiresAt"`
 	Error            string        `json:"error"`
 	Device           *DevicePrompt `json:"device,omitempty"` // only while pending
+	CanSubmit        bool          `json:"-"`
 }
 
 // DevicePrompt is what the person needs to authorize on GitHub's page.
@@ -152,7 +154,7 @@ func (a *Auth) poll(ctx context.Context, sess *deviceSession) {
 		}
 		tokens, err := a.Device.Poll(ctx, sess.code.DeviceCode, a.RepoID)
 		if err == nil {
-			a.finishSession(sess, tokens)
+			a.finishSession(ctx, sess, tokens)
 			return
 		}
 		var de *ghissue.DeviceError
@@ -196,37 +198,52 @@ func (a *Auth) endSession(sess *deviceSession, reason string) {
 }
 
 // finishSession stores the new authorization, unless the session was cancelled or replaced meanwhile.
-func (a *Auth) finishSession(sess *deviceSession, tokens *ghissue.DeviceTokens) {
-	auth, err := a.storeSession(sess, tokens)
+func (a *Auth) finishSession(ctx context.Context, sess *deviceSession, tokens *ghissue.DeviceTokens) {
+	if ctx.Err() != nil {
+		return
+	}
+	// The name is only for display: without it the authorization works all the same.
+	client := &ghissue.Client{BaseURL: a.APIBaseURL, Token: tokens.AccessToken}
+	login, _ := client.Login(ctx)
+	saved, err := a.storeSession(sess, tokens, login)
 	if err != nil {
 		a.endSession(sess, "GitHub 已授权，但保存到本机失败，请重新连接")
 		return
 	}
-	if auth == nil {
+	if !saved {
 		return
 	}
-	// The name is only for display: without it the authorization works all the same.
-	client := &ghissue.Client{BaseURL: a.APIBaseURL, Token: auth.AccessToken}
-	if login, err := client.Login(context.Background()); err == nil && login != "" {
-		_ = a.Store.SetCadoraIssueLogin(auth.ConnID, login)
+	if login == "" {
+		log.Print("Cadora feedback: GitHub authorization connected")
+	} else {
+		log.Printf("Cadora feedback: GitHub authorization connected for %q", login)
 	}
 }
 
-// storeSession returns nil without an error when the session is no longer the current one.
-func (a *Auth) storeSession(sess *deviceSession, tokens *ghissue.DeviceTokens) (*store.CadoraIssueAuth, error) {
+func (a *Auth) saveLogin(connID, login string) error {
+	if err := a.Store.SetCadoraIssueLogin(connID, login); err != nil {
+		return err
+	}
+	log.Printf("Cadora feedback: GitHub account %q", login)
+	return nil
+}
+
+// storeSession saves only the current session.
+func (a *Auth) storeSession(sess *deviceSession, tokens *ghissue.DeviceTokens, login string) (bool, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.session != sess {
-		return nil, nil
+		return false, nil
 	}
 	if err := a.Store.ConnectCadoraIssueAuth(store.CadoraIssueAuth{
 		AccessToken: tokens.AccessToken, RefreshToken: tokens.RefreshToken,
 		AccessExpires: unixMilli(tokens.AccessExpiresAt), RefreshExpires: unixMilli(tokens.RefreshExpiresAt),
+		Login: login,
 	}); err != nil {
-		return nil, err
+		return false, err
 	}
 	a.session, a.lastErr = nil, ""
-	return a.Store.CadoraIssueAuth()
+	return true, nil
 }
 
 func unixMilli(t time.Time) int64 {
@@ -240,6 +257,11 @@ func unixMilli(t time.Time) int64 {
 func (a *Auth) Cancel() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.cancelPending()
+}
+
+// cancelPending clears the device flow while holding mu.
+func (a *Auth) cancelPending() {
 	if a.session != nil {
 		a.session.cancel()
 	}
@@ -249,8 +271,14 @@ func (a *Auth) Cancel() {
 
 // Disconnect drops the pending authorization and deletes the stored one. It needs no Client ID.
 func (a *Auth) Disconnect() error {
-	a.Cancel() // first, so that a poll in progress cannot store a new authorization after the deletion
-	return a.Store.DisconnectCadoraIssueAuth()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.cancelPending()
+	if err := a.Store.DisconnectCadoraIssueAuth(); err != nil {
+		return err
+	}
+	log.Print("Cadora feedback: GitHub authorization disconnected")
+	return nil
 }
 
 // Status describes the authorization for the settings page.
@@ -265,6 +293,10 @@ func (a *Auth) Status() (AuthStatus, error) {
 	if auth != nil {
 		st.State, st.Login, st.ConnectedAt = "connected", auth.Login, auth.ConnectedAt
 		st.AccessExpiresAt, st.RefreshExpiresAt = auth.AccessExpires, auth.RefreshExpires
+		now := a.now().UnixMilli()
+		accessUsable := auth.AccessExpires == 0 || auth.AccessExpires-now >= refreshAhead.Milliseconds()
+		refreshUsable := a.hasClientID() && auth.RefreshToken != "" && (auth.RefreshExpires == 0 || auth.RefreshExpires > now)
+		st.CanSubmit = !auth.Reauth && auth.AccessToken != "" && (accessUsable || refreshUsable)
 		if auth.Reauth {
 			st.State = "reauth"
 			if st.Error == "" {
@@ -403,6 +435,7 @@ func (a *Auth) markReauth(c credential) error {
 	if err := a.Store.MarkCadoraIssueReauth(c.connID, c.rev, reauthMessage); err != nil {
 		return err
 	}
+	log.Print("Cadora feedback: GitHub authorization needs to be renewed by the user")
 	return credentialError(codeReauthRequired)
 }
 
@@ -435,6 +468,55 @@ func (s *Service) github(ctx context.Context) (*github, error) {
 		return nil, err
 	}
 	return g, nil
+}
+
+// CheckAuthorization checks repository access and fills in a missing account name.
+func (s *Service) CheckAuthorization(ctx context.Context) (ghissue.CheckResult, string, error) {
+	if s.Auth == nil {
+		return ghissue.CheckResult{}, "", credentialError(codeNotConfigured)
+	}
+	g, err := s.github(ctx)
+	if err != nil {
+		return ghissue.CheckResult{}, "", err
+	}
+	if g.baseURL == "" {
+		g.baseURL = s.Auth.APIBaseURL
+	}
+	var result ghissue.CheckResult
+	if err := g.call(ctx, func(c *ghissue.Client) error {
+		var err error
+		result, err = c.Check(ctx, TargetRepo)
+		return err
+	}); err != nil {
+		return ghissue.CheckResult{}, "", err
+	}
+	auth, err := s.Store.CadoraIssueAuth()
+	if err != nil {
+		return ghissue.CheckResult{}, "", err
+	}
+	if auth == nil {
+		return ghissue.CheckResult{}, "", credentialError(codeNotConfigured)
+	}
+	if auth.ConnID != g.cred.connID {
+		return ghissue.CheckResult{}, "", store.ErrCadoraAuthChanged
+	}
+	if auth.Login != "" {
+		return result, auth.Login, nil
+	}
+	var login string
+	if err := g.call(ctx, func(c *ghissue.Client) error {
+		var err error
+		login, err = c.Login(ctx)
+		return err
+	}); err != nil && needsManual(err) {
+		return ghissue.CheckResult{}, "", err
+	}
+	if login != "" {
+		if err := s.Auth.saveLogin(g.cred.connID, login); err != nil {
+			return ghissue.CheckResult{}, "", err
+		}
+	}
+	return result, login, nil
 }
 
 // call runs fn. A 401 means that GitHub did nothing, so fn runs once more with a refreshed token; a

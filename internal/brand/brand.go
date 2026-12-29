@@ -19,6 +19,10 @@ const (
 	SessionCookie = "cadora_session"
 	// IssueRepo is the public repository that receives Cadora issue reports.
 	IssueRepo = "adougebabi/cadora"
+	// IssueRepoID scopes GitHub App user tokens to IssueRepo.
+	IssueRepoID = 1491056183
+	// GitHubAppClientID is the public client ID of the feedback app.
+	GitHubAppClientID = ""
 )
 
 // RepoDirAliases are older names still read for a project's knowledge directory after a rename.
