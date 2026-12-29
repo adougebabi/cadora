@@ -5,7 +5,7 @@ import { Link, trimPathRight, useParams, useRouterState } from '@tanstack/react-
 import { projectEntryOf, useProjectNavStore } from '@/lib/project-nav'
 import { BookOpen, Boxes, ChevronDown, ChevronRight, Columns3, Inbox, MessageCircle, PanelLeft, Plus, RotateCw, Search, Server, Settings, X } from 'lucide-react'
 import { NavigationProvider } from './menu'
-import { FrameProvider, GlobalRail, ProjectColumn, ProjectIdentityBar } from './desktop-frame'
+import { FrameProvider, GlobalRail, ProjectColumn, ProjectIdentityBar, useProjectList } from './desktop-frame'
 import { GlobalSearch } from './global-search'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
@@ -91,9 +91,12 @@ function ShellLayout({ children }: { children: ReactNode }) {
     try { localStorage.setItem(preference, String(value)) } catch { /* Private browsing */ }
   }
   const pid = useParams({ strict: false, select: params => params.pid })
+  const projects = useProjectList()
   // Keep project shortcuts stable across reloads of global pages in this tab.
   const [recent, setRecent] = useState(() => pid ?? readRecentProject())
   if (pid && pid !== recent) setRecent(pid)
+  const inAdmin = path === '/settings' || path === '/spaces' || (!!pid && path === `/p/${pid}/settings`)
+  const projectColumnPid = pid ?? (inAdmin ? (recent ?? projects[0]?.id) : undefined)
   useEffect(() => {
     if (!pid) return
     try { sessionStorage.setItem(recentProjectStorageKey, pid) } catch { /* Private browsing */ }
@@ -153,15 +156,15 @@ function ShellLayout({ children }: { children: ReactNode }) {
 
   return <>
     {desktop ? (
-      <FrameProvider value={{ collapsed: !!pid && projectCollapsed, toggle: () => wideDesktop ? resize(!collapsed) : setNarrowOpen(v => !v), hasProjectColumn: !!pid }}>
+      <FrameProvider value={{ collapsed: !!projectColumnPid && projectCollapsed, toggle: () => wideDesktop ? resize(!collapsed) : setNarrowOpen(v => !v), hasProjectColumn: !!projectColumnPid }}>
         <div className="frame">
           {demoNotice}
           <DegradedNotice />
-          <ProjectIdentityBar pid={pid} />
+          <ProjectIdentityBar pid={projectColumnPid} />
           <div className="frame-body">
-            <GlobalRail current={pid ?? recent} onSearch={search} />
+            <GlobalRail current={projectColumnPid} onSearch={search} />
             <div className="frame-panel">
-              {pid && !projectCollapsed && <ProjectColumn pid={pid} />}
+              {projectColumnPid && !projectCollapsed && <ProjectColumn pid={projectColumnPid} />}
               <main className="frame-main">
                 <CurrentProject.Provider value={pid ?? recent}><ContentErrorBoundary resetKey={path}>{children}</ContentErrorBoundary></CurrentProject.Provider>
               </main>
