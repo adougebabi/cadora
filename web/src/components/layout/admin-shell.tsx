@@ -156,7 +156,7 @@ export function AdminLayout({
 export function AdminShell({ place, wide, children }: { place: AdminPlace; wide: boolean; children: ReactNode }) {
   if (!wide) return <div data-admin-narrow className={ADMIN_NARROW_BODY}>{children}</div>
   return (
-    <div className="mx-auto grid w-full max-w-(--ui-layout-max) grid-cols-[var(--ui-admin-nav-w)_minmax(0,1fr)] items-start gap-(--ui-space-32) px-(--ui-space-24) pt-(--ui-space-24) pb-(--ui-space-48)">
+    <div className="grid w-full grid-cols-[var(--ui-admin-nav-w)_minmax(0,1fr)] items-start gap-(--ui-space-32) px-(--ui-space-24) pt-(--ui-space-24) pb-(--ui-space-48)">
       <AdminDirectory place={place} />
       <div data-admin-panel className="admin-panel min-h-[calc(100dvh-158px)] min-w-0 rounded-(--ui-radius-card-lg) border border-(--iris-admin-border) bg-card px-(--ui-space-32) pt-(--ui-space-36) pb-8">
         {children}
