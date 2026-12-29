@@ -1,13 +1,10 @@
-import type { CadoraIssue, CadoraIssueRetryResponse, CadoraIssuesResponse, CadoraIssueSettings, CadoraIssueTestResponse } from '@/lib/types'
+import type { CadoraIssue, CadoraIssueAuth, CadoraIssueDevicePrompt, CadoraIssueRetryResponse, CadoraIssuesResponse, CadoraIssueSettings, CadoraIssueTestResponse } from '@/lib/types'
 import { ApiError } from '@/lib/http'
 
 const repo = 'adougebabi/cadora'
 const repoUrl = `https://github.com/${repo}`
 const byProject = new Map<string, CadoraIssue[]>()
 const retries = new Map<string, number>()
-const tokenStorageKey = 'mock:cadora-issues-token'
-let token = (() => { try { return globalThis.localStorage?.getItem(tokenStorageKey) ?? '' } catch { return '' } })()
-let updatedAt = token ? Date.now() : 0
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 const minute = 60_000
 
@@ -20,8 +17,38 @@ function readScenario(): string {
 // Navigation drops the parameter from the URL; the scenario the page was opened with stays in force.
 const opened = readScenario()
 const scenario = () => readScenario() || opened
-/** Settings always tell the truth about the token; the list scenarios only pretend one is saved. */
-const configured = () => scenario() !== 'issue-reauth' && (!!token || scenario() !== 'issue-unconfigured')
+
+const newDevicePrompt = (lifetime = 15 * minute): CadoraIssueDevicePrompt => ({
+  userCode: 'R7KD-4Q9M',
+  verificationUri: 'https://github.com/login/device',
+  expiresAt: Date.now() + lifetime,
+})
+const available = opened !== 'auth-unavailable'
+const connectedAuth = (): CadoraIssueAuth => ({ available, state: 'connected', login: 'cadora-demo', connectedAt: Date.now() })
+const denied = 'GitHub 授权已被拒绝，请重新连接'
+const reauth = 'GitHub 授权已过期，请重新连接'
+let auth: CadoraIssueAuth = { available, state: 'none' }
+if (opened === 'auth-reauth' || opened === 'issue-reauth') auth = { ...connectedAuth(), state: 'reauth', error: reauth }
+else if (opened === 'auth-denied') auth.error = denied
+else if (opened.startsWith('issue-') && opened !== 'issue-unconfigured') auth = connectedAuth()
+
+let device = opened === 'auth-pending' ? newDevicePrompt() : undefined
+if (opened === 'auth-expired') device = newDevicePrompt(4500)
+let completionTimer: ReturnType<typeof setTimeout> | undefined
+
+function clearDevice() {
+  clearTimeout(completionTimer)
+  device = undefined
+}
+
+function settings(): CadoraIssueSettings {
+  if (device && device.expiresAt <= Date.now()) {
+    clearDevice()
+    auth = { ...auth, error: '设备码已过期，请重新发起 GitHub 连接' }
+  }
+  const current = device ? { ...auth, state: 'pending' as const, error: '', device } : auth
+  return { repo, repoUrl, mode: current.state === 'connected' ? 'github' : 'manual', auth: current }
+}
 
 const body = (scene: string, symptom: string) => `使用场景\n${scene}\n\n出现的问题\n${symptom}\n\n影响\n需要手动重复操作\n\n运行环境\nCadora 版本：未知\n引擎类型：codex`
 
@@ -78,19 +105,19 @@ function find(projectId: string, id: string): CadoraIssue {
   if (!row) throw new ApiError(404, 'NOT_FOUND', '找不到这条反馈')
   return row
 }
-function settings(): CadoraIssueSettings { return { repo, repoUrl, hasToken: !!token, tokenMasked: token ? `••••${token.slice(-4)}` : '', updatedAt } }
 export const cadoraIssuesMock = {
   async list(projectId: string): Promise<CadoraIssuesResponse> {
-    const list: CadoraIssuesResponse = { repo, configured: configured(), isCadora: projectId === 'cadora', items: structuredClone(seed(projectId)) }
-    // The other scenarios answer like a server that does not report the authorization yet.
-    return scenario() === 'issue-reauth' ? { ...list, mode: 'manual', authState: 'reauth' } : list
+    const { mode, auth } = settings()
+    return { repo, configured: mode === 'github', mode, authState: auth.state, isCadora: projectId === 'cadora', items: structuredClone(seed(projectId)) }
   },
   /** The first retry of a failed record fails again, the next one goes through; a manual record goes through at once. */
   async retry(projectId: string, id: string): Promise<CadoraIssueRetryResponse> {
     const row = find(projectId, id)
     await wait(600)
-    if (!configured()) {
-      Object.assign(row, manual(row.id, row.title, { ...row, state: 'manual' }))
+    const { mode, auth } = settings()
+    if (mode === 'manual') {
+      const errorCode = auth.state === 'reauth' ? 'REAUTH_REQUIRED' : 'NOT_CONFIGURED'
+      Object.assign(row, manual(row.id, row.title, { ...row, state: 'manual', errorCode, error: auth.state === 'reauth' ? auth.error ?? '' : '' }))
       return { result: 'manual', issue: structuredClone(row) }
     }
     const attempt = (retries.get(id) ?? 0) + 1
@@ -105,6 +132,7 @@ export const cadoraIssuesMock = {
   /** issue-sync-failed: opening the page fails for one issue, asking again fails as a whole. */
   async sync(projectId: string): Promise<CadoraIssuesResponse> {
     await wait(300)
+    if (settings().mode === 'manual') return this.list(projectId)
     const rows = seed(projectId).filter(row => row.state === 'submitted')
     if (scenario() === 'issue-sync-failed') {
       if (rows.some(row => row.syncError)) throw new ApiError(503, 'UNREACHABLE', 'GitHub 暂时无法访问')
@@ -119,10 +147,33 @@ export const cadoraIssuesMock = {
     byProject.set(projectId, seed(projectId).filter(item => item.id !== id))
   },
   async getSettings() { return settings() },
-  async saveSettings(input: { token?: string; clearToken?: boolean }) { if (input.clearToken) token = ''; else if (input.token?.trim()) token = input.token.trim(); try { if (token) localStorage.setItem(tokenStorageKey, token); else localStorage.removeItem(tokenStorageKey) } catch { /* storage unavailable in isolated previews */ } updatedAt = Date.now(); return settings() },
+  async connect(onChange: () => void) {
+    if (!available) throw new ApiError(409, 'GITHUB_APP_NOT_CONFIGURED', '此版本未配置 GitHub App')
+    const current = settings()
+    if (current.auth.state === 'pending') return current
+    device = newDevicePrompt()
+    completionTimer = setTimeout(() => {
+      clearDevice()
+      auth = opened === 'auth-denied' ? { ...auth, error: denied } : connectedAuth()
+      onChange()
+    }, 4500)
+    return settings()
+  },
+  async cancelConnect() {
+    clearDevice()
+    if (auth.state !== 'reauth') auth = { ...auth, error: '' }
+    return settings()
+  },
+  async disconnect() {
+    clearDevice()
+    auth = { available, state: 'none' }
+    return settings()
+  },
   async testSettings(): Promise<CadoraIssueTestResponse> {
-    if (scenario() === 'issue-failed') return { ok: false, code: 'TOKEN_INVALID', summary: '令牌无效或已过期。\n请检查令牌权限是否包含 Issues 写入。\n若令牌已轮换，请粘贴最新令牌后重试。', expiresAt: '' }
-    if (!token) return { ok: false, code: 'NOT_CONFIGURED', summary: '尚未配置令牌', expiresAt: '' }
-    return { ok: true, code: '', summary: '令牌有效，仓库可达且已开启 Issues。写权限会在首次提交时确认。', expiresAt: '' }
+    if (settings().mode === 'manual') return { ok: false, code: 'NOT_CONFIGURED', summary: '未连接 GitHub，反馈将由你手动提交' }
+    if (scenario() === 'issue-failed') return {
+      ok: false, code: 'FORBIDDEN', summary: 'GitHub 拒绝访问目标仓库。\n请检查 GitHub App 是否可以访问 adougebabi/cadora。\n确认仓库权限后，再测试连接。',
+    }
+    return { ok: true, code: '', summary: `已连接 GitHub 账号 ${auth.login}。仓库可达且已开启 Issues。` }
   },
 }
