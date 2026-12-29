@@ -141,6 +141,17 @@ func (c *Client) Check(ctx context.Context, repo string) (CheckResult, error) {
 	return r, nil
 }
 
+// Login reads the account name the token belongs to.
+func (c *Client) Login(ctx context.Context) (string, error) {
+	var user struct {
+		Login string `json:"login"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/user", nil, &user, false, nil); err != nil {
+		return "", err
+	}
+	return user.Login, nil
+}
+
 func (c *Client) do(ctx context.Context, method, path string, body []byte, out any, creating bool, responseHeaders *http.Header) error {
 	base := strings.TrimRight(strings.TrimSpace(c.BaseURL), "/")
 	if base == "" {
