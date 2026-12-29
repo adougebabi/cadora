@@ -99,9 +99,10 @@ checks:
       curl -fsS -b "$J" "$BASE_URL_API/api/v1/projects" | grep -q '"id"'
     timeout: 60
   - id: e2e-regression
-    # 留在仓库里的前端回归测试（验收标准标了 keep 的任务留下的），每次验收都跑全部。写法见 web/e2e/regression/README.md。
+    # 留在仓库里的前端回归测试（验收标准标了 keep 的任务留下的）。验收只跑这次改动影响到的（--changed，
+    # 按改动文件 → 页面 → 路由挑选，见 web/e2e/select-regression.mjs）；全量在每日巡检里跑（audit.regression）。写法见 web/e2e/regression/README.md。
     # 几个并行、每个限时、报出全部失败和各自用时（web/e2e/run-regression.mjs）。
-    run: node web/e2e/run-regression.mjs "$BASE_URL_PREVIEW"
+    run: node web/e2e/run-regression.mjs "$BASE_URL_PREVIEW" --changed
     paths: [web/]
     timeout: 1500
 
@@ -133,6 +134,9 @@ screenshot_ready:
 # 查双滚动条、横向溢出，并把各页面的 parts 和参考页（群聊）的实际样式比较。查到新问题由 PM 在私聊里列出、问要不要建任务。
 audit:
   service: preview
+  # 每天在目标分支上跑一次全量回归，新失败的测试由 PM 列出、问要不要建任务修。
+  regression: node web/e2e/run-regression.mjs "$BASE_URL_PREVIEW"
+  regression_timeout: 2400
   reference: 群聊
   parts:
     页头: header

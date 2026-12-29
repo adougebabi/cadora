@@ -3,14 +3,19 @@
 // check used to run them one by one and stop at the first failure: 80 browser tests took longer than the
 // check's limit on a busy space, and a verification only ever showed one failing test.
 //
-//   node web/e2e/run-regression.mjs <preview url> [files...]
+//   node web/e2e/run-regression.mjs <preview url> [--changed] [files...]
 //
+// --changed: only the tests the change can affect (select-regression.mjs), from CADORA_CHANGED_FILES (one
+// path per line, set by the space for a verification); without it every test runs. The whole suite runs in
+// the daily audit.
 // E2E_JOBS: how many run at once (default: half the CPUs, 1 to 3). E2E_TEST_TIMEOUT: seconds per test (180).
+// E2E_REPORT: a file to write the results to as JSON (the daily audit reads it).
 import { spawn } from 'node:child_process'
-import { readdirSync } from 'node:fs'
+import { readdirSync, writeFileSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { selectRegression } from './select-regression.mjs'
 
 const base = process.argv[2]
 if (!base) {
@@ -19,10 +24,28 @@ if (!base) {
 }
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..', '..')
-let files = process.argv.slice(3)
+const args = process.argv.slice(3)
+const byChange = args.includes('--changed')
+let files = args.filter((a) => a !== '--changed')
 if (files.length === 0) {
   const dir = join(here, 'regression')
   files = readdirSync(dir).filter((f) => f.endsWith('.mjs')).sort().map((f) => join(dir, f))
+}
+const changedEnv = process.env.CADORA_CHANGED_FILES
+if (byChange && changedEnv !== undefined) {
+  const total = files.length
+  const changed = changedEnv.split('\n').map((f) => f.trim()).filter(Boolean)
+  let picked
+  try {
+    picked = selectRegression(join(here, '..'), changed, files)
+  } catch (e) {
+    picked = { tests: files, reason: `按改动挑选出错（${e.message}），全跑` }
+  }
+  files = picked.tests
+  console.log(`按改动挑了 ${files.length}/${total} 个回归测试：${picked.reason}（全量在每日巡检里跑）`)
+  if (files.length === 0) process.exit(0)
+} else if (byChange) {
+  console.log('没有拿到改动列表（CADORA_CHANGED_FILES），全跑')
 }
 const jobs = Math.max(1, Number(process.env.E2E_JOBS) || Math.min(3, Math.floor(availableParallelism() / 2)))
 const limit = (Number(process.env.E2E_TEST_TIMEOUT) || 180) * 1000
@@ -61,6 +84,12 @@ await Promise.all(Array.from({ length: Math.min(jobs, files.length) }, async () 
 }))
 
 const failed = results.filter((r) => !r.ok)
+if (process.env.E2E_REPORT) {
+  writeFileSync(process.env.E2E_REPORT, JSON.stringify({
+    total: results.length, ms: Date.now() - started,
+    failed: failed.map((r) => ({ file: r.file, timedOut: r.timedOut, output: r.out.trim().split('\n').slice(-25).join('\n') })),
+  }))
+}
 const slowest = [...results].sort((a, b) => b.ms - a.ms).slice(0, 5)
 console.log(`\n${results.length} 个回归测试，${jobs} 个并行，用时 ${((Date.now() - started) / 1000).toFixed(0)}s；最慢：` +
   slowest.map((r) => `${r.file.split('/').pop()} ${(r.ms / 1000).toFixed(0)}s`).join('、'))
