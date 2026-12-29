@@ -58,13 +58,14 @@ export function DevelopmentCard({ m, data, onTaskClick }: ReplyProps & { data: N
       {lines.length > 0 && (
         <ChatCardInset>
           <pre className="text-(length:--ui-text-3) whitespace-pre-wrap text-(--ui-ink-2) [overflow-wrap:anywhere]">{(logs ? lines : lines.slice(0, 2)).join('\n')}</pre>
-          {!settled && (confirm || data.canSubmit) && (
-            <p className="text-(length:--ui-text-3) text-(--iris-muted)">
-              {confirm ? '检查未通过，仍要交验吗？' : '确定只是检查误报？'}{' '}
-              <button type="button" className="text-(--ui-primary-ink) hover:underline" disabled={act.isPending} onClick={() => setConfirm(!confirm)}>{confirm ? '取消' : '跳过检查强制交验'}</button>
-            </p>
-          )}
         </ChatCardInset>
+      )}
+      {/* The way to hand it over stays even when the run left no log lines. */}
+      {!settled && (confirm || data.canSubmit) && (
+        <p className="text-(length:--ui-text-3) text-(--iris-muted)">
+          {confirm ? '检查未通过，仍要交验吗？' : '确定只是检查误报？'}{' '}
+          <button type="button" className="iris-answer-link text-(--ui-primary-ink) hover:underline" disabled={act.isPending} onClick={() => setConfirm(!confirm)}>{confirm ? '取消' : '跳过检查强制交验'}</button>
+        </p>
       )}
       {act.isError && <p role="alert" className="text-sm text-destructive [overflow-wrap:anywhere]">{act.error.message}</p>}
       <ChatCardActions
@@ -113,9 +114,10 @@ export function CommitCard({ m, commit, verifier, onTaskClick }: ReplyProps & { 
         {complete ? <Changes {...totals} grouped /> : <span className="text-(--ui-ink-2)">{count} 个文件变更</span>}
         {binary > 0 && <span className="text-(--iris-muted)">含 {binary} 个二进制文件</span>}
         <span className="ms-auto flex items-center gap-(--ui-space-12)">
-          {files.length > 0 && (
+          {(files.length > 0 || !!m.detail) && (
             <button type="button" aria-controls={listId} aria-expanded={expanded} onClick={() => setExpanded(!expanded)} className="text-(--iris-muted) hover:text-(--ui-ink-1)">
-              {expanded ? '收起文件' : `${files.length} 个文件`}
+              {/* Without a file list the note is still one tap away. */}
+              {expanded ? files.length ? '收起文件' : '收起说明' : files.length ? `${files.length} 个文件` : '提交说明'}
             </button>
           )}
           {url
@@ -123,7 +125,7 @@ export function CommitCard({ m, commit, verifier, onTaskClick }: ReplyProps & { 
             : <DialogTrigger handle={diffDialog} className="inline-flex items-center text-(--ui-primary-ink) hover:underline">查看 Diff<ChevronRight className="size-(--ui-icon-sm)" aria-hidden /></DialogTrigger>}
         </span>
       </div>
-      {expanded && (
+      {expanded && files.length > 0 && (
         <ul id={listId} className="grid gap-(--ui-space-4) text-(length:--ui-text-3) text-muted-foreground tabular-nums">
           {files.map(f => (
             <li key={f.path} className="flex min-w-0 items-baseline gap-(--ui-space-8)">
@@ -134,7 +136,7 @@ export function CommitCard({ m, commit, verifier, onTaskClick }: ReplyProps & { 
           ))}
         </ul>
       )}
-      {m.detail && expanded && <ChatCardBody detail={m.detail} />}
+      {m.detail && expanded && <div id={files.length ? undefined : listId}><ChatCardBody detail={m.detail} /></div>}
       {!url && (
         <ModalDialog handle={diffDialog} title={`${m.taskId} · Diff 差异`}>
           {sha ? <><p>在本地仓库运行以下命令查看差异</p><code className="select-all [overflow-wrap:anywhere]">{base ? `git diff ${base} ${sha}` : `git show ${sha}`}</code></> : <p>这条历史消息没有记录提交信息。</p>}
