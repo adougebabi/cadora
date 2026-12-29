@@ -1,10 +1,9 @@
 import { PageTopBar } from '@/components/layout/page-top-bar'
 import { TabsList, TabsRoot } from '@/components/ui/tabs'
 import { SettingsScopeSwitch } from '@/components/layout/settings-scope'
-import { PageContainer } from '@/components/layout/page-container'
-import { AdminShell } from '@/components/layout/admin-shell'
+import { ADMIN_CONTENT_WIDTH, AdminShell } from '@/components/layout/admin-shell'
 import { CurrentProject, readRecentProject } from '@/lib/overview'
-import { useIsDesktop } from '@/lib/use-desktop'
+import { useIsDesktop, useIsFrameDesktop } from '@/lib/use-desktop'
 import { BotSlots } from '@/components/space/bot-slots'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { availableNote, countProjectWorkers, hasUnknownRunOwners, runProjectLabel, slotRunProjectId, spaceProjectRunCount, useSlotSnapshot } from '@/lib/slots'
@@ -18,7 +17,7 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { Check, ChevronDown, Copy, Cpu, HardDrive, Lightbulb, MemoryStick, Plus, Server, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { CopyCommand, QueryView, useTimeAgo } from '@/components/common'
 import { MotionFold } from '@/components/common/motion-fold'
-import { Action, Badge, Card, ConfirmDialog, ContentPanel, DirectoryRow, EmptyState, FormOverlay, ListRow, PanelSection, SideSheet, Stepper, Text } from '@/components/patterns'
+import { Action, Badge, Card, ConfirmDialog, DirectoryRow, EmptyState, FormOverlay, ListRow, PanelSection, SideSheet, Stepper, Text } from '@/components/patterns'
 import { ButtonPreview } from '@/components/patterns/button-preview'
 import { useCreateInvite, useDeleteSpace, useProjects, useSetHeavyRuns, useSetSlots, useAllBots } from '@/lib/queries'
 import { formatBytes, hasByteCount } from '@/lib/utils'
@@ -40,7 +39,7 @@ export default function SpacesPage() {
     setJoinLocal(open)
     if (!open && join) void navigate({ search: {}, replace: true })
   }
-  const desktop = useIsDesktop('(min-width: 769px)')
+  const desktop = useIsFrameDesktop()
   const wide = useIsDesktop('(min-width: 1280px)')
   // Polled every 3 s so slot counts fall back within seconds of a run ending (same source as the sidebar).
   const spaces = useSlotSnapshot()
@@ -67,29 +66,32 @@ export default function SpacesPage() {
     next?.focus({ preventScroll: true })
   }, [spaces.data])
   return (
-    <div className="spaces-page min-h-full bg-[var(--ui-surface-1)]">
-      <PageTopBar
-        desktop={desktop}
-        project="cadora"
-        title={t('spaces.title')}
-        mobileTitle={t('spaces.title')}
-        subtitle={spaces.data ? `全部项目 · ${spaces.data.length} 个空间` : '全部项目'}
-        mobileSubtitle={spaces.data ? `全部项目 · ${spaces.data.length} 个空间` : spaces.isError ? '读取空间失败' : '正在读取空间…'}
-        back="previous"
-        mobileAction={<SettingsScopeSwitch scope="spaces" />}
-      />
-      {!wide && (
-        <TabsRoot value={join ? 'join' : 'overview'} onValueChange={value => {
-          if (value === 'join') setJoinOpen(true)
-          else if (value === 'runs') { const online = spaces.data?.find(space => space.state === 'online'); if (online) setSheet({ kind: 'runs', id: online.id }) }
-        }} className="gap-0">
-          <TabsList label="空间" value={join ? 'join' : 'overview'} fill className="iris-admin-tabs iris-admin-tabs-even"
-            items={[{ value: 'overview', label: '空间概况' }, { value: 'runs', label: '运行明细' }, { value: 'join', label: '接入空间' }]} />
-        </TabsRoot>
-      )}
+    <div className="spaces-page min-h-full min-w-0 bg-[var(--ui-surface-1)]">
+      <div className="sticky top-0 z-20 min-w-0 bg-background">
+        <PageTopBar
+          desktop={desktop}
+          project="cadora"
+          title={t('spaces.title')}
+          mobileTitle={t('spaces.title')}
+          subtitle={spaces.data ? `全部项目 · ${spaces.data.length} 个空间` : '全部项目'}
+          mobileSubtitle={spaces.data ? `全部项目 · ${spaces.data.length} 个空间` : spaces.isError ? '读取空间失败' : '正在读取空间…'}
+          back="previous"
+          mobileAction={<SettingsScopeSwitch scope="spaces" />}
+        />
+        {!wide && (
+          <TabsRoot value={join ? 'join' : 'overview'} onValueChange={value => {
+            if (value === 'join') setJoinOpen(true)
+            else if (value === 'runs') { const online = spaces.data?.find(space => space.state === 'online'); if (online) setSheet({ kind: 'runs', id: online.id }) }
+          }} className="gap-0">
+            <div className={ADMIN_CONTENT_WIDTH}>
+              <TabsList label="空间" value={join ? 'join' : 'overview'} fill={!desktop} className="iris-admin-tabs"
+                items={[{ value: 'overview', label: '空间概况' }, { value: 'runs', label: '运行明细' }, { value: 'join', label: '接入空间' }]} />
+            </div>
+          </TabsRoot>
+        )}
+      </div>
       <AdminShell wide={wide} place={{ scope: 'spaces', item: join ? 'join' : 'overview' }}>
-      <PageContainer variant={wide ? 'fluid' : 'wide'} padded={!wide} className={wide ? 'px-0 @4xl:px-0' : undefined}>
-        <ContentPanel aria-label="空间概况" data-spaces-panel className={wide ? 'max-w-none border-0 p-0 shadow-none' : undefined}>
+        <div aria-label="空间概况" data-spaces-panel className="grid gap-(--ui-space-24)">
           <QueryView
             query={spaces}
             loading={<SpaceUsagePlaceholder />}
@@ -171,8 +173,7 @@ export default function SpacesPage() {
           >
             <JoinCommand sheet />
           </FormOverlay>
-        </ContentPanel>
-      </PageContainer>
+        </div>
       </AdminShell>
     </div>
   )

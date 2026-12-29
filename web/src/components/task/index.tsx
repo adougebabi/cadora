@@ -97,7 +97,7 @@ import {
   buildBoardSearchState,
   findSearchScrollTarget,
 } from '@/lib/board-search'
-import { useIsDesktop } from '@/lib/use-desktop'
+import { useIsDesktop, useIsFrameDesktop } from '@/lib/use-desktop'
 import { SubHeaderBar } from '@/components/layout/sub-header-bar'
 import { ScrollHeader } from '@/components/layout/scroll-header'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -990,7 +990,7 @@ export function TaskBoard({
     [projectId]: loadBoardLaneVisibility(projectId),
   }))
   const laneVisibility = lanesByProject[projectId] ?? loadBoardLaneVisibility(projectId)
-  const desktop = useIsDesktop('(min-width: 769px)')
+  const desktop = useIsFrameDesktop()
   const toggleLane = useCallback((laneKey: ToggleableLaneKey) => {
     setLanesByProject((prev) => {
       const current = prev[projectId] ?? loadBoardLaneVisibility(projectId)
@@ -1863,8 +1863,9 @@ function BoardCard({
 }) {
   const { t } = useTranslation()
   const visibleChildren = subtasks?.filter(child => child.state !== 'canceled')
-  // PC (Cadora Work Views W04/W05): a parent card always carries the 子任务 row, which unfolds the list.
-  const pcFold = useIsDesktop('(min-width: 769px)') && !!visibleChildren?.length
+  // Cadora Work Views W04/W05 and Mobile M09: a parent always carries the 子任务 row, which unfolds the list.
+  // Unfolding is something the task can do, not something the desktop width grants.
+  const pcFold = !!visibleChildren?.length
   const summary = parentSummary(task, subtasks)
   const intervention = !summary && needsIntervention(task)
   const running = !summary && !intervention && isRunningTask(task)

@@ -1,4 +1,6 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useContext, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
+import { workingCount } from '@/lib/member-activity'
+import { useProjectNav, useProjectNavStore, type ProjectEntry, type ProjectNav } from '@/lib/project-nav'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import {
   BookOpen, Bot as BotIcon, Boxes, ChevronDown, ChevronRight, CircleDashed, Clock3, Columns3, FolderKanban, History,
@@ -34,13 +36,20 @@ export function ProjectMark({ index, size = 'lg' }: { index: number; size?: 'sm'
 }
 
 export function useProjectList() {
+  return useProjectListQuery().projects
+}
+
+/** The project list with its load state, so "still loading" and "could not load" never read as "no projects". */
+export function useProjectListQuery() {
   const conversations = useConversations()
   const groups = conversations.data?.filter(c => c.kind === 'group' && c.projectId) ?? []
-  return groups.map(c => ({
+  const projects = groups.map(c => ({
     id: c.projectId!,
     name: c.title.split(' · ')[0],
     unread: !!conversations.data?.some(item => item.projectId === c.projectId && item.unread > 0),
   }))
+  const status: 'pending' | 'error' | 'ready' = conversations.data ? 'ready' : conversations.isError ? 'error' : 'pending'
+  return { projects, status, retry: () => void conversations.refetch() }
 }
 
 /** 项目身份栏: the current project's name stays visible at the top; its menu holds project-level entries. */
@@ -120,18 +129,39 @@ const queuedLanes = new Set(BOARD_LANES.find(l => l.key === 'todo')!.states)
 /** variant 'home': the phone's 工作台 (Cadora Mobile M01) — the same entries and groups under the project header. */
 export function ProjectColumn({ pid, variant = 'column' }: { pid: string; variant?: 'column' | 'home' }) {
   const location = useRouterState({ select: s => s.location })
-  const team = useTeam(pid).data ?? []
+  const teamQuery = useTeam(pid)
+  const team = teamQuery.data ?? []
   const allBots = useAllBots().data ?? []
   const tasks = useTasks(pid)
   const knowledge = useKnowledge(pid)
   const conversations = useConversations()
   const openMembers = useUi(s => s.openMembers)
-  const [open, setOpen] = useState({ running: true, queued: true })
+  const memory = useProjectNav(pid)
+  const patchNav = useProjectNavStore(state => state.patch)
+  const open = memory.open
+  const setOpen = (update: (v: ProjectNav['open']) => ProjectNav['open']) => patchNav(pid, { open: update(open) })
+  const scroller = useRef<HTMLDivElement>(null)
+  // Back on this project: return to where its list was scrolled.
+  const scrolled = useRef(0)
+  useLayoutEffect(() => {
+    const element = scroller.current
+    scrolled.current = useProjectNavStore.getState().byProject[pid]?.scroll ?? 0
+    if (element) element.scrollTop = scrolled.current
+    // Saved once on leaving, not on every scroll event.
+    return () => useProjectNavStore.getState().patch(pid, { scroll: scrolled.current })
+  }, [pid])
   const pm = team.find(b => b.role === 'pm')
+  // Counted only once both the team and its tasks are in; until then nothing is claimed.
+  const working = teamQuery.data && tasks.data ? workingCount(team, tasks.data) : undefined
   const search = new URLSearchParams(location.searchStr)
-  const board = search.get('tab') === 'board'
-  const thread = search.get('thread') ?? ''
-  const at = (suffix: string) => location.pathname === `/p/${pid}${suffix}`
+  // On the phone's 工作台 the URL is "/": the highlight comes from where he last was in this project.
+  const home = variant === 'home'
+  const board = home ? memory.entry === 'board' || memory.entry === 'task' : search.get('tab') === 'board'
+  const thread = home ? (memory.entry === 'group' && memory.thread) || '' : search.get('thread') ?? ''
+  const remembered: Record<string, ProjectEntry> = { '/pm': 'pm', '/group': 'group', '/knowledge': 'knowledge', '/automations': 'automations' }
+  const at = (suffix: string) => home
+    ? suffix === '/group' ? memory.entry === 'group' || memory.entry === 'board' || memory.entry === 'task' : memory.entry === remembered[suffix]
+    : location.pathname === `/p/${pid}${suffix}`
   const pmUnread = !!conversations.data?.some(c => c.projectId === pid && c.kind === 'pm' && c.unread > 0)
   const groupUnread = !!conversations.data?.some(c => c.projectId === pid && c.kind === 'group' && c.unread > 0)
   const total = useMemo(() => tasks.data ? boardCardCount(tasks.data) : undefined, [tasks.data])
@@ -152,8 +182,11 @@ export function ProjectColumn({ pid, variant = 'column' }: { pid: string; varian
     <section className="frame-task-group" aria-label={label}>
       <button type="button" className="frame-group-head" aria-expanded={open[key]} onClick={() => setOpen(v => ({ ...v, [key]: !v[key] }))}>
         {open[key] ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
-        <span>{label}</span><span className="tabular-nums">{list.length}</span>
+        <span>{label}</span>{tasks.data && <span className="tabular-nums">{list.length}</span>}
       </button>
+      {open[key] && !tasks.data && (tasks.isError
+        ? <button type="button" className="frame-task frame-task-error" onClick={() => void tasks.refetch()}>任务读取失败，点此重试</button>
+        : <span className="frame-task frame-task-loading" aria-busy="true">读取中…</span>)}
       {open[key] && list.map(task => {
         const who = bot(task)
         const attention = task.state === 'awaiting_approval' || task.state === 'awaiting_merge' || task.state === 'parked' || task.state === 'paused'
@@ -171,33 +204,35 @@ export function ProjectColumn({ pid, variant = 'column' }: { pid: string; varian
   return (
     <aside className="frame-project" data-variant={variant} aria-label="项目导航">
       {variant === 'home' ? <div className="frame-project-head">
-        <button type="button" className="frame-team" data-members-pill="" onClick={() => openMembers(pid)} aria-label={`成员与动态 · ${team.length} 位成员`}>
+        <button type="button" className="frame-team" data-members-pill="" onClick={() => openMembers(pid)} aria-label={`成员与动态 · ${teamQuery.data ? `${team.length} 位成员` : '成员读取中'}`}>
           {team.length > 0 && <span className="frame-team-faces" aria-hidden>{team.slice(0, 3).map(b => <MemberAvatar key={b.id} bot={b} size={24} />)}</span>}
-          <span>{team.length} 位成员</span>
+          <span>{teamQuery.data ? `${team.length} 位成员` : teamQuery.isError ? '成员读取失败' : '成员读取中…'}</span>
           <ChevronRight aria-hidden />
         </button>
-        <span className="frame-working" data-idle={team.some(b => b.status === 'working') ? undefined : ''}>{team.filter(b => b.status === 'working').length} 人在工作</span>
+        {working !== undefined
+          ? <span className="frame-working" data-idle={working ? undefined : ''}>{working} 人在工作</span>
+          : <span className="frame-working" data-idle="" aria-busy={!teamQuery.isError && !tasks.isError}>{teamQuery.isError || tasks.isError ? '状态读取失败' : '读取中…'}</span>}
       </div> : <div className="frame-project-head">
-        <button type="button" className="frame-team" data-members-pill="" onClick={() => openMembers(pid)} aria-label={`成员与动态 · ${team.length} 位成员`}>
+        <button type="button" className="frame-team" data-members-pill="" onClick={() => openMembers(pid)} aria-label={`成员与动态 · ${teamQuery.data ? `${team.length} 位成员` : '成员读取中'}`}>
           {team.length > 0 && <span className="frame-team-faces" aria-hidden>{team.slice(0, 3).map(b => <MemberAvatar key={b.id} bot={b} size={24} />)}</span>}
-          <span>{team.length} 位成员</span>
+          <span>{teamQuery.data ? `${team.length} 位成员` : teamQuery.isError ? '成员读取失败' : '成员读取中…'}</span>
           <ChevronRight aria-hidden />
         </button>
         <Link to="/p/$pid/settings" params={{ pid }} className="frame-icon-btn" aria-label="项目设置" title="项目设置"><Settings aria-hidden /></Link>
       </div>}
-      <div className="frame-project-scroll">
+      <div className="frame-project-scroll" ref={scroller} onScroll={event => { scrolled.current = event.currentTarget.scrollTop }}>
         <nav className="frame-entries" aria-label="项目入口">
           {entry({ to: '/p/$pid/pm', label: pm?.name || 'PM', selected: at('/pm'), unread: pmUnread,
             icon: pm ? <MemberAvatar bot={pm} size={25} /> : <BotAvatar role="pm" seed={7} shape="squircle" size={25} /> })}
           {entry({ to: '/p/$pid/group', label: '项目群聊', selected: at('/group') && !board && !thread, unread: groupUnread, icon: <MessageCircle aria-hidden /> })}
-          {entry({ to: '/p/$pid/group', search: { tab: 'board' }, label: '任务看板', count: total, selected: (at('/group') && board) || location.pathname.startsWith(`/p/${pid}/task/`), icon: <Columns3 aria-hidden /> })}
+          {entry({ to: '/p/$pid/group', search: { tab: 'board' }, label: '任务看板', count: total, selected: (at('/group') && board) || (!home && location.pathname.startsWith(`/p/${pid}/task/`)), icon: <Columns3 aria-hidden /> })}
           {entry({ to: '/p/$pid/knowledge', label: '项目规范', count: knowledge.data?.docs.length, selected: at('/knowledge'), icon: <BookOpen aria-hidden /> })}
           {entry({ to: '/p/$pid/automations', label: '自动化', selected: at('/automations'), icon: <BotIcon aria-hidden /> })}
         </nav>
         {group('running', '进行中', running)}
         {group('queued', '排队中', queued)}
       </div>
-      <Link to="/p/$pid/history" params={{ pid }} className="frame-history">
+      <Link to="/p/$pid/history" params={{ pid }} className="frame-history" data-selected={(home ? memory.entry === 'history' : at('/history')) || undefined}>
         <History aria-hidden /><span>历史任务</span><ChevronRight aria-hidden />
       </Link>
     </aside>

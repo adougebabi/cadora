@@ -91,6 +91,36 @@ func TestSaveSiteAuditTellsWhatIsNew(t *testing.T) {
 	}
 }
 
+// The daily audit also ran the whole regression suite: new failures are listed for PM, and the task made
+// from them carries each test's output and a criterion that they pass.
+func TestSiteAuditRegressionFailures(t *testing.T) {
+	s, _, sp, _ := patrolSetup(t, true, 0)
+	r := SiteAuditReport{Head: "abc", Reference: "群聊",
+		Pages:      []SiteAuditPage{{Name: "群聊", Width: 1280, Checked: true, Styles: header("1px", "56px")}},
+		Regression: &SiteAuditRegression{Total: 81, Failed: []RegressionFailure{{File: "web/e2e/regression/t697-slots.mjs", Output: "AssertionError: 期望 3 个槽位"}}}}
+	if err := s.SaveSiteAudit(sp, "demo", r); err != nil {
+		t.Fatal(err)
+	}
+	var id, question string
+	s.db.QueryRow("SELECT id, question FROM decisions WHERE kind=?", decisionSiteAudit).Scan(&id, &question)
+	if !strings.Contains(question, "回归测试没过 1 处") {
+		t.Fatalf("card: %q", question)
+	}
+	var said string
+	s.db.QueryRow("SELECT body FROM messages WHERE body LIKE '%全部 81 个回归测试%'").Scan(&said)
+	if said == "" {
+		t.Fatal("PM did not say the suite ran")
+	}
+	if _, err := s.Decide(id, SiteAuditOptCreate); err != nil {
+		t.Fatal(err)
+	}
+	var title, brief, criteria string
+	s.db.QueryRow("SELECT title, brief, criteria FROM tasks WHERE project_id='demo' ORDER BY rowid DESC LIMIT 1").Scan(&title, &brief, &criteria)
+	if title != "修复每日全量回归没过的测试" || !strings.Contains(brief, "期望 3 个槽位") || !strings.Contains(criteria, "t697-slots.mjs") || strings.Contains(criteria, "双滚动条") {
+		t.Fatalf("task: %q\n%s\n%s", title, brief, criteria)
+	}
+}
+
 func siteAuditWantsNow(t *testing.T, s *Store, sp string) []SiteAuditWant {
 	t.Helper()
 	var out []SiteAuditWant

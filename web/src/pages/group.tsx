@@ -1,5 +1,7 @@
+import type { Task } from '@/lib/types'
+import { workingCount } from '@/lib/member-activity'
 import { ChipButton as Chip } from '@/components/ui/chip'
-import { useIsDesktop } from '@/lib/use-desktop'
+import { useIsDesktop, useIsFrameDesktop } from '@/lib/use-desktop'
 import { DesktopProjectBar, MobileProjectBar, type ProjectView } from '@/components/layout/group-bar'
 import { SubHeaderBar } from '@/components/layout/sub-header-bar'
 import { ScrollHeader } from '@/components/layout/scroll-header'
@@ -60,7 +62,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
   const project = useProject(pid)
   const knowledge = useKnowledge(pid)
   const bots = useTeam(pid)
-  const desktop = useIsDesktop('(min-width: 769px)')
+  const desktop = useIsFrameDesktop()
   const wide = useIsDesktop()
   const scrollInMain = tab === 'board' || tab === 'automations' || (desktop && !wide && tab === 'knowledge')
   const Header = tab === 'board' || tab === 'automations' ? ScrollHeader : Fragment
@@ -198,6 +200,11 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
       })}
     </>
   )
+  const taskEmpty = (task: Task) => (
+    <EmptyState scope="section" reason="new" title={task.state === 'ready' || task.state === 'triage' ? '这项任务还在排队' : '这项任务还没有记录'}
+      detail={task.state === 'ready' || task.state === 'triage' ? '开始后，相关的群聊记录会显示在这里。' : '有新的进展时，记录会出现在这里。'}
+      action={{ children: '返回全部消息', size: 'compact', variant: 'ghost', onClick: () => void setChatFilters({ thread: undefined }) }} />
+  )
   return (
     <div data-group-chat-page={tab === 'chat' ? '' : undefined}
       className={cn('flex min-w-0 flex-col bg-sidebar lg:bg-background', scrollInMain ? 'min-h-full' : 'h-full')}>
@@ -207,7 +214,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
           <Header>{(() => {
             const team = bots.data ?? []
             const projectName = name.split(' · ')[0] || pid
-            const working = team.filter(bot => bot.status === 'working').length
+            const working = workingCount(team, tasks.data)
             const header = {
               name: projectName, view: tab,
               avatar: team.length ? <TeamAvatar team={team} size={44} /> : undefined,
@@ -299,7 +306,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
               ) : desktop && current ? (
                 <p className="frame-thread-note" role="status"><ListFilter aria-hidden />当前仅显示 {current.id} 的记录
                   <button type="button" onClick={() => void setChatFilters({ thread: undefined })}>返回全部消息</button></p>
-              ) : bots.data?.length ? <MembersPill team={bots.data} onClick={() => openMembers(pid)} /> : undefined}
+              ) : bots.data?.length ? <MembersPill team={bots.data} tasks={tasks.data} onClick={() => openMembers(pid)} /> : undefined}
               topSlot={
                 <>
                   {desktop && filtering && <SubHeaderBar pinned={false} id="group-chat-filter" className="group-chat-column flex min-w-0 shrink-0 items-center gap-2 no-scrollbar overflow-x-auto py-2" role="group" aria-label="筛选群聊">
@@ -308,7 +315,8 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
                 </>
               }
             >
-              <QueryView query={timeline} loading={<ListSkeleton rows={5} />} empty={<EmptyState scope="section" reason="new" title={t('chat.empty')} detail={t('group.emptyChat')} />}>
+              {/* A task filter keeps its own empty state even when the whole chat is still empty (M08). */}
+              <QueryView query={timeline} loading={<ListSkeleton rows={5} />} empty={current ? taskEmpty(current) : <EmptyState scope="section" reason="new" title={t('chat.empty')} detail={t('group.emptyChat')} />}>
                 {list => {
                   const term = query.trim().toLowerCase()
                   const matches = groupDispatches(list).filter(m => {
@@ -317,11 +325,8 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
                     const fields = m.kind === 'dispatch_batch' && Array.isArray(m.items) ? m.items.flatMap(item => Object.values(item ?? {})) : Object.values(m)
                     return fields.join(' ').toLowerCase().includes(term)
                   })
-                  if (!matches.length && current && !term && !list.some(m => messageTasks(m).includes(current.id))) return (
-                    <EmptyState scope="section" reason="new" title={current.state === 'ready' || current.state === 'triage' ? '这项任务还在排队' : '这项任务还没有记录'}
-                      detail={current.state === 'ready' || current.state === 'triage' ? '开始后，相关的群聊记录会显示在这里。' : '有新的进展时，记录会出现在这里。'} action={{ children: '返回全部消息', size: 'compact', variant: 'ghost', onClick: () => void setChatFilters({ thread: undefined }) }} />
-                  )
-                  return matches.length ? <MessageList key={current?.id} groupLayout autoScroll jumpOffset="bottom-2" messages={matches} tasks={tasks.data} projectId={pid} onTaskClick={goTask} focusMessageId={focusMessageId} onFocusMessageHandled={clearFocusMessage} /> : <EmptyState scope="section" reason="filtered" title="没有匹配的消息" detail="试试其他任务或关键词"
+                  if (!matches.length && current && !term && !list.some(m => messageTasks(m).includes(current.id))) return taskEmpty(current)
+                  return matches.length ? <MessageList key={current?.id} groupLayout autoScroll jumpOffset="bottom-2" messages={matches} quoteFrom={groupDispatches(list)} tasks={tasks.data} projectId={pid} onTaskClick={goTask} focusMessageId={focusMessageId} onFocusMessageHandled={clearFocusMessage} /> : <EmptyState scope="section" reason="filtered" title="没有匹配的消息" detail="试试其他任务或关键词"
                     action={{ children: '清除筛选', size: 'compact', onClick: () => void setChatFilters({ thread: undefined, message: undefined }) }} />
                 }}
               </QueryView>

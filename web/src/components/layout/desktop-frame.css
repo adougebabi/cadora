@@ -155,3 +155,5 @@
   .board-iris-toolbar[data-in-view-header] .board-iris-filter :is(button, [data-slot=button]) { gap: 0; font-size: 0; }
 }
 .frame-view-header { container: view-header / inline-size; }
+.frame-task-loading { color: var(--iris-muted); }
+.frame-task-error { width: 100%; color: var(--ui-warning-ink); text-align: start; }

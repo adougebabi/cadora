@@ -6,7 +6,7 @@ import { Check, CircleAlert, Info, Server } from 'lucide-react'
 import { Action, Control, EmptyState, Field } from '@/components/patterns'
 import { PageTopBar } from '@/components/layout/page-top-bar'
 import { useCreateProject, useSpaces } from '@/lib/queries'
-import { useIsDesktop } from '@/lib/use-desktop'
+import { useIsFrameDesktop } from '@/lib/use-desktop'
 import { PageContainer } from '@/components/layout/page-container'
 import { ScrollHeader } from '@/components/layout/scroll-header'
 
@@ -38,7 +38,7 @@ function validRepositoryAddress(address: string) {
 
 export default function NewProjectPage() {
   const { t } = useTranslation()
-  const desktop = useIsDesktop('(min-width: 769px)')
+  const desktop = useIsFrameDesktop()
   const navigate = useNavigate()
   const spaces = useSpaces()
   const create = useCreateProject()

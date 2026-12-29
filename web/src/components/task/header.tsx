@@ -1,7 +1,7 @@
 import { PageTopBar } from '@/components/layout/page-top-bar'
 import { MobileTrailHeader } from '@/components/layout/mobile-trail'
 import { RunRecordSheet } from './run-record'
-import { useIsDesktop } from '@/lib/use-desktop'
+import { useIsFrameDesktop } from '@/lib/use-desktop'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -47,7 +47,7 @@ export function TaskToolbar({ task, pid, latest, reassignOpen, onReassignOpenCha
       },
       onError: (e) => { if (name !== 'skip') toast.error(e.message) },
     })
-  const desktop = useIsDesktop('(min-width: 769px)')
+  const desktop = useIsFrameDesktop()
   // What the task needs now sits at the foot of the work record (TaskBody); everything else lives in this
   // menu, with the destructive item last and set apart (A-01, design Cadora Iris D 01).
   // Cadora Iris B 08 更多操作: on phones the same actions open as a sheet of rows, destructive last in red.

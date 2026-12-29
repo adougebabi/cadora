@@ -67,7 +67,7 @@ function ScheduleCard({ item, projectId }: { item: AutomationItem; projectId: st
   const nextRunText = item.nextRunText?.trim()
   const next = enabled === false ? '已停用' : item.nextRunAt == null && nextRunText ? nextRunText : <RunTime at={item.nextRunAt} />
   return (
-    <li data-automation={item.id} data-schedule-row="" className="grid gap-(--ui-space-8) rounded-(--ui-radius-inset) bg-(--ui-surface-3) p-(--ui-space-16)">
+    <li data-automation={item.id} data-schedule-row="" data-surface="card" className="grid gap-(--ui-space-8)">
       <div data-schedule-head="" className="flex min-w-0 items-start justify-between gap-(--ui-space-12)">
         <h3 data-schedule-name="" className={`${cell} text-(length:--ui-text-card) font-bold text-(--ui-ink-1)`}>
           {name}

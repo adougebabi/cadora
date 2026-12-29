@@ -1,4 +1,4 @@
-import { useIsDesktop } from '@/lib/use-desktop'
+import { useIsDesktop, useIsFrameDesktop } from '@/lib/use-desktop'
 import { TabsRoot, TabsList, TabsContent } from '@/components/ui/tabs'
 import type { ProjectSettingsTab } from '@/router'
 import { PageTopBar } from '@/components/layout/page-top-bar'
@@ -27,12 +27,12 @@ import { RepositorySettings } from '@/components/project-settings/repository-set
 import { CadoraIssues } from '@/components/project-settings/cadora-issues'
 import { AccessChecks } from '@/components/project-settings/access-checks'
 import { failedChecks } from '@/components/setup/check-repair'
-import { AdminShell } from '@/components/layout/admin-shell'
+import { ADMIN_CONTENT_WIDTH, AdminShell } from '@/components/layout/admin-shell'
 
 export default function ProjectSettingsPage() {
   const { t } = useTranslation()
   const { pid } = useParams({ from: '/p/$pid/settings' })
-  const desktop = useIsDesktop('(min-width: 769px)')
+  const desktop = useIsFrameDesktop()
   const wide = useIsDesktop('(min-width: 1280px)')
   const project = useProject(pid)
   const { tab } = useSearch({ from: '/p/$pid/settings' })
@@ -74,7 +74,7 @@ export default function ProjectSettingsPage() {
     </Action>
   )
   return (
-    <TabsRoot value={currentTab} onValueChange={selectTab} className="min-h-full md:min-h-0 min-w-0 gap-0 pb-10">
+    <TabsRoot value={currentTab} onValueChange={selectTab} className="min-h-full min-w-0 gap-0 bg-background">
       <div className="sticky top-0 z-20 min-w-0 bg-background">
         <PageTopBar
           desktop={desktop}
@@ -86,9 +86,9 @@ export default function ProjectSettingsPage() {
           mobileSubtitle={project.data?.name ?? pid}
           mobileAction={<SettingsScopeSwitch scope="project" projectId={pid} />}
         />
-        {!wide && <PageContainer variant="wide" padded={false}>
+        {!wide && <div className={ADMIN_CONTENT_WIDTH}>
           <TabsList label={t('settings.project')} items={settingsTabs} value={currentTab} fill={!desktop} className="iris-admin-tabs" />
-        </PageContainer>}
+        </div>}
       </div>
       <QueryView
         query={project}
@@ -107,7 +107,6 @@ export default function ProjectSettingsPage() {
       >
         {(p) => p && (
           <AdminShell wide={wide} place={{ scope: 'project', item: currentTab, projectId: pid }}>
-          <PageContainer variant={wide ? 'fluid' : 'wide'} padded={!wide} className={wide ? 'px-0 @4xl:px-0' : undefined}>
             <AddBotSheet projectId={p.id} open={adding} onOpenChange={setAdding} />
             <TabsContent value="members">
               <Members team={team} tasks={tasks.data ?? []} addButton={addButton} />
@@ -125,7 +124,6 @@ export default function ProjectSettingsPage() {
             <TabsContent value="feedback">
               <CadoraIssues key={p.id} projectId={p.id} />
             </TabsContent>
-          </PageContainer>
           </AdminShell>
         )}
       </QueryView>

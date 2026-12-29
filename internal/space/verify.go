@@ -54,6 +54,8 @@ type Recipe struct {
 	Services []Service     `yaml:"services"`
 	Checks   []model.Check `yaml:"checks"`
 	PreMerge []string      `yaml:"pre_merge"`
+	// SelfCheck names the recipe checks a dev run also runs before it hands over (selfcheck.go).
+	SelfCheck []string `yaml:"self_check"`
 	// ScreenshotReady maps a design preview path to the selector that must be visible before capture.
 	ScreenshotReady map[string]string `yaml:"screenshot_ready"`
 	// ForbiddenPaths: nil (not set) means defaultForbiddenPaths, an empty list none. See outputs.go.
@@ -68,10 +70,14 @@ type Recipe struct {
 // AuditConfig: which pages the daily site audit opens, on which service, and which parts of a page are
 // compared with the reference page (page name → selector), e.g. the page header.
 type AuditConfig struct {
-	Service   string            `yaml:"service"`
-	Pages     []ScreenshotSpec  `yaml:"pages"`
-	Reference string            `yaml:"reference"`
-	Parts     map[string]string `yaml:"parts"`
+	// Regression is the command that runs the whole regression suite on the preview (the verification runs
+	// only what a change affects); RegressionTimeout in seconds (default 1800).
+	Regression        string            `yaml:"regression"`
+	RegressionTimeout int               `yaml:"regression_timeout"`
+	Service           string            `yaml:"service"`
+	Pages             []ScreenshotSpec  `yaml:"pages"`
+	Reference         string            `yaml:"reference"`
+	Parts             map[string]string `yaml:"parts"`
 }
 
 type Service struct {
@@ -167,6 +173,9 @@ type verifyEnv struct {
 	names    []string // service names in recipe order
 	procs    []*serviceProc
 	extraEnv []string
+	// changed: the files the change touches, for checks that run only what it affects
+	// (CADORA_CHANGED_FILES, one per line; web/e2e/run-regression.mjs --changed). nil: not known.
+	changed []string
 }
 
 func freePort() int {
@@ -230,8 +239,15 @@ func (e *verifyEnv) environ(ctx context.Context) []string {
 	for k, v := range e.serviceVars() {
 		env = append(env, k+"="+v)
 	}
+	if e.changed != nil {
+		env = append(env, ChangedFilesEnv+"="+strings.Join(e.changed, "\n"))
+	}
 	return env
 }
+
+// ChangedFilesEnv tells a check which files the change touches (2026-12-28: "改了什么回归什么" — the
+// regression suite runs the tests the change affects; the whole suite runs in the daily audit).
+const ChangedFilesEnv = "CADORA_CHANGED_FILES"
 
 // start runs setup commands and starts services. A failure comes back as a check result.
 func startEnv(ctx context.Context, work string, r *Recipe, rep *reporter, extraEnv ...string) (*verifyEnv, *flow.CheckResult) {
@@ -431,6 +447,13 @@ func checkProgressLabel(c model.Check) string {
 }
 
 func (e *verifyEnv) check(ctx context.Context, c model.Check, rep *reporter) flow.CheckResult {
+	start := time.Now()
+	res := e.checkOnce(ctx, c, rep)
+	res.Ms = time.Since(start).Milliseconds()
+	return res
+}
+
+func (e *verifyEnv) checkOnce(ctx context.Context, c model.Check, rep *reporter) flow.CheckResult {
 	rep.activity(checkProgressLabel(c))
 	res := flow.CheckResult{ID: c.ID, Status: "pass", Criteria: c.Criteria}
 	timeout := time.Duration(c.Timeout) * time.Second
@@ -658,18 +681,23 @@ func (b *baselineCache) put(k, v string) {
 	os.WriteFile(b.path, raw, 0o600)
 }
 
-func baselineKey(targetSHA string, r *Recipe, c model.Check) string {
+func baselineKey(targetSHA string, r *Recipe, c model.Check, changed []string) string {
 	def, _ := json.Marshal(c)
 	h := sha256.New()
 	h.Write([]byte(targetSHA))
 	h.Write(r.raw)
 	h.Write(def)
+	if changed != nil {
+		h.Write([]byte("\x00" + strings.Join(changed, "\n")))
+	}
 	return hex.EncodeToString(h.Sum(nil))[:24]
 }
 
 // markBaseline reruns the failed recipe checks on the target branch (cached per target commit and check)
 // and marks those that fail there too as baseline_fail.
-func (n *Node) markBaseline(ctx context.Context, spec store.RunSpec, r *Recipe, results []flow.CheckResult, rep *reporter) {
+// changed is handed to the checks there too, so a check that runs only what the change affects runs the
+// same part of the suite on the target branch.
+func (n *Node) markBaseline(ctx context.Context, spec store.RunSpec, r *Recipe, results []flow.CheckResult, changed []string, rep *reporter) {
 	cache := n.baseline()
 	var targetSHA string
 	bare := filepath.Join(n.reposRoot(), store.RepoCacheName(spec.Repo.URL))
@@ -684,7 +712,7 @@ func (n *Node) markBaseline(ctx context.Context, spec store.RunSpec, r *Recipe, 
 		if !ok || res.Status == "pass" || targetSHA == "" {
 			continue
 		}
-		if v, ok := cache.get(baselineKey(targetSHA, r, c)); ok {
+		if v, ok := cache.get(baselineKey(targetSHA, r, c, changed)); ok {
 			if v != "pass" {
 				results[i].Status = "baseline_fail"
 			}
@@ -713,12 +741,13 @@ func (n *Node) markBaseline(ctx context.Context, spec store.RunSpec, r *Recipe, 
 	}()
 	env, broken := startEnv(ctx, work, r, rep)
 	defer env.stop()
+	env.changed = changed
 	for _, c := range todo {
 		status := "fail"
 		if broken == nil {
 			status = env.check(ctx, c, rep).Status
 		}
-		cache.put(baselineKey(targetSHA, r, c), status)
+		cache.put(baselineKey(targetSHA, r, c, changed), status)
 		if status != "pass" {
 			for i := range results {
 				if results[i].ID == c.ID {
@@ -792,6 +821,7 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 	ph.mark("wait")
 	env, broken := startEnv(ctx, work, recipe, rep)
 	defer env.stop()
+	env.changed = changed
 	ph.mark("setup")
 	results := append([]flow.CheckResult{}, skipped...)
 	if broken != nil {
@@ -852,7 +882,7 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 	}
 	env.stop()
 	if broken == nil {
-		n.markBaseline(ctx, spec, recipe, results, rep)
+		n.markBaseline(ctx, spec, recipe, results, changed, rep)
 	}
 	ph.mark("baseline")
 	rep.log("各阶段耗时：" + ph.String())

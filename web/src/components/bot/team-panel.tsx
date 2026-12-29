@@ -3,21 +3,17 @@ import { ChevronRight, FileText, MessageSquare, Settings2, UsersRound, X } from 
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
-import { TimeAgo } from '@/components/common'
+import { ErrorState, ListSkeleton, TimeAgo } from '@/components/common'
 import { Action, ModalDialog, SideSheet } from '@/components/patterns'
-import { isRunningTask } from '@/lib/queue'
-import { useAllBots, useProject, useTasks } from '@/lib/queries'
+import { currentTaskOf, memberActivity, waitingStates, type MemberActivity, type MemberGroup } from '@/lib/member-activity'
+import { useProject, useTasks, useTeam } from '@/lib/queries'
 import type { Bot, Task } from '@/lib/types'
 import { useUi } from '@/store/ui'
 import { MemberAvatar } from './avatar'
-import { useIsDesktop } from '@/lib/use-desktop'
+import { useIsFrameDesktop } from '@/lib/use-desktop'
 
-/** How long ago something counts as 「刚刚完成」. */
-const RECENT_MS = 6 * 60 * 60 * 1000
-const waitingStates = new Set<Task['state']>(['awaiting_approval', 'awaiting_merge'])
-
-type Group = 'working' | 'waiting' | 'done' | 'idle'
-type Entry = { bot: Bot; group: Group; task?: Task }
+type Group = MemberGroup
+type Entry = MemberActivity
 
 export function RoleTag({ role }: { role: Bot['role'] }) {
   const { t } = useTranslation()
@@ -26,20 +22,6 @@ export function RoleTag({ role }: { role: Bot['role'] }) {
 
 function ownedBy(bot: Bot) {
   return (task: Task) => (task.runBotId ?? task.botId) === bot.id || task.botId === bot.id
-}
-
-/** Each member's place in the panel: what they run, what waits on you, what they just finished. */
-function teamEntries(bots: Bot[], tasks: Task[], now: number): Entry[] {
-  return bots.map(bot => {
-    const mine = tasks.filter(ownedBy(bot)).filter(task => task.kind !== 'parent')
-    const current = mine.find(task => task.id === bot.currentTaskId) ?? mine.find(isRunningTask)
-    if (current && !waitingStates.has(current.state)) return { bot, group: 'working', task: current }
-    const waiting = (current && waitingStates.has(current.state) ? current : undefined) ?? mine.find(task => waitingStates.has(task.state))
-    if (waiting) return { bot, group: 'waiting', task: waiting }
-    const done = mine.filter(task => task.state === 'done' && now - task.updatedAt < RECENT_MS).sort((a, b) => b.updatedAt - a.updatedAt)[0]
-    if (done) return { bot, group: 'done', task: done }
-    return { bot, group: bot.status === 'working' ? 'working' : 'idle' }
-  })
 }
 
 /** One line under the task title: progress, the version waiting for you, or when it finished. */
@@ -60,7 +42,7 @@ export function MemberSheet() {
   const pid = useUi(s => s.memberSheet)
   const openMembers = useUi(s => s.openMembers)
   // PC (Cadora Channels G08): a floating 成员与动态 panel; the phone keeps its sheet with the two links.
-  const desktop = useIsDesktop('(min-width: 769px)')
+  const desktop = useIsFrameDesktop()
   return (
     <SideSheet open={!!pid} onOpenChange={open => !open && openMembers(null)} title={desktop ? '成员与动态' : <TeamTitle pid={pid} />}
       description={pid ? desktop ? <TeamCount pid={pid} /> : <TeamOnline pid={pid} /> : undefined}
@@ -76,37 +58,40 @@ function TeamTitle({ pid }: { pid: string | null }) {
   return <>{(pid && project.data?.name) || '成员与动态'}</>
 }
 
-function useTeam(pid: string) {
-  const bots = useAllBots()
-  return (bots.data ?? []).filter(b => b.projectId === pid && !b.deleted)
+// The same member list as the project column and the 工作台, so their counts agree.
+function useProjectTeam(pid: string) {
+  return useTeam(pid).data ?? []
 }
 
 function TeamCount({ pid }: { pid: string }) {
   const project = useProject(pid)
   const team = useTeam(pid)
-  return <>{project.data?.name || pid} · {team.length} 位成员</>
+  return <>{project.data?.name || pid} · {team.data ? `${team.data.length} 位成员` : team.isError ? '成员读取失败' : '读取中…'}</>
 }
 
 function TeamOnline({ pid }: { pid: string }) {
   const team = useTeam(pid)
-  const online = team.filter(b => b.status !== 'offline').length
+  if (!team.data) return <span>{team.isError ? '成员读取失败' : '读取中…'}</span>
+  const online = team.data.filter(b => b.status !== 'offline').length
   return <span className="inline-flex items-center gap-(--ui-space-6)"><span className="iris-team-dot" aria-hidden />{online} 位成员在线</span>
 }
 
 function TeamBody({ pid }: { pid: string }) {
   const { t } = useTranslation()
-  const team = useTeam(pid)
+  const teamQuery = useTeam(pid)
+  const team = useProjectTeam(pid)
   const tasks = useTasks(pid)
   const openBot = useUi(s => s.openBot)
   const openMembers = useUi(s => s.openMembers)
   // eslint-disable-next-line react-hooks/purity -- 「刚刚完成」 is judged against the time the panel opens.
   const now = Date.now()
-  const entries = teamEntries(team, tasks.data ?? [], now)
+  const entries = memberActivity(team, tasks.data, now)
   const [showIdle, setShowIdle] = useState(false)
-  const desktop = useIsDesktop('(min-width: 769px)')
+  const desktop = useIsFrameDesktop()
   const groups = (['working', 'waiting', 'done', 'idle'] as const)
     .map(group => ({ group, items: entries.filter(entry => entry.group === group) }))
     .filter(({ items }) => items.length)
+  if (!teamQuery.data) return teamQuery.isError ? <ErrorState title="成员没有读取成功" onRetry={() => void teamQuery.refetch()} /> : <ListSkeleton rows={4} />
   if (!team.length) return <p className="text-(--ui-ink-3)">这个项目还没有成员。</p>
   const idle = groups.find(item => item.group === 'idle')
   const recent = (tasks.data ?? []).filter(task => task.updatedAt).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 3)
@@ -185,7 +170,7 @@ export function MemberProfile({ bot, open, onClose, onConfigure }: {
   const openMembers = useUi(s => s.openMembers)
   const navigate = useNavigate()
   const mine = (tasks.data ?? []).filter(ownedBy(bot)).filter(task => task.kind !== 'parent')
-  const current = mine.find(task => task.id === bot.currentTaskId) ?? mine.find(isRunningTask) ?? mine.find(task => waitingStates.has(task.state))
+  const current = currentTaskOf(bot, tasks.data ?? [])
   const done = mine.filter(task => task.state === 'done').length
   const review = mine.filter(task => task.state === 'verifying' || waitingStates.has(task.state)).length
   const queued = mine.filter(task => task.state === 'ready' || task.state === 'triage').length
