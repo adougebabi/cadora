@@ -26,6 +26,7 @@ export function investigationProposalMessage(now = Date.now()): Message {
     id: 'mist-proposal-card', conversationId: 'pm:mist-tide', author: 'pm', at: now - 60_000, kind: 'decision',
     decisionId: 'D-investigation-proposal', taskId: 'T-91015',
     question: 'T-91015 建议「调整展签批量套用流程」，但把握不大：不同展区使用的展签格式不一致。要建任务吗？',
+    situation: '同一批标本同时更新两个展区时，旧模板的展签会多出空白说明行，目前还没有核对所有在用模板。',
     options: [
       { id: 'create', label: '建任务', detail: '按这个建议建任务，交给开发 bot' },
       { id: 'skip', label: '先不做', detail: '记在调查报告里，不建任务', recommended: true },

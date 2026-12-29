@@ -743,3 +743,13 @@
 .inbox-sheet .inbox-pane-head { padding-inline: var(--ui-space-6) var(--ui-space-8); background: var(--ui-frame-content); }
 .inbox-sheet .inbox-pane-chat { width: var(--ui-control-h-icon); padding: 0; justify-content: center; }
 .inbox-sheet .inbox-pane-chat > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.inbox-detail[data-decision-detail] { min-inline-size: 0; overflow-wrap: anywhere; }
+.inbox-detail[data-decision-detail] > .inbox-detail-actions > [data-slot=button] {
+  min-block-size: var(--ui-control-h-touch);
+  block-size: auto;
+  max-inline-size: 100%;
+  padding-block: var(--ui-space-8);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
