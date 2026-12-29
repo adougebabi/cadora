@@ -19,8 +19,18 @@ main:has(> [data-group-chat-page]) {
   }
 
   @media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+    /* Floats over the message's top end instead of reserving a row under every message (G01 spacing). */
     .quote-toolbar {
+      position: absolute;
+      z-index: 2;
+      inset-block-start: calc(-1 * var(--ui-space-16));
+      inset-inline-end: 0;
       display: flex;
+      padding: var(--ui-space-2);
+      border: 1px solid var(--ui-border-card);
+      border-radius: var(--ui-radius-control);
+      background: var(--ui-popover);
+      box-shadow: var(--ui-shadow-seg);
       opacity: 0;
       pointer-events: none;
       transition: opacity var(--ui-motion-exit) var(--ui-motion-ease-out);

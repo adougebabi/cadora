@@ -24,6 +24,7 @@ import { isRunningTask } from '@/lib/queue'
 import type { Bot, Task } from '@/lib/types'
 import { WorkflowSettings } from '@/components/project-settings/workflow-settings'
 import { RepositorySettings } from '@/components/project-settings/repository-settings'
+import { CadoraIssues } from '@/components/project-settings/cadora-issues'
 import { AccessChecks } from '@/components/project-settings/access-checks'
 import { failedChecks } from '@/components/setup/check-repair'
 import { ADMIN_CONTENT_WIDTH, AdminShell } from '@/components/layout/admin-shell'
@@ -54,6 +55,7 @@ export default function ProjectSettingsPage() {
       suffix: failures ? <span aria-hidden className="hidden rounded-full bg-(--ui-danger-soft) px-1.5 text-xs text-destructive min-[769px]:inline">{failures}</span> : undefined,
     },
     { value: 'quota', label: desktop ? '额度与用量' : '额度用量', accessibleLabel: '额度与用量' },
+    { value: 'feedback', label: desktop ? '问题反馈' : '反馈', accessibleLabel: '问题反馈' },
   ]
   const selectTab = (next: ProjectSettingsTab) =>
     void navigate({ search: { tab: next === 'members' ? undefined : next }, replace: true })
@@ -118,6 +120,9 @@ export default function ProjectSettingsPage() {
             </TabsContent>
             <TabsContent value="quota">
               <ProjectQuotaSection projectId={p.id} />
+            </TabsContent>
+            <TabsContent value="feedback">
+              <CadoraIssues key={p.id} projectId={p.id} />
             </TabsContent>
           </AdminShell>
         )}
