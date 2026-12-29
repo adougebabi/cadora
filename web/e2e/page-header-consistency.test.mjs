@@ -364,6 +364,7 @@ for (const width of [390, 1280]) {
     const page = await newPage(width, 844)
     const pages = [
       { path: '/#/settings', title: /设置$/ },
+      { path: '/#/settings?section=engines', title: /设置$/ },
       { path: '/#/p/cadora/settings', title: /项目设置$/ },
       { path: '/#/spaces', title: /空间$/ },
     ]
@@ -392,9 +393,10 @@ for (const width of [390, 1280]) {
           boxes.push({ path: target.path, pl: bodyStyle.pl, pr: bodyStyle.pr })
         }
       }
-      const [settingsBox, projectBox, spacesBox] = boxes
+      const [settingsBox, enginesBox, projectBox, spacesBox] = boxes
       if (width >= 1280) {
         assert.ok(Math.abs(spacesBox.navW - settingsBox.navW) < 1 && Math.abs(projectBox.navW - settingsBox.navW) < 1, 'admin directory width matches across all admin pages')
+        assert.ok(Math.abs(enginesBox.navOffset - settingsBox.navOffset) < 1 && Math.abs(enginesBox.panelW - settingsBox.panelW) < 1, '/#/settings?section=engines matches /#/settings panel geometry')
         assert.ok(Math.abs(spacesBox.navOffset - settingsBox.navOffset) < 1 && Math.abs(spacesBox.panelW - settingsBox.panelW) < 1, '/#/spaces matches /#/settings panel geometry')
       } else {
         assert.equal(spacesBox.pl, settingsBox.pl)
