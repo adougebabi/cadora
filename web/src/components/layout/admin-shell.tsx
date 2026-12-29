@@ -45,7 +45,7 @@ export function AdminDirectory({ place }: { place: AdminPlace }) {
   ]
   return (
     <nav aria-label="管理目录" data-admin-directory
-      className="sticky top-[23px] grid min-h-[calc(100dvh-158px)] content-start gap-9 self-start rounded-(--ui-radius-card-lg) border border-(--iris-admin-border) bg-card px-3.5 pt-4 pb-4">
+      className="sticky top-(--ui-space-24) grid min-h-[calc(100dvh-158px)] content-start gap-9 self-start rounded-(--ui-radius-card-lg) border border-(--iris-admin-border) bg-card px-3.5 pt-4 pb-4">
       <Group title="个人与全局">
         {global.map(({ item, label, icon: Icon }) => (
           <li key={item}>
@@ -70,14 +70,17 @@ export function AdminDirectory({ place }: { place: AdminPlace }) {
   )
 }
 
+export const ADMIN_CONTENT_WIDTH = 'mx-auto w-full min-w-0 max-lg:px-5 max-lg:sm:px-(--ui-space-24) md:max-lg:w-4/5 md:max-lg:px-0 lg:reading-width'
+export const ADMIN_NARROW_BODY = `${ADMIN_CONTENT_WIDTH} pt-7 pb-(--ui-space-20) sm:pb-(--ui-space-24)`
+
 /**
  * Wide screens: directory card + one content card. Cards the content brings along lie flat inside the panel
- * (one surface, no card in a card); below xl the children render as before.
+ * (one surface, no card in a card); below xl all admin pages share the same narrow body container.
  */
 export function AdminShell({ place, wide, children }: { place: AdminPlace; wide: boolean; children: ReactNode }) {
-  if (!wide) return <>{children}</>
+  if (!wide) return <div data-admin-narrow className={ADMIN_NARROW_BODY}>{children}</div>
   return (
-    <div className="grid grid-cols-[279px_minmax(0,735px)] items-start gap-(--ui-space-32) px-3 pt-(--ui-space-24) pb-(--ui-space-48)">
+    <div className="mx-auto grid max-w-(--ui-layout-max) grid-cols-[var(--ui-admin-nav-w)_minmax(0,1fr)] items-start gap-(--ui-space-32) px-(--ui-space-24) pt-(--ui-space-24) pb-(--ui-space-48)">
       <AdminDirectory place={place} />
       <div data-admin-panel className="admin-panel min-h-[calc(100dvh-158px)] min-w-0 rounded-(--ui-radius-card-lg) border border-(--iris-admin-border) bg-card px-(--ui-space-32) pt-(--ui-space-36) pb-8">
         {children}
