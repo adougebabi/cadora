@@ -79,7 +79,7 @@ try {
   await expect(page.locator('main')).toContainText('反馈由 PM bot 提交')
   await expect(page.locator('main')).toContainText('这个提给 cadora')
   await open('mist-tide', 'issue-unconfigured')
-  await expect(page.getByRole('link', { name: '去设置令牌' }).or(page.getByRole('button', { name: '去设置令牌' }))).toHaveAttribute('href', /#\/settings/)
+  await expect(page.getByRole('link', { name: '去连接 GitHub' }).or(page.getByRole('button', { name: '去连接 GitHub' }))).toHaveAttribute('href', /#\/settings/)
   await open('cadora')
   await expect(page.locator('main')).toContainText('直接让 PM 建任务')
   assert.equal(await page.getByRole('button', { name: '刷新状态' }).count(), 0, 'Cadora 自己的项目不需要刷新状态')

@@ -7,6 +7,7 @@ import { ErrorState } from '@/components/common'
 import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
 import { useIsFrameDesktop } from '@/lib/use-desktop'
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
+import { writeClipboard } from '@/lib/clipboard'
 import { isChunkError, isRequestFailure, reloadNow } from '@/lib/chunk-recovery'
 
 const sections = [
@@ -64,31 +65,6 @@ export function ContentError({ error, componentStack, onReset }: { error: unknow
       </div>
     </div>
   )
-}
-
-/** The async Clipboard API is missing on plain-http deployments; fall back to execCommand there. */
-async function writeClipboard(text: string) {
-  try {
-    await navigator.clipboard.writeText(text)
-    return true
-  } catch {
-    const area = document.createElement('textarea')
-    area.value = text
-    area.setAttribute('readonly', '')
-    area.style.cssText = 'position:fixed;top:0;left:0;opacity:0'
-    const focused = document.activeElement as HTMLElement | null
-    document.body.append(area)
-    area.select()
-    let ok = false
-    try {
-      ok = document.execCommand('copy')
-    } catch {
-      ok = false
-    }
-    area.remove()
-    focused?.focus()
-    return ok
-  }
 }
 
 function ErrorCard({ report, chunk, onRetry }: { report: string; chunk: boolean; onRetry: () => void }) {
