@@ -10,7 +10,7 @@ import { useAllBots, useProject, useTasks } from '@/lib/queries'
 import type { Bot, Task } from '@/lib/types'
 import { useUi } from '@/store/ui'
 import { MemberAvatar } from './avatar'
-import { useIsDesktop } from '@/lib/use-desktop'
+import { useIsFrameDesktop } from '@/lib/use-desktop'
 
 /** How long ago something counts as 「刚刚完成」. */
 const RECENT_MS = 6 * 60 * 60 * 1000
@@ -60,7 +60,7 @@ export function MemberSheet() {
   const pid = useUi(s => s.memberSheet)
   const openMembers = useUi(s => s.openMembers)
   // PC (Cadora Channels G08): a floating 成员与动态 panel; the phone keeps its sheet with the two links.
-  const desktop = useIsDesktop('(min-width: 769px)')
+  const desktop = useIsFrameDesktop()
   return (
     <SideSheet open={!!pid} onOpenChange={open => !open && openMembers(null)} title={desktop ? '成员与动态' : <TeamTitle pid={pid} />}
       description={pid ? desktop ? <TeamCount pid={pid} /> : <TeamOnline pid={pid} /> : undefined}
@@ -103,7 +103,7 @@ function TeamBody({ pid }: { pid: string }) {
   const now = Date.now()
   const entries = teamEntries(team, tasks.data ?? [], now)
   const [showIdle, setShowIdle] = useState(false)
-  const desktop = useIsDesktop('(min-width: 769px)')
+  const desktop = useIsFrameDesktop()
   const groups = (['working', 'waiting', 'done', 'idle'] as const)
     .map(group => ({ group, items: entries.filter(entry => entry.group === group) }))
     .filter(({ items }) => items.length)

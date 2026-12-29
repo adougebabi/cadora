@@ -30,7 +30,7 @@ import { TaskPrototype } from '@/components/task/prototype'
 import { PlanSection } from '@/components/plan/plan-section'
 import { apiReady, engineDisplayName } from '@/lib/types'
 import { getTaskPushInfo } from '@/lib/push-status'
-import { useIsDesktop } from '@/lib/use-desktop'
+import { useIsFrameDesktop } from '@/lib/use-desktop'
 import { useTaskUsage, useEngines, useBots, useProject, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useTaskAction, useTasks, useVerification } from '@/lib/queries'
 import { parentSummary, queueLabel, queueReason, isBlockedSubtask, blockedReason, subtasksByParent } from '@/lib/queue'
 import { formatBeijingDateTime, formatBeijingFullDateTime, isRawDiagnosticReason, replaceUtcWithBeijing, shortWaitReason } from '@/lib/wait-reason'
@@ -48,7 +48,7 @@ export default function TaskPage() {
   const { t } = useTranslation()
   const { pid, tid } = useParams({ from: '/p/$pid/task/$tid' })
   const task = useTask(tid)
-  const desktop = useIsDesktop('(min-width: 769px)')
+  const desktop = useIsFrameDesktop()
   return (
     <div className={cn('@container min-h-svh', 'bg-(--bg-canvas)', 'text-sm [overflow-wrap:anywhere]')}>
       {!desktop && !task.data && (
@@ -109,7 +109,7 @@ function ApiRecovery({ task }: { task: Task }) {
 
 function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
   const { t } = useTranslation()
-  const desktop = useIsDesktop('(min-width: 769px)')
+  const desktop = useIsFrameDesktop()
   const runs = useRuns(task.id)
   const bots = useBots(pid)
   const spaces = useSpaces()
@@ -179,7 +179,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
   return (
     <>
       <TaskToolbar projectName={project.data?.name ?? pid} task={task} pid={pid} latest={latest} reassignOpen={reassignOpen} onReassignOpenChange={setReassignOpen} />
-      <div data-task-layout="flat" className="task-flat grid content-start">
+      <div data-task-layout="flat" data-phone={desktop ? undefined : ""} className="task-flat grid content-start">
         <article data-task-document className={cn('min-w-0 [&_[data-pattern-section-header]>h2]:text-(length:--ui-text-card) [&_[data-pattern-section-header]>h2]:font-semibold [&_[data-pattern-section-header]>h2]:text-foreground', 'task-flat-main')}>
           <TaskHeading task={task} parent={parent} summary={summary} bot={bot} botName={bot ? botLabel(bot) : executorId} attempt={attempt} layout="flat" />
           <ButtonPreview variants={['secondary', 'ghost']} />

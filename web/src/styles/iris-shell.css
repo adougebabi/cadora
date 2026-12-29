@@ -157,3 +157,12 @@
   .inbox-history { border: 0; border-radius: 0; background: transparent; }
 }
 .automation-label { font-size: var(--ui-text-detail); font-weight: 500; line-height: 1; color: var(--ui-ink-1); }
+
+/* Touch contract (Cadora Mobile: 44px targets). Hand-written icon and text actions keep their small visual size
+   but take the same 44px hit area as a standard Action on phones and coarse pointers. */
+@media (max-width: 768px), (pointer: coarse) {
+  :is(.iris-icon-btn, .iris-answer-link, .iris-profile-close, .board-m-filter, .m-trail button) { position: relative; }
+  :is(.iris-icon-btn, .iris-answer-link, .iris-profile-close, .board-m-filter, .m-trail button)::after {
+    content: ""; position: absolute; inset: min(0px, calc((100% - var(--ui-control-h-touch)) / 2));
+  }
+}

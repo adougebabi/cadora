@@ -5,7 +5,7 @@ import { Tabs } from '@/components/ui/tabs'
 import { PageTopBar } from '@/components/layout/page-top-bar'
 import { Action, DirectoryRow, ListRow, Text } from '@/components/patterns'
 import { Markdown } from '@/components/chat/markdown'
-import { useIsDesktop } from '@/lib/use-desktop'
+import { useIsDesktop, useIsFrameDesktop } from '@/lib/use-desktop'
 import { useQuotaResetAction } from '@/lib/use-quota-reset-action'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
@@ -175,7 +175,7 @@ export default function InboxPage() {
   const { t } = useTranslation()
   // The tablet frame at 768px uses the mobile header with the original inbox list.
   const desktop = useIsDesktop('(min-width: 768px)')
-  const desktopHeader = useIsDesktop('(min-width: 769px)')
+  const desktopHeader = useIsFrameDesktop()
   // Cadora Iris PC inbox: list on the left, the selected item's detail on the right.
   const split = useIsDesktop('(min-width: 1280px)')
   const [selectedId, setSelectedId] = useState<string>()

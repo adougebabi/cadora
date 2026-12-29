@@ -19,7 +19,7 @@ import { CurrentProject, OverviewContext, readRecentProject, recentProjectStorag
 import { Skeleton } from '@/components/ui/skeleton'
 import { BotAvatar, MemberAvatar, TeamAvatar } from '@/components/bot/avatar'
 import './sidebar.css'
-import { useIsDesktop } from '@/lib/use-desktop'
+import { useIsDesktop, useIsFrameDesktop } from '@/lib/use-desktop'
 import { demoStorageKey, isDemoEntry } from '@/mock/config'
 import { isMock } from '@/lib/backend'
 
@@ -51,7 +51,7 @@ const preference = demoStorageKey('cadora.sidebar.collapsed')
 function ShellLayout({ children }: { children: ReactNode }) {
   const { t } = useTranslation()
   const path = useRouterState({ select: (s) => trimPathRight(s.location.pathname) })
-  const desktop = useIsDesktop('(min-width: 769px)')
+  const desktop = useIsFrameDesktop()
   const wideDesktop = useIsDesktop()
   const showMobileTabs = !desktop && isTabPath(path)
   const drawerTitle = useRef<HTMLHeadingElement>(null)

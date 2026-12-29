@@ -8,7 +8,7 @@ import { PanelSection } from '@/components/patterns'
 import { Switch } from '@/components/ui/switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useAllBots } from '@/lib/queries'
-import { useIsDesktop } from '@/lib/use-desktop'
+import { useIsFrameDesktop } from '@/lib/use-desktop'
 import { applyTheme, useUi, type Theme } from '@/store/ui'
 import { toggleThemeWithCircle } from '@/lib/theme-transition'
 import { CadoraIssuesSettings } from './cadora-issues'
@@ -156,7 +156,7 @@ export function GeneralSettings() {
   const system = useSystemReducedMotion()
 
   const [preview, setPreview] = useState(false)
-  const phone = !useIsDesktop('(min-width: 769px)')
+  const phone = !useIsFrameDesktop()
   const { data: bots } = useAllBots()
   const sample = (bots ?? []).filter(bot => !bot.deleted).slice(0, 4)
   const rowTitle = 'text-(length:--ui-text-chat) leading-[23px] font-medium text-(--ui-ink-1)'

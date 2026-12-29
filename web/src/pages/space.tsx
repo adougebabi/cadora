@@ -4,7 +4,7 @@ import { SettingsScopeSwitch } from '@/components/layout/settings-scope'
 import { PageContainer } from '@/components/layout/page-container'
 import { AdminShell } from '@/components/layout/admin-shell'
 import { CurrentProject, readRecentProject } from '@/lib/overview'
-import { useIsDesktop } from '@/lib/use-desktop'
+import { useIsDesktop, useIsFrameDesktop } from '@/lib/use-desktop'
 import { BotSlots } from '@/components/space/bot-slots'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { availableNote, countProjectWorkers, hasUnknownRunOwners, runProjectLabel, slotRunProjectId, spaceProjectRunCount, useSlotSnapshot } from '@/lib/slots'
@@ -40,7 +40,7 @@ export default function SpacesPage() {
     setJoinLocal(open)
     if (!open && join) void navigate({ search: {}, replace: true })
   }
-  const desktop = useIsDesktop('(min-width: 769px)')
+  const desktop = useIsFrameDesktop()
   const wide = useIsDesktop('(min-width: 1280px)')
   // Polled every 3 s so slot counts fall back within seconds of a run ending (same source as the sidebar).
   const spaces = useSlotSnapshot()

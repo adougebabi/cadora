@@ -3,7 +3,7 @@ import { EmojiButton } from './emoji-picker'
 import './layout.css'
 import { Action, ModalDialog } from '@/components/patterns'
 import { QuotaCard } from './quota-card'
-import { useIsDesktop } from '@/lib/use-desktop'
+import { useIsFrameDesktop } from '@/lib/use-desktop'
 import { Component, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
@@ -257,7 +257,7 @@ export function MessageList({
 }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const compact = !useIsDesktop('(min-width: 769px)')
+  const compact = !useIsFrameDesktop()
   const lookup = useBotLookup(projectId)
   const taskById = new Map(tasks?.map(task => [task.id, task]))
   const references = useMessageReferences({ taskById, lookup, projectId, onTaskClick })

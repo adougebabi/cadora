@@ -1,5 +1,5 @@
 import { ChipButton as Chip } from '@/components/ui/chip'
-import { useIsDesktop } from '@/lib/use-desktop'
+import { useIsDesktop, useIsFrameDesktop } from '@/lib/use-desktop'
 import { DesktopProjectBar, MobileProjectBar, type ProjectView } from '@/components/layout/group-bar'
 import { SubHeaderBar } from '@/components/layout/sub-header-bar'
 import { ScrollHeader } from '@/components/layout/scroll-header'
@@ -60,7 +60,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
   const project = useProject(pid)
   const knowledge = useKnowledge(pid)
   const bots = useTeam(pid)
-  const desktop = useIsDesktop('(min-width: 769px)')
+  const desktop = useIsFrameDesktop()
   const wide = useIsDesktop()
   const scrollInMain = tab === 'board' || tab === 'automations' || (desktop && !wide && tab === 'knowledge')
   const Header = tab === 'board' || tab === 'automations' ? ScrollHeader : Fragment
