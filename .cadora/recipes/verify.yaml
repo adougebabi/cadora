@@ -52,6 +52,10 @@ services:
     timeout: 300
 
 checks:
+  - id: gofmt
+    run: out=$("$(go env GOROOT)/bin/gofmt" -l $(git ls-files '*.go')) && [ -z "$out" ] || { echo "这些文件没按 gofmt 格式化：$out"; exit 1; }
+    paths: ["*.go"]
+    timeout: 120
   - id: go-vet
     run: go vet ./...
     # paths: only changes that touch these run the check (a web-only change skips the Go suite).
@@ -96,11 +100,15 @@ checks:
     timeout: 60
   - id: e2e-regression
     # 留在仓库里的前端回归测试（验收标准标了 keep 的任务留下的），每次验收都跑全部。写法见 web/e2e/regression/README.md。
-    run: for f in web/e2e/regression/*.mjs; do [ -e "$f" ] || continue; node "$f" "$BASE_URL_PREVIEW" || exit 1; done
+    # 几个并行、每个限时、报出全部失败和各自用时（web/e2e/run-regression.mjs）。
+    run: node web/e2e/run-regression.mjs "$BASE_URL_PREVIEW"
     paths: [web/]
-    timeout: 600
+    timeout: 1500
 
-pre_merge: [go-vet, go-test, web-typecheck]
+pre_merge: [gofmt, go-vet, go-test, web-typecheck]
+
+# 开发交付前自检（internal/space/selfcheck.go）也跑的项目检查：便宜、又是 CI 和合并前重跑常挂的那几项。只在改动碰到它们的 paths 时跑。
+self_check: [gofmt, go-vet, web-typecheck, web-lint]
 
 # 回归测试（docs/criteria-as-tests-plan.md）：验收标准标了 keep 的，开发要留一个测试，文件里标注 cadora: <任务> <标准>。
 # 验收在改动后跑（必须通过），再复制到改动前的代码上跑（必须失败，守护型除外）。{files} 是测试文件，{dirs} 是它们所在的目录。

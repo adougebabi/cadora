@@ -199,17 +199,20 @@ type FileChange struct {
 type RunResult struct {
 	Quota *engine.QuotaReport `json:"quota,omitempty"`
 	engine.TokenUsage
-	SessionID    string  `json:"sessionId,omitempty"`
-	SessionCost  float64 `json:"sessionCostUSD,omitempty"` // the engine session's cumulative cost, when it reports one
-	Outcome      string  `json:"outcome"`                  // succeeded, failed, quota; transient is assigned by the scheduler
-	Summary      string  `json:"summary"`
-	Commits      int     `json:"commits"`
-	FilesChanged int     `json:"filesChanged"`
-	BaseSHA      string  `json:"baseSha,omitempty"`
-	HeadSHA      string  `json:"headSha,omitempty"`
-	Pushed       bool    `json:"pushed"`
-	CostUSD      float64 `json:"costUSD,omitempty"`
-	ResetAt      int64   `json:"resetAt,omitempty"` // ms, when quota comes back
+	SessionID   string  `json:"sessionId,omitempty"`
+	SessionCost float64 `json:"sessionCostUSD,omitempty"` // the engine session's cumulative cost, when it reports one
+	Outcome     string  `json:"outcome"`                  // succeeded, failed, quota; transient is assigned by the scheduler
+	Summary     string  `json:"summary"`
+	// SelfCheckDispute (dev): checks the space's self-check still failed that the dev bot disputed, with the
+	// failures; the task goes to PM's triage instead of a verification that would fail the same way.
+	SelfCheckDispute string  `json:"selfCheckDispute,omitempty"`
+	Commits          int     `json:"commits"`
+	FilesChanged     int     `json:"filesChanged"`
+	BaseSHA          string  `json:"baseSha,omitempty"`
+	HeadSHA          string  `json:"headSha,omitempty"`
+	Pushed           bool    `json:"pushed"`
+	CostUSD          float64 `json:"costUSD,omitempty"`
+	ResetAt          int64   `json:"resetAt,omitempty"` // ms, when quota comes back
 	// NoBranch: the task branch is not on the origin — a dev run that changed nothing, or a verify or
 	// integrate run that had nothing to work on. Rerunning verify or integrate cannot fix it.
 	NoBranch bool `json:"noBranch,omitempty"`
@@ -1746,7 +1749,8 @@ func devChecksSection(checks []model.Check) string {
 		}
 		fmt.Fprintf(&b, "- %s（标准 %s）：%s\n", c.ID, strings.Join(c.Criteria, ","), truncate(what, 300))
 	}
-	b.WriteString("你交付前，系统会在你的工作区先跑一遍这些检查和回归测试，没过的会交回给你修。\n\n")
+	b.WriteString("你交付前，系统会在你的工作区先跑一遍这些检查和回归测试，没过的会交回给你修。" +
+		"所以开发中只跑和你改动直接相关的单个检查；不要自己跑整套 e2e 或浏览器测试，也不要留下后台的预览服务或浏览器，它们和别的任务抢同一台机器。\n\n")
 	return b.String()
 }
 
@@ -2310,6 +2314,16 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			if len(r.BranchFiles) > 0 {
 				tx.Exec("UPDATE tasks SET changed_files=? WHERE id=?", encodeJSON(r.BranchFiles), taskID)
 			}
+			if r.SelfCheckDispute != "" && !f.triaged() && !f.repairing() {
+				// The dev bot disputes a check its self-check still fails (selfcheck.go): verification would
+				// fail on it again, so PM decides first — fix the check, or send it back (3c).
+				tx.Exec("UPDATE tasks SET summary=?, updated=? WHERE id=?", summary, now, taskID)
+				body := map[string]any{"taskId": taskID, "phase": "result", "outcome": "info", "headline": "开发 bot 对自检没过的检查提了异议", "detail": summary}
+				if _, err := insertMessage(tx, now, group, "bot:"+botID, "result", body); err != nil {
+					return err
+				}
+				return f.triageWhy("交付前自检没过的检查：\n"+r.SelfCheckDispute, "开发 bot 对自检没过的检查提了异议")
+			}
 			headline := fmt.Sprintf("已提交 %d 个文件", r.FilesChanged)
 			if r.Commits == 0 {
 				headline = "没有新的改动"
@@ -2460,7 +2474,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				if f.repairing() {
 					return f.repairFailed(v.Report)
 				}
-				if why := disputedFails(t.Summary, v.Criteria); why != "" && !f.triaged() {
+				if why := disputedFails(t.Summary, v.Criteria, r.Checks); why != "" && !f.triaged() {
 					// The dev bot said this criterion cannot be met: PM decides before another round (3c).
 					return f.triageWhy(v.Report+"\n\n开发 bot 的异议：\n"+why, "开发 bot 对没过的标准提了异议")
 				}

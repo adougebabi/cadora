@@ -161,6 +161,7 @@ type Node struct {
 	slots     int                    // regular slots (from the control plane)
 	heavy     int                    // heavy steps running now (heavy.go), guarded by mu
 	heavyRuns int                    // heavy step limit set on the Spaces page (0: default), guarded by mu
+	taskRuns  map[string]int         // runs going on per task (leftovers.go), guarded by mu
 	workers   map[int]bool           // worker indexes that are running
 	runCtx    context.Context
 	wg        sync.WaitGroup
