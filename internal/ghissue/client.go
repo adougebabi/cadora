@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -300,51 +301,65 @@ func definitelyNotSent(err error) bool {
 	return false
 }
 
-// ManualURL builds GitHub's prefilled issue form. It keeps the complete URL
-// within 8000 bytes and, when truncation is needed, preserves a trailing HTML
-// comment marker from the body (the marker used for duplicate detection).
-func ManualURL(repo, title, body string, labels []string) string {
+const (
+	manualURLMax    = 8000
+	truncatedNotice = "（内容过长已截断，请从 Cadora 复制全文粘贴）"
+)
+
+// ManualURL builds GitHub's prefilled issue form and reports whether the body
+// was cut to keep the URL within 8000 bytes. A cut falls on a character
+// boundary, is announced by a notice line, and preserves the body's trailing
+// HTML comment marker (the marker used for duplicate detection).
+func ManualURL(repo, title, body string, labels []string) (string, bool) {
 	base := "https://github.com/" + strings.Trim(repo, "/") + "/issues/new"
-	marker := ""
-	content := body
-	if i := strings.LastIndex(body, "<!--"); i >= 0 {
-		if j := strings.Index(body[i:], "-->"); j >= 0 {
-			marker = body[i : i+j+3]
-			content = body[:i]
-		}
-	}
-	makeURL := func(b string) string {
-		q := url.Values{"title": {title}, "body": {b}}
+	makeURL := func(title, body string) string {
+		q := url.Values{"title": {title}, "body": {body}}
 		if len(labels) > 0 {
 			q.Set("labels", strings.Join(labels, ","))
 		}
 		return base + "?" + q.Encode()
 	}
-	full := makeURL(body)
-	if len([]byte(full)) <= 8000 {
-		return full
+	if full := makeURL(title, body); len(full) <= manualURLMax {
+		return full, false
 	}
-	// Binary search the largest UTF-8 prefix that fits with the marker.
+	content, tail := body, truncatedNotice
+	if i := strings.LastIndex(body, "<!--"); i >= 0 {
+		if j := strings.Index(body[i:], "-->"); j >= 0 {
+			content = body[:i]
+			tail += "\n" + body[i:i+j+3]
+		}
+	}
+	withContent := func(n int) string {
+		kept := strings.TrimRight(cutUTF8(content, n), " \t\r\n")
+		if kept != "" {
+			kept += "\n\n"
+		}
+		return makeURL(title, kept+tail)
+	}
+	// Only an oversized title can leave no room for the notice and the marker.
+	for title != "" && len(withContent(0)) > manualURLMax {
+		title = cutUTF8(title, len(title)-1)
+	}
+	// Binary search the longest prefix that fits.
 	lo, hi := 0, len(content)
 	for lo < hi {
 		mid := (lo + hi + 1) / 2
-		candidate := content[:mid]
-		if marker != "" {
-			candidate += "\n" + marker
-		}
-		if len([]byte(makeURL(candidate))) <= 8000 {
+		if len(withContent(mid)) <= manualURLMax {
 			lo = mid
 		} else {
 			hi = mid - 1
 		}
 	}
-	trimmed := content[:lo]
-	if marker != "" {
-		trimmed = strings.TrimSuffix(trimmed, marker)
-		trimmed += "\n" + marker
+	return withContent(lo), true
+}
+
+// cutUTF8 returns at most n bytes of s without splitting a character.
+func cutUTF8(s string, n int) string {
+	if n >= len(s) {
+		return s
 	}
-	for len([]byte(makeURL(trimmed))) > 8000 && len(trimmed) > 0 {
-		trimmed = trimmed[:len(trimmed)-1]
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
 	}
-	return makeURL(trimmed)
+	return s[:n]
 }

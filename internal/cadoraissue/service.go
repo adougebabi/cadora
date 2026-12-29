@@ -127,8 +127,7 @@ func (s *Service) beginAndSend(ctx context.Context, projectID string, in Input, 
 		return nil, err
 	}
 	if token == "" {
-		issue, _ = s.Store.FailCadoraIssue(projectID, issue.ID, "NOT_CONFIGURED", "未配置 GitHub 令牌，请先配置后重试", "")
-		return &Result{Result: "failed", Issue: issue}, nil
+		return s.saveForManual(projectID, issue)
 	}
 	body := WithID(rendered.Body, issue.ID)
 	gctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
@@ -136,7 +135,7 @@ func (s *Service) beginAndSend(ctx context.Context, projectID string, in Input, 
 	client := &ghissue.Client{BaseURL: s.BaseURL, Token: token}
 	var gi *ghissue.Issue
 	if issue.Attempts > 0 {
-		gi, err = client.FindMarker(gctx, TargetRepo, "cadora-issue:"+issue.ID, time.Time{})
+		gi, err = client.FindMarker(gctx, TargetRepo, "cadora-issue:"+issue.ID, markerSince(issue))
 		if err != nil {
 			return s.failGitHub(projectID, issue, err)
 		}
@@ -154,6 +153,21 @@ func (s *Service) beginAndSend(ctx context.Context, projectID string, in Input, 
 		return nil, err
 	}
 	return &Result{Result: "created", Issue: issue}, nil
+}
+
+// saveForManual records that there is no credential to submit with; the person submits the issue by hand.
+func (s *Service) saveForManual(projectID string, issue *model.CadoraIssue) (*Result, error) {
+	issue, err := s.Store.FailCadoraIssue(projectID, issue.ID, codeNotConfigured, "还没有连接 GitHub", "")
+	if err != nil {
+		return nil, err
+	}
+	return &Result{Result: "manual", Issue: issue}, nil
+}
+
+// markerSince bounds the search for a record's marker: its issue cannot be older than the record. The day
+// of slack covers clock differences.
+func markerSince(issue *model.CadoraIssue) time.Time {
+	return time.UnixMilli(issue.Created).Add(-24 * time.Hour)
 }
 func similarFindings(xs []model.CadoraIssue) []Finding {
 	out := make([]Finding, 0, len(xs))
@@ -225,13 +239,12 @@ func (s *Service) sendExisting(ctx context.Context, pid string, issue *model.Cad
 		return nil, e
 	}
 	if token == "" {
-		issue, _ = s.Store.FailCadoraIssue(pid, issue.ID, "NOT_CONFIGURED", "未配置 GitHub 令牌，请先配置后重试", "")
-		return &Result{Result: "failed", Issue: issue}, nil
+		return s.saveForManual(pid, issue)
 	}
 	gctx, c := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
 	defer c()
 	cl := &ghissue.Client{BaseURL: s.BaseURL, Token: token}
-	gi, e := cl.FindMarker(gctx, TargetRepo, "cadora-issue:"+issue.ID, time.Time{})
+	gi, e := cl.FindMarker(gctx, TargetRepo, "cadora-issue:"+issue.ID, markerSince(issue))
 	if e != nil {
 		return s.failGitHub(pid, issue, e)
 	}

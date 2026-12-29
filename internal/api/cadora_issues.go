@@ -29,22 +29,26 @@ type cadoraIssueView struct {
 	ErrorCode   string `json:"errorCode"`
 	Error       string `json:"error"`
 	ManualURL   string `json:"manualUrl,omitempty"`
-	ReportCount int    `json:"reportCount"`
-	Created     int64  `json:"createdAt"`
-	Updated     int64  `json:"updatedAt"`
+	// ManualBody is the full text to copy, given only when the link's text is truncated.
+	ManualTruncated bool   `json:"manualTruncated,omitempty"`
+	ManualBody      string `json:"manualBody,omitempty"`
+	ReportCount     int    `json:"reportCount"`
+	Created         int64  `json:"createdAt"`
+	Updated         int64  `json:"updatedAt"`
 }
 
 func (s *Server) issueView(x model.CadoraIssue) cadoraIssueView {
 	if s.Store.CadoraIssueInterrupted(x) {
 		x.State, x.ErrorCode, x.Error = "failed", "INTERRUPTED", "提交中断，不确定 GitHub 是否已收到；重试时会先查找，不会重复创建"
 	}
+	manual := cadoraissue.Manual(x)
+	x = cadoraissue.Present(x)
 	v := cadoraIssueView{ID: x.ID, Kind: x.Kind, Area: x.Area, Title: x.Title, Body: x.Body, TaskID: x.TaskID, Source: x.Source, State: x.State, IssueNumber: x.IssueNumber, IssueURL: x.IssueURL, IssueState: x.IssueState, StateReason: x.StateReason, SyncedAt: x.SyncedAt, SyncError: x.SyncError, ErrorCode: x.ErrorCode, Error: x.Error, ReportCount: x.ReportCount, Created: x.Created, Updated: x.Updated}
-	if x.State == "failed" && x.Reviewed && x.ErrorCode != "REVIEW_UNAVAILABLE" && x.ErrorCode != "CONTENT_BLOCKED" {
-		label := "bug"
-		if x.Kind == "improvement" {
-			label = "enhancement"
+	if manual != nil {
+		v.ManualURL, v.ManualTruncated = manual.URL, manual.Truncated
+		if manual.Truncated {
+			v.ManualBody = manual.Body
 		}
-		v.ManualURL = ghissue.ManualURL(x.Repo, x.Title, x.Body, []string{label})
 	}
 	return v
 }
