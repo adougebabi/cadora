@@ -1863,8 +1863,9 @@ function BoardCard({
 }) {
   const { t } = useTranslation()
   const visibleChildren = subtasks?.filter(child => child.state !== 'canceled')
-  // PC (Cadora Work Views W04/W05): a parent card always carries the 子任务 row, which unfolds the list.
-  const pcFold = useIsFrameDesktop() && !!visibleChildren?.length
+  // Cadora Work Views W04/W05 and Mobile M09: a parent always carries the 子任务 row, which unfolds the list.
+  // Unfolding is something the task can do, not something the desktop width grants.
+  const pcFold = !!visibleChildren?.length
   const summary = parentSummary(task, subtasks)
   const intervention = !summary && needsIntervention(task)
   const running = !summary && !intervention && isRunningTask(task)
