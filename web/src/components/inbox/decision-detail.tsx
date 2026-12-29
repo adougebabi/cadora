@@ -1,7 +1,6 @@
 import { Check, ChevronRight, Star } from 'lucide-react'
 import { Markdown } from '@/components/chat/markdown'
 import { Badge, Inset, Text } from '@/components/patterns'
-import { Button } from '@/components/ui/button'
 import { useLoadMessage, useMessages } from '@/lib/queries'
 import type { DecisionCardMessage, InboxItem, Message, TextMessage } from '@/lib/types'
 import { replaceUtcWithBeijing } from '@/lib/wait-reason'
@@ -111,12 +110,12 @@ export function InboxDecisionDetail({ decision, detail, choice, chosenOptionId, 
             return (
               <li key={option.id} className="first:-mt-(--ui-space-12) last:-mb-(--ui-space-12)">
                 {canChoose ? (
-                  <Button unstyled type="button" className={`inbox-decision-option ${layout}`} aria-label={`选择：${option.label}`}
+                  <button type="button" className={`inbox-decision-option ${layout}`} aria-label={`选择：${option.label}`}
                     aria-describedby={option.recommended ? `${recommendationId} ${descriptionId}` : descriptionId}
                     aria-busy={pendingOption === option.id || undefined} disabled={!!pendingOption}
                     onClick={() => onChoose(option.id)}>
                     {optionText}
-                  </Button>
+                  </button>
                 ) : <div className={layout}>{optionText}</div>}
               </li>
             )

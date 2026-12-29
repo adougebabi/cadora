@@ -23,11 +23,14 @@ export function PageTopBar({
   testId,
   className,
   leading,
+  mobileLeading,
   heading,
 }: {
   desktop: boolean
   /** PC (≥1024) only: avatar before the title block (Cadora Iris identity header). */
   leading?: ReactNode
+  /** Phone only: shown between the back button and the title, e.g. the project's mark. */
+  mobileLeading?: ReactNode
   /** PC (≥1024) only: visible heading in place of `project / title`; the h1 still ends with `title`. */
   heading?: ReactNode
   title: string
@@ -62,7 +65,7 @@ export function PageTopBar({
   }
 
   return (
-    <MobilePageHeader title={mobileTitle ?? title} subtitle={mobileSubtitle} back={back ?? false}
+    <MobilePageHeader title={mobileTitle ?? title} subtitle={mobileSubtitle} leading={mobileLeading} back={back ?? false}
       actions={mobileAction === undefined ? action : mobileAction} search={search} testId={testId} className={className} />
   )
 }

@@ -2,9 +2,7 @@ import { MotionFold } from '@/components/common/motion-fold'
 import { ApiError } from '@/lib/http'
 import { staggerItem } from '@/lib/motion'
 import { Tabs } from '@/components/ui/tabs'
-import { Button } from '@/components/ui/button'
 import { PageTopBar } from '@/components/layout/page-top-bar'
-import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { Action, DirectoryRow, ListRow, Text } from '@/components/patterns'
 import { Markdown } from '@/components/chat/markdown'
 import { CardActions } from '@/components/chat/card-actions'
@@ -465,10 +463,10 @@ function InboxPaneHeader({ item, onBack }: { item: InboxItem; onBack?: () => voi
   const taskId = item.taskId ?? (item.affectedTasks?.length === 1 ? item.affectedTasks[0].id : undefined)
   if (onBack && item.kind === 'decision') {
     return (
-      <MobilePageHeader title={(pid && (projects[index]?.name ?? pid)) || '决策详情'}
-        leading={index >= 0 ? <ProjectMark index={index} size="sm" /> : undefined}
+      <PageTopBar desktop={false} title={(pid && (projects[index]?.name ?? pid)) || '决策详情'}
+        mobileLeading={index >= 0 ? <ProjectMark index={index} size="sm" /> : undefined}
         back={{ label: '返回收件箱', onClick: onBack }}
-        actions={pid && <Action variant="ghost" iconOnly aria-label="项目群聊" nativeButton={false}
+        action={pid && <Action variant="ghost" iconOnly aria-label="项目群聊" nativeButton={false}
           render={<Link to="/p/$pid/group" params={{ pid }} search={taskId ? { thread: taskId } : {}} />}><MessagesSquare aria-hidden /></Action>} />
     )
   }
@@ -513,7 +511,7 @@ function HandledSection({ entries, desktop, open, onToggle, staggerOffset, onOpe
                 className={openDecision ? 'relative focus-within:outline-(length:--ui-focus-width) focus-within:outline-(--ui-focus) focus-within:-outline-offset-(--ui-focus-width)' : undefined}
                 leading={<Check aria-hidden className="size-4 text-muted-foreground" />}
                 label={openDecision
-                  ? <Button unstyled className="inbox-card-select max-w-full truncate align-bottom" title={item.title} onClick={openDecision}>{item.title}</Button>
+                  ? <button type="button" className="inbox-card-select max-w-full truncate align-bottom" title={item.title} onClick={openDecision}>{item.title}</button>
                   : <span title={item.title}>{item.title}</span>}
                 meta={[project?.name, statusLabels[item.kind] && t(`inbox.kind.${item.kind}`)].filter(Boolean).join(' · ')}
               >
@@ -547,7 +545,7 @@ function HandledRow({ item, outcome, at, motion, onOpenDecision }: {
   return (
     <li {...motion}>
       {onOpenDecision
-        ? <Button unstyled className={`${className} w-full text-start`} onClick={onOpenDecision}>{body}</Button>
+        ? <button type="button" className={`${className} w-full text-start`} onClick={onOpenDecision}>{body}</button>
         : item.kind === 'prototype' && item.prototypeId
         ? <Link to="/proto/$protoId" params={{ protoId: item.prototypeId }} search={{ task: item.taskId }} className={className}>{body}</Link>
         : item.taskId && item.projectId
