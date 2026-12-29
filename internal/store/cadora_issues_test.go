@@ -1,7 +1,6 @@
 package store
 
 import (
-	"database/sql"
 	"strings"
 	"testing"
 	"time"
@@ -135,31 +134,5 @@ func TestCadoraIssueTerms(t *testing.T) {
 		if !strings.Contains(all, want) {
 			t.Fatalf("missing %q in %v", want, terms)
 		}
-	}
-}
-
-func TestCadoraIssueToken(t *testing.T) {
-	s := issueTestStore(t)
-	view, err := s.SaveCadoraIssueToken("0123456789abcdefTOKEN", false)
-	if err != nil || !view.HasToken || view.TokenMasked != "••••OKEN" {
-		t.Fatalf("%+v %v", view, err)
-	}
-	raw, _, err := s.CadoraIssueToken()
-	if err != nil || raw != "0123456789abcdefTOKEN" {
-		t.Fatal(raw, err)
-	}
-	view, err = s.CadoraIssueTokenView()
-	if err != nil || view.TokenMasked != "••••OKEN" {
-		t.Fatal(view, err)
-	}
-	if _, err := s.SaveCadoraIssueToken("", true); err != nil {
-		t.Fatal(err)
-	}
-	view, err = s.CadoraIssueTokenView()
-	if err != nil || view.HasToken {
-		t.Fatal(view, err)
-	}
-	if _, err := s.db.Exec(`SELECT value FROM config WHERE key=?`, cadoraIssuesConfigKey); err != nil && err != sql.ErrNoRows {
-		t.Fatal(err)
 	}
 }

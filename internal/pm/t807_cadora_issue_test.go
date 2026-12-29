@@ -58,10 +58,12 @@ func t807Call(t *testing.T, tl *tools, name string, args any) map[string]any {
 
 func TestReportCadoraIssue(t *testing.T) {
 	s := t807Store(t, "acme/repo")
-	_, _ = s.SaveCadoraIssueToken("token", false)
+	if err := s.ConnectCadoraIssueAuth(store.CadoraIssueAuth{AccessToken: "token"}); err != nil {
+		t.Fatal(err)
+	}
 	srv := t807Server(t, 201)
 	defer srv.Close()
-	svc := &cadoraissue.Service{Store: s, BaseURL: srv.URL, Review: func(context.Context, string, string, string) ([]cadoraissue.Finding, error) { return nil, nil }}
+	svc := &cadoraissue.Service{Store: s, BaseURL: srv.URL, Auth: &cadoraissue.Auth{Store: s}, Review: func(context.Context, string, string, string) ([]cadoraissue.Finding, error) { return nil, nil }}
 	got := t807Call(t, toolset(s, "demo", "", svc), "report_cadora_issue", map[string]any{"kind": "bug", "area": string(cadoraissue.AreaTask), "title": "派工失败", "scene": "一个网页项目", "symptom": "任务没有开始", "impact": "工作停滞", "steps": "提交任务后等待", "expected": "任务开始"})
 	if got["result"] != "created" {
 		t.Fatal(got)
@@ -112,10 +114,13 @@ func TestReportCadoraIssueFailureAndRetry(t *testing.T) {
 	if len(xs) != 1 {
 		t.Fatal(xs)
 	}
-	_, _ = s.SaveCadoraIssueToken("token", false)
+	if err := s.ConnectCadoraIssueAuth(store.CadoraIssueAuth{AccessToken: "token"}); err != nil {
+		t.Fatal(err)
+	}
 	srv := t807Server(t, 201)
 	defer srv.Close()
 	svc.BaseURL = srv.URL
+	svc.Auth = &cadoraissue.Auth{Store: s}
 	id := xs[0].ID
 	retry := t807Call(t, toolset(s, "demo", "", svc), "report_cadora_issue", map[string]any{"retry_id": id})
 	if retry["result"] != "created" {
