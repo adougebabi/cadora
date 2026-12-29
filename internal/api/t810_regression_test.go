@@ -35,7 +35,7 @@ func TestCadoraIssueSyncKeepsReasonAndLastGoodTime(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"number": 7, "state": "open", "state_reason": "reopened", "html_url": "https://github.com/x/y/issues/7"})
 	}))
 	defer gh.Close()
-	if _, e := s.SaveCadoraIssueToken("secret-token", false); e != nil {
+	if e := s.ConnectCadoraIssueAuth(store.CadoraIssueAuth{AccessToken: "secret-token"}); e != nil {
 		t.Fatal(e)
 	}
 	_, issue, _, e := s.BeginCadoraIssue("p1", store.CadoraIssueInput{Kind: "bug", Area: "界面", Title: "标题", Body: "公开", Fields: "{}", Repo: cadoraissue.TargetRepo})
@@ -48,7 +48,7 @@ func TestCadoraIssueSyncKeepsReasonAndLastGoodTime(t *testing.T) {
 	sync := func() cadoraIssueView {
 		t.Helper()
 		// A fresh service skips the 60 second throttle.
-		srv := &Server{Store: s, CadoraIssues: &cadoraissue.Service{Store: s, BaseURL: gh.URL}}
+		srv := &Server{Store: s, CadoraIssues: &cadoraissue.Service{Store: s, BaseURL: gh.URL, Auth: &cadoraissue.Auth{Store: s}}}
 		r := httptest.NewRequest("POST", "/", nil)
 		r.SetPathValue("p", "p1")
 		out, e := srv.syncCadoraIssues(httptest.NewRecorder(), r, nil)

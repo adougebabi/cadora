@@ -54,7 +54,6 @@ type t840Response struct {
 	Auth       cadoraissue.AuthStatus `json:"auth"`
 	AuthState  string                 `json:"authState"`
 	Configured bool                   `json:"configured"`
-	HasToken   bool                   `json:"hasToken"`
 	Items      []cadoraIssueView      `json:"items"`
 	OK         bool                   `json:"ok"`
 	Code       string                 `json:"code"`
@@ -176,9 +175,6 @@ func TestCadoraGitHubDisconnectHTTP(t *testing.T) {
 	if err := s.ConnectCadoraIssueAuth(store.CadoraIssueAuth{AccessToken: "private-access", RefreshToken: "private-refresh", Login: "octocat"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SaveCadoraIssueToken("legacy-personal-token", false); err != nil {
-		t.Fatal(err)
-	}
 	_, issue, _, err := s.BeginCadoraIssue("p1", store.CadoraIssueInput{Kind: "bug", Title: "标题", Body: "公开", Repo: cadoraissue.TargetRepo, Reviewed: true})
 	if err != nil {
 		t.Fatal(err)
@@ -203,11 +199,8 @@ func TestCadoraGitHubDisconnectHTTP(t *testing.T) {
 	if got := call("GET", t840List); got.Mode != "manual" || got.Configured || got.AuthState != "reauth" {
 		t.Fatalf("after authorization expired: %+v", got)
 	}
-	if got := call("DELETE", t840GitHub); got.Mode != "manual" || got.Auth.State != "none" || got.HasToken {
+	if got := call("DELETE", t840GitHub); got.Mode != "manual" || got.Auth.State != "none" {
 		t.Fatalf("disconnect response: %+v", got)
-	}
-	if token, _, err := s.CadoraIssueToken(); err != nil || token != "" {
-		t.Fatalf("legacy PAT was not cleared: %v", err)
 	}
 	for _, got := range []t840Response{call("GET", t840List), call("POST", t840List+"/sync")} {
 		if got.Mode != "manual" || got.Configured || got.AuthState != "none" ||
@@ -219,14 +212,11 @@ func TestCadoraGitHubDisconnectHTTP(t *testing.T) {
 
 func TestCadoraGitHubAppNotConfigured(t *testing.T) {
 	s := t806APIStore(t)
-	if _, err := s.SaveCadoraIssueToken("legacy-personal-token", false); err != nil {
-		t.Fatal(err)
-	}
 	h, session := t840Handler(t, s, &cadoraissue.Auth{Store: s})
 	if got := t840Read(t, t840Request(h, "POST", t840Connect, session, true), http.StatusConflict); got.Error.Code != "GITHUB_APP_NOT_CONFIGURED" {
 		t.Fatalf("connect response: %+v", got)
 	}
-	if got := t840Read(t, t840Request(h, "GET", t840Settings, session, true), http.StatusOK); got.Mode != "manual" || got.Auth.Available || !got.HasToken {
+	if got := t840Read(t, t840Request(h, "GET", t840Settings, session, true), http.StatusOK); got.Mode != "manual" || got.Auth.Available {
 		t.Fatalf("settings response: %+v", got)
 	}
 	if got := t840Read(t, t840Request(h, "POST", t840Settings+"/test", session, true), http.StatusOK); got.OK || got.Code != "NOT_CONFIGURED" || got.Summary != "未连接 GitHub，反馈将由你手动提交" {

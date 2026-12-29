@@ -168,6 +168,9 @@ func serve(args []string) error {
 	if err := st.MigrateChatModels(); err != nil {
 		return fmt.Errorf("move the model settings into API engines: %w", err)
 	}
+	if _, err := st.DropLegacyCadoraIssueToken(); err != nil {
+		return fmt.Errorf("remove retired feedback credential: %w", err)
+	}
 	models := &chatmodel.Resolver{Store: st}
 	agent := pm.New(st, nil)
 	agent.Models = models.PM

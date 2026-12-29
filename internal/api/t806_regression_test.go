@@ -39,8 +39,7 @@ func TestCadoraIssueIsolationHTTP(t *testing.T) {
 }
 func TestCadoraIssueSettings(t *testing.T) {
 	s := t806APIStore(t)
-	_, e := s.SaveCadoraIssueToken("secret-token", false)
-	if e != nil {
+	if e := s.ConnectCadoraIssueAuth(store.CadoraIssueAuth{AccessToken: "secret-token"}); e != nil {
 		t.Fatal(e)
 	}
 	srv := &Server{Store: s}
@@ -49,7 +48,9 @@ func TestCadoraIssueSettings(t *testing.T) {
 		t.Fatal(e)
 	}
 	m := out.(map[string]any)
-	if m["hasToken"] != true || m["tokenMasked"] == "secret-token" {
-		t.Fatalf("%v", m)
+	for _, field := range []string{"hasToken", "tokenMasked", "updatedAt"} {
+		if _, exists := m[field]; exists {
+			t.Errorf("settings contains legacy field %q", field)
+		}
 	}
 }

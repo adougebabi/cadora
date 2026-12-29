@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"cadora/internal/model"
+	"cadora/internal/store"
 )
 
 func t837Pass(context.Context, string, string, string) ([]Finding, error) { return nil, nil }
@@ -84,9 +85,10 @@ func TestRetryLinksManuallySubmitted(t *testing.T) {
 				_ = json.NewEncoder(w).Encode([]map[string]any{{"number": 9, "body": manual.Body, "html_url": "https://github.com/adougebabi/cadora/issues/9", "state": "open"}})
 			})
 			svc.BaseURL = srv.URL
-			if _, err := s.SaveCadoraIssueToken("token", false); err != nil {
+			if err := s.ConnectCadoraIssueAuth(store.CadoraIssueAuth{AccessToken: "token"}); err != nil {
 				t.Fatal(err)
 			}
+			svc.Auth = &Auth{Store: s}
 			var got *Result
 			if way == "retry" {
 				got, err = svc.Retry(context.Background(), "p", saved.Issue.ID)
