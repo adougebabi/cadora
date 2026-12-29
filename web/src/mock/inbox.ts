@@ -1,6 +1,21 @@
-import type { InboxItem, Message, Task } from '../lib/types.ts'
+import type { DecisionCardMessage, InboxItem, Message, Task } from '../lib/types.ts'
 
 export const emptyInbox: InboxItem[] = []
+
+const dispatchDecisionTitle = '「T-745」反复出问题，按上面说的做法继续吗？'
+
+export function dispatchDecisionMessage(now: number): DecisionCardMessage {
+  return {
+    id: 'cad-dispatch-decision', conversationId: 'pm:cadora', author: 'pm',
+    kind: 'decision', decisionId: 'D-745', at: now - 5 * 60_000,
+    question: 'T-745 已两次因同一项布局检查失败被退回。复盘后，继续派工应采用哪种方式？',
+    situation: '复盘确认，检查在详情内容渲染前就开始了。新的做法是等问题正文和选项出现，再跑桌面和手机的布局检查。',
+    options: [
+      { id: 'pause', label: '先别派了', detail: '暂停 T-745 的后续派工，保留现有分支、两次验收记录和失败截图，等核对后再决定是否恢复。' },
+      { id: 'continue', label: '按新做法继续', detail: '按复盘里的改法再派一次。验收时先等决策详情渲染完成，再分别核对 375px 和 1280px 下的内容与底部操作。', recommended: true },
+    ],
+  }
+}
 
 export function inboxMode(): string {
   const loc = (globalThis as { location?: { hash?: string; search?: string } }).location
@@ -39,6 +54,11 @@ export function createInboxItems(tasks: Task[], now = Date.now()): InboxItem[] {
   const hr = (n: number) => now - n * 3_600_000
 
   return [
+    {
+      id: 'decision:D-745', kind: 'decision', projectId: 'cadora', at: min(5),
+      title: dispatchDecisionTitle, detail: '推荐：按新做法继续。按复盘里的改法再派一次。',
+      actions: dispatchDecisionMessage(now).options.map(({ id, label, recommended }) => ({ id, label, primary: recommended })),
+    },
     {
       id: 'failure:T-91049', kind: 'failure', projectId: 'cadora', taskId: 'T-91049', title: 'T-91049 给草稿增加直接送审选项',
       detail: '已达 11 次重试上限，送审路由检查仍未通过', at: hr(1),

@@ -3,6 +3,7 @@ import { ApiError } from '@/lib/http'
 import { staggerItem } from '@/lib/motion'
 import { Tabs } from '@/components/ui/tabs'
 import { PageTopBar } from '@/components/layout/page-top-bar'
+import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { Action, DirectoryRow, ListRow, Text } from '@/components/patterns'
 import { Markdown } from '@/components/chat/markdown'
 import { InboxDecisionDetail, useInboxDecision } from '@/components/inbox/decision-detail'
@@ -11,7 +12,7 @@ import { useQuotaResetAction } from '@/lib/use-quota-reset-action'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { useId, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { ArrowLeftToLine, Bell, Check, CheckCheck, ChevronDown, ChevronRight, CircleAlert, ClipboardCheck, GitMerge, ListChecks, MessagesSquare, TriangleAlert } from 'lucide-react'
 import { ProjectMark, useProjectList } from '@/components/layout/desktop-frame'
 import { ShotCompare } from '@/components/task/decision'
@@ -182,6 +183,7 @@ export default function InboxPage() {
   // Cadora Iris PC inbox: list on the left, the selected item's detail on the right.
   const split = useIsDesktop('(min-width: 1280px)')
   const [selectedId, setSelectedId] = useState<string>()
+  const [submittingDecision, setSubmittingDecision] = useState<InboxItem>()
   const inbox = useInbox()
   const storedHistory = useHandled()
   const { filter = 'pending' } = useSearch({ from: '/inbox' })
@@ -234,10 +236,20 @@ export default function InboxPage() {
   const countsReady = inbox.data !== undefined
   const listed = [...visibleGroups.flatMap(group => group.items), ...(showNotices && (filter === 'notices' || noticesOpen) ? notices : [])]
   const handledDecision = history.find(({ item }) => item.kind === 'decision' && item.id === selectedId)
-  const selected = listed.find(item => item.id === selectedId) ?? handledDecision?.item ?? (split ? listed[0] : undefined)
+  const selected = listed.find(item => item.id === selectedId) ?? handledDecision?.item
+    ?? (submittingDecision?.id === selectedId ? submittingDecision : undefined) ?? (split ? listed[0] : undefined)
+  const mobileDecisionOpen = !split && selected?.kind === 'decision'
+  const mobileDetail = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (mobileDecisionOpen) mobileDetail.current?.focus({ preventScroll: true })
+  }, [mobileDecisionOpen])
   const selectedDetail = selected && (
     <InboxSelectedDetail key={selected.id} item={selected}
-      handledOutcome={handledDecision?.outcome} onSelect={() => setSelectedId(selected.id)} />
+      handledOutcome={handledDecision?.outcome}
+      onDecisionPending={pending => {
+        if (pending) setSelectedId(selected.id)
+        setSubmittingDecision(previous => pending ? selected : previous?.id === selected.id ? undefined : previous)
+      }} />
   )
   const cardProps = (item: InboxItem) => ({ mode: 'list' as const, selected: split && item.id === selected?.id, onSelect: () => setSelectedId(item.id) })
   const isRead = (item: InboxItem) => !!item.read || marked.has(item.id)
@@ -310,7 +322,7 @@ export default function InboxPage() {
   return (
     <div className="inbox-page" data-split={split || undefined} data-g10={split || !desktopHeader || undefined}>
       {/* Cadora Inbox G10 (PC): the list column carries its own title; the pane has the item's project bar. */}
-      {!split && <div className="inbox-top">
+      {!split && <div className="inbox-top" inert={mobileDecisionOpen}>
         <PageTopBar
           desktop={desktopHeader}
           testId="inbox-bar"
@@ -325,7 +337,7 @@ export default function InboxPage() {
       </div>}
 
       <div className="inbox-split">
-      <div className="inbox-list" data-reading-surface={split || undefined}>
+      <div className="inbox-list" data-reading-surface={split || undefined} inert={mobileDecisionOpen}>
       {split && <header className="inbox-list-head" data-testid="inbox-bar" data-page-top-bar="desktop">
         <h1>收件箱</h1><span className="sr-only">{subtitle}</span>
         {markReadAction}
@@ -384,7 +396,9 @@ export default function InboxPage() {
       </div>
       </div>
       {!split && selected && (
-        <div className="inbox-sheet" role="dialog" aria-label={selected.kind === 'decision' ? '决策详情' : '验收详情'}>
+        <div className="inbox-sheet" role="dialog" aria-label={mobileDecisionOpen ? '决策详情' : '验收详情'}
+          aria-modal={mobileDecisionOpen || undefined} tabIndex={mobileDecisionOpen ? -1 : undefined} ref={mobileDetail}
+          onKeyDown={mobileDecisionOpen ? event => { if (event.key === 'Escape') setSelectedId(undefined) } : undefined}>
           {/* Cadora Inbox M22: the same project bar as the PC pane, with the way back to the list. */}
           <InboxPaneHeader item={selected} onBack={() => setSelectedId(undefined)} />
           {selectedDetail}
@@ -422,6 +436,15 @@ function InboxPaneHeader({ item, onBack }: { item: InboxItem; onBack?: () => voi
   const pid = item.projectId ?? item.affectedTasks?.[0]?.projectId
   const index = projects.findIndex(project => project.id === pid)
   const taskId = item.taskId ?? (item.affectedTasks?.length === 1 ? item.affectedTasks[0].id : undefined)
+  if (onBack && item.kind === 'decision') {
+    return (
+      <MobilePageHeader title={(pid && (projects[index]?.name ?? pid)) || '决策详情'}
+        leading={index >= 0 ? <ProjectMark index={index} size="sm" /> : undefined}
+        back={{ label: '返回收件箱', onClick: onBack }}
+        actions={pid && <Action variant="ghost" iconOnly aria-label="项目群聊" nativeButton={false}
+          render={<Link to="/p/$pid/group" params={{ pid }} search={taskId ? { thread: taskId } : {}} />}><MessagesSquare aria-hidden /></Action>} />
+    )
+  }
   return (
     <header className="frame-view-header inbox-pane-head pt-safe" data-page-top-bar={onBack ? 'mobile' : undefined}>
       {onBack && <button type="button" className="iris-icon-btn" aria-label="返回收件箱" onClick={onBack}><ArrowLeftToLine aria-hidden /></button>}
@@ -507,17 +530,17 @@ function InboxCardTitle({ title, unread }: { title: string; unread?: boolean }) 
   )
 }
 
-function InboxSelectedDetail({ item, handledOutcome, onSelect }: {
+function InboxSelectedDetail({ item, handledOutcome, onDecisionPending }: {
   item: InboxItem
   handledOutcome?: string
-  onSelect: () => void
+  onDecisionPending: (pending: boolean) => void
 }) {
   const decisionDetails = useInboxDecision(item)
   return <InboxCard item={item} unread={false} alignActionsToEnd mode="detail"
-    decisionDetails={decisionDetails} handledOutcome={handledOutcome} onSelect={onSelect} />
+    decisionDetails={decisionDetails} handledOutcome={handledOutcome} onDecisionPending={onDecisionPending} />
 }
 
-function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, onSelect, decisionDetails, handledOutcome }: {
+function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, onSelect, decisionDetails, handledOutcome, onDecisionPending }: {
   item: InboxItem
   unread: boolean
   alignActionsToEnd: boolean
@@ -527,6 +550,7 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
   onSelect?: () => void
   decisionDetails?: ReturnType<typeof useInboxDecision>
   handledOutcome?: string
+  onDecisionPending?: (pending: boolean) => void
 }) {
   const { t } = useTranslation()
   const projects = useProjects()
@@ -553,7 +577,7 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
   const decision = decisionDetails?.decision
   const choice = handledOutcome?.replace(/^已选择：/, '') || decision?.chosenLabel
     || decision?.options?.find(option => option.id === decision.chosen)?.label
-  const decisionResolved = !!(choice || decision?.chosen || decision?.resolved)
+  const decisionResolved = !!(choice || decision?.chosen || decision?.resolved || (decision?.kind === 'decision' && decision.createdTasks?.length))
   const draftMeta = item.kind === 'decision' ? parseDraftQuestion(item.title ?? '') : null
   const isDraftDecision = !!(draftMeta && decisionId)
   const pmMessages = useMessages(item.projectId ? `pm:${item.projectId}` : '', isDraftDecision && !!item.projectId)
@@ -641,7 +665,7 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
         recordHandled(displayItem, '已批准')
         toast.success(t('toast.approved', { task: item.taskId }))
       } else if (item.kind === 'decision') {
-        if (decisionDetail) onSelect?.()
+        onDecisionPending?.(true)
         const optionLabel = decision?.options?.find(option => option.id === actionId)?.label ?? label(actionId)
         const result = await decide.mutateAsync({ decisionId: item.id.replace(/^decision:/, ''), optionId: actionId, label: optionLabel })
         const outcome = `已选择：${optionLabel ?? actionId}`
@@ -655,6 +679,8 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
       }
     } catch (error) {
       if (item.kind !== 'decision' || !decisionStepSkipError(error)) toast.error('处理未成功，请重试')
+    } finally {
+      if (decisionDetail) onDecisionPending?.(false)
     }
   }
 
@@ -696,14 +722,17 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
     ]
     const heading = item.taskId && displayTitle?.startsWith(item.taskId) ? displayTitle.slice(item.taskId.length).trim() : displayTitle
     const explanation = draftInfo?.summary || (!decisionDetail ? detail : '')
-    const showExplanation = !!explanation && explanation !== summary && explanation !== decision?.draft?.summary
-    return (
-      <article className="inbox-detail" data-tone={tone} data-decision-detail={decisionDetail || undefined} aria-busy={busy || reset.busy || undefined}>
+    const showExplanation = !!explanation && explanation !== summary && explanation !== (decision?.kind === 'decision' && decision.draft?.summary)
+    const recommended = decision?.options?.find(option => option.recommended)
+    const recommendation = summary && /^推荐[：:]/.test(summary) ? summary
+      : recommended && `推荐：${recommended.label}。${replaceUtcWithBeijing(recommended.detail ?? '')}`
+    const subtitle = decisionDetail ? recommendation : summary
+    const reading = <>
         {/* Cadora Inbox G10: the same reading order as the task page (W01) — state, title, summary, then who raised it. */}
         <header className="inbox-detail-head">
-          <p className="inbox-detail-source"><span className="inbox-detail-pill">{decisionResolved ? '已处理' : status || '需要查看'}</span>{validTime(item.at) && <TimeAgo at={item.at} />}</p>
+          <p className="inbox-detail-source"><span className="inbox-detail-pill">{decisionResolved ? '已处理' : status || '需要查看'}</span>{validTime(item.at) ? <TimeAgo at={item.at} /> : decisionDetail && '时间未知'}</p>
           <h2>{heading || '有一项需要查看的事项'}</h2>
-          {!decisionDetail && summary && <p className="inbox-detail-summary">{summary}</p>}
+          {subtitle && <p className="inbox-detail-summary">{subtitle}</p>}
           {item.taskId && <InboxTaskMeta taskId={item.taskId} projectId={item.projectId} />}
         </header>
         {decisionDetail && <InboxDecisionDetail heading={heading} decision={decision} loading={!!decisionDetails?.loading}
@@ -739,7 +768,12 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
         )}
         {item.taskId && <InboxTaskCriteria taskId={item.taskId} />}
         {item.taskId && <InboxTaskEvidence taskId={item.taskId} />}
+      </>
+    return (
+      <article className="inbox-detail" data-tone={tone} data-decision-detail={decisionDetail || undefined} aria-busy={busy || reset.busy || undefined}>
+        {decisionDetail ? <div className="inbox-decision-reading" role="region" aria-label="决策内容" tabIndex={0}>{reading}</div> : reading}
         <footer className="inbox-detail-actions">
+          {decisionDetail && <p className="inbox-detail-note">{decisionResolved ? '由 PM 按所选方案跟进' : '确认后由 PM 安排执行'}</p>}
           {group === 'decisions' && owner && !decisionDetail && <p className="inbox-detail-note">处理后会通知项目组</p>}
           {allActions.map(action => (
             <Action key={action.id} variant={action.variant} disabled={action.id !== 'view' && busy} onClick={() => run(action.id)}>{action.label}</Action>
