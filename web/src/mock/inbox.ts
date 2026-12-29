@@ -52,12 +52,14 @@ export function investigationProposalMessage(now = Date.now()): Message {
 export function createInboxItems(tasks: Task[], now = Date.now()): InboxItem[] {
   const min = (n: number) => now - n * 60_000
   const hr = (n: number) => now - n * 3_600_000
+  const dispatchDecision = dispatchDecisionMessage(now)
 
   return [
     {
-      id: 'decision:D-745', kind: 'decision', projectId: 'cadora', at: min(5),
+      id: `decision:${dispatchDecision.decisionId}`, kind: 'decision', projectId: 'cadora', at: dispatchDecision.at,
       title: dispatchDecisionTitle, detail: '推荐：按新做法继续。按复盘里的改法再派一次。',
-      actions: dispatchDecisionMessage(now).options.map(({ id, label, recommended }) => ({ id, label, primary: recommended })),
+      decision: dispatchDecision,
+      actions: dispatchDecision.options.map(({ id, label, recommended }) => ({ id, label, primary: recommended })),
     },
     {
       id: 'failure:T-91049', kind: 'failure', projectId: 'cadora', taskId: 'T-91049', title: 'T-91049 给草稿增加直接送审选项',

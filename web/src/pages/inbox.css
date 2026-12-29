@@ -762,9 +762,14 @@ main:has(.inbox-sheet[aria-modal="true"]) {
 }
 
 .inbox-detail[data-decision-detail] {
+  flex: 1 1 0;
   min-inline-size: 0;
   min-block-size: 0;
   overflow-wrap: anywhere;
+}
+
+.inbox-pane:has(> [data-decision-detail]) > .inbox-pane-head {
+  flex-shrink: 0;
 }
 
 .inbox-decision-reading {
@@ -783,6 +788,10 @@ main:has(.inbox-sheet[aria-modal="true"]) {
 .inbox-detail[data-decision-detail] > .inbox-detail-actions {
   position: static;
   flex: none;
+}
+
+.inbox-detail[data-decision-detail] .inbox-detail-note {
+  flex-basis: max-content;
 }
 
 .inbox-detail[data-decision-detail] > .inbox-detail-actions > [data-button-variant="ghost"] {
@@ -807,7 +816,7 @@ main:has(.inbox-sheet[aria-modal="true"]) {
   background: var(--ui-surface-1);
 }
 
-.inbox-sheet[aria-modal="true"] .inbox-detail-note {
+.inbox-sheet[aria-modal="true"] .inbox-detail[data-decision-detail] .inbox-detail-note {
   display: block;
   flex-basis: 100%;
 }

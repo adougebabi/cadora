@@ -53,7 +53,7 @@ const HANDLED_KEY = inboxHistoryStorageKey()
 const HANDLED_LIMIT = 30
 
 /** An item the user acted on here. The server drops it from the inbox, so the page keeps it as history. */
-interface Handled { item: InboxItem; outcome: string; at: number }
+interface Handled { item: InboxItem; outcome: string; at: number; optionId?: string }
 
 let handledCache: Handled[] | null = null
 const handledListeners = new Set<() => void>()
@@ -67,9 +67,9 @@ function readHandled(): Handled[] {
   }
   return handledCache
 }
-function recordHandled(item: InboxItem, outcome: string) {
+function recordHandled(item: InboxItem, outcome: string, optionId?: string) {
   const handledItem = item.kind === 'decision' ? item : { ...item, actions: [] }
-  const next = [{ item: handledItem, outcome, at: Date.now() }, ...readHandled().filter(h => h.item.id !== item.id)].slice(0, HANDLED_LIMIT)
+  const next = [{ item: handledItem, outcome, at: Date.now(), optionId }, ...readHandled().filter(h => h.item.id !== item.id)].slice(0, HANDLED_LIMIT)
   handledCache = next
   try { localStorage.setItem(HANDLED_KEY, JSON.stringify(next)) } catch { /* storage full or blocked: keep it for this session */ }
   handledListeners.forEach(fn => fn())
@@ -255,7 +255,7 @@ export default function InboxPage() {
   }
   const selectedDetail = selected && (
     <InboxSelectedDetail key={selected.id} item={selected}
-      handledOutcome={handledDecision?.outcome}
+      handledDecision={handledDecision}
       onDecisionPending={pending => {
         if (pending) setSelectedId(selected.id)
         setSubmittingDecision(previous => pending ? selected : previous?.id === selected.id ? undefined : previous)
@@ -556,17 +556,17 @@ function InboxCardTitle({ title, unread }: { title: string; unread?: boolean }) 
   )
 }
 
-function InboxSelectedDetail({ item, handledOutcome, onDecisionPending }: {
+function InboxSelectedDetail({ item, handledDecision, onDecisionPending }: {
   item: InboxItem
-  handledOutcome?: string
+  handledDecision?: Handled
   onDecisionPending: (pending: boolean) => void
 }) {
   const decisionDetails = useInboxDecision(item)
   return <InboxCard item={item} unread={false} alignActionsToEnd mode="detail"
-    decisionDetails={decisionDetails} handledOutcome={handledOutcome} onDecisionPending={onDecisionPending} />
+    decisionDetails={decisionDetails} handledDecision={handledDecision} onDecisionPending={onDecisionPending} />
 }
 
-function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, onSelect, decisionDetails, handledOutcome, onDecisionPending }: {
+function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, onSelect, decisionDetails, handledDecision, onDecisionPending }: {
   item: InboxItem
   unread: boolean
   alignActionsToEnd: boolean
@@ -575,7 +575,7 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
   selected?: boolean
   onSelect?: () => void
   decisionDetails?: ReturnType<typeof useInboxDecision>
-  handledOutcome?: string
+  handledDecision?: Handled
   onDecisionPending?: (pending: boolean) => void
 }) {
   const { t } = useTranslation()
@@ -602,9 +602,10 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
   const decisionDetail = mode === 'detail' && !!decisionId
   const decision = decisionDetails?.decision
   const decisionLoading = decisionDetail && !!decisionDetails?.loading
-  const choice = handledOutcome?.replace(/^已选择：/, '') || decision?.chosenLabel
-    || decision?.options?.find(option => option.id === decision.chosen)?.label
-  const decisionResolved = !!(choice || decision?.chosen || decision?.resolved || (decision?.kind === 'decision' && decision.createdTasks?.length))
+  const chosenOptionId = handledDecision ? handledDecision.optionId : decision?.chosen
+  const choice = handledDecision?.outcome.replace(/^已选择：/, '') || decision?.chosenLabel
+    || decision?.options?.find(option => option.id === chosenOptionId)?.label
+  const decisionResolved = !!(choice || chosenOptionId || decision?.resolved || (decision?.kind === 'decision' && decision.createdTasks?.length))
   const draftMeta = item.kind === 'decision' ? parseDraftQuestion(item.title ?? '') : null
   const isDraftDecision = !!(draftMeta && decisionId)
   const pmMessages = useMessages(item.projectId ? `pm:${item.projectId}` : '', isDraftDecision && !!item.projectId)
@@ -701,7 +702,7 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
         const optionLabel = decision?.options?.find(option => option.id === actionId)?.label ?? label(actionId)
         const result = await decide.mutateAsync({ decisionId: item.id.replace(/^decision:/, ''), optionId: actionId, label: optionLabel })
         const outcome = `已选择：${optionLabel ?? actionId}`
-        recordHandled(displayItem, outcome)
+        recordHandled(displayItem, outcome, actionId)
         if (!result?.stepSkip) toast.success(investigationProposal ? outcome : handledNotice)
       } else {
         await resolve.mutateAsync(item.id)
@@ -768,8 +769,9 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
           {subtitle && <p className="inbox-detail-summary">{subtitle}</p>}
           {item.taskId && <InboxTaskMeta taskId={item.taskId} projectId={item.projectId} />}
         </header>
-        {decisionDetail && <InboxDecisionDetail decision={decision} loading={decisionLoading}
-          detail={detail} choice={choice} resolved={decisionResolved} actions={options.filter(action => action.id !== 'view')} />}
+        {decisionDetail && !decisionLoading && <InboxDecisionDetail decision={decision}
+          detail={detail} choice={choice} chosenOptionId={chosenOptionId} resolved={decisionResolved}
+          actions={options.filter(action => action.id !== 'view')} />}
         {owner && showExplanation && (
           <section className="inbox-detail-card" aria-label={`${owner.name}的说明`}>
             <p className="inbox-detail-card-head"><MemberAvatar bot={owner} size={24} still /><b>{owner.name}</b><span>{status}</span></p>

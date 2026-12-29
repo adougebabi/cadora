@@ -1,6 +1,5 @@
 import { Check, Star } from 'lucide-react'
 import { Markdown } from '@/components/chat/markdown'
-import { ListSkeleton } from '@/components/common'
 import { Badge, Inset, Text } from '@/components/patterns'
 import { useLoadMessage, useMessages } from '@/lib/queries'
 import type { DecisionCardMessage, InboxItem, Message, TextMessage } from '@/lib/types'
@@ -17,7 +16,7 @@ export function useInboxDecision(item: InboxItem) {
   const enabled = item.kind === 'decision'
   const decisionId = enabled ? item.id.replace(/^decision:/, '') : undefined
   const sourceId = enabled ? item.source?.messageId : undefined
-  const conversation = item.source?.conversationId ?? (item.projectId ? `pm:${item.projectId}` : '')
+  const conversation = item.source?.conversationId ?? item.decision?.conversationId ?? (item.projectId ? `pm:${item.projectId}` : '')
   const messages = useMessages(conversation, enabled && !!conversation)
   const [missingSource, setMissingSource] = useState<string>()
   const find = (list: Message[] | undefined) => list?.find(
@@ -28,24 +27,22 @@ export function useInboxDecision(item: InboxItem) {
   const sourcePending = !!(sourceId && !source && !decision && missingSource !== sourceId && messages.data)
   useLoadMessage(conversation, sourcePending ? sourceId : undefined, messages.data, () => setMissingSource(sourceId))
   const otherConversation = item.projectId ? `${conversation.startsWith('group:') ? 'pm' : 'group'}:${item.projectId}` : ''
-  const otherMessages = useMessages(otherConversation, enabled && !!otherConversation && !messages.isPending && !decision)
-  const matchedDecision = enabled ? decision ?? find(otherMessages.data) : undefined
+  const otherMessages = useMessages(otherConversation, enabled && !!otherConversation && !messages.isLoading && !decision && !item.decision)
+  const matchedDecision = enabled ? decision ?? find(otherMessages.data) ?? item.decision : undefined
   return {
     decision: matchedDecision,
     loading: enabled && !matchedDecision && (messages.isLoading || sourcePending || otherMessages.isLoading),
   }
 }
 
-export function InboxDecisionDetail({ decision, loading, detail, choice, resolved, actions }: {
+export function InboxDecisionDetail({ decision, detail, choice, chosenOptionId, resolved, actions }: {
   decision?: DecisionMessage
-  loading: boolean
   detail: string
   choice?: string
+  chosenOptionId?: string
   resolved: boolean
   actions: InboxItem['actions']
 }) {
-  if (loading) return <ListSkeleton rows={3} avatar={false} />
-
   const card = decision?.kind === 'decision' ? decision : undefined
   const legacy = decision?.kind === 'text' ? decision : undefined
   const body = [...new Set([
@@ -81,7 +78,7 @@ export function InboxDecisionDetail({ decision, loading, detail, choice, resolve
               <div className="flex min-w-0 flex-wrap items-center gap-(--ui-space-8)">
                 <Text kind="body" className="min-w-0 font-semibold text-(--ui-ink-1)">{option.label}</Text>
                 {option.recommended && <Badge tone="primary" icon={<Star fill="currentColor" />} className="text-(--ui-primary-ink)">推荐</Badge>}
-                {choice && (decision?.chosen ? decision.chosen === option.id : choice === option.label) &&
+                {(chosenOptionId ? chosenOptionId === option.id : choice === option.label) &&
                   <Badge tone="success" icon={<Check />}>已选择</Badge>}
               </div>
               {option.detail?.trim()
