@@ -7,7 +7,8 @@ import { expect } from '@playwright/test'
 
 const base = new URL(process.argv[2]).href.replace(/\/$/, '')
 const require = createRequire(import.meta.url)
-const launch = require(process.env.CADORA_EVIDENCE_DIR + '/browser.cjs')
+const evidenceDir = process.env.CADORA_EVIDENCE_DIR
+const launch = require(evidenceDir ? evidenceDir + '/browser.cjs' : '../../../internal/space/browser.cjs')
 const boardUrl = `${base}/#/p/cadora/group?tab=board`
 let browser
 before(async () => { browser = await launch() })
