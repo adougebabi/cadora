@@ -54,6 +54,8 @@ type Recipe struct {
 	Services []Service     `yaml:"services"`
 	Checks   []model.Check `yaml:"checks"`
 	PreMerge []string      `yaml:"pre_merge"`
+	// SelfCheck names the recipe checks a dev run also runs before it hands over (selfcheck.go).
+	SelfCheck []string `yaml:"self_check"`
 	// ScreenshotReady maps a design preview path to the selector that must be visible before capture.
 	ScreenshotReady map[string]string `yaml:"screenshot_ready"`
 	// ForbiddenPaths: nil (not set) means defaultForbiddenPaths, an empty list none. See outputs.go.
@@ -431,6 +433,13 @@ func checkProgressLabel(c model.Check) string {
 }
 
 func (e *verifyEnv) check(ctx context.Context, c model.Check, rep *reporter) flow.CheckResult {
+	start := time.Now()
+	res := e.checkOnce(ctx, c, rep)
+	res.Ms = time.Since(start).Milliseconds()
+	return res
+}
+
+func (e *verifyEnv) checkOnce(ctx context.Context, c model.Check, rep *reporter) flow.CheckResult {
 	rep.activity(checkProgressLabel(c))
 	res := flow.CheckResult{ID: c.ID, Status: "pass", Criteria: c.Criteria}
 	timeout := time.Duration(c.Timeout) * time.Second
