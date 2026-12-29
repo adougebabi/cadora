@@ -37,6 +37,7 @@ import { currentThinkingStep, isThinking } from '@/lib/chat-progress'
 import { MentionChip, mentionCapsule, messageReferences, useFreshReferences, type ReferenceContext } from './references'
 import { InvestigationCard } from './investigation'
 import { PlanCard } from './plan-card'
+import { HandoffBar, WorkText, shortBotName } from './work-line'
 import { ChatCard, ChatCardActions, ChatCardEyebrow, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskCardHead, TaskRef, TaskRefChip, cardRowClass, chatCardMaxWidth, GroupChatLayout } from './card'
 import { AttachNoticeBar, AttachTray, BubbleImages } from './images'
 import { MentionCapsule, MentionPanel, useMentionListId, useMentionPicker } from './mention-picker'
@@ -549,10 +550,10 @@ function DaySeparator({ at }: { at: number }) {
   const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
   const diff = Math.round((day(new Date()) - day(date)) / 86_400_000)
   const time = date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
-  const label = diff === 0 ? `今天　${time}` : diff === 1 ? `昨天　${time}` : date.toLocaleDateString('zh-CN', { dateStyle: 'long' })
+  const label = diff === 0 ? '今天' : diff === 1 ? '昨天' : date.toLocaleDateString('zh-CN', { dateStyle: 'long' })
   return (
-    <div className="mb-(--ui-space-20) flex items-center gap-4 text-(length:--ui-text-compact-meta) leading-[18px] text-(--iris-muted) before:h-px before:flex-1 before:bg-(--iris-seam-soft) after:h-px after:flex-1 after:bg-(--iris-seam-soft)">
-      <time dateTime={date.toISOString()}>{label}</time>
+    <div className="mb-(--ui-space-20) flex items-center gap-(--ui-space-16) text-(length:--ui-text-3) leading-[17px] text-(--iris-muted) before:h-px before:flex-1 before:bg-(--ui-seam) after:h-px after:flex-1 after:bg-(--ui-seam)">
+      <time dateTime={date.toISOString()} title={time}>{label}</time>
     </div>
   )
 }
@@ -669,7 +670,7 @@ function MessageRow({
             bubble
             busy={sending}
             className={cn(
-              'rounded-(--ui-radius-bubble) text-(length:--ui-text-chat) leading-[22px]',
+              group ? 'rounded-(--ui-radius-card) text-(length:--ui-text-chat) leading-[21px]' : 'rounded-(--ui-radius-bubble) text-(length:--ui-text-chat) leading-[22px]',
               failed
                 ? 'border border-[color-mix(in_oklch,var(--destructive)_35%,var(--border))] bg-card text-foreground'
                 : 'border-0 bg-(--ui-user-bubble) text-(--ui-ink-1)',
@@ -678,7 +679,7 @@ function MessageRow({
             {quote && <div className="min-w-0 px-1.5 pt-1.5">{quote}</div>}
             {images.length > 0 && <BubbleImages images={images} tone="card" />}
             {hasText && (
-              <div className={cn('px-(--ui-space-16)', images.length > 0 ? 'pt-0.5 pb-(--ui-space-12)' : 'py-(--ui-space-12)')}>
+              <div className={cn(group ? 'px-(--ui-space-14)' : 'px-(--ui-space-16)', images.length > 0 ? 'pt-0.5 pb-(--ui-space-12)' : 'py-(--ui-space-12)')}>
                 <MessageBody message={m} compact={compact}>
                   <Markdown
                     text={prefix ? m.text.slice(prefix.length) : m.text}
@@ -749,8 +750,8 @@ function MessageRow({
     <div className={group ? 'chat-bot-row flex' : 'flex gap-(--ui-space-14)'}>
       <div className={group ? 'chat-bot-avatar shrink-0' : 'w-11 shrink-0'}>{head && !decisionResult && <div className={acceptance ? 'relative flex w-fit' : 'contents'}>
         <span className="relative flex w-fit">
-          <AuthorAvatar author={m.author} bot={headerBot} completed={!acceptance && task?.state === 'done' && task.botId === headerBot?.id} size={group || direct ? 44 : 32} />
-          {(group || direct) && headerBot && !acceptance && <span aria-hidden data-status-dot={headerBot.status} className="iris-status-dot" />}
+          <AuthorAvatar author={m.author} bot={headerBot} completed={!acceptance && task?.state === 'done' && task.botId === headerBot?.id} size={group ? (compact ? 32 : 40) : direct ? 44 : 32} />
+          {direct && headerBot && !acceptance && <span aria-hidden data-status-dot={headerBot.status} className="iris-status-dot" />}
         </span>
         {(acceptance === 'passed' || acceptance === 'failed') && (
           <span role="img" aria-label={acceptance === 'passed' ? '验收通过' : '验收未通过'} className={cn('pointer-events-none absolute -right-0.5 -bottom-0.5 grid size-3.5 place-items-center rounded-full text-(length:--ui-text-compact-meta) leading-none font-bold ring-2 ring-background',
@@ -763,14 +764,14 @@ function MessageRow({
         {head && !decisionResult && (
           <div data-slot="message-head" className={cn("mb-1 flex flex-wrap items-center gap-x-2 gap-y-1", (group || direct) && 'mb-(--ui-space-6) gap-x-(--ui-space-8)', framed && "mb-1.5 gap-x-1.5")}>
             <span className={cn('font-semibold [overflow-wrap:anywhere]', group || direct ? 'text-(length:--ui-text-chat) leading-[22px] font-bold text-(--ui-ink-1)' : 'text-sm')}>{group ? (headerBot?.name ?? name).replace(/ Bot$/, '') : headerBot?.name ?? name}</span>
-            {development ? <Pill tone="neutral" className="h-5">开发智能体</Pill> : groupText ? <>
+            {groupText || development ? <>
               {headerBot && <span data-role-tag={headerBot.role} className="iris-role-tag">{headerBot.role === 'pm' ? '需求统筹' : t(`role.${headerBot.role}`)}</span>}
               {task && <span className="max-w-[12em] truncate text-(length:--ui-text-3) leading-[18px] text-(--iris-muted)" title={task.title}>·&nbsp;&nbsp;{task.title}</span>}
             </> : acceptance ? <span className="text-xs text-muted-foreground">验收智能体 ·</span> : pmHead && !mergeConfirmation ? <span data-role-tag="pm" className="iris-role-tag">需求统筹</span> : mergeConfirmation || pmHead ? <span className="text-xs text-muted-foreground">· 需求统筹{(!compact || framed || mergeConfirmation) && ' ·'}</span> : !compact && (dispatch ? (
               <span data-role-tag="pm" className="iris-role-tag">需求统筹</span>
             ) : !group && bot && <Pill className="h-5" tone={bot.role === 'verify' ? 'success' : bot.role === 'dev' ? 'info' : 'primary'}>{t(`role.${bot.role}`)}</Pill>)}
             {reportRole && <span data-role-tag={m.kind === 'investigation' ? 'verify' : 'pm'} className="iris-role-tag">{reportRole}</span>}
-            {!quota && (!compact || framed || !!acceptance || !!development || groupText || mergeConfirmation || reportRole) && <TimeAgo at={m.at} className={group ? 'whitespace-nowrap text-(length:--ui-text-3) text-(--iris-muted)' : undefined} />}
+            {!quota && (!compact || framed || !!acceptance || !!development || groupText || mergeConfirmation || reportRole) && (group ? <ClockTime at={m.at} /> : <TimeAgo at={m.at} />)}
           </div>
         )}
         {quote}
@@ -908,9 +909,21 @@ function MetaLine({ text, at, icon }: { text?: string; at: number; icon?: ReactN
   )
 }
 
+/** Group chat heads show the clock time (G01 "10:26"); the relative time stays in the tooltip. */
+function ClockTime({ at }: { at: number }) {
+  const d = new Date(at)
+  if (!Number.isFinite(d.getTime())) return null
+  const day = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  const now = new Date()
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  const label = day === today ? hm : `${d.getMonth() + 1}月${d.getDate()}日 ${hm}`
+  return <time dateTime={d.toISOString()} title={d.toLocaleString('zh-CN', { hour12: false })} className="whitespace-nowrap text-(length:--ui-text-3) leading-[17px] text-(--ui-ink-3) tabular-nums">{label}</time>
+}
+
 // Cadora Iris: bot speech is a white bubble with a hairline frame, sized to its text.
 function BotBubble({ children }: { children: ReactNode }) {
-  return <div className="w-fit max-w-full rounded-(--ui-radius-card) border border-(--ui-border-card) bg-card px-(--ui-space-16) py-(--ui-space-12) text-(length:--ui-text-chat) [overflow-wrap:anywhere] [&_[data-inline-ref]:not([data-bubble-ref])]:bg-(--ui-surface-3)">{children}</div>
+  return <div data-bot-bubble="" className="w-fit max-w-full px-(--ui-space-14) py-(--ui-space-12) text-(length:--ui-text-chat) leading-[21px] [overflow-wrap:anywhere]">{children}</div>
 }
 
 function MessageBody({ message, children, compact }: { message: TextMessage; children: ReactNode; compact?: boolean }) {
@@ -1019,12 +1032,14 @@ function TextBubble({ m, task, lookup, onTaskClick, compact, highlighted }: Mess
       data-draft-highlighted={highlighted || undefined}
       className={cn(
         compact ? 'rounded-none border-0 bg-transparent text-(length:--ui-text-2) overflow-visible' : 'rounded-(--ui-radius-card) border border-(--ui-border-card) bg-card text-(length:--ui-text-2)',
-        !compact && /^(group|pm):/.test(m.conversationId) && 'rounded-(--ui-radius-bubble) text-(length:--ui-text-chat) leading-[22px]',
-        m.conversationId.startsWith('group:') && '[&_[data-task-chip]]:border [&_[data-task-chip]]:border-border [&_[data-task-chip]]:bg-accent [&_ul]:pl-2 [&_ul>li>span:first-child]:text-center [&_ul>li>span:first-child]:text-foreground',
+        !compact && m.conversationId.startsWith('pm:') && 'rounded-(--ui-radius-bubble) text-(length:--ui-text-chat) leading-[22px]',
+        !compact && m.conversationId.startsWith('group:') && 'text-(length:--ui-text-chat) leading-[21px]',
+        m.conversationId.startsWith('group:') && '[&_ul]:pl-2 [&_ul>li>span:first-child]:text-center [&_ul>li>span:first-child]:text-foreground',
         draftCardId && draftHighlightBase,
         highlighted && cn('rounded-2xl', draftHighlightActive),
       )}
       busy={m.streaming}
+      data-bot-bubble={!compact && m.conversationId.startsWith('group:') ? '' : undefined}
     >
       {images.length > 0 && <BubbleImages images={images} tone="card" />}
       {waitingForText && (
@@ -1033,7 +1048,7 @@ function TextBubble({ m, task, lookup, onTaskClick, compact, highlighted }: Mess
         </p>
       )}
       {hasText && (
-        <div className={cn(!compact && (/^(group|pm):/.test(m.conversationId) ? ['px-(--ui-space-16)', images.length > 0 ? 'pt-0.5 pb-(--ui-space-14)' : 'py-(--ui-space-14)'] : ['px-3.5', images.length > 0 ? 'pt-0.5 pb-2' : 'py-2']), waitingForText && 'lg:hidden')} data-streaming={m.streaming || undefined}>
+        <div className={cn(!compact && (m.conversationId.startsWith('group:') ? ['px-(--ui-space-14)', images.length > 0 ? 'pt-0.5 pb-(--ui-space-12)' : 'py-(--ui-space-12)'] : m.conversationId.startsWith('pm:') ? ['px-(--ui-space-16)', images.length > 0 ? 'pt-0.5 pb-(--ui-space-14)' : 'py-(--ui-space-14)'] : ['px-3.5', images.length > 0 ? 'pt-0.5 pb-2' : 'py-2']), waitingForText && 'lg:hidden')} data-streaming={m.streaming || undefined}>
           <MessageBody message={m} compact={compact}>
             <Markdown
               text={m.text}
@@ -1097,7 +1112,6 @@ function SingleDispatch({ row: { item, task }, taskById, lookup, onTaskClick, st
   taskById: Map<string, Task>
   status: (task?: Task) => string
 }) {
-  const { t } = useTranslation()
   const to = item.reassignedTo || item.to
   const bot = lookup(to)
   const botName = bot?.name ?? to
@@ -1106,17 +1120,6 @@ function SingleDispatch({ row: { item, task }, taskById, lookup, onTaskClick, st
   const blocked = !!item.failure || task?.queueWait === 'dependency_error' || (task?.queueWait === 'dependency' && blockers.length > 0)
   const queued = !blocked && task?.state === 'ready' && !!task.waiting && task.waiting !== '马上开始'
   const done = task?.state === 'done'
-  const who = bot && (
-    <div className="iris-dispatch-bot">
-      <MemberAvatar bot={bot} size={32} />
-      <span className="grid min-w-0">
-        <b className="truncate font-medium text-(--ui-ink-1)">{botName}</b>
-        <span className="truncate text-(length:--ui-text-3) text-(--iris-muted)">
-          {item.reassignedTo && task?.branch ? `基于 ${task.branch}` : [t(`role.${bot.role}`), item.estimatedMinutes ? `预计 ${item.estimatedMinutes} 分钟` : ''].filter(Boolean).join(' · ')}
-        </span>
-      </span>
-    </div>
-  )
   if (blocked) return (
     <ChatCard data-dispatch="blocked">
       <ChatCardEyebrow icon={TriangleAlert} tone="warning">{ref} · 需处理</ChatCardEyebrow>
@@ -1135,35 +1138,22 @@ function SingleDispatch({ row: { item, task }, taskById, lookup, onTaskClick, st
       )}
     </ChatCard>
   )
-  if (queued) return (
-    <ChatCard data-dispatch="queued">
-      <ChatCardEyebrow icon={MessageSquare}>{ref} · {task?.queueRank ? `排队第 ${task.queueRank}` : '排队中'}</ChatCardEyebrow>
-      <ChatCardTitle>{item.title}</ChatCardTitle>
-      <ChatCardBody>{task?.waiting || `${botName} 正在处理其他任务，空出后会自动开始。`}</ChatCardBody>
-    </ChatCard>
-  )
-  if (done) return (
-    <ChatCard data-dispatch="done">
-      <ChatCardEyebrow icon={Check} tone="success">{ref} · 已完成</ChatCardEyebrow>
-      <ChatCardTitle>{item.title}</ChatCardTitle>
-      <ChatCardBody>{botName} 已交付。</ChatCardBody>
-    </ChatCard>
-  )
-  if (item.reassignedTo) return (
-    <ChatCard data-dispatch="reassigned">
-      <ChatCardEyebrow icon={MessageSquare}>{ref} · 已移交</ChatCardEyebrow>
-      <ChatCardTitle>{botName} 接手{bot?.role === 'design' ? '设计' : bot?.role === 'verify' ? '验收' : '开发'}</ChatCardTitle>
-      <ChatCardBody>{item.note || '原分支和评审记录已保留。'}</ChatCardBody>
-      {who && <ChatCardInset>{who}</ChatCardInset>}
-    </ChatCard>
-  )
+  // Cadora Channels G03: PM says it in one line to the member, the handoff row carries the task and who has it.
+  const kind = queued ? 'queued' : done ? 'done' : item.reassignedTo ? 'reassigned' : 'single'
+  const line = queued ? task?.waiting || `${shortBotName(botName)} 正在处理其他任务，空出后会自动开始。`
+    : done ? `${shortBotName(botName)} 已交付。`
+      : item.reassignedTo ? item.note || `改由${shortBotName(botName)}接手${bot?.role === 'design' ? '设计' : bot?.role === 'verify' ? '验收' : '开发'}，原分支和评审记录已保留。`
+        : item.note || `${item.title}交给你了，完成后交给验收。`
+  const handoffStatus = queued ? (task?.queueRank ? `排队第 ${task.queueRank}` : '排队中')
+    : done ? '已完成' : item.reassignedTo ? '已移交' : item.rework ? '返工' : undefined
   return (
-    <ChatCard data-dispatch="single">
-      <ChatCardEyebrow icon={MessageSquare}>{ref} · {item.rework ? '返工' : '已派工'}</ChatCardEyebrow>
-      <ChatCardTitle>{item.title}</ChatCardTitle>
-      <ChatCardBody>{item.note || `${botName} 已接手，完成后交给验收。`}</ChatCardBody>
-      {who && <ChatCardInset>{who}</ChatCardInset>}
-    </ChatCard>
+    <div data-dispatch={kind} className="grid min-w-0 justify-items-start gap-(--ui-space-8)">
+      <WorkText>{bot && !done && <><Mention bot={bot} bubble />{' '}</>}{line}</WorkText>
+      <HandoffBar to={bot} toLabel={bot ? undefined : to || '未指派'} status={handoffStatus}>
+        <TaskChip id={item.taskId} task={task} onClick={onTaskClick} />
+        <span className="min-w-0 truncate">{item.title}</span>
+      </HandoffBar>
+    </div>
   )
 }
 
@@ -1278,7 +1268,7 @@ function ResultCard({ detailed, m, task, lookup, onTaskClick }: { detailed: bool
     if (m.outcome !== 'fail' && (m.commit || legacy)) {
       const sha = m.detail?.match(/ · ([a-f0-9]{7,40}) · \d+ 分钟$/)?.[1]
       const commit = m.commit ?? { count: Number(legacy?.[1]), branch: task?.branch, sha }
-      return <CommitCard m={m} verifier={commit.verifierId ? lookup?.(commit.verifierId) : undefined} commit={commit} onTaskClick={onTaskClick} />
+      return <CommitCard m={m} verifier={commit.verifierId ? lookup?.(commit.verifierId) : undefined} author={lookup?.(m.author)} task={task} commit={commit} onTaskClick={onTaskClick} />
     }
     const report = m.acceptance
     if (m.outcome === 'pass' && report?.criteria.length && report.criteria.every(c =>

@@ -54,10 +54,10 @@ export function botStateText(bot: Bot, t: (key: string) => string) {
 const botCapsule = 'inline-flex h-[22px] min-w-0 max-w-full items-center gap-1 rounded-full border border-border bg-card ps-[3px] pe-2 align-middle leading-none font-medium whitespace-nowrap outline-none transition-colors hover:border-input/60 focus-visible:ring-3 focus-visible:ring-ring/50 dark:hover:border-ring/60'
 /** Name colour by role, in roleIndex order (PM, 开发, 验收, 设计, 运维). */
 const roleText = [
-  'text-(--ui-role-pm-ink)',
-  'text-(--ui-role-dev-ink)',
-  'text-(--ui-role-verify-ink)',
-  'text-(--ui-role-design-ink)',
+  'text-(--iris-role-pm-ink)',
+  'text-(--iris-role-dev-ink)',
+  'text-(--iris-role-verify-ink)',
+  'text-(--iris-role-design-ink)',
   'text-(--ui-role-inbox-ink)',
 ]
 
@@ -92,7 +92,7 @@ export function MentionChip({ bot, bubble, pill, compact, completed, onOpenChang
         }
       >
         <MemberAvatar bot={bot} completed={completed} size={16} />
-        <span className="truncate">{compact ? roles[roleIndex(bot)] : bot.name}</span>
+        <span className="truncate">{compact ? roles[roleIndex(bot)] : bot.name.replace(/ Bot$/, '')}</span>
       </TooltipTrigger>
       <TooltipContent>
         <span className="font-medium">{bot.name}</span> · {state}
