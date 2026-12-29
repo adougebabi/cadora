@@ -179,7 +179,7 @@ func (t *tools) defs() []provider.Tool {
 	updateAutomation := automationFields()
 	updateAutomation["id"] = map[string]any{"type": "string", "description": "从 list_automations 查到的自动化 ID"}
 	return []provider.Tool{
-		fn("report_cadora_issue", "把确认属于 Cadora 平台自身缺陷或缺少能力的问题提交到 Cadora 的公开反馈仓库。只用通用说法，不能写项目名、业务内容、文件名、地址、账号、任务编号、日志、代码、密钥等内部信息。被拒绝后按返回的字段、片段和改写建议重写再提。出现相似候选时先看候选，填 same_as 或 not_same 后再提交。项目本身就是 Cadora 时不要用这个工具。", obj(map[string]any{
+		fn("report_cadora_issue", "把确认属于 Cadora 平台自身缺陷或缺少能力的问题提交到 Cadora 的公开反馈仓库。只用通用说法，不能写项目名、业务内容、文件名、地址、账号、任务编号、日志、代码、密钥等内部信息。被拒绝后按返回的字段、片段和改写建议重写再提。出现相似候选时先看候选，填 same_as 或 not_same 后再提交。返回 manual 表示内容已检查并保存，但还没有连接 GitHub，所以没有提交；系统会把手动提交的入口发给他，你要如实说还没提交，不要说已经提交。项目本身就是 Cadora 时不要用这个工具。", obj(map[string]any{
 			"kind": map[string]any{"type": "string", "enum": []string{"bug", "improvement"}},
 			"area": map[string]any{"type": "string", "enum": cadoraissue.Areas(), "description": "涉及模块"}, "title": map[string]any{"type": "string"},
 			"scene": map[string]any{"type": "string"}, "symptom": map[string]any{"type": "string"}, "impact": map[string]any{"type": "string"}, "steps": map[string]any{"type": "string"}, "expected": map[string]any{"type": "string"}, "cause": map[string]any{"type": "string"},

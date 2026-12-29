@@ -78,8 +78,8 @@ func TestFindMarker(t *testing.T) {
 
 func TestManualURL(t *testing.T) {
 	body := strings.Repeat("正文", 5000) + "\n<!-- marker -->"
-	u := ManualURL("acme/repo", "title", body, []string{"bug"})
-	if len([]byte(u)) > 8000 || !strings.Contains(u, "marker") {
+	u, truncated := ManualURL("acme/repo", "title", body, []string{"bug"})
+	if !truncated || len(u) > 8000 || !strings.Contains(u, "marker") {
 		t.Fatalf("len=%d", len([]byte(u)))
 	}
 }
