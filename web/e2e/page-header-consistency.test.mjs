@@ -372,6 +372,7 @@ for (const width of [390, 1280]) {
       const boxes = []
       for (const target of pages) {
         await openPage(page, target)
+        await expect(page.locator('[data-admin-layout]')).toBeVisible()
         const main = await page.getByRole('main').boundingBox()
         if (width >= 1280) {
           const nav = await page.getByRole('navigation', { name: '管理目录' }).boundingBox()
@@ -380,6 +381,26 @@ for (const width of [390, 1280]) {
           assert.ok(Math.abs(nav.y - panel.y) < 1, `${target.path} directory and panel align at top`)
           assert.ok(panel.x + panel.width <= main.x + main.width + 1, `${target.path} panel fits inside main`)
           boxes.push({ path: target.path, navOffset: nav.x - main.x, navW: nav.width, panelOffset: panel.x - main.x, panelW: panel.width })
+          if (target.path === '/#/p/cadora/settings') {
+            const railCheck = await page.evaluate(() => {
+              const rail = document.querySelector('.frame-project')
+              const scroller = document.querySelector('.frame-project-scroll')
+              const history = document.querySelector('.frame-history')
+              if (!rail || !scroller || !history) return null
+              const railBox = rail.getBoundingClientRect()
+              const histBox = history.getBoundingClientRect()
+              return {
+                overflowX: scroller.scrollWidth - scroller.clientWidth,
+                historyBottomClipped: histBox.bottom > railBox.bottom + 1,
+                historyHeight: histBox.height,
+              }
+            })
+            if (railCheck) {
+              assert.ok(railCheck.overflowX <= 0, 'project rail scroller has no horizontal scrollbar')
+              assert.equal(railCheck.historyBottomClipped, false, '历史任务 at bottom of project rail is not clipped')
+              assert.ok(railCheck.historyHeight >= 40, '历史任务 keeps full row height')
+            }
+          }
         } else {
           const tablist = await page.getByRole('tablist').boundingBox()
           const body = await page.locator('[data-admin-narrow]').boundingBox()
