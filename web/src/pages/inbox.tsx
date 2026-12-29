@@ -7,6 +7,7 @@ import { PageTopBar } from '@/components/layout/page-top-bar'
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { Action, DirectoryRow, ListRow, Text } from '@/components/patterns'
 import { Markdown } from '@/components/chat/markdown'
+import { CardActions } from '@/components/chat/card-actions'
 import { InboxDecisionDetail, useInboxDecision } from '@/components/inbox/decision-detail'
 import { useIsDesktop, useIsFrameDesktop } from '@/lib/use-desktop'
 import { useQuotaResetAction } from '@/lib/use-quota-reset-action'
@@ -613,10 +614,11 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
   const decisionDetail = mode === 'detail' && !!decisionId
   const decision = decisionDetails?.decision
   const decisionLoading = decisionDetail && !!decisionDetails?.loading
-  const chosenOptionId = handledDecision ? handledDecision.optionId : decision?.chosen
-  const choice = handledDecision?.outcome.replace(/^已选择：/, '') || decision?.chosenLabel
+  const chosenOptionId = handledDecision?.optionId ?? decision?.chosen
+  const choice = handledDecision?.outcome.match(/^已选择：(.+)$/s)?.[1] || decision?.chosenLabel
     || decision?.options?.find(option => option.id === chosenOptionId)?.label
-  const decisionResolved = !!(choice || chosenOptionId || decision?.resolved || (decision?.kind === 'decision' && decision.createdTasks?.length))
+    || item.actions?.find(action => action.id === chosenOptionId)?.label
+  const decisionResolved = !!(handledDecision || choice || chosenOptionId || decision?.resolved || (decision?.kind === 'decision' && decision.createdTasks?.length))
   const draftMeta = item.kind === 'decision' ? parseDraftQuestion(item.title ?? '') : null
   const isDraftDecision = !!(draftMeta && decisionId)
   const pmMessages = useMessages(item.projectId ? `pm:${item.projectId}` : '', isDraftDecision && !!item.projectId)
@@ -635,6 +637,13 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
   const owner = allBots?.find(bot => !!item.taskId && bot.currentTaskId === item.taskId) ?? allBots?.find(bot => bot.projectId === projectId && bot.role === 'pm')
 
   const options = item.actions ?? []
+  const decisionActions = decision?.decisionId === decisionId && decision?.options
+    ? decision.options.map(option => ({
+      id: option.id,
+      label: option.label,
+      primary: option.recommended || options.some(action => action.id === option.id && action.primary),
+    }))
+    : options.filter(action => action.id !== 'view')
   const operations = (decisionResolved ? [] : options).filter(action => action.id !== 'view')
   const primary = operations.find(action => action.primary) ?? operations[0]
   const investigationProposal = item.decisionKind === 'investigate_proposal'
@@ -713,7 +722,7 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
         const optionLabel = decision?.options?.find(option => option.id === actionId)?.label ?? label(actionId)
         const result = await decide.mutateAsync({ decisionId: item.id.replace(/^decision:/, ''), optionId: actionId, label: optionLabel })
         const outcome = `已选择：${optionLabel ?? actionId}`
-        recordHandled(displayItem, outcome, actionId)
+        recordHandled(decision?.kind === 'decision' ? { ...displayItem, decision } : displayItem, outcome, actionId)
         if (!result?.stepSkip) toast.success(investigationProposal ? outcome : handledNotice)
       } else {
         await resolve.mutateAsync(item.id)
@@ -760,6 +769,15 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
   }
 
   if (mode === 'detail') {
+    const availableDecisionActions = decisionResolved ? [] : decisionActions
+    const isDanger = (id: string) => id === 'cancel' || id === 'disable'
+    const normalDecisionActions = availableDecisionActions.filter(action => !isDanger(action.id))
+    const mainDecisionAction = normalDecisionActions.find(action => action.primary) ?? normalDecisionActions[0]
+    const decisionAction = (id: string) => ({
+      busy: decide.isPending && decide.variables?.optionId === id,
+      disabled: decisionLoading || (busy && decide.variables?.optionId !== id),
+      onClick: () => run(id),
+    })
     const allActions = [
       ...(canView && !inlineView ? [{ id: 'view', label: hasTaskLink && !messageTarget && item.kind !== 'prototype' ? '打开任务详情' : viewLabel, variant: 'ghost' as const }] : []),
       ...secondary.filter(action => action.id !== 'view').map(action => ({ id: action.id, label: action.label, variant: action.id === 'cancel' || action.id === 'disable' ? 'destructive' as const : 'secondary' as const })),
@@ -782,7 +800,8 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
         </header>
         {decisionDetail && !decisionLoading && <InboxDecisionDetail decision={decision}
           detail={detail} choice={choice} chosenOptionId={chosenOptionId} resolved={decisionResolved}
-          actions={options.filter(action => action.id !== 'view')} />}
+          actions={decisionActions} pendingOption={decide.isPending ? decide.variables?.optionId : undefined}
+          revealChoice={decide.isSuccess} onChoose={run} />}
         {owner && showExplanation && (
           <section className="inbox-detail-card" aria-label={`${owner.name}的说明`}>
             <p className="inbox-detail-card-head"><MemberAvatar bot={owner} size={24} still /><b>{owner.name}</b><span>{status}</span></p>
@@ -818,9 +837,20 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
     return (
       <article className="inbox-detail" data-tone={tone} data-decision-detail={decisionDetail || undefined} aria-busy={busy || reset.busy || decisionLoading || undefined}>
         {decisionDetail ? <div className="inbox-decision-reading" role="region" aria-label="决策内容" tabIndex={0}>{reading}</div> : reading}
-        <footer className="inbox-detail-actions">
-          {decisionDetail && <p className="inbox-detail-note">{decisionResolved ? '由 PM 按所选方案跟进' : '确认后由 PM 安排执行'}</p>}
-          {group === 'decisions' && owner && !decisionDetail && <p className="inbox-detail-note">处理后会通知项目组</p>}
+        {decisionDetail ? <footer className="inbox-detail-actions">
+          <p className="inbox-detail-note">{decisionResolved ? '由 PM 按决策结果跟进' : '确认后由 PM 安排执行'}</p>
+          {availableDecisionActions.filter(action => isDanger(action.id)).map(action => (
+            <Action key={action.id} variant="destructive" {...decisionAction(action.id)}>{action.label}</Action>
+          ))}
+          {canView && !inlineView && <Action variant="ghost" onClick={() => run('view')}>{viewLabel}</Action>}
+          <CardActions className="inbox-decision-actions" actions={normalDecisionActions.map(action => ({
+            key: action.id,
+            label: action.label,
+            tone: action === mainDecisionAction ? 'primary' : undefined,
+            ...decisionAction(action.id),
+          }))} />
+        </footer> : <footer className="inbox-detail-actions">
+          {group === 'decisions' && owner && <p className="inbox-detail-note">处理后会通知项目组</p>}
           {allActions.map(action => (
             <Action key={action.id} variant={action.variant} disabled={action.id !== 'view' && (busy || decisionLoading)} onClick={() => run(action.id)}>{action.label}</Action>
           ))}
@@ -830,7 +860,7 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
             <Action variant={primary.id === 'cancel' || primary.id === 'disable' ? 'destructive' : group || investigationProposal ? 'primary' : 'secondary'}
               busy={busy} disabled={decisionLoading} onClick={() => run(primary.id)}>{primaryLabel}</Action>
           )}
-        </footer>
+        </footer>}
       </article>
     )
   }

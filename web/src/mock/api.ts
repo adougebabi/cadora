@@ -1460,7 +1460,6 @@ export const api = {
     if (draftConv && chosenLabel) {
       push({ id: nextId('m'), conversationId: draftConv, author: 'user', at: Date.now(), kind: 'text', text: `${decisionId} 选了「${chosenLabel}」`, decisionId })
     }
-    if (decisionId === 'D-draft') return {}
     if (decisionId === 'D-limit' || decisionId === 'D-49-group') {
       const task = taskById('T-91049')
       if (task && optionId === 'retry') {

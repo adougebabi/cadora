@@ -77,7 +77,7 @@ export function createInboxItems(tasks: Task[], now = Date.now()): InboxItem[] {
       actions: [{ id: 'view', label: '查看原型' }, { id: 'approve', label: '通过', primary: true }],
     },
     {
-      id: 'decision:T-91099', kind: 'decision', projectId: 'cadora',
+      id: 'decision:D-draft', kind: 'decision', projectId: 'cadora',
       source: { kind: 'plan', conversationId: 'pm:cadora', messageId: 'cad-draft' },
       title: 'T-91099 跨多端公共收件箱超长标题单行省略与窄屏宽屏边界截断自动化回归验证在移动端和桌面端均应稳定触发省略号而不是撑破卡片容器',
       detail: '该条目用于验证长标题在 390px 与 1280px 宽度下触发单行截断，同时保留完整 title 提示', at: min(25), read: true,

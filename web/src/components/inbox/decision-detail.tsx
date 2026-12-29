@@ -1,10 +1,11 @@
-import { Check, Star } from 'lucide-react'
+import { Check, ChevronRight, Star } from 'lucide-react'
 import { Markdown } from '@/components/chat/markdown'
 import { Badge, Inset, Text } from '@/components/patterns'
+import { Button } from '@/components/ui/button'
 import { useLoadMessage, useMessages } from '@/lib/queries'
 import type { DecisionCardMessage, InboxItem, Message, TextMessage } from '@/lib/types'
 import { replaceUtcWithBeijing } from '@/lib/wait-reason'
-import { useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 
 type DecisionMessage = DecisionCardMessage | TextMessage
 
@@ -35,14 +36,25 @@ export function useInboxDecision(item: InboxItem) {
   }
 }
 
-export function InboxDecisionDetail({ decision, detail, choice, chosenOptionId, resolved, actions }: {
+export function InboxDecisionDetail({ decision, detail, choice, chosenOptionId, resolved, actions, pendingOption, revealChoice, onChoose }: {
   decision?: DecisionMessage
   detail: string
   choice?: string
   chosenOptionId?: string
   resolved: boolean
   actions: InboxItem['actions']
+  pendingOption?: string
+  revealChoice: boolean
+  onChoose: (id: string) => void
 }) {
+  const optionGroupId = useId()
+  const currentChoice = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (revealChoice && choice) {
+      currentChoice.current?.focus({ preventScroll: true })
+      currentChoice.current?.scrollIntoView({ block: 'nearest' })
+    }
+  }, [revealChoice, choice])
   const card = decision?.kind === 'decision' ? decision : undefined
   const legacy = decision?.kind === 'text' ? decision : undefined
   const body = [...new Set([
@@ -73,23 +85,42 @@ export function InboxDecisionDetail({ decision, detail, choice, chosenOptionId, 
         {!decision?.options && <Text kind="meta" render={<p />}>完整选项未知（决策消息未提供选项）</Text>}
         {decision?.options?.length === 0 && <Text kind="body" render={<p />}>没有可选项</Text>}
         {options.length > 0 && <Inset render={<ul />} className="min-w-0 divide-y divide-(--ui-border-card)">
-          {options.map(option => (
-            <li key={option.id} className="grid min-w-0 gap-(--ui-space-4) py-(--ui-space-12) first:pt-0 last:pb-0">
-              <div className="flex min-w-0 flex-wrap items-center gap-(--ui-space-8)">
-                <Text kind="body" className="min-w-0 font-semibold text-(--ui-ink-1)">{option.label}</Text>
-                {option.recommended && <Badge tone="primary" icon={<Star fill="currentColor" />} className="text-(--ui-primary-ink)">推荐</Badge>}
-                {(chosenOptionId ? chosenOptionId === option.id : choice === option.label) &&
-                  <Badge tone="success" icon={<Check />}>已选择</Badge>}
-              </div>
+          {options.map((option, index) => {
+            const canChoose = !resolved && actions.some(action => action.id === option.id)
+            const descriptionId = `${optionGroupId}-description-${index}`
+            const recommendationId = `${optionGroupId}-recommendation-${index}`
+            const optionText = <>
+              <span className="flex min-w-0 items-start justify-between gap-(--ui-space-8)">
+                <span className="flex min-w-0 flex-wrap items-center gap-(--ui-space-8)">
+                  <Text kind="body" className="min-w-0 font-semibold text-(--ui-ink-1)">{option.label}</Text>
+                  {option.recommended && <Badge id={recommendationId} tone="primary" icon={<Star fill="currentColor" />} className="text-(--ui-primary-ink)">推荐</Badge>}
+                  {(chosenOptionId ? chosenOptionId === option.id : choice === option.label) &&
+                    <Badge tone="success" icon={<Check />}>已选择</Badge>}
+                </span>
+                {canChoose && <ChevronRight aria-hidden className="mt-(--ui-space-4) size-(--ui-icon-sm) shrink-0 text-(--ui-ink-2)" />}
+              </span>
               {option.detail?.trim()
-                ? <Text kind="body" render={<p />} className="whitespace-pre-wrap">{replaceUtcWithBeijing(option.detail)}</Text>
-                : <Text kind="meta" render={<p />}>说明未知（决策消息未提供说明）</Text>}
-            </li>
-          ))}
+                ? <Text id={descriptionId} kind="body" className="whitespace-pre-wrap">{replaceUtcWithBeijing(option.detail)}</Text>
+                : <Text id={descriptionId} kind="meta">说明未知（决策消息未提供说明）</Text>}
+            </>
+            const layout = 'grid min-w-0 gap-(--ui-space-4) py-(--ui-space-12)'
+            return (
+              <li key={option.id} className="first:-mt-(--ui-space-12) last:-mb-(--ui-space-12)">
+                {canChoose ? (
+                  <Button unstyled type="button" className={`inbox-decision-option ${layout}`} aria-label={`选择：${option.label}`}
+                    aria-describedby={option.recommended ? `${recommendationId} ${descriptionId}` : descriptionId}
+                    aria-busy={pendingOption === option.id || undefined} disabled={!!pendingOption}
+                    onClick={() => onChoose(option.id)}>
+                    {optionText}
+                  </Button>
+                ) : <div className={layout}>{optionText}</div>}
+              </li>
+            )
+          })}
         </Inset>}
       </section>
       <dl className="grid gap-(--ui-space-8) border-t border-(--ui-border-card) pt-(--ui-space-12)">
-        <div className="flex flex-wrap items-baseline gap-x-(--ui-space-12) gap-y-(--ui-space-4)">
+        <div ref={currentChoice} tabIndex={-1} className="flex flex-wrap items-baseline gap-x-(--ui-space-12) gap-y-(--ui-space-4)">
           <Text kind="body" render={<dt />} className="font-semibold text-(--ui-ink-1)">当前选择</Text>
           <Text kind="body" render={<dd />} aria-live="polite" className="min-w-0">
             {choice ? <Badge tone="success" icon={<Check />} className="h-auto max-w-full whitespace-normal">{choice}</Badge>
