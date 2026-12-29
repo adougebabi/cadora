@@ -1,3 +1,4 @@
+import { workingCount } from '@/lib/member-activity'
 import { ChipButton as Chip } from '@/components/ui/chip'
 import { useIsDesktop, useIsFrameDesktop } from '@/lib/use-desktop'
 import { DesktopProjectBar, MobileProjectBar, type ProjectView } from '@/components/layout/group-bar'
@@ -207,7 +208,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
           <Header>{(() => {
             const team = bots.data ?? []
             const projectName = name.split(' · ')[0] || pid
-            const working = team.filter(bot => bot.status === 'working').length
+            const working = workingCount(team, tasks.data)
             const header = {
               name: projectName, view: tab,
               avatar: team.length ? <TeamAvatar team={team} size={44} /> : undefined,
@@ -299,7 +300,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
               ) : desktop && current ? (
                 <p className="frame-thread-note" role="status"><ListFilter aria-hidden />当前仅显示 {current.id} 的记录
                   <button type="button" onClick={() => void setChatFilters({ thread: undefined })}>返回全部消息</button></p>
-              ) : bots.data?.length ? <MembersPill team={bots.data} onClick={() => openMembers(pid)} /> : undefined}
+              ) : bots.data?.length ? <MembersPill team={bots.data} tasks={tasks.data} onClick={() => openMembers(pid)} /> : undefined}
               topSlot={
                 <>
                   {desktop && filtering && <SubHeaderBar pinned={false} id="group-chat-filter" className="group-chat-column flex min-w-0 shrink-0 items-center gap-2 no-scrollbar overflow-x-auto py-2" role="group" aria-label="筛选群聊">
