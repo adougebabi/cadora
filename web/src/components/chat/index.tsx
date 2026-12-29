@@ -764,14 +764,16 @@ function MessageRow({
         {head && !decisionResult && (
           <div data-slot="message-head" className={cn("mb-1 flex flex-wrap items-center gap-x-2 gap-y-1", (group || direct) && 'mb-(--ui-space-6) gap-x-(--ui-space-8)', framed && "mb-1.5 gap-x-1.5")}>
             <span className={cn('font-semibold [overflow-wrap:anywhere]', group || direct ? 'text-(length:--ui-text-chat) leading-[22px] font-bold text-(--ui-ink-1)' : 'text-sm')}>{group ? (headerBot?.name ?? name).replace(/ Bot$/, '') : headerBot?.name ?? name}</span>
-            {groupText || development ? <>
-              {headerBot && <span data-role-tag={headerBot.role} className="iris-role-tag">{headerBot.role === 'pm' ? '需求统筹' : t(`role.${headerBot.role}`)}</span>}
+            {group ? <>
+              {/* Cadora Channels 「发言人和父任务」: name, role tag, · task, time — the same head for every group message. */}
+              {headerBot ? <span data-role-tag={headerBot.role} className="iris-role-tag">{headerBot.role === 'pm' ? '需求统筹' : t(`role.${headerBot.role}`)}</span>
+                : m.author === 'pm' && <span data-role-tag="pm" className="iris-role-tag">需求统筹</span>}
               {task && <span className="max-w-[12em] truncate text-(length:--ui-text-3) leading-[18px] text-(--iris-muted)" title={task.title}>·&nbsp;&nbsp;{task.title}</span>}
             </> : acceptance ? <span className="text-xs text-muted-foreground">验收智能体 ·</span> : pmHead && !mergeConfirmation ? <span data-role-tag="pm" className="iris-role-tag">需求统筹</span> : mergeConfirmation || pmHead ? <span className="text-xs text-muted-foreground">· 需求统筹{(!compact || framed || mergeConfirmation) && ' ·'}</span> : !compact && (dispatch ? (
               <span data-role-tag="pm" className="iris-role-tag">需求统筹</span>
             ) : !group && bot && <Pill className="h-5" tone={bot.role === 'verify' ? 'success' : bot.role === 'dev' ? 'info' : 'primary'}>{t(`role.${bot.role}`)}</Pill>)}
-            {reportRole && <span data-role-tag={m.kind === 'investigation' ? 'verify' : 'pm'} className="iris-role-tag">{reportRole}</span>}
-            {!quota && (!compact || framed || !!acceptance || !!development || groupText || mergeConfirmation || reportRole) && (group ? <ClockTime at={m.at} /> : <TimeAgo at={m.at} />)}
+            {reportRole && !group && <span data-role-tag={m.kind === 'investigation' ? 'verify' : 'pm'} className="iris-role-tag">{reportRole}</span>}
+            {!quota && (group || !compact || framed || !!acceptance || !!development || groupText || mergeConfirmation || reportRole) && (group ? <ClockTime at={m.at} /> : <TimeAgo at={m.at} />)}
           </div>
         )}
         {quote}
