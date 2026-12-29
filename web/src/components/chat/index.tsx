@@ -762,13 +762,13 @@ function MessageRow({
       </div>}</div>
       <div className={cn(group ? 'chat-bot-content flex-1 min-w-0' : 'min-w-0 flex-1', quoteSurface && 'quote-bot-lane', width)}>
         {head && !decisionResult && (
-          <div data-slot="message-head" className={cn("mb-1 flex flex-wrap items-center gap-x-2 gap-y-1", (group || direct) && 'mb-(--ui-space-6) gap-x-(--ui-space-8)', framed && "mb-1.5 gap-x-1.5")}>
+          <div data-slot="message-head" className={cn("mb-1 flex flex-wrap items-center gap-x-2 gap-y-1", (group || direct) && 'mb-(--ui-space-6) gap-x-(--ui-space-8)', group && 'flex-nowrap [&>*:not([data-head-task])]:shrink-0', framed && "mb-1.5 gap-x-1.5")}>
             <span className={cn('font-semibold [overflow-wrap:anywhere]', group || direct ? 'text-(length:--ui-text-chat) leading-[22px] font-bold text-(--ui-ink-1)' : 'text-sm')}>{group ? (headerBot?.name ?? name).replace(/ Bot$/, '') : headerBot?.name ?? name}</span>
             {group ? <>
               {/* Cadora Channels 「发言人和父任务」: name, role tag, · task, time — the same head for every group message. */}
               {headerBot ? <span data-role-tag={headerBot.role} className="iris-role-tag">{headerBot.role === 'pm' ? '需求统筹' : t(`role.${headerBot.role}`)}</span>
                 : m.author === 'pm' && <span data-role-tag="pm" className="iris-role-tag">需求统筹</span>}
-              {task && <span className="max-w-[12em] truncate text-(length:--ui-text-3) leading-[18px] text-(--iris-muted)" title={task.title}>·&nbsp;&nbsp;{task.title}</span>}
+              {task && <span data-head-task="" className="max-w-[12em] min-w-0 truncate text-(length:--ui-text-3) leading-[18px] text-(--iris-muted)" title={task.title}>·&nbsp;&nbsp;{task.title}</span>}
             </> : acceptance ? <span className="text-xs text-muted-foreground">验收智能体 ·</span> : pmHead && !mergeConfirmation ? <span data-role-tag="pm" className="iris-role-tag">需求统筹</span> : mergeConfirmation || pmHead ? <span className="text-xs text-muted-foreground">· 需求统筹{(!compact || framed || mergeConfirmation) && ' ·'}</span> : !compact && (dispatch ? (
               <span data-role-tag="pm" className="iris-role-tag">需求统筹</span>
             ) : !group && bot && <Pill className="h-5" tone={bot.role === 'verify' ? 'success' : bot.role === 'dev' ? 'info' : 'primary'}>{t(`role.${bot.role}`)}</Pill>)}
