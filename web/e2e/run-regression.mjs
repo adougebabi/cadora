@@ -3,11 +3,13 @@
 // check used to run them one by one and stop at the first failure: 80 browser tests took longer than the
 // check's limit on a busy space, and a verification only ever showed one failing test.
 //
-//   node web/e2e/run-regression.mjs <preview url> [--changed] [files...]
+//   node web/e2e/run-regression.mjs <preview url> [--changed] [--shard=i/n] [files...]
 //
 // --changed: only the tests the change can affect (select-regression.mjs), from CADORA_CHANGED_FILES (one
 // path per line, set by the space for a verification); without it every test runs. The whole suite runs in
 // the daily audit.
+// --shard=i/n: only every n-th of those tests, starting at the i-th. The n shards together run each test exactly once,
+// so a set too large for one check's time limit can run as n commands.
 // E2E_JOBS: how many run at once (default: half the CPUs, 1 to 3). E2E_TEST_TIMEOUT: seconds per test (180).
 // E2E_BUDGET: seconds for the whole run. A --changed run is a verification check, which must end by itself within
 // 6 minutes, so it defaults to 345; the daily full run has no limit. When it runs out, the tests still running are
@@ -29,7 +31,13 @@ const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..', '..')
 const args = process.argv.slice(3)
 const byChange = args.includes('--changed')
-let files = args.filter((a) => a !== '--changed')
+const shardArg = args.find((a) => a.startsWith('--shard'))
+const [shard, shards] = (shardArg?.match(/^--shard=(\d+)\/(\d+)$/)?.slice(1) ?? [shardArg ? 0 : 1, 1]).map(Number)
+if (shard < 1 || shard > shards) {
+  console.error(`分片参数无效「${shardArg}」：要写成 --shard=1/4，序号从 1 到总片数`)
+  process.exit(2)
+}
+let files = args.filter((a) => a !== '--changed' && a !== shardArg)
 if (files.length === 0) {
   const dir = join(here, 'regression')
   files = readdirSync(dir).filter((f) => f.endsWith('.mjs')).sort().map((f) => join(dir, f))
@@ -49,6 +57,12 @@ if (byChange && changedEnv !== undefined) {
   if (files.length === 0) process.exit(0)
 } else if (byChange) {
   console.log('没有拿到改动列表（CADORA_CHANGED_FILES），全跑')
+}
+if (shards > 1) {
+  const total = files.length
+  files = files.filter((_, i) => i % shards === shard - 1)
+  console.log(`分片 ${shard}/${shards}：${files.length}/${total} 个`)
+  if (files.length === 0) process.exit(0)
 }
 const jobs = Math.max(1, Number(process.env.E2E_JOBS) || Math.min(3, Math.floor(availableParallelism() / 2)))
 const limit = (Number(process.env.E2E_TEST_TIMEOUT) || 180) * 1000
