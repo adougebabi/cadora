@@ -167,17 +167,6 @@ main:has(> [data-group-chat-page]) {
     padding-block: var(--ui-space-8);
   }
 
-  @media (max-width: 769px) {
-    [data-chat-layout="pm"] :is(.chat-column-scroll, .chat-column-composer) {
-      scrollbar-gutter: stable both-edges;
-      scrollbar-width: thin;
-    }
-
-    [data-chat-layout="pm"] .chat-column-composer {
-      overflow: hidden;
-    }
-  }
-
   [data-chat-layout="group"] [data-pattern-action-group] {
     flex-direction: row;
     flex-wrap: wrap;
