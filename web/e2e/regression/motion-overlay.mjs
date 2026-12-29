@@ -1,16 +1,12 @@
 // cadora: T-713 C2 C4 C5 C6 C7 C8
 import assert from 'node:assert/strict'
 import { chromium, expect } from '@playwright/test'
-import { previewBase } from '../preview-base.mjs'
 import { waitDiagnostics } from './support/wait-diagnostics.mjs'
+import { previewUrl } from './support/preview-url.mjs'
 
-const preview = await previewBase()
-const { base } = preview
+const base = previewUrl()
 const timeout = 10_000
-const browser = await chromium.launch({ timeout }).catch(error => {
-  preview.close()
-  throw error
-})
+const browser = await chromium.launch({ timeout })
 
 async function recordTransitions(page) {
   await page.addInitScript(() => {
@@ -161,5 +157,4 @@ try {
   console.log('ok motion-overlay')
 } finally {
   await browser.close()
-  preview.close()
 }

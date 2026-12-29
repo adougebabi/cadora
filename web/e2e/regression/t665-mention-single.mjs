@@ -7,12 +7,9 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium, expect } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-const base = (process.argv[2] ?? process.env.BASE_URL_PREVIEW ?? '').replace(/\/$/, '')
-if (!base) {
-  console.error('usage: node t665-mention-single.mjs <preview url>')
-  process.exit(2)
-}
+const base = previewUrl()
 const shots = join(fileURLToPath(new URL('../../../', import.meta.url)), 'artifacts', 'T-683')
 mkdirSync(shots, { recursive: true })
 

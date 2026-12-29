@@ -1,7 +1,8 @@
 // cadora: T-593 C2
 import { chromium, expect } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-const base = (process.argv[2] || process.env.BASE_URL_PREVIEW || 'http://127.0.0.1:4173').replace(/\/$/, '')
+const base = previewUrl()
 const preview = 'T-592 按钮原型'
 
 async function expectToken(button, property, value) {

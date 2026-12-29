@@ -7,12 +7,9 @@ import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { chromium } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-const base = (process.argv[2] ?? '').replace(/\/$/, '')
-if (!base) {
-  console.error('usage: node t748-chip-selected-contrast.mjs <preview base URL>')
-  process.exit(2)
-}
+const base = previewUrl()
 
 const WIDTHS = [375, 390, 768, 1280, 1440]
 // The inbox shows 「含已处理」 only below its 768px desktop query (useIsDesktop("(min-width: 768px)")).

@@ -1,12 +1,10 @@
 // cadora: T-645 C1 C2 C3
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { chromium, expect } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-// With no preview URL, serve the mock build through Playwright like the layout tests.
-const preview = process.argv[2] || process.env.BASE_URL_PREVIEW
-const base = (preview || 'http://cadora.test').replace(/\/$/, '')
+const base = previewUrl()
 const screenshotDir = process.env.PLAN_CARD_SCREENSHOT_DIR
 const browser = await chromium.launch()
 
@@ -32,13 +30,6 @@ try {
     const height = width === 375 ? 812 : 960
     const page = await browser.newPage({ viewport: { width, height }, hasTouch: width === 375, serviceWorkers: 'block' })
     try {
-      if (!preview) {
-        await page.route(`${base}/**`, route => {
-          const { pathname } = new URL(route.request().url())
-          const file = pathname === '/' ? 'index.html' : pathname.slice(1)
-          return route.fulfill({ path: fileURLToPath(new URL(`../../dist/${file}`, import.meta.url)) })
-        })
-      }
       await page.goto(`${base}/#/p/cadora/group`)
       const message = page.locator('[data-message-id="cad-plan-ready"]')
       const card = message.locator('article')

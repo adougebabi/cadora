@@ -1,9 +1,9 @@
 // T-818 C1: API instance settings no longer expose the unused concurrency limit.
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { previewBase } from '../preview-base.mjs'
+import { previewUrl } from './support/preview-url.mjs'
 
-const preview = await previewBase(process.argv[2] || process.env.BASE_URL_PREVIEW, 4176)
+const base = previewUrl()
 const require = createRequire(import.meta.url)
 const launcher = process.env.CADORA_EVIDENCE_DIR
   ? require(process.env.CADORA_EVIDENCE_DIR + '/browser.cjs')
@@ -12,7 +12,7 @@ const launch = launcher.default ?? launcher
 const browser = await launch()
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' })
 try {
-  await page.goto(preview.base + '/#/settings?section=engines', { waitUntil: 'domcontentloaded' })
+  await page.goto(base + '/#/settings?section=engines', { waitUntil: 'domcontentloaded' })
   await page.getByRole('heading', { name: 'API 实例' }).waitFor()
   assert.doesNotMatch(await page.locator('body').innerText(), /并发上限/, 'API 实例列表和详情不应显示并发上限')
   const apiSection = page.getByRole('heading', { name: 'API 实例' }).locator('..')
@@ -30,5 +30,4 @@ try {
 } finally {
   await page.close()
   await browser.close()
-  preview.close()
 }

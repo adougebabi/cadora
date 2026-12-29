@@ -1,12 +1,10 @@
 // cadora: T-705 C2
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
 import { expect } from '@playwright/test'
+import { launchBrowser, previewUrl } from './support/preview-url.mjs'
 
-const base = (process.argv[2] || process.env.BASE_URL_PREVIEW || 'http://127.0.0.1:4173').replace(/\/$/, '')
-const require = createRequire(import.meta.url)
-const launch = require(process.env.CADORA_EVIDENCE_DIR + '/browser.cjs')
-const browser = await launch()
+const base = previewUrl()
+const browser = await launchBrowser()
 
 async function geometry(elements) {
   return Promise.all(elements.map(async element => Object.values(await element.boundingBox())))

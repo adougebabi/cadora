@@ -6,9 +6,9 @@ import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { chromium, expect } from '@playwright/test'
 import { build } from 'vite'
+import { previewUrl } from './support/preview-url.mjs'
 
-const base = process.argv[2]
-if (!base) throw new Error('用法：node web/e2e/regression/t666-automations-form.mjs "$BASE_URL"')
+const base = previewUrl()
 
 const path = '/#/p/cadora/automations'
 const name = '每天 09:00 晨报'

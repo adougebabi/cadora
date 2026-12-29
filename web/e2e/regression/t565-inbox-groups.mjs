@@ -3,8 +3,9 @@
 // 处理掉的条目沉到「已处理」，排在所有待处理分组之后，不与待处理条目混排。
 import assert from 'node:assert/strict'
 import { chromium } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-const base = (process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
+const base = previewUrl()
 const titles = ['需你拍板 / 确认', '异常与卡住']
 
 const browser = await chromium.launch()

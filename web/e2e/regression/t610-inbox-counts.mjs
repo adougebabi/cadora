@@ -1,8 +1,9 @@
 // cadora: T-610 C2
 import assert from 'node:assert/strict'
 import { chromium, expect } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-const base = process.argv[2].replace(/\/$/, '')
+const base = previewUrl()
 const browser = await chromium.launch()
 try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true })

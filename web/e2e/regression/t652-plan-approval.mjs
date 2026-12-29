@@ -1,9 +1,8 @@
 // cadora: T-652 C1 C2 C3
-import { fileURLToPath } from 'node:url'
 import { chromium, expect } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-const preview = process.argv[2] || process.env.BASE_URL_PREVIEW
-const base = (preview || 'http://cadora.test').replace(/\/$/, '')
+const base = previewUrl()
 const browser = await chromium.launch()
 
 async function activate(action) {
@@ -15,13 +14,6 @@ try {
   for (const width of [375, 1280]) {
     const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: width <= 768 })
     try {
-      if (!preview) {
-        await page.route(`${base}/**`, route => {
-          const { pathname } = new URL(route.request().url())
-          const file = pathname === '/' ? 'index.html' : pathname.slice(1)
-          return route.fulfill({ path: fileURLToPath(new URL(`../../dist/${file}`, import.meta.url)) })
-        })
-      }
       await page.goto(`${base}/#/p/cadora/pm`)
       const historical = page.locator('[data-message-id="cad-pm-plan-old"]')
       await expect(historical.getByRole('link', { name: '查看最新方案' })).toBeVisible()

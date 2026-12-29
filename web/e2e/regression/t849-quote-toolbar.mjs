@@ -1,13 +1,11 @@
 // cadora: T-849 C1 C2 C3 C4 C5 C6 C7
 // cadora-routes: /p/cadora/pm /p/cadora/group
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
 import { expect as playwrightExpect } from '@playwright/test'
+import { launchBrowser, previewUrl } from './support/preview-url.mjs'
 
-const base = process.argv[2]?.replace(/\/$/, '')
-assert(base, '用法：node web/e2e/regression/t849-quote-toolbar.mjs <预览地址>')
-const launch = createRequire(import.meta.url)(process.env.CADORA_EVIDENCE_DIR + '/browser.cjs')
-const browser = await launch()
+const base = previewUrl()
+const browser = await launchBrowser()
 const expect = playwrightExpect.configure({ timeout: 10_000 })
 const actions = ['引用', '复制', '转任务']
 const pmScenario = '?mock-scenario=quote-toolbar'

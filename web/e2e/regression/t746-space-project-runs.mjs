@@ -1,13 +1,12 @@
 // cadora: T-746 C1 C2 C3 C4
-import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect } from '@playwright/test'
+import { launchBrowser, previewUrl } from './support/preview-url.mjs'
 
-const base = process.env.BASE_URL_PREVIEW || process.argv[2] || 'http://127.0.0.1:4173'
-const evidence = process.env.CADORA_EVIDENCE_DIR
-const require = createRequire(import.meta.url)
-const launch = require(evidence + '/browser.cjs')
-const browser = await launch()
+const base = previewUrl()
+const evidence = process.env.CADORA_EVIDENCE_DIR || tmpdir()
+const browser = await launchBrowser()
 
 try {
   for (const [device, width, height] of [['pc', 1440, 1000], ['mobile', 375, 844]]) {

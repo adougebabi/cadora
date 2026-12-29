@@ -1,19 +1,13 @@
 // cadora: T-724 C1, T-753 C2
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
 import { expect } from '@playwright/test'
 import { mockScenarioUrl, openPlanCardReply } from '../mock-scenarios.mjs'
-import { previewBase } from '../preview-base.mjs'
 import { waitDiagnostics } from './support/wait-diagnostics.mjs'
+import { launchBrowser, previewUrl } from './support/preview-url.mjs'
 
-const require = createRequire(import.meta.url)
-const launch = require(process.env.CADORA_EVIDENCE_DIR + '/browser.cjs')
 
-const { base, close } = await previewBase(process.argv[2] || process.env.BASE_URL_PREVIEW)
-const browser = await launch().catch(error => {
-  close()
-  throw error
-})
+const base = previewUrl()
+const browser = await launchBrowser()
 
 async function visibleRect(locator) {
   return locator.evaluate(element => {
@@ -92,5 +86,4 @@ try {
   }
 } finally {
   await browser.close()
-  close()
 }

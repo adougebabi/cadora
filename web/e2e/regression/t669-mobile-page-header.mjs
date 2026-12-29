@@ -1,10 +1,9 @@
 // cadora: T-669 C1
 import assert from 'node:assert/strict'
-import { fileURLToPath } from 'node:url'
 import { chromium, expect } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-const preview = process.argv[2] || process.env.BASE_URL_PREVIEW
-const base = preview || 'http://cadora.test'
+const base = previewUrl()
 const views = [
   '/#/p/cadora/group',
   '/#/p/cadora/group?tab=board',
@@ -40,13 +39,6 @@ try {
       reducedMotion: 'reduce',
     })
     try {
-      if (!preview) {
-        await page.route(`${base}/**`, route => {
-          const { pathname } = new URL(route.request().url())
-          const file = pathname === '/' ? 'index.html' : pathname.slice(1)
-          return route.fulfill({ path: fileURLToPath(new URL(`../../dist/${file}`, import.meta.url)) })
-        })
-      }
       const header = page.locator('main header[data-mobile-page-header]')
       const inboxHeader = page.getByTestId('inbox-bar').and(header)
       await page.goto(new URL('/#/inbox', base).href)

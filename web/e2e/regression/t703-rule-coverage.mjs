@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { chromium, expect } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
 const widths = [375, 768, 1024, 1280, 1440]
 
@@ -179,8 +180,7 @@ export function registerInboxAndBoardRules(openPage) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const baseURL = process.argv[2]
-  assert.ok(baseURL, 'Provide the mock preview URL')
+  const baseURL = previewUrl()
   let browser
   before(async () => { browser = await chromium.launch() })
   after(async () => { await browser?.close() })

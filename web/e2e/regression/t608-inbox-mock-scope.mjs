@@ -2,8 +2,9 @@
 // 守护型：补齐收件箱 mock 数据后，看板、群聊、任务详情、设置、空间页的演示数据内容与结构保持不变。
 import assert from 'node:assert/strict'
 import { chromium } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-const base = (process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
+const base = previewUrl()
 
 const browser = await chromium.launch()
 try {

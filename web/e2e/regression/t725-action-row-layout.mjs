@@ -5,11 +5,12 @@ import { spawn } from 'node:child_process'
 import http from 'node:http'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { previewUrl } from './support/preview-url.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const repoRoot = resolve(here, '../../..')
 const scriptPath = resolve(repoRoot, 'web/scripts/check-action-row-layout.mjs')
-const previewUrl = process.argv[2]?.trim()
+const preview = previewUrl()
 
 const VIOLATION_HTML = `<!doctype html>
 <html>
@@ -92,12 +93,11 @@ try {
     `Expected the rule invocation to measure BASE_URL_PREVIEW:\n${ruleOutput}`)
 
   // C1: Preview URL must pass with exit code 0.
-  assert.ok(previewUrl, 'Expected preview URL in process.argv[2]')
-  const previewRun = await runCheck([previewUrl])
+  const previewRun = await runCheck([preview])
   assert.equal(
     previewRun.status,
     0,
-    `Expected exit 0 for preview URL ${previewUrl}, got ${previewRun.status}\n${previewRun.stdout}\n${previewRun.stderr}`,
+    `Expected exit 0 for preview URL ${preview}, got ${previewRun.status}\n${previewRun.stdout}\n${previewRun.stderr}`,
   )
 } finally {
   server.close()

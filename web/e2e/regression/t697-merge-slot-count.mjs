@@ -14,8 +14,9 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { expect } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-const base = new URL(process.argv[2]).href.replace(/\/$/, '')
+const base = previewUrl()
 const repo = fileURLToPath(new URL('../../../', import.meta.url))
 const run = promisify(execFile)
 const require = createRequire(import.meta.url)

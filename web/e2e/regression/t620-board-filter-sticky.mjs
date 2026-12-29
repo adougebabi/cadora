@@ -1,8 +1,9 @@
 // cadora: T-620 C1
 import assert from 'node:assert/strict'
 import { chromium } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-const base = (process.env.BASE_URL_PREVIEW || process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
+const base = previewUrl()
 
 // C1 (Cadora Work Views W04): on PC the board filters sit in the 48px view header, which stays at the top
 // of the scroll area, so they never scroll away. A short viewport makes the board scroll.

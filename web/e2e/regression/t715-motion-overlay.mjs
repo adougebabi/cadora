@@ -1,19 +1,18 @@
 // cadora: T-715 C1 C2 C3 C4 C5 C6
 // Overlay enter/exit, press feedback, tab indicator slide and fold height motion on PC (1280) and phone (375).
-// Runs on its own: without a base URL it builds web with VITE_DATA=mock and serves it (see ../preview-base.mjs).
-//   node web/e2e/regression/t715-motion-overlay.mjs [base-url]
+// Needs the address of a mock preview (VITE_DATA=mock).
+//   node web/e2e/regression/t715-motion-overlay.mjs <base-url>
 // Screenshots of two moments per motion go to $CADORA_EVIDENCE_DIR (or the system temp dir), never into the repo.
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium, expect as baseExpect } from '@playwright/test'
-import { previewBase } from '../preview-base.mjs'
+import { previewUrl } from './support/preview-url.mjs'
 
 // Busy CI machines get more time for each wait; the motion timings themselves are asserted exactly.
 const expect = baseExpect.configure({ timeout: 15_000 })
-const preview = await previewBase()
-const { base } = preview
+const base = previewUrl()
 // Evidence lands at the top of $CADORA_EVIDENCE_DIR so it ships with the task; names say device and moment.
 const evidence = process.env.CADORA_EVIDENCE_DIR || join(tmpdir(), 't715-motion')
 mkdirSync(evidence, { recursive: true })
@@ -365,6 +364,5 @@ try {
   console.log(`ok t715-motion-overlay (evidence: ${evidence})`)
 } finally {
   await browser.close()
-  preview.close()
   rmSync(videoTmp, { recursive: true, force: true })
 }

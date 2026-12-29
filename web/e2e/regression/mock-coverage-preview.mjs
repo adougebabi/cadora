@@ -1,17 +1,15 @@
-import { createRequire } from 'node:module'
+import { launchBrowser, previewUrl } from './support/preview-url.mjs'
 
 export async function checkScenarios(cases) {
-  const base = process.argv[2]
-  if (!base) throw new Error('用法：node <回归脚本> <mock 预览 base URL>')
-  const evidence = process.env.CADORA_EVIDENCE_DIR
-  if (!evidence) throw new Error('需要 CADORA_EVIDENCE_DIR 中的 browser.cjs')
-  const require = createRequire(import.meta.url)
-  const launch = require(evidence + '/browser.cjs')
-  const browser = await launch()
+  const base = previewUrl()
+  const browser = await launchBrowser()
   const failures = []
   try {
-    for (const width of [375, 768, 1024, 1280, 1440]) {
-      for (const [scenario, route, check] of cases) {
+    // Every scenario has its own browser context, so a few run at once: one by one they outlast the time limit.
+    const queue = [375, 768, 1024, 1280, 1440].flatMap(width => cases.map(entry => [width, ...entry]))
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      while (queue.length) {
+        const [width, scenario, route, check] = queue.shift()
         const page = await browser.newPage({
           viewport: { width, height: 900 },
           hasTouch: width <= 768,
@@ -54,7 +52,7 @@ export async function checkScenarios(cases) {
           await page.close()
         }
       }
-    }
+    }))
   } finally {
     await browser.close()
   }

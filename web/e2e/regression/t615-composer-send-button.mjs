@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { chromium, expect } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
 export async function runComposerSendButtonTest(rawBase) {
   const base = rawBase.replace(/\/$/, '')
@@ -163,5 +164,5 @@ export async function runComposerSendButtonTest(rawBase) {
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  await runComposerSendButtonTest(process.argv[2] || 'http://127.0.0.1:4173')
+  await runComposerSendButtonTest(previewUrl())
 }

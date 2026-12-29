@@ -6,8 +6,9 @@ import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { chromium, expect } from '@playwright/test'
 import { build } from 'vite'
+import { previewUrl } from './support/preview-url.mjs'
 
-const base = new URL(process.argv[2] || process.env.BASE_URL_PREVIEW || 'http://cadora.test').origin
+const base = previewUrl()
 const projectId = 'cadora'
 const projectPath = `/api/v1/projects/${projectId}`
 const collection = projectPath + '/automations'

@@ -3,13 +3,13 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { expect as baseExpect } from '@playwright/test'
-import { previewBase } from '../preview-base.mjs'
+import { previewUrl } from './support/preview-url.mjs'
 
 const require = createRequire(import.meta.url)
 const evidenceDir = process.env.CADORA_EVIDENCE_DIR
 const launch = require(evidenceDir ? resolve(evidenceDir, 'browser.cjs') : '../../../internal/space/browser.cjs')
 const expect = baseExpect.configure({ timeout: 15000 })
-const { base, close } = await previewBase(process.argv[2] || process.env.BASE_URL_PREVIEW)
+const base = previewUrl()
 let browser
 let page
 
@@ -108,9 +108,5 @@ try {
 ${main?.slice(0, 2000)}`)
   throw error
 } finally {
-  try {
-    await browser?.close()
-  } finally {
-    close()
-  }
+  await browser?.close()
 }

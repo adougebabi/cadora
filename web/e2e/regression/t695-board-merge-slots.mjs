@@ -1,7 +1,8 @@
 // cadora: T-695 C1
 import { chromium, expect } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-const base = process.argv[2].replace(/\/$/, '')
+const base = previewUrl()
 const browser = await chromium.launch()
 try {
   for (const width of [375, 1280]) {

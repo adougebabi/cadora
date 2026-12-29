@@ -1,8 +1,9 @@
 // cadora: T-610 C8
 import assert from 'node:assert/strict'
 import { chromium, expect } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-const base = process.argv[2].replace(/\/$/, '')
+const base = previewUrl()
 const browser = await chromium.launch()
 try {
   for (const width of [390, 500, 768, 1280, 1440]) {

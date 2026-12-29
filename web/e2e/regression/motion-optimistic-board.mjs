@@ -1,24 +1,18 @@
 // cadora: T-717 C1 C2 C3, T-753 C2
 // Check the visible order after pinning or keyboard reordering, including rollback and conflict recovery.
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
 import { expect } from '@playwright/test'
-import { previewBase } from '../preview-base.mjs'
 import { mockScenarioUrl } from '../mock-scenarios.mjs'
 import { boardKeyboardTaskId, boardPinTaskId } from '../../src/mock/scenarios.ts'
 import { waitDiagnostics } from './support/wait-diagnostics.mjs'
+import { launchBrowser, previewUrl } from './support/preview-url.mjs'
 
-const require = createRequire(import.meta.url)
-const launch = require(process.env.CADORA_EVIDENCE_DIR + '/browser.cjs')
 
 const timeout = 10_000
-const preview = await previewBase(process.argv[2] || process.env.BASE_URL_PREVIEW)
-const browser = await launch({ timeout }).catch(error => {
-  preview.close()
-  throw error
-})
+const base = previewUrl()
+const browser = await launchBrowser({ timeout })
 function boardUrl(scenario) {
-  const url = new URL(mockScenarioUrl(preview.base, 'board'))
+  const url = new URL(mockScenarioUrl(base, 'board'))
   url.searchParams.set('motion-order', scenario)
   // Keep the fixture active on reload even if the router rewrites the hash search.
   url.searchParams.set('mock-scenario', 'board')
@@ -151,5 +145,4 @@ try {
   console.log('ok motion-optimistic-board')
 } finally {
   await browser.close()
-  preview.close()
 }

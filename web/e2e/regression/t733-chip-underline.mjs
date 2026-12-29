@@ -1,9 +1,9 @@
 // cadora: T-733 C1
 import assert from 'node:assert/strict'
 import { chromium } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-const baseURL = process.argv[2]
-assert.ok(baseURL, 'Usage: node web/e2e/regression/t733-chip-underline.mjs <baseURL>')
+const baseURL = previewUrl()
 const browser = await chromium.launch()
 const widths = [375, 390, 768, 1280, 1440]
 

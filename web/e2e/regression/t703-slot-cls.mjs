@@ -1,12 +1,10 @@
 // cadora: T-704 C2
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
 import { expect } from '@playwright/test'
+import { launchBrowser, previewUrl } from './support/preview-url.mjs'
 
-const base = (process.env.BASE_URL_PREVIEW || process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
-const require = createRequire(import.meta.url)
-const launch = require(process.env.CADORA_EVIDENCE_DIR + '/browser.cjs')
-const browser = await launch()
+const base = previewUrl()
+const browser = await launchBrowser()
 
 async function positions(panel, board, firstTask) {
   const summary = await panel.boundingBox()
