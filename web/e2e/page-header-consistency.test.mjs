@@ -358,3 +358,50 @@ test('390px: knowledge refresh on the sync line announces when refreshing', asyn
     await page.close()
   }
 })
+
+for (const width of [390, 1280]) {
+  test(`${width}px: admin pages (settings, project-settings, spaces) share shell geometry`, async () => {
+    const page = await newPage(width, 844)
+    const pages = [
+      { path: '/#/settings', title: /设置$/ },
+      { path: '/#/p/cadora/settings', title: /项目设置$/ },
+      { path: '/#/spaces', title: /空间$/ },
+    ]
+    try {
+      const boxes = []
+      for (const target of pages) {
+        await openPage(page, target)
+        const main = await page.getByRole('main').boundingBox()
+        if (width >= 1280) {
+          const nav = await page.getByRole('navigation', { name: '管理目录' }).boundingBox()
+          const panel = await page.locator('[data-admin-panel]').boundingBox()
+          assert.ok(main && nav && panel, `${target.path} renders directory and admin panel`)
+          assert.ok(Math.abs(nav.y - panel.y) < 1, `${target.path} directory and panel align at top`)
+          assert.ok(panel.x + panel.width <= main.x + main.width + 1, `${target.path} panel fits inside main`)
+          boxes.push({ path: target.path, navOffset: nav.x - main.x, navW: nav.width, panelOffset: panel.x - main.x, panelW: panel.width })
+        } else {
+          const tablist = await page.getByRole('tablist').boundingBox()
+          const body = await page.locator('[data-admin-narrow]').boundingBox()
+          assert.ok(main && tablist && body, `${target.path} renders narrow admin tabs and body`)
+          const bodyStyle = await page.locator('[data-admin-narrow]').evaluate(el => ({
+            pl: parseFloat(getComputedStyle(el).paddingLeft),
+            pr: parseFloat(getComputedStyle(el).paddingRight),
+          }))
+          assert.ok(Math.abs(tablist.x - (body.x + bodyStyle.pl)) < 1, `${target.path} tablist left aligns with body gutter`)
+          assert.ok(Math.abs((tablist.x + tablist.width) - (body.x + body.width - bodyStyle.pr)) < 1, `${target.path} tablist right aligns with body gutter`)
+          boxes.push({ path: target.path, pl: bodyStyle.pl, pr: bodyStyle.pr })
+        }
+      }
+      const [settingsBox, projectBox, spacesBox] = boxes
+      if (width >= 1280) {
+        assert.ok(Math.abs(spacesBox.navW - settingsBox.navW) < 1 && Math.abs(projectBox.navW - settingsBox.navW) < 1, 'admin directory width matches across all admin pages')
+        assert.ok(Math.abs(spacesBox.navOffset - settingsBox.navOffset) < 1 && Math.abs(spacesBox.panelW - settingsBox.panelW) < 1, '/#/spaces matches /#/settings panel geometry')
+      } else {
+        assert.equal(spacesBox.pl, settingsBox.pl)
+        assert.equal(projectBox.pl, settingsBox.pl)
+      }
+    } finally {
+      await page.close()
+    }
+  })
+}
