@@ -572,6 +572,7 @@
 | 收件箱列表、分组和筛选（InboxPage、InboxSectionTitle） | 长文本/多行内容 | `scenarios.ts#injectScenario` · #/inbox?mock-scenario=inbox-list，跨屏列表。 | 已覆盖 |
 | 收件箱列表、分组和筛选（InboxPage、InboxSectionTitle） | 数值极值 | `inbox.ts#createInboxHistory` · #/inbox?inbox=long-history，历史达到 30 条。 | 已覆盖 |
 | 收件箱列表、分组和筛选（InboxPage、InboxSectionTitle） | 无数据（未知） | — · InboxPage 只在 countsReady 时显示分组计数，未返回时隐藏计数。 | 不适用 |
+| 收件箱决策详情（InboxDecisionDetail） | 长文本/多行内容 | `inbox.ts#longDecisionInboxItem` · #/inbox?mock-scenario=inbox-decision-long，点开「交付批次核对结果互相矛盾」，正文和选项说明超过一屏，含不可断行的长分支名和链接。 | 已覆盖 |
 | 收件箱待办卡（InboxCard 的 decision、failure、knowledge、prototype、merge、quota、space、debt） | 默认 | `inbox.ts#createInboxItems` · #/inbox，打开分组查看八种待办卡及各自操作。 | 已覆盖 |
 | 收件箱待办卡（InboxCard 的 decision、failure、knowledge、prototype、merge、quota、space、debt） | 加载 | `api.ts#api.markInboxRead` · /?motion-read=slow#/inbox，未读卡操作等待。 | 已覆盖 |
 | 收件箱待办卡（InboxCard 的 decision、failure、knowledge、prototype、merge、quota、space、debt） | 空 | `scenarios.ts#inboxCardEmpty` · #/inbox?mock-scenario=inboxCardEmpty，查看无可执行操作的历史索引通知，卡片正文保留。 | 已覆盖 |

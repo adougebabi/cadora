@@ -28,6 +28,30 @@ export function dispatchDecisionMessage(now: number): DecisionCardMessage {
   }
 }
 
+/** A decision whose question and option details are each longer than one screen, with unbreakable strings. */
+export function longDecisionInboxItem(now: number): InboxItem {
+  const findings = Array.from({ length: 12 }, (_, index) =>
+    `${index + 1}. 第 ${index + 1} 批交付核对：说明、截图和验收记录来自不同时间的分支，合并前需要逐项确认哪一份是最新结果，并把已经失效的记录移出本批，避免后续任务继续引用旧结论。`)
+  const steps = (action: string) => Array.from({ length: 6 }, (_, index) =>
+    `第 ${index + 1} 步：${action}，完成后把结果写回对应任务，并在群聊里说明影响范围、剩余风险和下一步负责人。`).join('\n')
+  const decision: DecisionCardMessage = {
+    id: 'cad-long-decision', conversationId: 'pm:cadora', author: 'pm', kind: 'decision', decisionId: 'D-833-long', at: now,
+    question: '交付批次的核对结果互相矛盾，要先逐项核对，还是按最新分支继续合并？',
+    situation: '正文开头：12 批交付记录里有互相矛盾的结论，继续合并可能把旧结果带进正式版本。',
+    context: `**逐批核对结果**\n\n${findings.join('\n')}\n\n涉及分支：cadora/${'delivery-batch-reconciliation-'.repeat(6)}final\n\n完整记录：https://example.com/${'reports/delivery/'.repeat(10)}latest\n\n正文结尾：以上 12 批都核对完，才能恢复自动合并。`,
+    options: [
+      { id: 'hold', label: '先核对', detail: `${steps('核对一批交付记录')}\n核对说明结尾：全部核对完再恢复合并。`, recommended: true },
+      { id: 'merge', label: '继续合并', detail: `${steps('以最新分支为准合并一批')}\n继续说明结尾：发现冲突时再单独处理。` },
+      { id: 'split', label: '拆开处理', detail: `${steps('把有矛盾的批次拆成单独任务')}\n拆分说明结尾：没有矛盾的批次先合并。` },
+    ],
+  }
+  return {
+    id: `decision:${decision.decisionId}`, kind: 'decision', projectId: 'cadora', at: now, decision,
+    title: '交付批次核对结果互相矛盾，先逐项核对吗？', detail: '推荐：先核对。逐项核对后再合并。',
+    actions: decision.options.map(({ id, label, recommended }) => ({ id, label, primary: recommended })),
+  }
+}
+
 export function inboxMode(): string {
   const loc = (globalThis as { location?: { hash?: string; search?: string } }).location
   if (!loc) return ''
