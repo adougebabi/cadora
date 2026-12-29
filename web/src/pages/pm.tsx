@@ -50,7 +50,7 @@ export default function PmPage() {
   const name = project.data?.name.split(' · ')[0].trim() ?? ''
 
   return (
-    <div data-chat-layout="pm" className="flex min-h-full flex-col max-[769px]:h-full max-[769px]:min-h-0 max-[769px]:overflow-hidden lg:h-full lg:min-h-0 lg:overflow-hidden">
+    <div data-chat-layout="pm" className="flex min-h-full min-w-0 flex-col">
       <PmBar name={name} pm={pm} loading={bots.isPending} error={bots.isError} />
       <ChatPane layout="pm" conversationId={`pm:${pid}`} placeholder={`给${pm?.name ?? ' PM'} 发消息…`}>
         <QueryView query={messages} loading={<ListSkeleton rows={4} />} empty={<EmptyState scope="section" reason="new" title={t('chat.empty')} detail={t('chat.emptyDetail')} />}>
