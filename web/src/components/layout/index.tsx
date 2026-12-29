@@ -91,6 +91,8 @@ function ShellLayout({ children }: { children: ReactNode }) {
     try { localStorage.setItem(preference, String(value)) } catch { /* Private browsing */ }
   }
   const pid = useParams({ strict: false, select: params => params.pid })
+  const inProjectAdmin = !!pid && path === `/p/${pid}/settings`
+  const showProjectColumn = !!pid && !inProjectAdmin
   // Keep project shortcuts stable across reloads of global pages in this tab.
   const [recent, setRecent] = useState(() => pid ?? readRecentProject())
   if (pid && pid !== recent) setRecent(pid)
@@ -153,7 +155,7 @@ function ShellLayout({ children }: { children: ReactNode }) {
 
   return <>
     {desktop ? (
-      <FrameProvider value={{ collapsed: !!pid && projectCollapsed, toggle: () => wideDesktop ? resize(!collapsed) : setNarrowOpen(v => !v), hasProjectColumn: !!pid }}>
+      <FrameProvider value={{ collapsed: showProjectColumn && projectCollapsed, toggle: () => wideDesktop ? resize(!collapsed) : setNarrowOpen(v => !v), hasProjectColumn: showProjectColumn }}>
         <div className="frame">
           {demoNotice}
           <DegradedNotice />
@@ -161,7 +163,7 @@ function ShellLayout({ children }: { children: ReactNode }) {
           <div className="frame-body">
             <GlobalRail current={pid ?? recent} onSearch={search} />
             <div className="frame-panel">
-              {pid && !projectCollapsed && <ProjectColumn pid={pid} />}
+              {showProjectColumn && !projectCollapsed && <ProjectColumn pid={pid} />}
               <main className="frame-main">
                 <CurrentProject.Provider value={pid ?? recent}><ContentErrorBoundary resetKey={path}>{children}</ContentErrorBoundary></CurrentProject.Provider>
               </main>

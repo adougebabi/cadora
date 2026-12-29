@@ -382,24 +382,7 @@ for (const width of [390, 1280]) {
           assert.ok(panel.x + panel.width <= main.x + main.width + 1, `${target.path} panel fits inside main`)
           boxes.push({ path: target.path, navOffset: nav.x - main.x, navW: nav.width, panelOffset: panel.x - main.x, panelW: panel.width })
           if (target.path === '/#/p/cadora/settings') {
-            const railCheck = await page.evaluate(() => {
-              const rail = document.querySelector('.frame-project')
-              const scroller = document.querySelector('.frame-project-scroll')
-              const history = document.querySelector('.frame-history')
-              if (!rail || !scroller || !history) return null
-              const railBox = rail.getBoundingClientRect()
-              const histBox = history.getBoundingClientRect()
-              return {
-                overflowX: scroller.scrollWidth - scroller.clientWidth,
-                historyBottomClipped: histBox.bottom > railBox.bottom + 1,
-                historyHeight: histBox.height,
-              }
-            })
-            if (railCheck) {
-              assert.ok(railCheck.overflowX <= 0, 'project rail scroller has no horizontal scrollbar')
-              assert.equal(railCheck.historyBottomClipped, false, '历史任务 at bottom of project rail is not clipped')
-              assert.ok(railCheck.historyHeight >= 40, '历史任务 keeps full row height')
-            }
+            assert.equal(await page.locator('.frame-project').count(), 0, 'project settings hides project column so frame matches global settings')
           }
         } else {
           const tablist = await page.getByRole('tablist').boundingBox()
@@ -418,7 +401,25 @@ for (const width of [390, 1280]) {
       if (width >= 1280) {
         assert.ok(Math.abs(spacesBox.navW - settingsBox.navW) < 1 && Math.abs(projectBox.navW - settingsBox.navW) < 1, 'admin directory width matches across all admin pages')
         assert.ok(Math.abs(enginesBox.navOffset - settingsBox.navOffset) < 1 && Math.abs(enginesBox.panelW - settingsBox.panelW) < 1, '/#/settings?section=engines matches /#/settings panel geometry')
+        assert.ok(Math.abs(projectBox.navOffset - settingsBox.navOffset) < 1 && Math.abs(projectBox.panelW - settingsBox.panelW) < 1, '/#/p/cadora/settings matches /#/settings frame and panel geometry')
         assert.ok(Math.abs(spacesBox.navOffset - settingsBox.navOffset) < 1 && Math.abs(spacesBox.panelW - settingsBox.panelW) < 1, '/#/spaces matches /#/settings panel geometry')
+        await openPage(page, { path: '/#/p/cadora/group', title: /项目群聊|cadora/ })
+        const railCheck = await page.evaluate(() => {
+          const rail = document.querySelector('.frame-project')
+          const scroller = document.querySelector('.frame-project-scroll')
+          const history = document.querySelector('.frame-history')
+          if (!rail || !scroller || !history) return null
+          const railBox = rail.getBoundingClientRect()
+          const histBox = history.getBoundingClientRect()
+          return {
+            overflowX: scroller.scrollWidth - scroller.clientWidth,
+            historyBottomClipped: histBox.bottom > railBox.bottom + 1,
+            historyHeight: histBox.height,
+          }
+        })
+        assert.ok(railCheck && railCheck.overflowX <= 0, 'project rail scroller has no horizontal scrollbar')
+        assert.equal(railCheck.historyBottomClipped, false, '历史任务 at bottom of project rail is not clipped')
+        assert.ok(railCheck.historyHeight >= 40, '历史任务 keeps full row height')
       } else {
         assert.equal(spacesBox.pl, settingsBox.pl)
         assert.equal(projectBox.pl, settingsBox.pl)
