@@ -1629,7 +1629,7 @@ function PrototypeCard({ m, recipient, labels, onTaskClick, supersededBy }: { m:
       <ChatCardInset>
         <button type="button" onClick={open} className={cn(cardRowClass, 'gap-3 p-1.5 pe-3')}>
           {m.screenshot ? (
-            <EvidenceImage artifactId={m.screenshot} alt="原型截图" className="h-20 w-12 shrink-0 rounded-[4px] bg-background object-cover object-top" />
+            <EvidenceImage artifactId={m.screenshot} alt="原型截图" className="h-20 w-12 shrink-0 rounded-(--ui-radius-bar) bg-background object-cover object-top" />
           ) : (
             <ScreenshotThumb variant="proto" className="h-20 w-12 shrink-0 rounded-[4px] border-0" />
           )}
