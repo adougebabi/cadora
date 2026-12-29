@@ -1,6 +1,21 @@
-import type { InboxItem, Message, Task } from '../lib/types.ts'
+import type { DecisionCardMessage, InboxItem, Message, Task } from '../lib/types.ts'
 
 export const emptyInbox: InboxItem[] = []
+
+const dispatchDecisionTitle = '「T-745」反复出问题，按上面说的做法继续吗？'
+
+export function dispatchDecisionMessage(now: number): DecisionCardMessage {
+  return {
+    id: 'cad-dispatch-decision', conversationId: 'pm:cadora', author: 'pm',
+    kind: 'decision', decisionId: 'D-745', at: now - 5 * 60_000,
+    question: 'T-745 连续两次在详情加载完成前被判失败。是暂停派工等人工核对，还是调整验收顺序后再派一次？',
+    situation: '两次验收都读到了尚未渲染的详情。分支和失败截图已保留，需复验才能判断是否存在布局问题。',
+    options: [
+      { id: 'pause', label: '先别派了', detail: '暂停本轮派工，保留分支和两次失败记录。由 PM 先人工核对页面，再决定何时恢复。' },
+      { id: 'continue', label: '按新做法继续', detail: '沿用现有分支再派一次。等正文和选项完整显示后再验收；若仍失败，保留截图交 PM 复核。', recommended: true },
+    ],
+  }
+}
 
 export function inboxMode(): string {
   const loc = (globalThis as { location?: { hash?: string; search?: string } }).location
@@ -26,6 +41,7 @@ export function investigationProposalMessage(now = Date.now()): Message {
     id: 'mist-proposal-card', conversationId: 'pm:mist-tide', author: 'pm', at: now - 60_000, kind: 'decision',
     decisionId: 'D-investigation-proposal', taskId: 'T-91015',
     question: 'T-91015 建议「调整展签批量套用流程」，但把握不大：不同展区使用的展签格式不一致。要建任务吗？',
+    situation: '同一批标本同时更新两个展区时，旧模板的展签会多出空白说明行，目前还没有核对所有在用模板。',
     options: [
       { id: 'create', label: '建任务', detail: '按这个建议建任务，交给开发 bot' },
       { id: 'skip', label: '先不做', detail: '记在调查报告里，不建任务', recommended: true },
@@ -36,8 +52,15 @@ export function investigationProposalMessage(now = Date.now()): Message {
 export function createInboxItems(tasks: Task[], now = Date.now()): InboxItem[] {
   const min = (n: number) => now - n * 60_000
   const hr = (n: number) => now - n * 3_600_000
+  const dispatchDecision = dispatchDecisionMessage(now)
 
   return [
+    {
+      id: `decision:${dispatchDecision.decisionId}`, kind: 'decision', projectId: 'cadora', at: dispatchDecision.at,
+      title: dispatchDecisionTitle, detail: '推荐：按新做法继续。按复盘里的改法再派一次。',
+      decision: dispatchDecision,
+      actions: dispatchDecision.options.map(({ id, label, recommended }) => ({ id, label, primary: recommended })),
+    },
     {
       id: 'failure:T-91049', kind: 'failure', projectId: 'cadora', taskId: 'T-91049', title: 'T-91049 给草稿增加直接送审选项',
       detail: '已达 11 次重试上限，送审路由检查仍未通过', at: hr(1),
@@ -54,7 +77,7 @@ export function createInboxItems(tasks: Task[], now = Date.now()): InboxItem[] {
       actions: [{ id: 'view', label: '查看原型' }, { id: 'approve', label: '通过', primary: true }],
     },
     {
-      id: 'decision:T-91099', kind: 'decision', projectId: 'cadora',
+      id: 'decision:D-draft', kind: 'decision', projectId: 'cadora',
       source: { kind: 'plan', conversationId: 'pm:cadora', messageId: 'cad-draft' },
       title: 'T-91099 跨多端公共收件箱超长标题单行省略与窄屏宽屏边界截断自动化回归验证在移动端和桌面端均应稳定触发省略号而不是撑破卡片容器',
       detail: '该条目用于验证长标题在 390px 与 1280px 宽度下触发单行截断，同时保留完整 title 提示', at: min(25), read: true,

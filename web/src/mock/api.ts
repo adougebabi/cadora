@@ -2,7 +2,7 @@ import { blockedTasks } from '@/lib/engine-impact'
 // Local data source for demo pages, including mutations and change notifications.
 import * as seed from './data'
 import type { Rejection, RejectCategory, RejectNote } from '@/lib/types'
-import { demoCredentials, demoStorageKey, isDemoEntry } from './config'
+import { demoCredentials, demoStorageKey, inboxHistoryStorageKey, isDemoEntry } from './config'
 import type { GlobalTiers } from '@/lib/model-tiers'
 import { addQuotedReplies } from './quoted-replies'
 import { detailTasks } from './task-detail'
@@ -78,6 +78,29 @@ if (inboxMode() === 'investigation-proposal') {
   db.inbox = investigationProposalInbox()
   db.messages.push(investigationProposalMessage())
 }
+
+// The inbox already saves the demo decision outcome. Restore it when reseeding the preview.
+function restoreDispatchDecision() {
+  const item = db.inbox.find(entry => entry.id === 'decision:D-745')
+  const card = item?.decision
+  if (!card) return
+  try {
+    const history: { item?: { id?: string }; optionId?: string }[] = JSON.parse(localStorage.getItem(inboxHistoryStorageKey()) ?? '[]')
+    const choice = history.find(entry => entry?.item?.id === item.id)?.optionId
+    const option = card.options.find(entry => entry.id === choice)
+    if (!option) return
+    const message = db.messages.find(entry => entry.id === card.id)
+    if (message?.kind === 'decision') {
+      message.chosen = option.id
+      message.chosenLabel = option.label
+    }
+    db.inbox = db.inbox.filter(entry => entry.id !== item.id)
+  } catch {
+    // A fresh preview is still usable when browser storage is unavailable.
+  }
+}
+
+if (isDemoEntry || import.meta.env?.VITE_DATA === 'mock') restoreDispatchDecision()
 
 const scenario = isDemoEntry || import.meta.env?.VITE_DATA === 'mock' ? injectScenario(db, seed.demoNow) : null
 
@@ -1437,7 +1460,6 @@ export const api = {
     if (draftConv && chosenLabel) {
       push({ id: nextId('m'), conversationId: draftConv, author: 'user', at: Date.now(), kind: 'text', text: `${decisionId} 选了「${chosenLabel}」`, decisionId })
     }
-    if (decisionId === 'D-draft') return {}
     if (decisionId === 'D-limit' || decisionId === 'D-49-group') {
       const task = taskById('T-91049')
       if (task && optionId === 'retry') {
