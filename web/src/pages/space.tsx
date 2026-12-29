@@ -1,9 +1,6 @@
-import { PageTopBar } from '@/components/layout/page-top-bar'
-import { TabsList, TabsRoot } from '@/components/ui/tabs'
-import { SettingsScopeSwitch } from '@/components/layout/settings-scope'
-import { ADMIN_CONTENT_WIDTH, AdminShell } from '@/components/layout/admin-shell'
+import { TabsRoot } from '@/components/ui/tabs'
+import { AdminLayout } from '@/components/layout/admin-shell'
 import { CurrentProject, readRecentProject } from '@/lib/overview'
-import { useIsDesktop, useIsFrameDesktop } from '@/lib/use-desktop'
 import { BotSlots } from '@/components/space/bot-slots'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { availableNote, countProjectWorkers, hasUnknownRunOwners, runProjectLabel, slotRunProjectId, spaceProjectRunCount, useSlotSnapshot } from '@/lib/slots'
@@ -39,8 +36,6 @@ export default function SpacesPage() {
     setJoinLocal(open)
     if (!open && join) void navigate({ search: {}, replace: true })
   }
-  const desktop = useIsFrameDesktop()
-  const wide = useIsDesktop('(min-width: 1280px)')
   // Polled every 3 s so slot counts fall back within seconds of a run ending (same source as the sidebar).
   const spaces = useSlotSnapshot()
   const projects = useProjects()
@@ -66,31 +61,26 @@ export default function SpacesPage() {
     next?.focus({ preventScroll: true })
   }, [spaces.data])
   return (
-    <div className="spaces-page min-h-full min-w-0 bg-[var(--ui-surface-1)]">
-      <div className="sticky top-0 z-20 min-w-0 bg-background">
-        <PageTopBar
-          desktop={desktop}
-          project="cadora"
-          title={t('spaces.title')}
-          mobileTitle={t('spaces.title')}
-          subtitle={spaces.data ? `全部项目 · ${spaces.data.length} 个空间` : '全部项目'}
-          mobileSubtitle={spaces.data ? `全部项目 · ${spaces.data.length} 个空间` : spaces.isError ? '读取空间失败' : '正在读取空间…'}
-          back="previous"
-          mobileAction={<SettingsScopeSwitch scope="spaces" />}
-        />
-        {!wide && (
-          <TabsRoot value={join ? 'join' : 'overview'} onValueChange={value => {
-            if (value === 'join') setJoinOpen(true)
-            else if (value === 'runs') { const online = spaces.data?.find(space => space.state === 'online'); if (online) setSheet({ kind: 'runs', id: online.id }) }
-          }} className="gap-0">
-            <div className={ADMIN_CONTENT_WIDTH}>
-              <TabsList label="空间" value={join ? 'join' : 'overview'} fill={!desktop} className="iris-admin-tabs"
-                items={[{ value: 'overview', label: '空间概况' }, { value: 'runs', label: '运行明细' }, { value: 'join', label: '接入空间' }]} />
-            </div>
-          </TabsRoot>
-        )}
-      </div>
-      <AdminShell wide={wide} place={{ scope: 'spaces', item: join ? 'join' : 'overview' }}>
+    <AdminLayout
+      className="spaces-page"
+      place={{ scope: 'spaces', item: join ? 'join' : 'overview' }}
+      project="cadora"
+      title={t('spaces.title')}
+      mobileTitle={t('spaces.title')}
+      subtitle={spaces.data ? `全部项目 · ${spaces.data.length} 个空间` : '全部项目'}
+      mobileSubtitle={spaces.data ? `全部项目 · ${spaces.data.length} 个空间` : spaces.isError ? '读取空间失败' : '正在读取空间…'}
+      tabsLabel="空间"
+      tabs={[{ value: 'overview', label: '空间概况' }, { value: 'runs', label: '运行明细' }, { value: 'join', label: '接入空间' }]}
+      activeTab={join ? 'join' : 'overview'}
+      narrowTabsWrap={tabsEl => (
+        <TabsRoot value={join ? 'join' : 'overview'} onValueChange={value => {
+          if (value === 'join') setJoinOpen(true)
+          else if (value === 'runs') { const online = spaces.data?.find(space => space.state === 'online'); if (online) setSheet({ kind: 'runs', id: online.id }) }
+        }} className="gap-0">
+          {tabsEl}
+        </TabsRoot>
+      )}
+    >
         <div aria-label="空间概况" data-spaces-panel className="grid gap-(--ui-space-24)">
           <QueryView
             query={spaces}
@@ -174,8 +164,7 @@ export default function SpacesPage() {
             <JoinCommand sheet />
           </FormOverlay>
         </div>
-      </AdminShell>
-    </div>
+    </AdminLayout>
   )
 }
 

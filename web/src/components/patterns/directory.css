@@ -162,5 +162,4 @@ li:last-child > [data-directory-row] > [data-directory-row-body] { border-block-
 [data-content-panel] { gap: var(--ui-space-40); }
 @media (min-width: 64rem) {
   [data-content-panel] { max-inline-size: 922px; padding: var(--ui-space-20) var(--ui-space-36) var(--ui-space-36); border-radius: var(--ui-radius-card-lg); border-color: var(--iris-admin-border); box-shadow: none; min-block-size: calc(100dvh - 128px); gap: var(--ui-space-36); }
-  [data-admin-panel] [data-content-panel] { min-block-size: 0; padding: 0; border: 0; }
 }

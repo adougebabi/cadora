@@ -1,8 +1,12 @@
-import type { ReactNode } from 'react'
+import { type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { Boxes, GitBranch, GitMerge, MessageSquareWarning, Plus, Server, Settings, SlidersHorizontal, UsersRound, Zap, type LucideIcon } from 'lucide-react'
 import { useProjects } from '@/lib/queries'
-import { useSettingsProject } from './settings-scope'
+import { useIsDesktop, useIsFrameDesktop } from '@/lib/use-desktop'
+import { cn } from '@/lib/utils'
+import { TabsList } from '@/components/ui/tabs'
+import { PageTopBar } from './page-top-bar'
+import { SettingsScopeSwitch, useSettingsProject } from './settings-scope'
 
 export type AdminPlace =
   | { scope: 'global'; item: 'general' | 'engines' | 'model-tiers' | 'projects' }
@@ -73,6 +77,77 @@ export function AdminDirectory({ place }: { place: AdminPlace }) {
 
 export const ADMIN_CONTENT_WIDTH = 'mx-auto w-full min-w-0 max-lg:px-5 max-lg:sm:px-(--ui-space-24) md:max-lg:w-4/5 md:max-lg:px-0 lg:reading-width'
 export const ADMIN_NARROW_BODY = `${ADMIN_CONTENT_WIDTH} pt-7 pb-(--ui-space-20) sm:pb-(--ui-space-24)`
+
+export type AdminTabItem = {
+  value: string
+  label: ReactNode
+  accessibleLabel?: string
+  suffix?: ReactNode
+}
+
+/**
+ * Single outer layout for all admin pages (#/settings, #/p/:pid/settings, #/spaces):
+ * owns the sticky top bar, scope switcher, narrow-screen tabs, and responsive AdminShell.
+ */
+export function AdminLayout({
+  place,
+  title,
+  mobileTitle,
+  project,
+  subtitle,
+  mobileSubtitle,
+  testId,
+  tabsLabel,
+  tabs,
+  activeTab,
+  narrowTabsWrap,
+  className,
+  children,
+}: {
+  place: AdminPlace
+  title: string
+  mobileTitle?: string
+  project?: ReactNode
+  subtitle?: ReactNode
+  mobileSubtitle?: string
+  testId?: string
+  tabsLabel: string
+  tabs?: readonly AdminTabItem[]
+  activeTab?: string
+  narrowTabsWrap?: (tabsEl: ReactNode) => ReactNode
+  className?: string
+  children: ReactNode
+}) {
+  const desktop = useIsFrameDesktop()
+  const wide = useIsDesktop('(min-width: 1280px)')
+  const narrowTabsEl = !wide && tabs && activeTab !== undefined ? (
+    <div className={ADMIN_CONTENT_WIDTH}>
+      <TabsList label={tabsLabel} items={[...tabs]} value={activeTab} fill={!desktop} className="iris-admin-tabs" />
+    </div>
+  ) : null
+
+  return (
+    <div data-admin-layout className={cn('min-h-full min-w-0 bg-[var(--ui-surface-1)]', className)}>
+      <div className="sticky top-0 z-20 min-w-0 bg-background">
+        <PageTopBar
+          desktop={desktop}
+          testId={testId}
+          project={project}
+          title={title}
+          mobileTitle={mobileTitle}
+          subtitle={subtitle}
+          mobileSubtitle={mobileSubtitle}
+          back="previous"
+          mobileAction={<SettingsScopeSwitch scope={place.scope} projectId={place.scope === 'project' ? place.projectId : undefined} />}
+        />
+        {narrowTabsEl && (narrowTabsWrap ? narrowTabsWrap(narrowTabsEl) : narrowTabsEl)}
+      </div>
+      <AdminShell wide={wide} place={place}>
+        {children}
+      </AdminShell>
+    </div>
+  )
+}
 
 /**
  * Wide screens: directory card + one content card. Cards the content brings along lie flat inside the panel

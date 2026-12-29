@@ -1,9 +1,6 @@
-import { useIsDesktop, useIsFrameDesktop } from '@/lib/use-desktop'
-import { TabsRoot, TabsList, TabsContent } from '@/components/ui/tabs'
+import { useIsFrameDesktop } from '@/lib/use-desktop'
+import { TabsRoot, TabsContent } from '@/components/ui/tabs'
 import type { ProjectSettingsTab } from '@/router'
-import { PageTopBar } from '@/components/layout/page-top-bar'
-import { SettingsScopeSwitch } from '@/components/layout/settings-scope'
-import { PageContainer } from '@/components/layout/page-container'
 import { AvatarDialog } from '@/components/bot/avatar-builder'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -27,13 +24,12 @@ import { RepositorySettings } from '@/components/project-settings/repository-set
 import { CadoraIssues } from '@/components/project-settings/cadora-issues'
 import { AccessChecks } from '@/components/project-settings/access-checks'
 import { failedChecks } from '@/components/setup/check-repair'
-import { ADMIN_CONTENT_WIDTH, AdminShell } from '@/components/layout/admin-shell'
+import { AdminLayout } from '@/components/layout/admin-shell'
 
 export default function ProjectSettingsPage() {
   const { t } = useTranslation()
   const { pid } = useParams({ from: '/p/$pid/settings' })
   const desktop = useIsFrameDesktop()
-  const wide = useIsDesktop('(min-width: 1280px)')
   const project = useProject(pid)
   const { tab } = useSearch({ from: '/p/$pid/settings' })
   const navigate = useNavigate({ from: '/p/$pid/settings' })
@@ -75,58 +71,55 @@ export default function ProjectSettingsPage() {
   )
   return (
     <TabsRoot value={currentTab} onValueChange={selectTab} className="min-h-full min-w-0 gap-0 bg-background">
-      <div className="sticky top-0 z-20 min-w-0 bg-background">
-        <PageTopBar
-          desktop={desktop}
-          testId="project-settings-bar"
-          project={project.data?.name ?? pid}
-          title={t('settings.project')}
-          subtitle={project.data?.name ?? pid}
-          back="previous"
-          mobileSubtitle={project.data?.name ?? pid}
-          mobileAction={<SettingsScopeSwitch scope="project" projectId={pid} />}
-        />
-        {!wide && <div className={ADMIN_CONTENT_WIDTH}>
-          <TabsList label={t('settings.project')} items={settingsTabs} value={currentTab} fill={!desktop} className="iris-admin-tabs" />
-        </div>}
-      </div>
-      <QueryView
-        query={project}
-        loading={
-          <PageContainer variant="form" aria-busy="true" aria-label={t('repo.loading')}>
-            {[2, 5, 2].map((rows, i) => (
-              <div key={i} className="space-y-2">
-                <Skeleton className="mx-1 w-16" />
-                <ListSkeleton rows={rows} avatar={false} />
-              </div>
-            ))}
-          </PageContainer>
-        }
-        error={(retry) => <ErrorState onRetry={retry} title={t('repo.loadFailed')} detail={t('repo.loadFailedDetail')} retry={t('repo.reload')} />}
-        empty={<EmptyState title={t('repo.notFound')} />}
+      <AdminLayout
+        place={{ scope: 'project', item: currentTab, projectId: pid }}
+        testId="project-settings-bar"
+        project={project.data?.name ?? pid}
+        title={t('settings.project')}
+        subtitle={project.data?.name ?? pid}
+        mobileSubtitle={project.data?.name ?? pid}
+        tabsLabel={t('settings.project')}
+        tabs={settingsTabs}
+        activeTab={currentTab}
       >
-        {(p) => p && (
-          <AdminShell wide={wide} place={{ scope: 'project', item: currentTab, projectId: pid }}>
-            <AddBotSheet projectId={p.id} open={adding} onOpenChange={setAdding} />
-            <TabsContent value="members">
-              <Members team={team} tasks={tasks.data ?? []} addButton={addButton} />
-            </TabsContent>
-            <TabsContent value="workflow">
-              <WorkflowSettings project={p} />
-            </TabsContent>
-            <TabsContent value="repository" className="space-y-4">
-              <RepositorySettings key={p.id} project={p} />
-              <AccessChecks project={p} checks={checks} recheckButton={recheckButton} />
-            </TabsContent>
-            <TabsContent value="quota">
-              <ProjectQuotaSection projectId={p.id} />
-            </TabsContent>
-            <TabsContent value="feedback">
-              <CadoraIssues key={p.id} projectId={p.id} />
-            </TabsContent>
-          </AdminShell>
-        )}
-      </QueryView>
+        <QueryView
+          query={project}
+          loading={
+            <div aria-busy="true" aria-label={t('repo.loading')} className="space-y-6">
+              {[2, 5, 2].map((rows, i) => (
+                <div key={i} className="space-y-2">
+                  <Skeleton className="mx-1 w-16" />
+                  <ListSkeleton rows={rows} avatar={false} />
+                </div>
+              ))}
+            </div>
+          }
+          error={(retry) => <ErrorState onRetry={retry} title={t('repo.loadFailed')} detail={t('repo.loadFailedDetail')} retry={t('repo.reload')} />}
+          empty={<EmptyState title={t('repo.notFound')} />}
+        >
+          {(p) => p && (
+            <>
+              <AddBotSheet projectId={p.id} open={adding} onOpenChange={setAdding} />
+              <TabsContent value="members">
+                <Members team={team} tasks={tasks.data ?? []} addButton={addButton} />
+              </TabsContent>
+              <TabsContent value="workflow">
+                <WorkflowSettings project={p} />
+              </TabsContent>
+              <TabsContent value="repository" className="space-y-4">
+                <RepositorySettings key={p.id} project={p} />
+                <AccessChecks project={p} checks={checks} recheckButton={recheckButton} />
+              </TabsContent>
+              <TabsContent value="quota">
+                <ProjectQuotaSection projectId={p.id} />
+              </TabsContent>
+              <TabsContent value="feedback">
+                <CadoraIssues key={p.id} projectId={p.id} />
+              </TabsContent>
+            </>
+          )}
+        </QueryView>
+      </AdminLayout>
       {team.data && <AvatarEditor team={team.data} />}
     </TabsRoot>
   )

@@ -21,7 +21,7 @@ function component(source, name) {
 
 test('SpaceCard shares the same card and status markup on desktop and mobile', () => {
   const card = component(space, 'SpaceCard')
-  assert.match(space, /<PageTopBar\s+desktop=\{desktop\}[\s\S]*?<QueryView\s+query=\{spaces\}\s+loading=\{<SpaceUsagePlaceholder \/>\}/)
+  assert.match(space, /<AdminLayout[\s\S]*?<QueryView\s+query=\{spaces\}\s+loading=\{<SpaceUsagePlaceholder \/>\}/)
   // Cadora Iris: the list shows one row per space; the full card opens in the side sheet.
   assert.match(space, /list\.map\(\(s, index\) => \([\s\S]*?<DirectoryRow icon=\{<Server[\s\S]*?\/>\} title=\{s\.name\}[\s\S]*?setSheet\(\{ kind: 'space', id: s\.id \}\)/)
   assert.match(space, /<SideSheet[\s\S]*?<SpaceCard space=\{sheetSpace\} projects=\{projects\.data\} currentProject=\{currentProject\} bots=\{bots\.data\} botsError=\{bots\.isError\} buttonPreview=\{false\} \/>/)
