@@ -105,7 +105,7 @@ func TestReportCadoraIssueFailureAndRetry(t *testing.T) {
 	s := t807Store(t, "acme/repo")
 	svc := &cadoraissue.Service{Store: s, Review: func(context.Context, string, string, string) ([]cadoraissue.Finding, error) { return nil, nil }}
 	got := t807Call(t, toolset(s, "demo", "", svc), "report_cadora_issue", map[string]any{"kind": "bug", "area": string(cadoraissue.AreaTask), "title": "派工失败", "scene": "一个网页项目", "symptom": "任务没有开始", "steps": "等待", "expected": "开始"})
-	if got["result"] != "failed" {
+	if got["result"] != "manual" {
 		t.Fatal(got)
 	}
 	xs, _ := s.ListCadoraIssues("demo")

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"cadora/internal/cadoraissue"
+	"cadora/internal/model"
 )
 
 type cadoraIssueArgs struct {
@@ -62,7 +63,11 @@ func (t *tools) issueResult(r *cadoraissue.Result, err error) (string, string) {
 	}
 	out := map[string]any{"result": r.Result, "findings": r.Findings}
 	if r.Issue != nil {
-		out["issue"] = r.Issue
+		out["issue"] = cadoraissue.Present(*r.Issue)
+	}
+	if r.Result == "manual" {
+		t.postManualIssue(r.Issue)
+		out["note"] = "内容已保存，但还没有提交到 GitHub，需要他手动提交；系统已经把手动提交的入口和全文发给他。回复时如实说「还没提交」，不要说已经提交。"
 	}
 	if r.Result == "created" || r.Result == "linked" || r.Result == "failed" {
 		text := fmt.Sprintf("Cadora 问题提交%s。", map[string]string{"created": "成功", "linked": "已关联", "failed": "失败"}[r.Result])
@@ -88,6 +93,16 @@ func (t *tools) issueResult(r *cadoraissue.Result, err error) (string, string) {
 	}
 	return jsonText(out), summary
 }
+
+// postManualIssue gives the person the link to submit by hand. It goes in the detail only, which PM's model
+// does not read back: the link can be 8000 bytes long.
+func (t *tools) postManualIssue(x *model.CadoraIssue) {
+	body := map[string]any{"text": "Cadora 问题已整理好，还没有提交到 GitHub，需要你手动提交"}
+	if m := cadoraissue.Manual(*x); m != nil {
+		body["detail"] = "[去 GitHub 手动提交](" + m.URL + ")\n\n" + m.Body
+	}
+	_, _ = t.st.PostMessage("pm:"+t.projectID, "pm", "text", body)
+}
 func (t *tools) listCadoraIssues(raw string) (string, string) {
 	var in struct {
 		Refresh bool `json:"refresh"`
@@ -96,7 +111,7 @@ func (t *tools) listCadoraIssues(raw string) (string, string) {
 	if t.issues == nil {
 		return jsonText(map[string]any{"error": "Cadora 问题服务不可用"}), ""
 	}
-	var xs any
+	var xs []model.CadoraIssue
 	var err error
 	if in.Refresh {
 		xs, err = t.issues.Sync(context.Background(), t.projectID)
@@ -105,6 +120,9 @@ func (t *tools) listCadoraIssues(raw string) (string, string) {
 	}
 	if err != nil {
 		return jsonText(map[string]any{"error": err.Error()}), ""
+	}
+	for i := range xs {
+		xs[i] = cadoraissue.Present(xs[i])
 	}
 	return jsonText(map[string]any{"items": xs}), ""
 }

@@ -62,7 +62,7 @@ func TestSubmitFailuresKeepContent(t *testing.T) {
 	s := t806Store(t)
 	svc := &Service{Store: s, Review: func(context.Context, string, string, string) ([]Finding, error) { return nil, nil }}
 	got, e := svc.Submit(context.Background(), "p", Input{Report: t806Report()})
-	if e != nil || got.Result != "failed" || got.Issue.ErrorCode != "NOT_CONFIGURED" {
+	if e != nil || got.Result != "manual" || got.Issue.ErrorCode != "NOT_CONFIGURED" {
 		t.Fatalf("%+v %v", got, e)
 	}
 	xs, _ := s.ListCadoraIssues("p")
