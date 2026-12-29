@@ -2,7 +2,7 @@
    252px project column and the content area, which share one rounded top-left corner. */
 .frame { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; background: var(--ui-frame-bg); color: var(--ui-ink-1); }
 .frame :is(a, button):focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
-.frame-body { display: flex; flex: 1; min-height: 0; }
+.frame-body { display: flex; flex: 1; min-height: 0; overflow: hidden; }
 .frame-panel { display: flex; flex: 1; min-width: 0; border-start-start-radius: var(--ui-radius-card); overflow: hidden; background: var(--bg-canvas); }
 .frame-main { position: relative; flex: 1; min-width: 0; height: 100%; overflow-y: auto; background: var(--bg-canvas); scrollbar-width: thin; scrollbar-gutter: stable; }
 
