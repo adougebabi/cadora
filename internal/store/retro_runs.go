@@ -274,6 +274,19 @@ func (s *Store) OpenRetroDecision(j *RetroJob) (string, error) {
 	return id, err
 }
 
+// decisionAboutKey is the card field naming the message a question refers to (「按我上面说的…」).
+const decisionAboutKey = "aboutMessageId"
+
+// LinkDecisionAbout records the message a decision card asks about, so the inbox can show that text with
+// the question.
+func (s *Store) LinkDecisionAbout(projectID, decisionID, messageID string) error {
+	return s.write([]string{TopicMessages, TopicInbox}, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE messages SET body=json_set(body,'$.`+decisionAboutKey+`',?)
+			WHERE conversation_id=? AND kind='decision' AND json_extract(body,'$.decisionId')=?`, messageID, "pm:"+projectID, decisionID)
+		return err
+	})
+}
+
 // RetroHold is a hotspot PM must not touch yet.
 type RetroHold struct {
 	Subject    string   `json:"subject"`
