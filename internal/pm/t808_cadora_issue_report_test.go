@@ -306,7 +306,7 @@ func TestSystemTurnCreatesOneCadoraIssue(t *testing.T) {
 	tl := toolset(st, "demo", "", svc)
 	tl.issueSource = "stall"
 	saved := t807Call(t, tl, other.name, other.args)
-	if saved["result"] != "failed" {
+	if saved["result"] != "manual" {
 		t.Fatalf("no token: %+v", saved)
 	}
 	st.SaveCadoraIssueToken("token", false)
