@@ -5,8 +5,9 @@
 // The settings underline tabs share the content cards' left/right edges, with one spacing step below.
 import assert from 'node:assert/strict'
 import { chromium, expect } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-const base = process.argv[2].replace(/\/$/, '')
+const base = previewUrl()
 const pages = [
   { name: '工作台', path: '/#/' },
   { name: '设置', path: '/#/settings' },

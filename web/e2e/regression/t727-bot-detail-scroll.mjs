@@ -3,8 +3,9 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { chromium, expect } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-const base = process.argv[2].replace(/\/$/, '')
+const base = previewUrl()
 let browser
 before(async () => { browser = await chromium.launch() })
 after(async () => { await browser?.close() })

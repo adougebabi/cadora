@@ -3,8 +3,9 @@
 // in PM's reply, and an older reply stored with the raw create_tasks JSON (I-235) reads as a plain summary.
 import assert from 'node:assert/strict'
 import { chromium } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-const base = (process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
+const base = previewUrl()
 const existing = ['T-91048', 'T-91049', 'T-91050', 'T-91092']
 const browser = await chromium.launch()
 try {

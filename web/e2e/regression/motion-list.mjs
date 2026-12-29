@@ -1,21 +1,14 @@
 // cadora: T-713 C10 C11 C12 C13, T-753 C2
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
 import { expect } from '@playwright/test'
-import { previewBase } from '../preview-base.mjs'
 import { mockScenarioUrl } from '../mock-scenarios.mjs'
 import { waitDiagnostics } from './support/wait-diagnostics.mjs'
+import { launchBrowser, previewUrl } from './support/preview-url.mjs'
 
-const require = createRequire(import.meta.url)
-const launch = require(process.env.CADORA_EVIDENCE_DIR + '/browser.cjs')
 
-const preview = await previewBase(process.argv[2] || process.env.BASE_URL_PREVIEW)
-const { base } = preview
+const base = previewUrl()
 const timeout = 10_000
-const browser = await launch({ timeout }).catch(error => {
-  preview.close()
-  throw error
-})
+const browser = await launchBrowser({ timeout })
 
 async function readSkeletonRows(content, step) {
   // ListSkeleton renders four rows of two text placeholders, with no avatar in the inbox.
@@ -117,5 +110,4 @@ try {
   console.log('ok motion-list')
 } finally {
   await browser.close()
-  preview.close()
 }

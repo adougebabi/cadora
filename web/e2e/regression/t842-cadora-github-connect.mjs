@@ -1,15 +1,10 @@
 // cadora: T-842 C1, C2, C3, C4, C5, C6
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
-import { resolve } from 'node:path'
 import { expect as baseExpect } from '@playwright/test'
-import { previewBase } from '../preview-base.mjs'
+import { launchBrowser, previewUrl } from './support/preview-url.mjs'
 
-const require = createRequire(import.meta.url)
-const evidenceDir = process.env.CADORA_EVIDENCE_DIR
-const launch = require(evidenceDir ? resolve(evidenceDir, 'browser.cjs') : '../../../internal/space/browser.cjs')
 const expect = baseExpect.configure({ timeout: 9000 })
-const { base, close } = await previewBase(process.argv[2] || process.env.BASE_URL_PREVIEW)
+const base = previewUrl()
 const sizes = [[375, 812], [768, 1024], [1024, 768], [1280, 900], [1440, 900]]
 const settingsPath = '/settings/cadora-issues'
 const started = Date.now()
@@ -79,7 +74,7 @@ async function assertLayout(state) {
 }
 
 try {
-  browser = await launch()
+  browser = await launchBrowser()
 
   await open()
   await expect(section(), 'C1 默认应有 GitHub 账号连接入口').toContainText('连接 GitHub 账号')
@@ -182,9 +177,5 @@ try {
   console.error(`已运行 ${Date.now() - started}ms，页面 ${page?.url()}，mock 请求 ${JSON.stringify(actualRequests)}\n${diagnostics?.slice(0, 3000)}`)
   throw error
 } finally {
-  try {
-    await browser?.close()
-  } finally {
-    close()
-  }
+  await browser?.close()
 }

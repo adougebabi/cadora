@@ -1,7 +1,8 @@
 // cadora: T-706 C2
 import { chromium, expect } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-const base = process.argv[2].replace(/\/$/, '')
+const base = previewUrl()
 const boardUrl = `${base}/#/p/cadora/group?tab=board`
 const browser = await chromium.launch()
 

@@ -4,8 +4,9 @@
 // 滚到底时收件箱页面的底边贴住 <main> 底边（列表后面没有为导航预留的空白）。
 // 用法：node web/e2e/regression/t749-inbox-pc-unchanged.mjs <预览地址>
 import { chromium } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-const base = (process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
+const base = previewUrl()
 const WIDTHS = [1024, 1280, 1440]
 const HEIGHT = 900
 const failures = []

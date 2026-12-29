@@ -10,14 +10,13 @@ import { mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect } from '@playwright/test'
-import launch from '../../../internal/space/browser.cjs'
+import { launchBrowser, previewUrl } from './support/preview-url.mjs'
 
-const base = process.argv[2]
-assert.ok(base, '用法：node web/e2e/regression/t740-branch-picker.mjs "$BASE_URL" [--screenshots]')
+const base = previewUrl()
 const screenshotDir = process.argv.includes('--screenshots') && (process.env.CADORA_EVIDENCE_DIR || tmpdir())
 if (screenshotDir) await mkdir(screenshotDir, { recursive: true })
 
-const browser = await launch()
+const browser = await launchBrowser()
 try {
   for (const width of [1280, 390, 375, 768, 1024, 1440]) {
     const page = await browser.newPage({

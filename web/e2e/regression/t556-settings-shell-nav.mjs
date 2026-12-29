@@ -5,8 +5,9 @@
 // Phone: group chat, board and task detail keep a single vertical scroller (layout <main>, or the chat list) and no horizontal overflow.
 import assert from 'node:assert/strict'
 import { chromium } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-const base = (process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
+const base = previewUrl()
 const pages = [
   { name: 'group', path: '/#/p/cadora/group', ready: '[data-message-id]', nav: '项目导航' },
   { name: 'board', path: '/#/p/mist-tide/group?tab=board', ready: 'main :text("进行中")', nav: '项目导航' },

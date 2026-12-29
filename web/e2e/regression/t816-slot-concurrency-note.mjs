@@ -1,14 +1,9 @@
 // cadora: T-816 C3
-import { existsSync } from 'node:fs'
-import { createRequire } from 'node:module'
-import { fileURLToPath } from 'node:url'
 import { expect } from '@playwright/test'
+import { launchBrowser, previewUrl } from './support/preview-url.mjs'
 
-const base = (process.argv[2] || process.env.BASE_URL_PREVIEW || 'http://127.0.0.1:4173').replace(/\/$/, '')
-const provided = `${process.env.CADORA_EVIDENCE_DIR}/browser.cjs`
-const launch = createRequire(import.meta.url)(existsSync(provided) ? provided
-  : fileURLToPath(new URL('../../../internal/space/browser.cjs', import.meta.url)))
-const browser = await launch()
+const base = previewUrl()
+const browser = await launchBrowser()
 
 try {
   await Promise.all([375, 1280].map(async width => {

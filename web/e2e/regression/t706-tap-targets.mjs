@@ -1,8 +1,9 @@
 // cadora: T-706 C1
 import assert from 'node:assert/strict'
 import { chromium, expect } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-const base = process.argv[2].replace(/\/$/, '')
+const base = previewUrl()
 const browser = await chromium.launch()
 const interactive = 'button, [role="button"], [role="tab"], a[href], input, summary'
 

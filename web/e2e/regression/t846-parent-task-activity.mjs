@@ -2,17 +2,14 @@
 // cadora: T-846 C2
 // cadora: T-846 C3
 // cadora-routes: / /p/cadora/group /p/cadora/task /spaces
-import { createRequire } from 'node:module'
 import { after, before, test } from 'node:test'
 import { expect } from '@playwright/test'
+import { launchBrowser, previewUrl } from './support/preview-url.mjs'
 
-const base = new URL(process.argv[2]).href.replace(/\/$/, '')
-const require = createRequire(import.meta.url)
-const evidenceDir = process.env.CADORA_EVIDENCE_DIR
-const launch = require(evidenceDir ? evidenceDir + '/browser.cjs' : '../../../internal/space/browser.cjs')
+const base = previewUrl()
 const boardUrl = `${base}/#/p/cadora/group?tab=board`
 let browser
-before(async () => { browser = await launch() })
+before(async () => { browser = await launchBrowser() })
 after(async () => { await browser?.close() })
 
 async function openBatch(page, scenario) {

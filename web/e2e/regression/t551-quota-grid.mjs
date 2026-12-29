@@ -4,8 +4,9 @@
 // a status label, the bot rows (input / output tokens with share, run count), today's spend and the last activity.
 import assert from 'node:assert/strict'
 import { chromium } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-const base = (process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
+const base = previewUrl()
 const browser = await chromium.launch()
 try {
   for (const [width, columns] of [[1280, 2], [390, 1]]) {

@@ -4,8 +4,9 @@
 // 吸顶区高度 = .inbox-top 高度 − 顶栏为安全区垫的高度，可见视口 = innerHeight − 上下安全区。
 import assert from 'node:assert/strict'
 import { chromium, expect } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-const base = (process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
+const base = previewUrl()
 
 // [宽, 高, 顶部安全区, 底部安全区]：常见刘海屏 PWA、普通浏览器与较矮的安卓屏。
 const phones = [

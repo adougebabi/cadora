@@ -2,8 +2,9 @@
 // 收件箱「建议」「方案」提醒点「查看详情」：跳到生成提醒的那条消息所在的会话，并把那条消息放进可见区域。
 import assert from 'node:assert/strict'
 import { chromium } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-const base = (process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
+const base = previewUrl()
 
 async function openFromInbox(page, url, cardText) {
   await page.goto(url)

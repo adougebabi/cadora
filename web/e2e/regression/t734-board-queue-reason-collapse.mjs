@@ -1,13 +1,12 @@
 // cadora: T-734 C1 C2 C3 C4 C5
-// Build with VITE_DATA=mock, then run with [preview URL or ""] [screenshot directory].
+// Build with VITE_DATA=mock, then run with <preview URL> [screenshot directory].
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { chromium, expect } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-const preview = process.argv[2]?.replace(/\/$/, '') || undefined
+const base = previewUrl()
 const evidence = process.argv[3]
-const base = preview ?? 'http://cadora.test'
 const entry = '排队原因'
 if (evidence) await mkdir(evidence, { recursive: true })
 const browser = await chromium.launch()
@@ -16,13 +15,6 @@ try {
   for (const width of evidence ? [375, 390, 1280] : [375, 1280]) {
     const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: width < 769, reducedMotion: 'reduce', serviceWorkers: 'block' })
     try {
-      if (!preview) {
-        await page.route(`${base}/**`, route => {
-          const { pathname } = new URL(route.request().url())
-          const file = pathname === '/' ? 'index.html' : pathname.slice(1)
-          return route.fulfill({ path: fileURLToPath(new URL(`../../dist/${file}`, import.meta.url)) })
-        })
-      }
       await page.goto(`${base}/#/p/cadora/group?tab=board`)
       const board = page.getByTestId('kanban-board')
       if (width < 769) {

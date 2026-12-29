@@ -1,16 +1,13 @@
 // cadora: T-739 C1, T-753 C2
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
 import { expect as playwrightExpect } from '@playwright/test'
 import { mockScenarioUrl, workflowScrollSpaceCount } from '../mock-scenarios.mjs'
 import { waitDiagnostics } from './support/wait-diagnostics.mjs'
+import { launchBrowser, previewUrl } from './support/preview-url.mjs'
 
-const require = createRequire(import.meta.url)
-const launch = require(process.env.CADORA_EVIDENCE_DIR + '/browser.cjs')
 
-const base = process.argv[2]?.replace(/\/$/, '')
-assert.ok(base, 'usage: node t739-project-settings-scroll.mjs <preview-url>')
-const browser = await launch()
+const base = previewUrl()
+const browser = await launchBrowser()
 const expect = playwrightExpect.configure({ timeout: 15_000 })
 
 async function readMetrics(lastSection) {

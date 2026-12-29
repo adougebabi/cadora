@@ -8,8 +8,9 @@
 // 768 下收件箱按设计不显示底部导航（inbox.css 的 768 专用规则），此档用视口底边代替导航 top，并打印说明。
 // 用法：node web/e2e/regression/t749-inbox-bottom-seam.mjs <预览地址>
 import { chromium } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-const base = (process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
+const base = previewUrl()
 const WIDTHS = [375, 390, 500, 768]
 const HEIGHT = 844
 // 接缝检查往回滚的范围与步长：覆盖最后一屏里卡片文字经过导航上沿的每个位置。

@@ -1,13 +1,11 @@
 // cadora: T-847 C1
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { previewBase } from '../preview-base.mjs'
+import { launchBrowser, previewUrl } from './support/preview-url.mjs'
 
-const require = createRequire(import.meta.url)
-const evidence = process.env.CADORA_EVIDENCE_DIR
-const launch = require(join(evidence, 'browser.cjs'))
-const { base, close } = await previewBase(process.argv[2] ?? process.env.BASE_URL_PREVIEW)
+const evidence = process.env.CADORA_EVIDENCE_DIR || tmpdir()
+const base = previewUrl()
 const screenshotPhase = process.env.T847_SCREENSHOT_PHASE
 const pages = [
   { name: 'group', path: '/p/cadora/group', ready: '[data-message-id]', reference: true },
@@ -20,7 +18,7 @@ const differences = []
 const timeout = 30_000
 let browser
 try {
-  browser = await launch()
+  browser = await launchBrowser()
   for (const width of [375, 768, 1280]) {
     let reference
     for (const target of pages) {
@@ -92,5 +90,4 @@ try {
   console.log('T-847 C1: headers, horizontal fit and page scrolling verified at 375px, 768px and 1280px')
 } finally {
   await browser?.close()
-  close()
 }

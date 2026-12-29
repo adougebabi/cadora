@@ -1,8 +1,9 @@
 // cadora: T-705 C1
 import assert from 'node:assert/strict'
 import { chromium, expect } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-const base = (process.argv[2] || process.env.BASE_URL_PREVIEW || 'http://127.0.0.1:4173').replace(/\/$/, '')
+const base = previewUrl()
 const browser = await chromium.launch()
 
 async function revealText(target, scroller, bars = []) {

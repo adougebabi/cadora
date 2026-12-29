@@ -1,9 +1,5 @@
-import { createRequire } from 'node:module'
 import { previewBase } from '../e2e/preview-base.mjs'
-
-const require = createRequire(import.meta.url)
-const evidenceDir = process.env.CADORA_EVIDENCE_DIR
-const launch = require(evidenceDir ? evidenceDir + '/browser.cjs' : '../../internal/space/browser.cjs')
+import { launchBrowser } from '../e2e/regression/support/preview-url.mjs'
 
 const VIEWPORTS = [375, 768, 1024, 1280, 1440]
 const MAX_TEXT_LINE_RATIO = 1.6
@@ -249,7 +245,7 @@ async function resolveRoutes(page, target) {
 async function main() {
   const preview = await previewBase(resolvePreviewUrl(), 4175)
   const target = preview.base
-  const browser = await launch().catch(error => {
+  const browser = await launchBrowser().catch(error => {
     preview.close()
     throw error
   })

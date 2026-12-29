@@ -1,8 +1,9 @@
 // cadora: T-693 C1
 // cadora: T-693 C3
 import { chromium, expect } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-const base = (process.env.BASE_URL_PREVIEW || process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
+const base = previewUrl()
 const browser = await chromium.launch()
 
 try {

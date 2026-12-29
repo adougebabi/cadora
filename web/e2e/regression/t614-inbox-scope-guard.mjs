@@ -4,8 +4,9 @@
 // 「已处理」分组在 C6 补了演示条目，只断言它排在所有待处理分组之后，不断言条数。
 import assert from 'node:assert/strict'
 import { chromium, expect } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-const base = (process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
+const base = previewUrl()
 
 const expected = [
   ['需你拍板 / 确认', [

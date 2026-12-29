@@ -2,29 +2,21 @@
 // cadora: T-634 C2
 // cadora: T-634 C4
 import assert from 'node:assert/strict'
-import { fileURLToPath } from 'node:url'
 import { chromium, expect } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-const preview = process.env.BASE_URL_PREVIEW || process.env.BASE_URL || process.argv[2]
-const base = (preview || 'http://cadora.test').replace(/\/$/, '')
+const base = previewUrl()
 const visualBase = process.env.VISUAL_BASE ? process.env.VISUAL_BASE.replace(/\/$/, '') : null
 const taskPath = '/#/p/mist-tide/task/T-91021'
 
 const browser = await chromium.launch()
 try {
-  async function openTask(targetBase, width, { collapseSidebar = false, useDistRoute = false } = {}) {
+  async function openTask(targetBase, width, { collapseSidebar = false } = {}) {
     const page = await browser.newPage({
       viewport: { width, height: 900 },
       hasTouch: width <= 768,
       serviceWorkers: 'block',
     })
-    if (useDistRoute) {
-      await page.route(`${targetBase}/**`, route => {
-        const { pathname } = new URL(route.request().url())
-        const file = pathname === '/' ? 'index.html' : pathname.slice(1)
-        return route.fulfill({ path: fileURLToPath(new URL(`../../dist/${file}`, import.meta.url)) })
-      })
-    }
     await page.addInitScript(collapsed => {
       if (collapsed) localStorage.setItem('cadora.sidebar.collapsed', 'true')
       else localStorage.removeItem('cadora.sidebar.collapsed')
@@ -81,7 +73,7 @@ try {
   // C1 & C2: 769-1023px (sidebar expanded & collapsed)
   for (const width of [769, 800, 900, 1023]) {
     for (const collapseSidebar of [false, true]) {
-      const { page, header } = await openTask(base, width, { collapseSidebar, useDistRoute: !preview })
+      const { page, header } = await openTask(base, width, { collapseSidebar })
       const label = `${width}px (${collapseSidebar ? 'sidebar collapsed' : 'sidebar expanded'})`
       try {
         const metrics = await header.evaluate(el => {
@@ -141,7 +133,7 @@ try {
   // C4: 390, 500, 768 (mobile) and 1280, 1440 (desktop) unchanged vs baseline
   for (const width of [390, 500, 768, 1280, 1440]) {
     const isMobile = width <= 768
-    const { page, header } = await openTask(base, width, { useDistRoute: !preview })
+    const { page, header } = await openTask(base, width)
     let current
     try {
       await expect(header).toHaveAttribute('data-page-top-bar', isMobile ? 'mobile' : 'desktop')

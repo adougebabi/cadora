@@ -3,8 +3,9 @@
 // Checked at phone, tablet and PC widths.
 import assert from 'node:assert/strict'
 import { chromium } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-const base = (process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
+const base = previewUrl()
 const browser = await chromium.launch()
 try {
   for (const width of [390, 768, 1280]) {

@@ -1,15 +1,10 @@
 // cadora: T-841 C1, C2, C3
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
-import { resolve } from 'node:path'
 import { expect as baseExpect } from '@playwright/test'
-import { previewBase } from '../preview-base.mjs'
+import { launchBrowser, previewUrl } from './support/preview-url.mjs'
 
-const require = createRequire(import.meta.url)
-const evidenceDir = process.env.CADORA_EVIDENCE_DIR
-const launch = require(evidenceDir ? resolve(evidenceDir, 'browser.cjs') : '../../../internal/space/browser.cjs')
 const expect = baseExpect.configure({ timeout: 15000 })
-const { base, close } = await previewBase(process.argv[2] || process.env.BASE_URL_PREVIEW)
+const base = previewUrl()
 const heights = { 375: 812, 390: 844, 768: 1024, 1024: 768, 1280: 900, 1440: 900 }
 let browser
 let page
@@ -53,7 +48,7 @@ async function assertActions(width, names) {
 }
 
 try {
-  browser = await launch()
+  browser = await launchBrowser()
 
   // C1: without a connection the record waits for the user and does not look like an error.
   await open('issue-unconfigured')
@@ -124,9 +119,5 @@ try {
 ${main?.slice(0, 2000)}`)
   throw error
 } finally {
-  try {
-    await browser?.close()
-  } finally {
-    close()
-  }
+  await browser?.close()
 }

@@ -1,15 +1,10 @@
 // cadora: T-810 C1, C2, C4
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
-import { resolve } from 'node:path'
 import { expect as baseExpect } from '@playwright/test'
-import { previewBase } from '../preview-base.mjs'
+import { launchBrowser, previewUrl } from './support/preview-url.mjs'
 
-const require = createRequire(import.meta.url)
-const evidenceDir = process.env.CADORA_EVIDENCE_DIR
-const launch = require(evidenceDir ? resolve(evidenceDir, 'browser.cjs') : '../../../internal/space/browser.cjs')
 const expect = baseExpect.configure({ timeout: 15000 })
-const { base, close } = await previewBase(process.argv[2] || process.env.BASE_URL_PREVIEW)
+const base = previewUrl()
 let browser
 let page
 
@@ -24,7 +19,7 @@ const open = async (project, scenario) => {
 }
 
 try {
-  browser = await launch()
+  browser = await launchBrowser()
 
   // C1: every issue has its status, link, count, sync time and public text.
   await open('mist-tide')
@@ -91,9 +86,5 @@ try {
 ${main?.slice(0, 2000)}`)
   throw error
 } finally {
-  try {
-    await browser?.close()
-  } finally {
-    close()
-  }
+  await browser?.close()
 }

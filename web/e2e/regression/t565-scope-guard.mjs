@@ -2,8 +2,9 @@
 // 守护型：公共收件箱改版不影响看板、群聊、设置页、任务详情页与 PC 侧栏（搜索、项目树、运行中计数、收件箱角标）。
 import assert from 'node:assert/strict'
 import { chromium } from '@playwright/test'
+import { previewUrl } from './support/preview-url.mjs'
 
-const base = (process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
+const base = previewUrl()
 
 const browser = await chromium.launch()
 try {
