@@ -715,6 +715,8 @@ type InboxItem struct {
 	DecisionKind  string       `json:"decisionKind,omitempty"`
 	// Source (suggestions and plans): the message the item was raised from.
 	Source *InboxSource `json:"source,omitempty"`
+	// Decision (decisions): the complete decision card, so the inbox can show it without the chat.
+	Decision *Message `json:"decision,omitempty"`
 	// AutoAt (decisions): when the recommended option is taken if he has not answered; 0 when it waits.
 	AutoAt      int64    `json:"autoAt,omitempty"`
 	ID          string   `json:"id"`

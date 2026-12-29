@@ -45,6 +45,7 @@ func (a *Agent) retroTurn(ctx context.Context, j *store.RetroJob) error {
 	defer a.setPM(pmBot, "idle", "")
 	conv := "pm:" + j.ProjectID
 	reply, reasoning, err := a.lookTurn(ctx, j.ProjectID, conv, retroNote(j), retroTools, false, "")
+	var writeUp string // the message the card below asks about
 	if err == nil && reply != "" {
 		text, detail := store.FormatPMText(reply, "")
 		body := map[string]any{"text": text}
@@ -52,7 +53,10 @@ func (a *Agent) retroTurn(ctx context.Context, j *store.RetroJob) error {
 		if detail != "" {
 			body["detail"] = detail
 		}
-		_, err = a.Store.PostMessage(conv, "pm", "text", body)
+		var m *model.Message
+		if m, err = a.Store.PostMessage(conv, "pm", "text", body); err == nil {
+			writeUp = m.ID
+		}
 	}
 	if j.Kind == store.RetroSignalRun && err == nil && reply != "" {
 		// The person's answer goes back to PM as a chat message; PM then carries the change out.
@@ -63,11 +67,18 @@ func (a *Agent) retroTurn(ctx context.Context, j *store.RetroJob) error {
 		if derr == nil {
 			derr = a.Store.SetRetroDecision(j.ID, d.ID)
 		}
+		if derr == nil {
+			derr = a.Store.LinkDecisionAbout(j.ProjectID, d.ID, writeUp)
+		}
 		err = derr
 	}
 	if j.Kind == store.RetroHotspotRun {
 		// The hold needs a way out even when the write-up failed: the card names the target on its own.
-		if _, derr := a.Store.OpenRetroDecision(j); derr != nil && err == nil {
+		id, derr := a.Store.OpenRetroDecision(j)
+		if derr == nil && writeUp != "" {
+			derr = a.Store.LinkDecisionAbout(j.ProjectID, id, writeUp)
+		}
+		if derr != nil && err == nil {
 			err = derr
 		}
 	}

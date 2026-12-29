@@ -656,7 +656,7 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
   // Suggestions and plans open the chat message they were raised from, in that conversation.
   const [decisionView, decisionProject] = decision?.conversationId.split(':') ?? []
   const messageTarget = inboxMessageTarget(item) ?? (
-    decision && decisionProject && (decisionView === 'pm' || decisionView === 'group')
+    decision?.id && decisionProject && (decisionView === 'pm' || decisionView === 'group')
       ? { view: decisionView, projectId: decisionProject, messageId: decision.id }
       : undefined
   )

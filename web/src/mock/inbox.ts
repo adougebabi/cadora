@@ -4,6 +4,17 @@ export const emptyInbox: InboxItem[] = []
 
 const dispatchDecisionTitle = '「T-745」反复出问题，按上面说的做法继续吗？'
 
+/** The PM write-up the question refers to. As on the server, only the inbox item carries it with the card. */
+const dispatchDecisionContext = `**复盘：为什么反复失败**
+
+验收脚本在页面外壳出现后就开始截图，这时详情还在加载，两次都把加载中的空白当成了布局问题。
+
+**新做法**
+
+1. 先等问题正文和全部选项出现，再开始截图和测量。
+2. 桌面和手机各验收一次，失败时同时保留截图和当时的页面内容。
+3. 如果第三次仍失败，停止派工，由 PM 带着两端截图来找你。`
+
 export function dispatchDecisionMessage(now: number): DecisionCardMessage {
   return {
     id: 'cad-dispatch-decision', conversationId: 'pm:cadora', author: 'pm',
@@ -58,7 +69,7 @@ export function createInboxItems(tasks: Task[], now = Date.now()): InboxItem[] {
     {
       id: `decision:${dispatchDecision.decisionId}`, kind: 'decision', projectId: 'cadora', at: dispatchDecision.at,
       title: dispatchDecisionTitle, detail: '推荐：按新做法继续。按复盘里的改法再派一次。',
-      decision: dispatchDecision,
+      decision: { ...dispatchDecision, context: dispatchDecisionContext },
       actions: dispatchDecision.options.map(({ id, label, recommended }) => ({ id, label, primary: recommended })),
     },
     {

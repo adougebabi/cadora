@@ -29,7 +29,11 @@ export function useInboxDecision(item: InboxItem) {
   useLoadMessage(conversation, sourcePending ? sourceId : undefined, messages.data, () => setMissingSource(sourceId))
   const otherConversation = item.projectId ? `${conversation.startsWith('group:') ? 'pm' : 'group'}:${item.projectId}` : ''
   const otherMessages = useMessages(otherConversation, enabled && !!otherConversation && !messages.isLoading && !decision && !item.decision)
-  const matchedDecision = enabled ? decision ?? find(otherMessages.data) ?? item.decision : undefined
+  const message = decision ?? find(otherMessages.data)
+  // The inbox item also carries the text the question refers to (「按上面说的…」), which the chat card leaves out.
+  const context = item.decision?.context
+  const matchedDecision = !enabled ? undefined
+    : message?.kind === 'decision' && context && !message.context ? { ...message, context } : message ?? item.decision
   return {
     decision: matchedDecision,
     loading: enabled && !matchedDecision && (messages.isLoading || sourcePending || otherMessages.isLoading),

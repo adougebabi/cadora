@@ -1106,11 +1106,17 @@ func (s DBReader) inbox(project string) ([]model.InboxItem, error) {
 	if err != nil {
 		return nil, err
 	}
+	cards, err := s.decisionCards(project)
+	if err != nil {
+		return nil, err
+	}
 	for _, d := range decisions {
 		it := model.InboxItem{ID: "decision:" + d.ID, Kind: "decision", DecisionKind: d.Kind, ProjectID: d.ProjectID, TaskID: d.TaskID, Title: d.Question, At: d.CreatedAt}
-		if it.Source, err = s.decisionSource(d); err != nil {
+		card := cards[decisionKey{d.ProjectID, d.ID}]
+		if it.Source, err = s.decisionSource(d, card); err != nil {
 			return nil, err
 		}
+		it.Decision = inboxDecision(d, card)
 		for _, o := range d.Options {
 			if o.Recommended {
 				it.Detail = "推荐：" + o.Label + "。" + o.Detail
@@ -1242,29 +1248,97 @@ func (s DBReader) inbox(project string) ([]model.InboxItem, error) {
 	return out, nil
 }
 
+type decisionKey struct{ project, id string }
+
+// decisionCards reads the chat cards of the open decisions of one project ("" for every project). A
+// decision mirrored into another conversation keeps its first card, the one written with it.
+func (s DBReader) decisionCards(project string) (map[decisionKey]*model.Message, error) {
+	rows, err := s.query(`SELECT d.project_id, d.id, m.id, m.conversation_id, m.author, m.at, m.body FROM messages m
+		JOIN decisions d ON d.id=json_extract(CASE WHEN json_valid(m.body) THEN m.body ELSE '{}' END,'$.decisionId')
+			AND m.conversation_id IN ('pm:'||d.project_id,'group:'||d.project_id)
+		WHERE m.kind='decision' AND d.state='open' AND (?='' OR d.project_id=?) ORDER BY m.at, m.seq`, project, project)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	cards := map[decisionKey]*model.Message{}
+	about := map[string][]*model.Message{} // write-up message id -> the cards that ask about it
+	for rows.Next() {
+		var key decisionKey
+		var body string
+		m := &model.Message{Kind: "decision", Body: map[string]any{}}
+		if err := rows.Scan(&key.project, &key.id, &m.ID, &m.ConversationID, &m.Author, &m.At, &body); err != nil {
+			return nil, err
+		}
+		if cards[key] == nil {
+			decodeJSON(body, &m.Body)
+			cards[key] = m
+			if id, _ := m.Body[decisionAboutKey].(string); id != "" {
+				about[id] = append(about[id], m)
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	for id, asking := range about {
+		var raw string
+		err := s.scan("SELECT body FROM messages WHERE id=? AND conversation_id=?", []any{id, asking[0].ConversationID}, &raw)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		body := map[string]any{}
+		decodeJSON(raw, &body)
+		text, _ := body["text"].(string)
+		detail, _ := body["detail"].(string)
+		if text = strings.TrimSpace(text + "\n\n" + detail); text != "" {
+			for _, m := range asking {
+				m.Body["context"] = text
+			}
+		}
+	}
+	return cards, nil
+}
+
+// inboxDecision is the complete decision an inbox item shows: its chat card, however far back in the
+// chat that is. A decision without a card (an imported one) is built from its own record and has no
+// message id, so nothing links to a message that does not exist.
+func inboxDecision(d model.Decision, card *model.Message) *model.Message {
+	m := model.Message{ConversationID: "pm:" + d.ProjectID, Author: "pm", Kind: "decision", At: d.CreatedAt}
+	body := map[string]any{}
+	if card != nil {
+		m = *card
+		for k, v := range card.Body {
+			body[k] = v
+		}
+	}
+	body["decisionId"] = d.ID
+	if q, _ := body["question"].(string); q == "" {
+		body["question"] = d.Question
+	}
+	if _, ok := body["options"].([]any); !ok {
+		body["options"] = append([]model.Option{}, d.Options...)
+	}
+	m.Body = body
+	return &m
+}
+
 // decisionSource finds the message a suggestion or plan decision was raised from. The decision card
 // (kind decision, body.decisionId) is written in the same transaction as the decision, in the project's
 // PM chat or group; a plan's card names its draft (body.draftId), which may sit in either conversation.
 // Follow those exact links instead of searching both conversations for the decision id, so a decision
 // mirrored into the other conversation still opens where it was raised. Other decisions keep no source.
-func (s DBReader) decisionSource(d model.Decision) (*model.InboxSource, error) {
-	if d.Kind != decisionInvestigationProposal && d.Kind != "pm" {
+func (s DBReader) decisionSource(d model.Decision, card *model.Message) (*model.InboxSource, error) {
+	if card == nil || d.Kind != decisionInvestigationProposal && d.Kind != "pm" {
 		return nil, nil
 	}
-	convs := []any{"pm:" + d.ProjectID, "group:" + d.ProjectID}
-	var id, conv, draft string
-	err := s.scan(`SELECT id, conversation_id, coalesce(json_extract(body,'$.draftId'),'') FROM messages
-		WHERE conversation_id IN (?,?) AND kind='decision' AND json_valid(body) AND json_extract(body,'$.decisionId')=?
-		ORDER BY at, seq LIMIT 1`, append(convs, d.ID), &id, &conv, &draft)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if draft != "" {
+	if draft, _ := card.Body["draftId"].(string); draft != "" {
 		var draftConv string
-		err := s.scan("SELECT conversation_id FROM messages WHERE id=? AND conversation_id IN (?,?)", append([]any{draft}, convs...), &draftConv)
+		err := s.scan("SELECT conversation_id FROM messages WHERE id=? AND conversation_id IN (?,?)", []any{draft, "pm:" + d.ProjectID, "group:" + d.ProjectID}, &draftConv)
 		if err == nil {
 			return &model.InboxSource{Kind: "plan", ConversationID: draftConv, MessageID: draft}, nil
 		}
@@ -1275,7 +1349,7 @@ func (s DBReader) decisionSource(d model.Decision) (*model.InboxSource, error) {
 	if d.Kind != decisionInvestigationProposal {
 		return nil, nil // an ordinary PM question: not a suggestion or a plan
 	}
-	return &model.InboxSource{Kind: "proposal", ConversationID: conv, MessageID: id}, nil
+	return &model.InboxSource{Kind: "proposal", ConversationID: card.ConversationID, MessageID: card.ID}, nil
 }
 
 // clock formats a moment as local HH:MM, the way people read reset times.
