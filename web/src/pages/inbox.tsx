@@ -241,9 +241,18 @@ export default function InboxPage() {
     ?? (submittingDecision?.id === selectedId ? submittingDecision : undefined) ?? (split ? listed[0] : undefined)
   const mobileDecisionOpen = !split && selected?.kind === 'decision'
   const mobileDetail = useRef<HTMLDivElement>(null)
+  const decisionOpener = useRef<HTMLElement>(null)
   useEffect(() => {
     if (mobileDecisionOpen) mobileDetail.current?.focus({ preventScroll: true })
+    else {
+      decisionOpener.current?.focus({ preventScroll: true })
+      decisionOpener.current = null
+    }
   }, [mobileDecisionOpen])
+  const openDecision = (id: string) => {
+    if (!split && document.activeElement instanceof HTMLElement) decisionOpener.current = document.activeElement
+    setSelectedId(id)
+  }
   const selectedDetail = selected && (
     <InboxSelectedDetail key={selected.id} item={selected}
       handledOutcome={handledDecision?.outcome}
@@ -252,7 +261,11 @@ export default function InboxPage() {
         setSubmittingDecision(previous => pending ? selected : previous?.id === selected.id ? undefined : previous)
       }} />
   )
-  const cardProps = (item: InboxItem) => ({ mode: 'list' as const, selected: split && item.id === selected?.id, onSelect: () => setSelectedId(item.id) })
+  const cardProps = (item: InboxItem) => ({
+    mode: 'list' as const,
+    selected: split && item.id === selected?.id,
+    onSelect: () => item.kind === 'decision' ? openDecision(item.id) : setSelectedId(item.id),
+  })
   const isRead = (item: InboxItem) => !!item.read || marked.has(item.id)
   const unread = items.filter(item => !isRead(item))
 
@@ -391,7 +404,7 @@ export default function InboxPage() {
               )}
               {(filter === 'all' || filter === 'handled') && <HandledSection entries={history} desktop={desktop}
                 staggerOffset={noticeOffset + visibleNotices} open={historyOpen} onToggle={filter === 'all' ? () => setHistoryOpen(open => !open) : undefined}
-                onOpenDecision={setSelectedId} />}
+                onOpenDecision={openDecision} />}
             </>
           )}
         </QueryView>
@@ -588,6 +601,7 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
   const decisionId = item.kind === 'decision' ? item.id.replace(/^decision:/, '') : undefined
   const decisionDetail = mode === 'detail' && !!decisionId
   const decision = decisionDetails?.decision
+  const decisionLoading = decisionDetail && !!decisionDetails?.loading
   const choice = handledOutcome?.replace(/^已选择：/, '') || decision?.chosenLabel
     || decision?.options?.find(option => option.id === decision.chosen)?.label
   const decisionResolved = !!(choice || decision?.chosen || decision?.resolved || (decision?.kind === 'decision' && decision.createdTasks?.length))
@@ -754,7 +768,7 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
           {subtitle && <p className="inbox-detail-summary">{subtitle}</p>}
           {item.taskId && <InboxTaskMeta taskId={item.taskId} projectId={item.projectId} />}
         </header>
-        {decisionDetail && <InboxDecisionDetail decision={decision} loading={!!decisionDetails?.loading}
+        {decisionDetail && <InboxDecisionDetail decision={decision} loading={decisionLoading}
           detail={detail} choice={choice} resolved={decisionResolved} actions={options.filter(action => action.id !== 'view')} />}
         {owner && showExplanation && (
           <section className="inbox-detail-card" aria-label={`${owner.name}的说明`}>
@@ -789,19 +803,19 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
         {item.taskId && <InboxTaskEvidence taskId={item.taskId} />}
       </>
     return (
-      <article className="inbox-detail" data-tone={tone} data-decision-detail={decisionDetail || undefined} aria-busy={busy || reset.busy || undefined}>
+      <article className="inbox-detail" data-tone={tone} data-decision-detail={decisionDetail || undefined} aria-busy={busy || reset.busy || decisionLoading || undefined}>
         {decisionDetail ? <div className="inbox-decision-reading" role="region" aria-label="决策内容" tabIndex={0}>{reading}</div> : reading}
         <footer className="inbox-detail-actions">
           {decisionDetail && <p className="inbox-detail-note">{decisionResolved ? '由 PM 按所选方案跟进' : '确认后由 PM 安排执行'}</p>}
           {group === 'decisions' && owner && !decisionDetail && <p className="inbox-detail-note">处理后会通知项目组</p>}
           {allActions.map(action => (
-            <Action key={action.id} variant={action.variant} disabled={action.id !== 'view' && busy} onClick={() => run(action.id)}>{action.label}</Action>
+            <Action key={action.id} variant={action.variant} disabled={action.id !== 'view' && (busy || decisionLoading)} onClick={() => run(action.id)}>{action.label}</Action>
           ))}
           {item.quotaTarget ? (
             <Action variant="primary" busy={reset.busy} disabled={busy} onClick={reset.onClick}>{reset.children}</Action>
           ) : showPrimary && primary && (
             <Action variant={primary.id === 'cancel' || primary.id === 'disable' ? 'destructive' : group || investigationProposal ? 'primary' : 'secondary'}
-              busy={busy} onClick={() => run(primary.id)}>{primaryLabel}</Action>
+              busy={busy} disabled={decisionLoading} onClick={() => run(primary.id)}>{primaryLabel}</Action>
           )}
         </footer>
       </article>

@@ -768,8 +768,9 @@ main:has(.inbox-sheet[aria-modal="true"]) {
 }
 
 .inbox-decision-reading {
-  flex: 1;
+  flex: 1 1 0;
   min-block-size: 0;
+  min-inline-size: 0;
   overflow: hidden auto;
   overscroll-behavior: contain;
 }

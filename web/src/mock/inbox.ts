@@ -9,10 +9,10 @@ export function dispatchDecisionMessage(now: number): DecisionCardMessage {
     id: 'cad-dispatch-decision', conversationId: 'pm:cadora', author: 'pm',
     kind: 'decision', decisionId: 'D-745', at: now - 5 * 60_000,
     question: 'T-745 连续两次在详情加载完成前被判失败。是暂停派工等人工核对，还是调整验收顺序后再派一次？',
-    situation: '分支改动已保留。复盘发现两次检查都读到了空面板，页面实际是否有布局问题还需要复验。',
+    situation: '两次验收都读到了尚未渲染的详情。分支和失败截图已保留，需复验才能判断是否存在布局问题。',
     options: [
       { id: 'pause', label: '先别派了', detail: '暂停本轮派工，保留分支和两次失败记录。由 PM 先人工核对页面，再决定何时恢复。' },
-      { id: 'continue', label: '按新做法继续', detail: '沿用现有分支再派一次，等详情加载完再验收。若仍失败，保留截图并停在复核环节。', recommended: true },
+      { id: 'continue', label: '按新做法继续', detail: '沿用现有分支再派一次。等正文和选项完整显示后再验收；若仍失败，保留截图交 PM 复核。', recommended: true },
     ],
   }
 }
