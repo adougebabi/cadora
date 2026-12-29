@@ -1,0 +1,29 @@
+name: Issue labels
+
+# Automatically adds a label to newly opened issues based on the title prefix.
+# Runs on the default branch (main) once released.
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  label:
+    name: Label issue by title prefix
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Add label from title prefix
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          label=$(sh scripts/issue-label.sh "$ISSUE_TITLE")
+          if [ -n "$label" ]; then
+            gh issue edit "$ISSUE_NUMBER" --add-label "$label"
+          fi

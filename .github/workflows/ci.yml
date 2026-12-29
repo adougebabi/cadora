@@ -29,6 +29,16 @@ jobs:
       - name: Published migrations are append-only
         run: sh scripts/check-migrations.sh "origin/${{ github.base_ref }}"
 
+  issue-label:
+    name: Issue label script
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Self-test
+        run: sh scripts/issue-label_test.sh
+
   go:
     name: Go (format, vet, tests)
     runs-on: ubuntu-24.04
