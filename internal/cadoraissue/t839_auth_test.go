@@ -186,8 +186,8 @@ func TestDeviceConnectWithoutLogin(t *testing.T) {
 	if _, err := a.Connect(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	t839Until(t, "GET /user", func() bool { return g.count("GET /user") == 1 })
-	if st := t839Status(t, a); st.State != "connected" || st.Login != "" || st.Error != "" {
+	t839Until(t, "connected", func() bool { return t839Status(t, a).State == "connected" })
+	if st := t839Status(t, a); st.State != "connected" || st.Login != "" || st.Error != "" || g.count("GET /user") != 1 {
 		t.Fatalf("%+v", st)
 	}
 }
@@ -271,8 +271,8 @@ func TestDeviceConnectCancelled(t *testing.T) {
 				t.Fatalf("%+v", st)
 			}
 			// Tokens that arrive for a session that is no longer current are dropped as well.
-			a.finishSession(sess, &ghissue.DeviceTokens{AccessToken: "late"})
-			if t839Stored(t, s) != nil || g.count("") != 0 {
+			saved, err := a.storeSession(sess, &ghissue.DeviceTokens{AccessToken: "late"}, "")
+			if err != nil || saved || t839Stored(t, s) != nil || g.count("") != 0 {
 				t.Fatal("a cancelled session was stored")
 			}
 		})
