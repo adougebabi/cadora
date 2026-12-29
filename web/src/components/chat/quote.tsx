@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode, type RefObject } from 'react'
 import { readableDraftOutcome } from '@/lib/draft-outcome'
-import { Copy, ListPlus, Quote, Reply, UserRound, X } from 'lucide-react'
+import { Copy, ListPlus, MessageSquareReply, Quote, Reply, UserRound, X } from 'lucide-react'
 import { create } from 'zustand'
 import { BotAvatar } from '@/components/bot/avatar'
 import { Pill } from '@/components/common'
 import { Button } from '@/components/ui/button'
+import { Action } from '@/components/patterns'
 import { toPlainText } from '@/lib/markdown'
 import type { Bot, Message, Task } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -51,7 +52,7 @@ function writeExcerpts(excerpts: Record<string, string | undefined>) {
 
 export const useQuoteDrafts = create<QuoteDrafts>((set) => ({
   byConversation: {},
-  sentExcerpts: typeof localStorage === 'undefined' ? {} : readExcerpts(),
+  sentExcerpts: readExcerpts(),
   select: (conversationId, quote) => set(({ byConversation }) => {
     if (quote) return { byConversation: { ...byConversation, [conversationId]: quote } }
     const next = { ...byConversation }
@@ -187,21 +188,25 @@ function quoteLabel(quote: QuotePreview) {
   return [quote.own ? '你（我）' : quote.author, quote.taskId, quote.summary].filter(Boolean).join('，')
 }
 
+/** Cadora Channels G03 / Mobile M07 回复上下文: 「回复 刻度 · T-201 · 原话」 in one grey row; phones wrap the text under it. */
 export function ComposerQuote({ quote, onRemove }: { quote: QuotePreview; onRemove: () => void }) {
-  const now = useNow()
+  const who = quote.own ? '你（我）' : quote.author.replace(/ Bot$/, '')
   return (
-    <div data-testid="composer-quote" className="mb-2 flex min-w-0 items-center gap-2 rounded-xl border bg-muted/50 px-2.5 py-0.5">
-      <Quote className="size-3.5 shrink-0 text-primary-ink" aria-hidden />
-      <div id="composer-quote" className="min-w-0 flex-1 py-1" aria-live="polite">
+    <div data-testid="composer-quote" className="iris-reply-context">
+      <MessageSquareReply aria-hidden />
+      <div id="composer-quote" className="contents" aria-live="polite">
         <span className="sr-only">正在引用</span>
-        <QuoteHead quote={quote} now={now} composer />
-        <span className="mt-0.5 block min-w-0 truncate text-xs leading-4 text-muted-foreground" title={quote.summary}>
+        <span className="iris-reply-context-who">回复{who}</span>
+        {quote.taskId && <span className="inline-flex shrink-0 items-center gap-(--ui-space-6) tabular-nums">
+          <span className="size-(--ui-space-6) rounded-full bg-(--ui-primary)" aria-hidden />{quote.taskId}
+        </span>}
+        <span className="iris-reply-context-text" title={quote.summary}>
           {quote.excerpt ? `「${quote.summary}」` : quote.summary}
         </span>
       </div>
-      <Button type="button" variant="ghost" size="sm" iconOnly aria-label="取消引用" title="取消引用（Esc）" onClick={onRemove}>
+      <Action variant="ghost" iconOnly className="iris-reply-context-close" aria-label="取消引用" title="取消引用（Esc）" onClick={onRemove}>
         <X aria-hidden />
-      </Button>
+      </Action>
     </div>
   )
 }
@@ -423,7 +428,7 @@ export function QuoteSource({ messageId, fit, highlighted, onQuote, onQuoteExcer
         }}>
         {children}
       </div>
-      <div data-quote-toolbar role="group" aria-label="消息操作" className="quote-toolbar mt-1 items-center gap-0.5 text-muted-foreground">
+      <div data-quote-toolbar role="group" aria-label="消息操作" className="quote-toolbar items-center gap-0.5 text-muted-foreground">
         <Button type="button" variant="ghost" size="sm" iconOnly aria-label="引用" title="引用" onClick={() => onQuote()}>
           <Reply className="size-4" aria-hidden />
         </Button>

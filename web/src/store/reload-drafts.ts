@@ -12,7 +12,9 @@ export function saveReloadDrafts(user?: string) {
   for (const [id, items] of Object.entries(useAttachments.getState().byConv)) {
     images[id] = items.flatMap((item) => item.image ? [item.image] : [])
   }
-  sessionStorage.setItem(key, JSON.stringify({ user, drafts: useUi.getState().drafts, images }))
+  try {
+    sessionStorage.setItem(key, JSON.stringify({ user, drafts: useUi.getState().drafts, images }))
+  } catch { /* storage unavailable in sandboxed previews */ }
 }
 
 export function restoreReloadDrafts(user: string) {
