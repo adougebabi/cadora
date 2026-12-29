@@ -1,4 +1,5 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useContext, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
+import { useProjectNav, useProjectNavStore, type ProjectEntry, type ProjectNav } from '@/lib/project-nav'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import {
   BookOpen, Bot as BotIcon, Boxes, ChevronDown, ChevronRight, CircleDashed, Clock3, Columns3, FolderKanban, History,
@@ -126,12 +127,30 @@ export function ProjectColumn({ pid, variant = 'column' }: { pid: string; varian
   const knowledge = useKnowledge(pid)
   const conversations = useConversations()
   const openMembers = useUi(s => s.openMembers)
-  const [open, setOpen] = useState({ running: true, queued: true })
+  const memory = useProjectNav(pid)
+  const patchNav = useProjectNavStore(state => state.patch)
+  const open = memory.open
+  const setOpen = (update: (v: ProjectNav['open']) => ProjectNav['open']) => patchNav(pid, { open: update(open) })
+  const scroller = useRef<HTMLDivElement>(null)
+  // Back on this project: return to where its list was scrolled.
+  const scrolled = useRef(0)
+  useLayoutEffect(() => {
+    const element = scroller.current
+    scrolled.current = useProjectNavStore.getState().byProject[pid]?.scroll ?? 0
+    if (element) element.scrollTop = scrolled.current
+    // Saved once on leaving, not on every scroll event.
+    return () => useProjectNavStore.getState().patch(pid, { scroll: scrolled.current })
+  }, [pid])
   const pm = team.find(b => b.role === 'pm')
   const search = new URLSearchParams(location.searchStr)
-  const board = search.get('tab') === 'board'
-  const thread = search.get('thread') ?? ''
-  const at = (suffix: string) => location.pathname === `/p/${pid}${suffix}`
+  // On the phone's 工作台 the URL is "/": the highlight comes from where he last was in this project.
+  const home = variant === 'home'
+  const board = home ? memory.entry === 'board' || memory.entry === 'task' : search.get('tab') === 'board'
+  const thread = home ? (memory.entry === 'group' && memory.thread) || '' : search.get('thread') ?? ''
+  const remembered: Record<string, ProjectEntry> = { '/pm': 'pm', '/group': 'group', '/knowledge': 'knowledge', '/automations': 'automations' }
+  const at = (suffix: string) => home
+    ? suffix === '/group' ? memory.entry === 'group' || memory.entry === 'board' || memory.entry === 'task' : memory.entry === remembered[suffix]
+    : location.pathname === `/p/${pid}${suffix}`
   const pmUnread = !!conversations.data?.some(c => c.projectId === pid && c.kind === 'pm' && c.unread > 0)
   const groupUnread = !!conversations.data?.some(c => c.projectId === pid && c.kind === 'group' && c.unread > 0)
   const total = useMemo(() => tasks.data ? boardCardCount(tasks.data) : undefined, [tasks.data])
@@ -185,19 +204,19 @@ export function ProjectColumn({ pid, variant = 'column' }: { pid: string; varian
         </button>
         <Link to="/p/$pid/settings" params={{ pid }} className="frame-icon-btn" aria-label="项目设置" title="项目设置"><Settings aria-hidden /></Link>
       </div>}
-      <div className="frame-project-scroll">
+      <div className="frame-project-scroll" ref={scroller} onScroll={event => { scrolled.current = event.currentTarget.scrollTop }}>
         <nav className="frame-entries" aria-label="项目入口">
           {entry({ to: '/p/$pid/pm', label: pm?.name || 'PM', selected: at('/pm'), unread: pmUnread,
             icon: pm ? <MemberAvatar bot={pm} size={25} /> : <BotAvatar role="pm" seed={7} shape="squircle" size={25} /> })}
           {entry({ to: '/p/$pid/group', label: '项目群聊', selected: at('/group') && !board && !thread, unread: groupUnread, icon: <MessageCircle aria-hidden /> })}
-          {entry({ to: '/p/$pid/group', search: { tab: 'board' }, label: '任务看板', count: total, selected: (at('/group') && board) || location.pathname.startsWith(`/p/${pid}/task/`), icon: <Columns3 aria-hidden /> })}
+          {entry({ to: '/p/$pid/group', search: { tab: 'board' }, label: '任务看板', count: total, selected: (at('/group') && board) || (!home && location.pathname.startsWith(`/p/${pid}/task/`)), icon: <Columns3 aria-hidden /> })}
           {entry({ to: '/p/$pid/knowledge', label: '项目规范', count: knowledge.data?.docs.length, selected: at('/knowledge'), icon: <BookOpen aria-hidden /> })}
           {entry({ to: '/p/$pid/automations', label: '自动化', selected: at('/automations'), icon: <BotIcon aria-hidden /> })}
         </nav>
         {group('running', '进行中', running)}
         {group('queued', '排队中', queued)}
       </div>
-      <Link to="/p/$pid/history" params={{ pid }} className="frame-history">
+      <Link to="/p/$pid/history" params={{ pid }} className="frame-history" data-selected={(home ? memory.entry === 'history' : at('/history')) || undefined}>
         <History aria-hidden /><span>历史任务</span><ChevronRight aria-hidden />
       </Link>
     </aside>

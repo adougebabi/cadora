@@ -2,6 +2,7 @@ import { projectSlots, useSlotSnapshot } from '@/lib/slots'
 import { Fragment, useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, trimPathRight, useParams, useRouterState } from '@tanstack/react-router'
+import { projectEntryOf, useProjectNavStore } from '@/lib/project-nav'
 import { BookOpen, Boxes, ChevronDown, ChevronRight, Columns3, Inbox, MessageCircle, PanelLeft, Plus, RotateCw, Search, Server, Settings, X } from 'lucide-react'
 import { NavigationProvider } from './menu'
 import { FrameProvider, GlobalRail, ProjectColumn, ProjectIdentityBar } from './desktop-frame'
@@ -48,7 +49,18 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 const preference = demoStorageKey('cadora.sidebar.collapsed')
 
+/** Notes the project entry (and task thread) he is on, for the project's highlight on the way back. */
+function useRememberProjectEntry() {
+  const location = useRouterState({ select: s => s.location })
+  const patch = useProjectNavStore(state => state.patch)
+  useEffect(() => {
+    const at = projectEntryOf(location.pathname, location.searchStr)
+    if (at) patch(at.pid, { entry: at.entry, thread: at.thread })
+  }, [location.pathname, location.searchStr, patch])
+}
+
 function ShellLayout({ children }: { children: ReactNode }) {
+  useRememberProjectEntry()
   const { t } = useTranslation()
   const path = useRouterState({ select: (s) => trimPathRight(s.location.pathname) })
   const desktop = useIsFrameDesktop()
