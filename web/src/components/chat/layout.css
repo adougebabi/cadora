@@ -11,6 +11,13 @@ main:has(> [data-group-chat-page]) {
   }
 }
 
+/* Override the log's padding utility at the scroll limit so the last toolbar clears the composer. */
+@media (min-width: 64rem) and (hover: hover) and (pointer: fine) {
+  .quote-log:has(> li:last-of-type [data-quote-toolbar]) {
+    padding-block-end: calc(var(--ui-control-h-compact) + 2 * var(--ui-space-2) + 2px + var(--ui-space-4));
+  }
+}
+
 @layer components {
   [data-chat-layout="group"] {
     --chat-gutter: var(--ui-space-16);
@@ -19,13 +26,11 @@ main:has(> [data-group-chat-page]) {
   }
 
   @media (min-width: 768px) and (hover: hover) and (pointer: fine) {
-    /* Floats flush below the bubble so the pointer can reach it without changing message spacing. */
     .quote-toolbar {
       position: absolute;
       z-index: 2;
-      inset-block-start: 100%;
-      inset-inline-start: 0;
-      inline-size: max-content;
+      inset-block-start: calc(-1 * var(--ui-space-16));
+      inset-inline-end: 0;
       display: flex;
       padding: var(--ui-space-2);
       border: 1px solid var(--ui-border-card);
@@ -37,13 +42,17 @@ main:has(> [data-group-chat-page]) {
       transition: opacity var(--ui-motion-exit) var(--ui-motion-ease-out);
     }
 
-    .quote-own-lane .quote-toolbar {
-      inset-inline: auto 0;
-    }
+    @media (min-width: 64rem) {
+      /* Floats flush below the bubble so the pointer can reach it without changing message spacing. */
+      .quote-toolbar {
+        inset-block-start: 100%;
+        inset-inline: 0 auto;
+        inline-size: max-content;
+      }
 
-    /* Leave room at the scroll limit for the last bubble's toolbar. */
-    .quote-log:has(> li:last-of-type [data-quote-toolbar]) {
-      padding-block-end: calc(var(--ui-control-h-compact) + 2 * var(--ui-space-2) + 2px + var(--ui-space-4));
+      .quote-own-lane .quote-toolbar {
+        inset-inline: auto 0;
+      }
     }
 
     @media (prefers-reduced-motion: reduce) {
