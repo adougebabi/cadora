@@ -183,11 +183,11 @@ export default function InboxPage() {
   const desktopHeader = useIsFrameDesktop()
   // Cadora Iris PC inbox: list on the left, the selected item's detail on the right.
   const split = useIsDesktop('(min-width: 1280px)')
-  const [selectedId, setSelectedId] = useState<string>()
+  const [selectedOtherId, setSelectedOtherId] = useState<string>()
   const [submittingDecision, setSubmittingDecision] = useState<InboxItem>()
   const inbox = useInbox()
   const storedHistory = useHandled()
-  const { filter = 'pending' } = useSearch({ from: '/inbox' })
+  const { filter = 'pending', decision: decisionId } = useSearch({ from: '/inbox' })
   const navigate = useNavigate({ from: '/inbox' })
   // The chip switches at once; the URL filter follows only after fresh data arrives.
   const [requestedFilter, setRequestedFilter] = useState<InboxFilter>()
@@ -236,9 +236,10 @@ export default function InboxPage() {
     : filterCount === 0
   const countsReady = inbox.data !== undefined
   const listed = [...visibleGroups.flatMap(group => group.items), ...(showNotices && (filter === 'notices' || noticesOpen) ? notices : [])]
-  const handledDecision = history.find(({ item }) => item.kind === 'decision' && item.id === selectedId)
-  const selected = listed.find(item => item.id === selectedId) ?? handledDecision?.item
-    ?? (submittingDecision?.id === selectedId ? submittingDecision : undefined) ?? (split ? listed[0] : undefined)
+  const handledDecision = history.find(({ item }) => item.kind === 'decision' && item.id === decisionId)
+  const selectedDecision = items.find(item => item.kind === 'decision' && item.id === decisionId) ?? handledDecision?.item
+    ?? (submittingDecision?.id === decisionId ? submittingDecision : undefined)
+  const selected = selectedDecision ?? listed.find(item => item.id === selectedOtherId) ?? (split ? listed[0] : undefined)
   const mobileDecisionOpen = !split && selected?.kind === 'decision'
   const mobileDetail = useRef<HTMLDivElement>(null)
   const decisionOpener = useRef<HTMLElement>(null)
@@ -251,20 +252,31 @@ export default function InboxPage() {
   }, [mobileDecisionOpen])
   const openDecision = (id: string) => {
     if (!split && document.activeElement instanceof HTMLElement) decisionOpener.current = document.activeElement
-    setSelectedId(id)
+    setSelectedOtherId(undefined)
+    void navigate({ search: previous => ({ ...previous, decision: id }), replace: true, resetScroll: false })
+  }
+  const closeDetail = () => {
+    setSelectedOtherId(undefined)
+    if (decisionId) void navigate({ search: previous => ({ ...previous, decision: undefined }), replace: true, resetScroll: false })
   }
   const selectedDetail = selected && (
     <InboxSelectedDetail key={selected.id} item={selected}
       handledDecision={handledDecision}
       onDecisionPending={pending => {
-        if (pending) setSelectedId(selected.id)
+        if (pending && decisionId !== selected.id) openDecision(selected.id)
         setSubmittingDecision(previous => pending ? selected : previous?.id === selected.id ? undefined : previous)
       }} />
   )
   const cardProps = (item: InboxItem) => ({
     mode: 'list' as const,
     selected: split && item.id === selected?.id,
-    onSelect: () => item.kind === 'decision' ? openDecision(item.id) : setSelectedId(item.id),
+    onSelect: () => {
+      if (item.kind === 'decision') openDecision(item.id)
+      else {
+        closeDetail()
+        setSelectedOtherId(item.id)
+      }
+    },
   })
   const isRead = (item: InboxItem) => !!item.read || marked.has(item.id)
   const unread = items.filter(item => !isRead(item))
@@ -306,7 +318,6 @@ export default function InboxPage() {
       toast.error('无法获取筛选结果，请稍后再试')
       return
     }
-    setSelectedId(previous => previous === handledDecision?.item.id ? undefined : previous)
     void navigate({ search: { filter: next === 'pending' ? undefined : next }, replace: true })
     filterRail.current?.closest('main')?.scrollTo({ top: 0 })
   }
@@ -413,9 +424,9 @@ export default function InboxPage() {
       {!split && selected && (
         <div className="inbox-sheet" role="dialog" aria-label={mobileDecisionOpen ? '决策详情' : '验收详情'}
           aria-modal={mobileDecisionOpen || undefined} tabIndex={mobileDecisionOpen ? -1 : undefined} ref={mobileDetail}
-          onKeyDown={mobileDecisionOpen ? event => { if (event.key === 'Escape') setSelectedId(undefined) } : undefined}>
+          onKeyDown={mobileDecisionOpen ? event => { if (event.key === 'Escape') closeDetail() } : undefined}>
           {/* Cadora Inbox M22: the same project bar as the PC pane, with the way back to the list. */}
-          <InboxPaneHeader item={selected} onBack={() => setSelectedId(undefined)} />
+          <InboxPaneHeader item={selected} onBack={closeDetail} />
           {selectedDetail}
         </div>
       )}

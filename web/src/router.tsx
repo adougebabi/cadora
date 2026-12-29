@@ -32,9 +32,10 @@ const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: '/',
   component: lazyRouteComponent(pageChunks.home) })
 const inboxRoute = createRoute({ getParentRoute: () => rootRoute, path: '/inbox',
   // No filter means 待处理 (the default tab); one group alone stays reachable by its old link.
-  validateSearch: (s): { filter?: Exclude<InboxFilter, 'pending'> } => ({
+  validateSearch: (s): { filter?: Exclude<InboxFilter, 'pending'>; decision?: string } => ({
     filter: s.filter === 'all' || s.filter === 'decisions' || s.filter === 'exceptions' || s.filter === 'notices' || s.filter === 'handled'
       ? s.filter : undefined,
+    decision: searchText(s.decision),
   }), component: lazyRouteComponent(pageChunks.inbox) })
 const legacyInboxRoute = createRoute({
   getParentRoute: () => rootRoute,
