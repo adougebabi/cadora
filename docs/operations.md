@@ -74,6 +74,10 @@ otherwise an entry lives at most `CADORA_READ_CACHE_TTL` (default `10s`, `0` tur
 
 需要停止自动提交时，在设置中断开 GitHub。这会清除本机授权和可能残留的个人访问令牌。要撤销 GitHub 上的应用授权，请打开 GitHub 的「Settings → Applications → Authorized GitHub Apps」，找到反馈 App 并选择 **Revoke**。[已授权的应用](https://github.com/settings/apps/authorizations)
 
-数据库备份包含访问令牌和续期令牌，升级前的备份也可能包含旧的个人访问令牌。请像保管密码一样保管备份。GitHub 撤销授权后，备份中的对应令牌也会失效。若曾使用个人访问令牌，请在 GitHub 的「Settings → Developer settings → Personal access tokens」撤销旧令牌。
+数据库备份包含访问令牌和续期令牌。请像保管密码一样保管备份。GitHub 撤销授权后，备份中的对应令牌也会失效。
 
-程序回退前停止服务，使用升级前自动生成的 `control.db.v<N>-<时间>.bak` 恢复数据库，或在确认没有后续迁移后先备份数据库再把 `PRAGMA user_version` 改回升级前版本。回退程序本身无法恢复已删除的个人访问令牌，旧版本仍需重新填写或从升级前备份恢复。已创建的 GitHub issue 不会自动撤回。
+### 从旧版本升级
+
+升级后首次启动会自动删除本机保存的旧反馈令牌。升级前的备份仍保留当时保存的令牌，请到 GitHub 的「Settings → Developer settings → Personal access tokens」撤销旧令牌。要继续自动提交反馈，请在「设置 → Cadora 问题反馈」连接 GitHub。[GitHub 个人访问令牌](https://github.com/settings/tokens)
+
+仅回退本次令牌移除时，停止服务后可直接用旧程序打开当前数据库。若旧版本仍需个人访问令牌，请重新填写有效令牌，或从升级前的备份恢复。已创建的 GitHub issue 不会自动撤回。

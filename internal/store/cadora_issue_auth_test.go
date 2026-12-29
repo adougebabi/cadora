@@ -12,7 +12,7 @@ func TestCadoraIssueAuthLifecycle(t *testing.T) {
 	if got, err := s.CadoraIssueAuth(); err != nil || got != nil {
 		t.Fatal("authorization should be absent on a new store", err)
 	}
-	if _, err := s.SaveCadoraIssueToken("legacy-pat", false); err != nil {
+	if _, err := s.db.Exec("INSERT INTO config(key,value) VALUES(?,?)", cadoraIssuesConfigKey, `{"token":"legacy-pat","updated":1}`); err != nil {
 		t.Fatal(err)
 	}
 	auth := CadoraIssueAuth{

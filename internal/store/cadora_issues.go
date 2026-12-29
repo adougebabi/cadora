@@ -25,16 +25,6 @@ type CadoraIssueInput struct {
 	NoNew bool
 }
 
-type CadoraIssueToken struct {
-	Token   string `json:"token"`
-	Updated int64  `json:"updated"`
-}
-type CadoraIssueTokenView struct {
-	HasToken    bool   `json:"hasToken"`
-	TokenMasked string `json:"tokenMasked"`
-	Updated     int64  `json:"updatedAt"`
-}
-
 func normalizeIssueText(s string) string {
 	return strings.Join(strings.Fields(strings.ToLower(strings.TrimSpace(s))), " ")
 }
@@ -361,43 +351,6 @@ func (s *Store) DeleteFailed(projectID, id string) error {
 	})
 }
 
-func (s *Store) CadoraIssueToken() (string, int64, error) {
-	var raw string
-	e := s.db.QueryRow(`SELECT value FROM config WHERE key=?`, cadoraIssuesConfigKey).Scan(&raw)
-	if errors.Is(e, sql.ErrNoRows) {
-		return "", 0, nil
-	}
-	if e != nil {
-		return "", 0, e
-	}
-	var t CadoraIssueToken
-	if e = json.Unmarshal([]byte(raw), &t); e != nil {
-		return "", 0, e
-	}
-	return t.Token, t.Updated, nil
-}
-func (s *Store) SaveCadoraIssueToken(token string, clear bool) (CadoraIssueTokenView, error) {
-	old, _, e := s.CadoraIssueToken()
-	if e != nil {
-		return CadoraIssueTokenView{}, e
-	}
-	if clear {
-		token = ""
-	} else if token == "" {
-		token = old
-	}
-	t := CadoraIssueToken{Token: token, Updated: s.now()}
-	raw, _ := json.Marshal(t)
-	e = s.write([]string{"config"}, func(tx *sql.Tx) error {
-		_, e := tx.Exec(`INSERT INTO config(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, cadoraIssuesConfigKey, string(raw))
-		return e
-	})
-	return cadoraIssueTokenView(t), e
-}
-func cadoraIssueTokenView(t CadoraIssueToken) CadoraIssueTokenView {
-	return CadoraIssueTokenView{HasToken: t.Token != "", TokenMasked: maskKey(t.Token), Updated: t.Updated}
-}
-
 func normalizeRepo(v string) string {
 	v = strings.TrimSpace(strings.ToLower(v))
 	v = strings.TrimSuffix(v, ".git")
@@ -535,18 +488,6 @@ func (s *Store) CadoraIssueTerms(projectID string) ([]string, error) {
 	}
 	sort.Strings(out)
 	return out, nil
-}
-
-// CadoraIssueTokenLogKey is the only token-derived value suitable for logs.
-func CadoraIssueTokenLogKey(token string) string { return logKey(token) }
-
-// CadoraIssueTokenView returns the redacted settings representation.
-func (s *Store) CadoraIssueTokenView() (CadoraIssueTokenView, error) {
-	token, updated, err := s.CadoraIssueToken()
-	if err != nil {
-		return CadoraIssueTokenView{}, err
-	}
-	return cadoraIssueTokenView(CadoraIssueToken{Token: token, Updated: updated}), nil
 }
 
 // DeleteFailedCadoraIssue is the descriptive alias used by API callers.

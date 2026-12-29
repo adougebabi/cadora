@@ -13,7 +13,12 @@ import (
 
 func t806Store(t *testing.T) *store.Store {
 	t.Helper()
-	s, e := store.Open(":memory:")
+	return t806StoreAt(t, ":memory:")
+}
+
+func t806StoreAt(t *testing.T, path string) *store.Store {
+	t.Helper()
+	s, e := store.Open(path)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -35,7 +40,9 @@ func t806Server(t *testing.T, fn http.HandlerFunc) *httptest.Server {
 }
 func TestSubmitCreatesIssue(t *testing.T) {
 	s := t806Store(t)
-	_, _ = s.SaveCadoraIssueToken("token", false)
+	if err := s.ConnectCadoraIssueAuth(store.CadoraIssueAuth{AccessToken: "token"}); err != nil {
+		t.Fatal(err)
+	}
 	srv := t806Server(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "POST" {
 			t.Fatalf("method %s", r.Method)
@@ -43,7 +50,7 @@ func TestSubmitCreatesIssue(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"number":3,"html_url":"https://github.com/acme/repo/issues/3","state":"open"}`))
 	})
-	svc := &Service{Store: s, BaseURL: srv.URL, Version: "1.0", Review: func(context.Context, string, string, string) ([]Finding, error) { return nil, nil }}
+	svc := &Service{Store: s, BaseURL: srv.URL, Auth: &Auth{Store: s}, Version: "1.0", Review: func(context.Context, string, string, string) ([]Finding, error) { return nil, nil }}
 	got, e := svc.Submit(context.Background(), "p", Input{Report: t806Report()})
 	if e != nil || got.Result != "created" || got.Issue.IssueNumber != 3 {
 		t.Fatalf("%+v %v", got, e)
@@ -72,7 +79,9 @@ func TestSubmitFailuresKeepContent(t *testing.T) {
 }
 func TestRetryReconciles(t *testing.T) {
 	s := t806Store(t)
-	_, _ = s.SaveCadoraIssueToken("token", false)
+	if err := s.ConnectCadoraIssueAuth(store.CadoraIssueAuth{AccessToken: "token"}); err != nil {
+		t.Fatal(err)
+	}
 	in := store.CadoraIssueInput{Kind: "bug", Area: string(AreaUI), Title: "[缺陷] 页面失败", Body: "正文", Fields: "{}", Repo: TargetRepo, Reviewed: true}
 	_, x, _, _ := s.BeginCadoraIssue("p", in)
 	_, _ = s.FailCadoraIssue("p", x.ID, "UNREACHABLE", "x", "")
@@ -81,7 +90,7 @@ func TestRetryReconciles(t *testing.T) {
 			w.Write([]byte(`[{"number":9,"body":"<!-- cadora-issue:` + x.ID + ` -->","html_url":"https://github.com/adougebabi/cadora/issues/9","state":"open"}]`))
 		}
 	})
-	svc := &Service{Store: s, BaseURL: srv.URL}
+	svc := &Service{Store: s, BaseURL: srv.URL, Auth: &Auth{Store: s}}
 	got, e := svc.Retry(context.Background(), "p", x.ID)
 	if e != nil || got.Result != "created" && got.Result != "linked" {
 		t.Fatalf("%+v %v", got, e)
@@ -105,8 +114,10 @@ func TestSyncKeepsLastState(t *testing.T) {
 	_, x, _, _ := s.BeginCadoraIssue("p", store.CadoraIssueInput{Kind: "bug", Area: "界面", Title: "x", Body: "x", Fields: "{}", Repo: TargetRepo, Reviewed: true})
 	_, _ = s.FinishCadoraIssue("p", x.ID, 1, "u", "open")
 	srv := t806Server(t, func(w http.ResponseWriter, r *http.Request) { http.Error(w, "down", 500) })
-	_, _ = s.SaveCadoraIssueToken("token", false)
-	svc := &Service{Store: s, BaseURL: srv.URL}
+	if err := s.ConnectCadoraIssueAuth(store.CadoraIssueAuth{AccessToken: "token"}); err != nil {
+		t.Fatal(err)
+	}
+	svc := &Service{Store: s, BaseURL: srv.URL, Auth: &Auth{Store: s}}
 	xs, e := svc.Sync(context.Background(), "p")
 	if e != nil || len(xs) != 1 || xs[0].IssueState != "open" || xs[0].SyncError == "" {
 		t.Fatalf("%+v %v", xs, e)

@@ -213,7 +213,7 @@ func classifyResponse(status int, headers http.Header, body []byte, token string
 	switch status {
 	case 401:
 		e.Code = "TOKEN_INVALID"
-		e.Message = "GitHub 令牌无效或已过期；请更新令牌后重试"
+		e.Message = "GitHub 授权无效或已过期，请重新连接 GitHub 后重试"
 	case 403, 429:
 		if status == 429 || strings.TrimSpace(headers.Get("Retry-After")) != "" || headers.Get("X-RateLimit-Remaining") == "0" {
 			e.Code = "RATE_LIMITED"
@@ -225,11 +225,11 @@ func classifyResponse(status int, headers http.Header, body []byte, token string
 			e.Message = "GitHub 请求受到频率限制；" + when + "，到时再重试"
 		} else {
 			e.Code = "NO_PERMISSION"
-			e.Message = "令牌没有执行此操作的权限；请检查仓库 Issues 权限"
+			e.Message = "GitHub 授权缺少执行此操作所需的权限，请检查仓库 Issues 权限"
 		}
 	case 404:
 		e.Code = "REPO_UNAVAILABLE"
-		e.Message = "目标仓库或 issue 不可访问；请检查仓库和令牌授权"
+		e.Message = "目标仓库或 issue 不可访问，请检查仓库和 GitHub 授权"
 	case 410:
 		e.Code = "ISSUES_DISABLED"
 		e.Message = "目标仓库已关闭 issue 功能；请联系仓库管理员开启"
