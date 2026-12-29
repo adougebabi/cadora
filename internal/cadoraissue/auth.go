@@ -1,0 +1,478 @@
+package cadoraissue
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"cadora/internal/ghissue"
+	"cadora/internal/store"
+)
+
+const (
+	// refreshAhead is how long before its expiration an access token is refreshed.
+	refreshAhead   = 10 * time.Minute
+	refreshTimeout = 15 * time.Second
+
+	notConfiguredMessage = "还没有连接 GitHub"
+	reauthMessage        = "GitHub 授权已失效，请到设置里重新连接"
+	expiredMessage       = "设备码已过期，请重新发起 GitHub 连接"
+)
+
+// Auth connects this instance to GitHub with the device flow and keeps the authorization usable.
+type Auth struct {
+	Store  *store.Store
+	Device *ghissue.DeviceClient
+	// APIBaseURL is the REST API used to read the account name. Empty means GitHub's public API.
+	APIBaseURL string
+	// RepoID narrows the authorization to one repository.
+	RepoID int64
+	Now    func() time.Time
+
+	// wait replaces the pause between polls in tests.
+	wait func(context.Context, time.Duration) error
+
+	// connectMu makes simultaneous Connect calls share one device code.
+	connectMu sync.Mutex
+	// mu guards the fields below. It is held while a finished session is stored, so that Cancel and
+	// Disconnect either prevent the write or run after it.
+	mu      sync.Mutex
+	session *deviceSession
+	// voided counts Cancel and Disconnect calls; a Connect they overtook must not open its session.
+	voided  int
+	lastErr string
+
+	// refreshMu lets one request at a time spend the single-use refresh token.
+	refreshMu sync.Mutex
+	// refreshFailures lets requests that waited for a failed refresh share its outcome.
+	refreshFailures atomic.Int64
+}
+
+// deviceSession is a pending authorization. It lives only in memory.
+type deviceSession struct {
+	code    *ghissue.DeviceCode
+	expires time.Time
+	cancel  context.CancelFunc
+}
+
+// AuthStatus is the public state of the authorization. It never carries tokens or the device code.
+// Times are Unix milliseconds; zero means unknown or no expiration.
+type AuthStatus struct {
+	Available        bool          `json:"available"`
+	State            string        `json:"state"` // none, pending, connected, reauth
+	Login            string        `json:"login"`
+	ConnectedAt      int64         `json:"connectedAt"`
+	AccessExpiresAt  int64         `json:"accessExpiresAt"`
+	RefreshExpiresAt int64         `json:"refreshExpiresAt"`
+	Error            string        `json:"error"`
+	Device           *DevicePrompt `json:"device,omitempty"` // only while pending
+}
+
+// DevicePrompt is what the person needs to authorize on GitHub's page.
+type DevicePrompt struct {
+	UserCode        string `json:"userCode"`
+	VerificationURI string `json:"verificationUri"`
+	ExpiresAt       int64  `json:"expiresAt"`
+}
+
+func (a *Auth) now() time.Time {
+	if a.Now != nil {
+		return a.Now()
+	}
+	return time.Now()
+}
+
+func (a *Auth) hasClientID() bool {
+	return a.Device != nil && strings.TrimSpace(a.Device.ClientID) != ""
+}
+
+// Available reports whether this build can start a GitHub authorization.
+func (a *Auth) Available() bool { return a.hasClientID() && a.RepoID != 0 }
+
+// Connect starts a device authorization, or returns the one already waiting for the person.
+func (a *Auth) Connect(ctx context.Context) (AuthStatus, error) {
+	if !a.Available() {
+		return AuthStatus{}, &store.Error{Status: 409, Code: "GITHUB_APP_NOT_CONFIGURED", Message: "此版本未配置 GitHub App，无法连接 GitHub"}
+	}
+	a.connectMu.Lock()
+	defer a.connectMu.Unlock()
+	a.mu.Lock()
+	pending, voided := a.pending() != nil, a.voided
+	a.mu.Unlock()
+	if pending {
+		return a.Status()
+	}
+	code, err := a.Device.Start(ctx)
+	if err != nil {
+		return AuthStatus{}, err
+	}
+	// The authorization outlives the HTTP request that started it.
+	pollCtx, cancel := context.WithCancel(context.Background())
+	sess := &deviceSession{code: code, expires: a.now().Add(code.ExpiresIn), cancel: cancel}
+	a.mu.Lock()
+	if a.voided != voided {
+		a.mu.Unlock()
+		cancel()
+		return AuthStatus{}, &store.Error{Status: 409, Code: "GITHUB_CONNECT_CANCELLED", Message: "本次 GitHub 连接已取消"}
+	}
+	if a.session != nil { // expired, but its goroutine has not noticed yet
+		a.session.cancel()
+	}
+	a.session, a.lastErr = sess, ""
+	a.mu.Unlock()
+	go a.poll(pollCtx, sess)
+	return a.Status()
+}
+
+// pending returns the unexpired session. The caller holds a.mu.
+func (a *Auth) pending() *deviceSession {
+	if a.session != nil && a.now().Before(a.session.expires) {
+		return a.session
+	}
+	return nil
+}
+
+func (a *Auth) poll(ctx context.Context, sess *deviceSession) {
+	defer sess.cancel()
+	wait := a.wait
+	if wait == nil {
+		wait = sleep
+	}
+	interval := sess.code.Interval
+	for {
+		if wait(ctx, min(interval, sess.expires.Sub(a.now()))) != nil {
+			return
+		}
+		if !a.now().Before(sess.expires) {
+			a.endSession(sess, expiredMessage)
+			return
+		}
+		tokens, err := a.Device.Poll(ctx, sess.code.DeviceCode, a.RepoID)
+		if err == nil {
+			a.finishSession(sess, tokens)
+			return
+		}
+		var de *ghissue.DeviceError
+		if !errors.As(err, &de) {
+			a.endSession(sess, "GitHub 授权失败，请重新连接")
+			return
+		}
+		switch de.Code {
+		case ghissue.DevicePending, ghissue.DeviceUnreachable:
+		case ghissue.DeviceSlowDown:
+			interval = max(interval+5*time.Second, de.Interval)
+		default:
+			a.endSession(sess, de.Message)
+			return
+		}
+	}
+}
+
+func sleep(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+// endSession closes a session that did not lead to an authorization and keeps the reason for the page.
+func (a *Auth) endSession(sess *deviceSession, reason string) {
+	a.mu.Lock()
+	current := a.session == sess
+	if current {
+		a.session, a.lastErr = nil, reason
+	}
+	a.mu.Unlock()
+	if current && a.Store.OnChange != nil {
+		a.Store.OnChange(store.TopicIssues) // nothing was written, but the state changed
+	}
+}
+
+// finishSession stores the new authorization, unless the session was cancelled or replaced meanwhile.
+func (a *Auth) finishSession(sess *deviceSession, tokens *ghissue.DeviceTokens) {
+	auth, err := a.storeSession(sess, tokens)
+	if err != nil {
+		a.endSession(sess, "GitHub 已授权，但保存到本机失败，请重新连接")
+		return
+	}
+	if auth == nil {
+		return
+	}
+	// The name is only for display: without it the authorization works all the same.
+	client := &ghissue.Client{BaseURL: a.APIBaseURL, Token: auth.AccessToken}
+	if login, err := client.Login(context.Background()); err == nil && login != "" {
+		_ = a.Store.SetCadoraIssueLogin(auth.ConnID, login)
+	}
+}
+
+// storeSession returns nil without an error when the session is no longer the current one.
+func (a *Auth) storeSession(sess *deviceSession, tokens *ghissue.DeviceTokens) (*store.CadoraIssueAuth, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.session != sess {
+		return nil, nil
+	}
+	if err := a.Store.ConnectCadoraIssueAuth(store.CadoraIssueAuth{
+		AccessToken: tokens.AccessToken, RefreshToken: tokens.RefreshToken,
+		AccessExpires: unixMilli(tokens.AccessExpiresAt), RefreshExpires: unixMilli(tokens.RefreshExpiresAt),
+	}); err != nil {
+		return nil, err
+	}
+	a.session, a.lastErr = nil, ""
+	return a.Store.CadoraIssueAuth()
+}
+
+func unixMilli(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.UnixMilli()
+}
+
+// Cancel drops the pending authorization, if any. An existing connection stays.
+func (a *Auth) Cancel() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.session != nil {
+		a.session.cancel()
+	}
+	a.session, a.lastErr = nil, ""
+	a.voided++
+}
+
+// Disconnect drops the pending authorization and deletes the stored one. It needs no Client ID.
+func (a *Auth) Disconnect() error {
+	a.Cancel() // first, so that a poll in progress cannot store a new authorization after the deletion
+	return a.Store.DisconnectCadoraIssueAuth()
+}
+
+// Status describes the authorization for the settings page.
+func (a *Auth) Status() (AuthStatus, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	st := AuthStatus{Available: a.Available(), State: "none", Error: a.lastErr}
+	auth, err := a.Store.CadoraIssueAuth()
+	if err != nil {
+		return AuthStatus{}, err
+	}
+	if auth != nil {
+		st.State, st.Login, st.ConnectedAt = "connected", auth.Login, auth.ConnectedAt
+		st.AccessExpiresAt, st.RefreshExpiresAt = auth.AccessExpires, auth.RefreshExpires
+		if auth.Reauth {
+			st.State = "reauth"
+			if st.Error == "" {
+				st.Error = auth.ReauthReason
+			}
+		}
+	}
+	if sess := a.pending(); sess != nil {
+		st.State, st.Error = "pending", ""
+		st.Device = &DevicePrompt{UserCode: sess.code.UserCode, VerificationURI: sess.code.VerificationURI, ExpiresAt: sess.expires.UnixMilli()}
+	} else if a.session != nil {
+		st.Error = expiredMessage
+	}
+	return st, nil
+}
+
+// credential is an access token and the stored revision it came from.
+type credential struct {
+	token  string
+	connID string
+	rev    int64
+}
+
+func credentialError(code string) *ghissue.Error {
+	if code == codeReauthRequired {
+		return &ghissue.Error{Code: code, Message: reauthMessage}
+	}
+	return &ghissue.Error{Code: code, Message: notConfiguredMessage}
+}
+
+// credential returns a token to call GitHub with, refreshed when it is about to expire. Without a usable
+// one the error is a *ghissue.Error: NOT_CONFIGURED, REAUTH_REQUIRED or UNREACHABLE.
+func (a *Auth) credential(ctx context.Context) (credential, error) {
+	return a.obtain(ctx, credential{})
+}
+
+// renew replaces a credential GitHub answered 401 to.
+func (a *Auth) renew(ctx context.Context, rejected credential) (credential, error) {
+	return a.obtain(ctx, rejected)
+}
+
+func (a *Auth) obtain(ctx context.Context, rejected credential) (credential, error) {
+	failures := a.refreshFailures.Load()
+	auth, stale, err := a.selectAuth(rejected)
+	if err != nil {
+		return credential{}, err
+	}
+	if !stale {
+		return credentialOf(auth), nil
+	}
+	a.refreshMu.Lock()
+	defer a.refreshMu.Unlock()
+	// Another request may have refreshed, or the person may have disconnected, while this one waited or
+	// refreshed: each round starts from what is stored now.
+	for range 3 {
+		if auth, stale, err = a.selectAuth(rejected); err != nil {
+			return credential{}, err
+		}
+		if !stale {
+			return credentialOf(auth), nil
+		}
+		err = a.refresh(ctx, auth, failures)
+		if err == nil || errors.Is(err, store.ErrCadoraAuthChanged) {
+			continue
+		}
+		var ge *ghissue.Error
+		usable := auth.AccessExpires == 0 || a.now().UnixMilli() < auth.AccessExpires
+		if errors.As(err, &ge) && ge.Code == "UNREACHABLE" && usable && credentialOf(auth) != rejected {
+			return credentialOf(auth), nil
+		}
+		return credential{}, err
+	}
+	return credential{}, &ghissue.Error{Code: "UNREACHABLE", Message: "GitHub 授权正在变更，请稍后重试"}
+}
+
+func credentialOf(auth *store.CadoraIssueAuth) credential {
+	return credential{token: auth.AccessToken, connID: auth.ConnID, rev: auth.Rev}
+}
+
+// selectAuth reads the stored authorization and reports whether it must be refreshed before use.
+func (a *Auth) selectAuth(rejected credential) (auth *store.CadoraIssueAuth, stale bool, err error) {
+	auth, err = a.Store.CadoraIssueAuth()
+	if err != nil {
+		return nil, false, err
+	}
+	if auth == nil {
+		return nil, false, credentialError(codeNotConfigured)
+	}
+	if auth.Reauth {
+		return nil, false, credentialError(codeReauthRequired)
+	}
+	stale = credentialOf(auth) == rejected ||
+		auth.AccessExpires != 0 && auth.AccessExpires-a.now().UnixMilli() < refreshAhead.Milliseconds()
+	if stale && !a.hasClientID() {
+		// This build cannot refresh; one with a Client ID still can, so the authorization is not marked.
+		return nil, false, credentialError(codeNotConfigured)
+	}
+	return auth, stale, nil
+}
+
+// refresh spends the refresh token and stores the result. The caller holds refreshMu. failures is the
+// failure count the caller saw before it waited for the lock.
+func (a *Auth) refresh(ctx context.Context, auth *store.CadoraIssueAuth, failures int64) error {
+	if ctx.Err() != nil || a.refreshFailures.Load() != failures {
+		return &ghissue.Error{Code: "UNREACHABLE", Message: "GitHub 授权续期没有完成，请稍后重试"}
+	}
+	if auth.RefreshToken == "" {
+		return a.markReauth(credentialOf(auth))
+	}
+	// Once sent, the old refresh token may be spent: a cancelled request must not lose the new one.
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshTimeout)
+	defer cancel()
+	tokens, err := a.Device.Refresh(rctx, auth.RefreshToken)
+	if err == nil {
+		refreshToken, refreshExpires := tokens.RefreshToken, unixMilli(tokens.RefreshExpiresAt)
+		if refreshToken == "" {
+			refreshToken, refreshExpires = auth.RefreshToken, auth.RefreshExpires
+		}
+		err = a.Store.RotateCadoraIssueAuth(auth.ConnID, auth.Rev, tokens.AccessToken, refreshToken, unixMilli(tokens.AccessExpiresAt), refreshExpires)
+		if err == nil || errors.Is(err, store.ErrCadoraAuthChanged) {
+			return err
+		}
+		return &ghissue.Error{Code: "GITHUB_ERROR", Message: "GitHub 授权已续期，但保存到本机失败，请稍后重试"}
+	}
+	var de *ghissue.DeviceError
+	if errors.As(err, &de) && de.Code == ghissue.DeviceBadRefresh {
+		return a.markReauth(credentialOf(auth))
+	}
+	a.refreshFailures.Add(1)
+	return &ghissue.Error{Code: "UNREACHABLE", Message: err.Error()}
+}
+
+// markReauth records that only the person can restore the authorization. It returns REAUTH_REQUIRED, or
+// ErrCadoraAuthChanged when the credential is no longer the stored one.
+func (a *Auth) markReauth(c credential) error {
+	if err := a.Store.MarkCadoraIssueReauth(c.connID, c.rev, reauthMessage); err != nil {
+		return err
+	}
+	return credentialError(codeReauthRequired)
+}
+
+// github sends the requests of one operation. It is the only way this package reaches GitHub.
+type github struct {
+	baseURL string
+	auth    *Auth // nil: the saved personal access token, until it is removed
+	mu      sync.Mutex
+	cred    credential
+}
+
+// github picks the credential for an operation. The error is a *ghissue.Error when there is none to use.
+func (s *Service) github(ctx context.Context) (*github, error) {
+	g := &github{baseURL: s.BaseURL, auth: s.Auth}
+	if s.Auth == nil {
+		token, _, err := s.Store.CadoraIssueToken()
+		if err != nil {
+			return nil, err
+		}
+		if token == "" {
+			return nil, credentialError(codeNotConfigured)
+		}
+		g.cred.token = token
+		return g, nil
+	}
+	var err error
+	// The record is already saved as being submitted: a closed page must not interrupt it here.
+	g.cred, err = s.Auth.credential(context.WithoutCancel(ctx))
+	if err != nil {
+		return nil, err
+	}
+	return g, nil
+}
+
+// call runs fn. A 401 means that GitHub did nothing, so fn runs once more with a refreshed token; a
+// second 401 means that the authorization is gone.
+func (g *github) call(ctx context.Context, fn func(*ghissue.Client) error) error {
+	g.mu.Lock()
+	cred := g.cred
+	g.mu.Unlock()
+	err := fn(&ghissue.Client{BaseURL: g.baseURL, Token: cred.token})
+	if g.auth == nil || errorCode(err) != "TOKEN_INVALID" {
+		return err
+	}
+	cred, renewErr := g.auth.renew(ctx, cred)
+	if renewErr != nil {
+		return renewErr
+	}
+	g.mu.Lock()
+	g.cred = cred
+	g.mu.Unlock()
+	err = fn(&ghissue.Client{BaseURL: g.baseURL, Token: cred.token})
+	if errorCode(err) != "TOKEN_INVALID" {
+		return err
+	}
+	if markErr := g.auth.markReauth(cred); !errors.Is(markErr, store.ErrCadoraAuthChanged) {
+		return markErr
+	}
+	return err // reconnected meanwhile: a later retry uses the new authorization
+}
+
+func errorCode(err error) string {
+	var ge *ghissue.Error
+	if errors.As(err, &ge) {
+		return ge.Code
+	}
+	return ""
+}
+
+func needsManual(err error) bool {
+	code := errorCode(err)
+	return code == codeNotConfigured || code == codeReauthRequired
+}

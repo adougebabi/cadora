@@ -137,6 +137,7 @@ export function AdminLayout({
           mobileTitle={mobileTitle}
           subtitle={subtitle}
           mobileSubtitle={mobileSubtitle}
+          mobileCompact={place.scope !== 'global'}
           back="previous"
           mobileAction={<SettingsScopeSwitch scope={place.scope} projectId={place.scope === 'project' ? place.projectId : undefined} />}
         />

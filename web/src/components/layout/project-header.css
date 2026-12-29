@@ -1,7 +1,6 @@
 /* Cadora Iris 项目页头 (desktop 88px; phone 72px identity row + 48px view tabs). */
 .iris-project-header { background: var(--iris-header-bg); border-bottom: 1px solid var(--ui-border-card); }
 [data-mobile-project-head].iris-project-header { border-bottom: 0; }
-[data-mobile-project-head] > header { border-bottom: 1px solid var(--iris-seam-soft); }
 .iris-project-header h1 { font-size: var(--ui-text-1); font-weight: 700; line-height: 26px; color: var(--ui-ink-1); }
 .iris-project-sub { display: flex; align-items: center; gap: var(--ui-space-6); font-size: var(--ui-text-3); line-height: 18px; color: var(--iris-muted); white-space: nowrap; }
 .iris-project-sub::before { content: ""; width: var(--ui-space-6); height: var(--ui-space-6); border-radius: 50%; background: var(--iris-live); flex: none; }

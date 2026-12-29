@@ -60,7 +60,7 @@
   --ui-control-h: 40px;
   --ui-control-h-touch: 44px;
   --ui-combobox-list-max-h: 240px; /* Keep actions close when a picker has many options. */
-  --ui-page-header-mobile-h: 72px; /* Phone top bar: back, project avatar, two-line title. */
+  --ui-page-header-mobile-h: 54px;
   --ui-frame-title-h: 32px;
   --ui-frame-rail-w: 64px;
   --ui-frame-project-w: 252px;

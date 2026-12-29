@@ -22,7 +22,7 @@ export function MobileTrailHeader({ pid, title, actions, back = 'home', testId, 
   const name = projects[index]?.name ?? pid
   const goBack = () => back === 'previous' && router.history.canGoBack() ? router.history.back() : void router.navigate({ to: '/' })
   return (
-    <header className="m-trail pt-safe" data-testid={testId} data-page-top-bar="mobile" data-mobile-page-header="">
+    <header className="m-trail mobile-compact-header pt-safe" data-testid={testId} data-page-top-bar="mobile" data-mobile-page-header="">
       <button type="button" className="iris-icon-btn" aria-label={back === 'previous' ? '返回' : '返回工作台'} onClick={goBack}>
         <ArrowLeftToLine aria-hidden />
       </button>
