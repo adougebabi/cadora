@@ -1,5 +1,6 @@
 // cadora: T-846 C1
 // cadora: T-846 C2
+// cadora: T-846 C3
 // cadora-routes: / /p/cadora/group /p/cadora/task /spaces
 import { createRequire } from 'node:module'
 import { after, before, test } from 'node:test'
@@ -14,9 +15,9 @@ let browser
 before(async () => { browser = await launch() })
 after(async () => { await browser?.close() })
 
-async function openBatch(page, active) {
+async function openBatch(page, scenario) {
   // Seed the same states in both builds, before the mock API loads and derives activity.
-  await page.addInitScript(active => {
+  await page.addInitScript(scenario => {
     const clone = window.structuredClone.bind(window)
     window.structuredClone = (value, options) => {
       const copy = clone(value, options)
@@ -25,7 +26,8 @@ async function openBatch(page, active) {
         id, projectId: 'cadora', kind, state, title, parentId,
         criteria: [], deps: [], flags: [], labels: [], reworkCount: 0, updatedAt: Date.now(),
       })
-      const states = { 838: 'integrating', 843: 'verifying', 844: 'developing' }
+      const active = scenario !== 'queued'
+      const states = { 838: 'integrating', 843: 'verifying', 844: scenario === 'mixed' ? 'ready' : 'developing' }
       return [
         ...copy.filter(task => task.projectId !== 'cadora'),
         // Also cover a queued batch whose saved parent state still says developing.
@@ -39,7 +41,7 @@ async function openBatch(page, active) {
         task('T-847', 'dev', 'ready', '独立排队任务'),
       ]
     }
-  }, active)
+  }, scenario)
   await page.goto(boardUrl)
   const board = page.getByTestId('kanban-board')
   const parentCard = board.locator('.task-card[data-task-id="T-836"]')
@@ -54,7 +56,7 @@ const phases = { 838: '合并中', 843: '验收中', 844: '开发中' }
 test('T-846 C1: 侧栏展开运行的子任务，看板继续聚合', async () => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
   try {
-    const { board, parentCard, running, queued } = await openBatch(page, true)
+    const { board, parentCard, running, queued } = await openBatch(page, 'active')
     await expect(thread(running, 'T-838')).toBeVisible()
     await expect(thread(running, 'T-836')).toHaveCount(0)
     await expect(thread(queued, 'T-836')).toHaveCount(0)
@@ -91,13 +93,38 @@ test('T-846 C1: 侧栏展开运行的子任务，看板继续聚合', async () =
 test('T-846 C2: 全部子任务未开工时父任务只进排队', async () => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
   try {
-    const { parentCard, running, queued } = await openBatch(page, false)
+    const { parentCard, running, queued } = await openBatch(page, 'queued')
     await expect(thread(running, 'T-846')).toBeVisible()
     await expect(thread(running, 'T-836')).toHaveCount(0)
     await expect(running.getByRole('link')).toHaveCount(1)
     await expect(thread(queued, 'T-836')).toBeVisible()
     await expect(queued.getByRole('link')).toHaveCount(2)
     await expect(parentCard).toHaveAttribute('data-lane', 'todo')
+  } finally {
+    await page.close()
+  }
+})
+
+test('T-846 C3: 混合批次的子任务分别进入进行中和排队中', async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+  try {
+    const { parentCard, running, queued } = await openBatch(page, 'mixed')
+    await expect(thread(queued, 'T-844')).toContainText('属于 T-836 · 待开发')
+    await expect(thread(queued, 'T-840')).toContainText('属于 T-836 · 待分诊')
+    await expect(thread(running, 'T-838')).toContainText('属于 T-836 · 合并中')
+    await expect(thread(running, 'T-843')).toContainText('属于 T-836 · 验收中')
+    await expect(thread(running, 'T-844')).toHaveCount(0)
+    await expect(thread(running, 'T-836')).toHaveCount(0)
+    await expect(thread(queued, 'T-836')).toHaveCount(0)
+    await expect(running.getByRole('link')).toHaveCount(3)
+    await expect(queued.getByRole('link')).toHaveCount(7)
+    await expect(page.getByTestId('status-filter-count-running')).toHaveText('3')
+    await expect(parentCard).toHaveAttribute('data-lane', 'doing')
+
+    await page.setViewportSize({ width: 375, height: 844 })
+    await page.goto(`${base}/#/`)
+    await expect(thread(queued, 'T-844')).toContainText('属于 T-836 · 待开发')
+    await expect(running.getByRole('link')).toHaveCount(3)
   } finally {
     await page.close()
   }

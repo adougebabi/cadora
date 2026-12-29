@@ -149,11 +149,14 @@ const projectRunningLanes = new Set<BoardLaneKey>(['doing', 'verify', 'merge'])
 /** Task rows and counts shared by the project navigation, board filter and space overview. */
 export function projectTaskGroups(tasks: readonly Task[]) {
   const parents = new Set(tasks.map(task => task.parentId))
+  const runningParents = new Set(tasks.filter(task => task.kind === 'parent' && task.parentActivity === 'running').map(task => task.id))
   const running: Task[] = []
   const queued: Task[] = []
   for (const task of tasks) {
     if (task.parentId) {
-      if (task.kind !== 'parent' && isRunningTask(task)) running.push(task)
+      if (task.kind === 'parent') continue
+      if (isRunningTask(task)) running.push(task)
+      else if (runningParents.has(task.parentId) && (task.state === 'triage' || task.state === 'ready')) queued.push(task)
       continue
     }
     const lane = laneOf(task)
