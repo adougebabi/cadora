@@ -237,6 +237,7 @@ export interface CriteriaChange {
 }
 
 export interface Task {
+  parentActivity?: 'running' | 'queued'
   /** Latest verification, item by item (T-328); only on single-task reads, absent for older tasks. */
   acceptanceResult?: AcceptanceResult
   instanceId?: string

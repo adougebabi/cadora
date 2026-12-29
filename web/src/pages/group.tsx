@@ -192,19 +192,23 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
       }}>全部消息</Chip>
       {list.map(task => {
         const blocked = task.state === 'parked' || task.state === 'paused'
-        const running = isRunningTask(task)
+        const running = task.parentActivity === 'running' || isRunningTask(task)
+        const state = displayState(task)
+        const label = task.parentActivity === 'running' ? t('parentSummary.active')
+          : task.parentActivity === 'queued' ? t('parentSummary.queued') : groupTaskLabel(state, t(`taskState.${state}`))
         return <Chip fill={desktop} key={task.id} pressed={current === task} onPressedChange={() => { void setChatFilters({ thread: task.id }); onPick?.() }}>
           <span aria-hidden className={cn('size-2 rounded-full', blocked ? 'bg-warning' : running ? 'bg-running-ink' : task.state === 'ready' ? 'bg-info' : task.state === 'done' ? 'bg-success' : 'bg-muted-foreground')} />
-          {task.id} {groupTaskLabel(displayState(task), t(`taskState.${displayState(task)}`))}
+          {task.id} {label}
         </Chip>
       })}
     </>
   )
-  const taskEmpty = (task: Task) => (
-    <EmptyState scope="section" reason="new" title={task.state === 'ready' || task.state === 'triage' ? '这项任务还在排队' : '这项任务还没有记录'}
-      detail={task.state === 'ready' || task.state === 'triage' ? '开始后，相关的群聊记录会显示在这里。' : '有新的进展时，记录会出现在这里。'}
+  const taskEmpty = (task: Task) => {
+    const queued = task.parentActivity ? task.parentActivity === 'queued' : task.state === 'ready' || task.state === 'triage'
+    return <EmptyState scope="section" reason="new" title={queued ? '这项任务还在排队' : '这项任务还没有记录'}
+      detail={queued ? '开始后，相关的群聊记录会显示在这里。' : '有新的进展时，记录会出现在这里。'}
       action={{ children: '返回全部消息', size: 'compact', variant: 'ghost', onClick: () => void setChatFilters({ thread: undefined }) }} />
-  )
+  }
   return (
     <div data-group-chat-page={tab === 'chat' ? '' : undefined}
       className={cn('flex min-w-0 flex-col bg-sidebar lg:bg-background', scrollInMain ? 'min-h-full' : 'h-full')}>
