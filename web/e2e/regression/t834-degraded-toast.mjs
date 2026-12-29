@@ -1,4 +1,6 @@
-// cadora: T-834 C1 C2 C3
+// cadora: T-834 C1
+// cadora: T-834 C2
+// cadora: T-834 C3
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { existsSync } from 'node:fs'
