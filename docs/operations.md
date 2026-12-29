@@ -57,10 +57,23 @@ cache hits and the last 100 slow requests. Thresholds: `CADORA_SLOW_REQUEST`, `C
 The board overview, bot list and conversation list are served from a read cache that any write invalidates;
 otherwise an entry lives at most `CADORA_READ_CACHE_TTL` (default `10s`, `0` turns it off).
 
-## Cadora 问题反馈令牌
+## Cadora 问题反馈
 
-在 GitHub 的目标仓库设置中创建 fine-grained personal access token，只选择 `adougebabi/cadora` 一个仓库，并只授予 Issues 的读写权限。把令牌填入「设置 → Cadora 问题反馈」，页面只显示末四位。更换时直接填写新令牌，吊销时在 GitHub 撤销令牌并在页面清除令牌。数据库备份会包含令牌，备份文件应按密码等同的敏感资料保管，令牌吊销后备份中的值也会失效。
+在「设置 → Cadora 问题反馈」连接 GitHub 时，打开 GitHub 的设备验证页并输入页面显示的 8 位设备码。连接后，Cadora 会以你的 GitHub 账号自动向 `adougebabi/cadora` 提交反馈，并自动续期令牌。未连接或需要重新授权时，反馈仍会经过检查并保存。通过检查后，可以打开预填链接，在 GitHub 上确认并手动提交。
+
+部署者可在 GitHub 的「Settings → Developer settings → GitHub Apps」注册反馈应用。
+
+1. 创建 GitHub App，在仓库权限中只授予 **Issues** 读写。GitHub 会自动附带 Metadata 只读权限。
+2. 勾选 **Enable Device Flow**，关闭 Webhook，保留用户访问令牌的过期设置。设备流无需回调地址或 Client Secret。
+3. 安装范围选 **Any account**，让仓库外的用户也能授权。将 App 只安装到目标仓库 `adougebabi/cadora`。
+4. 将公开的 Client ID 填入 `CADORA_GITHUB_APP_CLIENT_ID`，它会覆盖程序内置值。发布前用非仓库成员账号连接并实际提交一条 issue，确认自动提交可用。
+
+`CADORA_GITHUB_WEB_URL` 默认使用 `https://github.com`，测试时可覆盖设备流请求地址。测试 REST API 时可用 `CADORA_GITHUB_API_URL` 覆盖 API 地址。
 
 公开 issue 不会写入项目名、仓库名、空间名、任务号、运行号、网址、邮箱、IP、路径、文件名、提交哈希、账号提及、密码、密钥、令牌、代码块或日志。运行环境只包含 Cadora 版本、空间程序版本和引擎类型。
 
-需要停止对外提交时先在设置中清除令牌，再到 GitHub 吊销令牌。程序回退前停止服务，使用升级前自动生成的 `control.db.v<N>-<时间>.bak` 恢复数据库，或在确认没有后续迁移后先备份数据库再把 `PRAGMA user_version` 改回升级前版本。已创建的 GitHub issue 不会自动撤回。
+需要停止自动提交时，在设置中断开 GitHub。这会清除本机授权和可能残留的个人访问令牌。要撤销 GitHub 上的应用授权，请打开 GitHub 的「Settings → Applications → Authorized GitHub Apps」，找到反馈 App 并选择 **Revoke**。[已授权的应用](https://github.com/settings/apps/authorizations)
+
+数据库备份包含访问令牌和续期令牌，升级前的备份也可能包含旧的个人访问令牌。请像保管密码一样保管备份。GitHub 撤销授权后，备份中的对应令牌也会失效。若曾使用个人访问令牌，请在 GitHub 的「Settings → Developer settings → Personal access tokens」撤销旧令牌。
+
+程序回退前停止服务，使用升级前自动生成的 `control.db.v<N>-<时间>.bak` 恢复数据库，或在确认没有后续迁移后先备份数据库再把 `PRAGMA user_version` 改回升级前版本。回退程序本身无法恢复已删除的个人访问令牌，旧版本仍需重新填写或从升级前备份恢复。已创建的 GitHub issue 不会自动撤回。
