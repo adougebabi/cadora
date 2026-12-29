@@ -105,6 +105,7 @@
   --ui-space-96: 96px; /* Retained attachment thumbnails (B 22). */
   --ui-text-display: 26px; /* Task title in the task document. */
   --ui-radius-bar: 3px;
+  --ui-radius-tail: 4px; /* Group chat: the corner of a member bubble next to its avatar (G01). */
   --ui-radius-bubble: 14px;
   --ui-radius-card-lg: 18px;
   --ui-radius-dialog: 22px;
