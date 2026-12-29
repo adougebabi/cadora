@@ -240,9 +240,12 @@ export function MessageList({
   autoScroll = false,
   jumpOffset = 'bottom-24',
   groupLayout,
+  quoteFrom,
 }: {
   directPm?: Bot
   messages: Message[]
+  /** The whole conversation, when `messages` is a filtered view: a reply still finds the message it quotes. */
+  quoteFrom?: Message[]
   tasks?: Task[]
   projectId?: string
   onTaskClick?: (taskId: string) => void
@@ -298,7 +301,7 @@ export function MessageList({
   const selectQuote = useQuoteDrafts((s) => s.select)
   const sentExcerpts = useQuoteDrafts((s) => s.sentExcerpts)
   const user = useMe().data?.user
-  const quoteSources = new Map(messages.filter(canQuote).map((m) => [m.id, m]))
+  const quoteSources = new Map((quoteFrom ?? messages).filter(canQuote).map((m) => [m.id, m]))
 
   function buildQuote(message: Message, excerpt?: string) {
     const task = 'taskId' in message && message.taskId ? taskById.get(message.taskId) : undefined
