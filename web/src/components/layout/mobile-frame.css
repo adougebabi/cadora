@@ -34,7 +34,8 @@
 .frame-project[data-variant=home] .frame-task { height: 44px; font-size: var(--ui-text-chat); color: var(--ui-ink-1); }
 .frame-project[data-variant=home] .frame-history { height: 52px; font-size: var(--ui-text-chat); }
 
-.m-trail { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: var(--ui-space-6); flex: none; height: calc(var(--ui-view-header-h) + 6px); padding-inline: var(--ui-space-6) var(--ui-space-8); border-block-end: 1px solid var(--ui-border-card); background: var(--ui-frame-content); }
+.mobile-compact-header { height: calc(var(--ui-page-header-mobile-h) + env(safe-area-inset-top)); padding-inline: var(--ui-space-6) var(--ui-space-8); border-block-end: 1px solid var(--iris-seam-soft); background: var(--ui-frame-content); }
+.m-trail { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: var(--ui-space-6); flex: none; }
 .m-trail-project { display: inline-flex; align-items: center; gap: var(--ui-space-8); min-width: 0; max-width: 40%; font-size: var(--ui-text-chat); font-weight: 600; color: var(--ui-ink-1); }
 .m-trail-project .frame-project-mark[data-size=sm] { width: 24px; height: 24px; border-radius: 7px; }
 .m-trail-project .frame-project-mark[data-size=sm] > svg { width: 14px; height: 14px; }
