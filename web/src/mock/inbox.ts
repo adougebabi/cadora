@@ -8,11 +8,11 @@ export function dispatchDecisionMessage(now: number): DecisionCardMessage {
   return {
     id: 'cad-dispatch-decision', conversationId: 'pm:cadora', author: 'pm',
     kind: 'decision', decisionId: 'D-745', at: now - 5 * 60_000,
-    question: 'T-745 已两次因同一项布局检查失败被退回。复盘后，继续派工应采用哪种方式？',
-    situation: '复盘确认，检查在详情内容渲染前就开始了。新的做法是等问题正文和选项出现，再跑桌面和手机的布局检查。',
+    question: 'T-745 连续两次在详情加载完成前被判失败。是暂停派工等人工核对，还是调整验收顺序后再派一次？',
+    situation: '分支改动已保留。复盘发现两次检查都读到了空面板，页面实际是否有布局问题还需要复验。',
     options: [
-      { id: 'pause', label: '先别派了', detail: '暂停 T-745 的后续派工，保留现有分支、两次验收记录和失败截图，等核对后再决定是否恢复。' },
-      { id: 'continue', label: '按新做法继续', detail: '按复盘里的改法再派一次。验收时先等决策详情渲染完成，再分别核对 375px 和 1280px 下的内容与底部操作。', recommended: true },
+      { id: 'pause', label: '先别派了', detail: '暂停本轮派工，保留分支和两次失败记录。由 PM 先人工核对页面，再决定何时恢复。' },
+      { id: 'continue', label: '按新做法继续', detail: '沿用现有分支再派一次，等详情加载完再验收。若仍失败，保留截图并停在复核环节。', recommended: true },
     ],
   }
 }

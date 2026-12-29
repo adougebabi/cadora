@@ -2,6 +2,7 @@ import { MotionFold } from '@/components/common/motion-fold'
 import { ApiError } from '@/lib/http'
 import { staggerItem } from '@/lib/motion'
 import { Tabs } from '@/components/ui/tabs'
+import { Button } from '@/components/ui/button'
 import { PageTopBar } from '@/components/layout/page-top-bar'
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { Action, DirectoryRow, ListRow, Text } from '@/components/patterns'
@@ -389,7 +390,8 @@ export default function InboxPage() {
                 </section>
               )}
               {(filter === 'all' || filter === 'handled') && <HandledSection entries={history} desktop={desktop}
-                staggerOffset={noticeOffset + visibleNotices} open={historyOpen} onToggle={filter === 'all' ? () => setHistoryOpen(open => !open) : undefined} />}
+                staggerOffset={noticeOffset + visibleNotices} open={historyOpen} onToggle={filter === 'all' ? () => setHistoryOpen(open => !open) : undefined}
+                onOpenDecision={setSelectedId} />}
             </>
           )}
         </QueryView>
@@ -460,7 +462,10 @@ function InboxPaneHeader({ item, onBack }: { item: InboxItem; onBack?: () => voi
 }
 
 /** Handled items, newest first, below everything still waiting on the user. */
-function HandledSection({ entries, desktop, open, onToggle, staggerOffset }: { entries: Handled[]; desktop: boolean; open: boolean; onToggle?: () => void; staggerOffset: number }) {
+function HandledSection({ entries, desktop, open, onToggle, staggerOffset, onOpenDecision }: {
+  entries: Handled[]; desktop: boolean; open: boolean; onToggle?: () => void; staggerOffset: number
+  onOpenDecision: (id: string) => void
+}) {
   const { t } = useTranslation()
   const projects = useProjects()
   if (entries.length === 0) return null
@@ -473,14 +478,18 @@ function HandledSection({ entries, desktop, open, onToggle, staggerOffset }: { e
             const motion = staggerItem(!onToggle || open ? staggerOffset + index : Infinity)
             const project = projects.data?.find(p => p.id === item.projectId)
             // Cadora Iris 处理历史 (F 16): avatar, title, when and how it was handled, and a way back to it.
-            if (!desktop) return <HandledRow key={item.id} motion={motion} item={item} outcome={outcome} at={at} />
+            const openDecision = item.kind === 'decision' ? () => onOpenDecision(item.id) : undefined
+            if (!desktop) return <HandledRow key={item.id} motion={motion} item={item} outcome={outcome} at={at} onOpenDecision={openDecision} />
             return (
               <ListRow
                 as="li"
                 key={item.id}
                 {...motion}
+                className={openDecision ? 'relative focus-within:outline-(length:--ui-focus-width) focus-within:outline-(--ui-focus) focus-within:-outline-offset-(--ui-focus-width)' : undefined}
                 leading={<Check aria-hidden className="size-4 text-muted-foreground" />}
-                label={<span title={item.title}>{item.title}</span>}
+                label={openDecision
+                  ? <Button unstyled className="inbox-card-select max-w-full truncate align-bottom" title={item.title} onClick={openDecision}>{item.title}</Button>
+                  : <span title={item.title}>{item.title}</span>}
                 meta={[project?.name, statusLabels[item.kind] && t(`inbox.kind.${item.kind}`)].filter(Boolean).join(' · ')}
               >
                 <Text kind="meta" render={<div />} className="flex shrink-0 flex-col items-end">
@@ -496,7 +505,9 @@ function HandledSection({ entries, desktop, open, onToggle, staggerOffset }: { e
   )
 }
 
-function HandledRow({ item, outcome, at, motion }: { item: InboxItem; outcome: string; at: number; motion: ReturnType<typeof staggerItem> }) {
+function HandledRow({ item, outcome, at, motion, onOpenDecision }: {
+  item: InboxItem; outcome: string; at: number; motion: ReturnType<typeof staggerItem>; onOpenDecision?: () => void
+}) {
   const allBots = useAllBots().data
   const owner = allBots?.find(bot => !!item.taskId && bot.currentTaskId === item.taskId) ?? allBots?.find(bot => bot.projectId === item.projectId && bot.role === 'pm')
   const body = <>
@@ -510,7 +521,9 @@ function HandledRow({ item, outcome, at, motion }: { item: InboxItem; outcome: s
   const className = 'flex min-h-(--ui-row-h-xl) items-center gap-(--ui-space-12) border-b border-(--iris-row-seam) outline-offset-[-2px] focus-visible:outline-2 focus-visible:outline-(--ui-focus)'
   return (
     <li {...motion}>
-      {item.kind === 'prototype' && item.prototypeId
+      {onOpenDecision
+        ? <Button unstyled className={`${className} w-full text-start`} onClick={onOpenDecision}>{body}</Button>
+        : item.kind === 'prototype' && item.prototypeId
         ? <Link to="/proto/$protoId" params={{ protoId: item.prototypeId }} search={{ task: item.taskId }} className={className}>{body}</Link>
         : item.taskId && item.projectId
           ? <Link to="/p/$pid/task/$tid" params={{ pid: item.projectId, tid: item.taskId }} className={className}>{body}</Link>
@@ -606,7 +619,12 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
   const showPrimary = !!primaryLabel && (!requiresTask || !!item.taskId)
   const hasTaskLink = !!(item.taskId && item.projectId) || affected.length === 1
   // Suggestions and plans open the chat message they were raised from, in that conversation.
-  const messageTarget = inboxMessageTarget(item)
+  const [decisionView, decisionProject] = decision?.conversationId.split(':') ?? []
+  const messageTarget = inboxMessageTarget(item) ?? (
+    decision && decisionProject && (decisionView === 'pm' || decisionView === 'group')
+      ? { view: decisionView, projectId: decisionProject, messageId: decision.id }
+      : undefined
+  )
   const hasDetailsLink = hasTaskLink || !!(messageTarget || item.prototypeId || (item.projectId && (item.kind === 'knowledge' || decisionId)))
   const canView = hasDetailsLink || !!(detail || draftInfo || affected.length)
   const inlineView = !messageTarget && !!(draftInfo || item.quotaTarget || !hasDetailsLink)
@@ -720,12 +738,13 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
       ...(canView && !inlineView ? [{ id: 'view', label: hasTaskLink && !messageTarget && item.kind !== 'prototype' ? '打开任务详情' : viewLabel, variant: 'ghost' as const }] : []),
       ...secondary.filter(action => action.id !== 'view').map(action => ({ id: action.id, label: action.label, variant: action.id === 'cancel' || action.id === 'disable' ? 'destructive' as const : 'secondary' as const })),
     ]
-    const heading = item.taskId && displayTitle?.startsWith(item.taskId) ? displayTitle.slice(item.taskId.length).trim() : displayTitle
+    const heading = decisionDetail ? title
+      : item.taskId && displayTitle?.startsWith(item.taskId) ? displayTitle.slice(item.taskId.length).trim() : displayTitle
     const explanation = draftInfo?.summary || (!decisionDetail ? detail : '')
     const showExplanation = !!explanation && explanation !== summary && explanation !== (decision?.kind === 'decision' && decision.draft?.summary)
     const recommended = decision?.options?.find(option => option.recommended)
     const recommendation = summary && /^推荐[：:]/.test(summary) ? summary
-      : recommended && `推荐：${recommended.label}。${replaceUtcWithBeijing(recommended.detail ?? '')}`
+      : recommended && `推荐：${recommended.label}`
     const subtitle = decisionDetail ? recommendation : summary
     const reading = <>
         {/* Cadora Inbox G10: the same reading order as the task page (W01) — state, title, summary, then who raised it. */}
@@ -735,7 +754,7 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
           {subtitle && <p className="inbox-detail-summary">{subtitle}</p>}
           {item.taskId && <InboxTaskMeta taskId={item.taskId} projectId={item.projectId} />}
         </header>
-        {decisionDetail && <InboxDecisionDetail heading={heading} decision={decision} loading={!!decisionDetails?.loading}
+        {decisionDetail && <InboxDecisionDetail decision={decision} loading={!!decisionDetails?.loading}
           detail={detail} choice={choice} resolved={decisionResolved} actions={options.filter(action => action.id !== 'view')} />}
         {owner && showExplanation && (
           <section className="inbox-detail-card" aria-label={`${owner.name}的说明`}>

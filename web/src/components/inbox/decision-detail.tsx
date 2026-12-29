@@ -1,9 +1,10 @@
 import { Check, Star } from 'lucide-react'
 import { Markdown } from '@/components/chat/markdown'
 import { Badge, Inset, Text } from '@/components/patterns'
-import { useMessages } from '@/lib/queries'
+import { useLoadMessage, useMessages } from '@/lib/queries'
 import type { DecisionCardMessage, InboxItem, Message, TextMessage } from '@/lib/types'
 import { replaceUtcWithBeijing } from '@/lib/wait-reason'
+import { useState } from 'react'
 
 type DecisionMessage = DecisionCardMessage | TextMessage
 
@@ -14,24 +15,27 @@ function isDecisionMessage(message: Message): message is DecisionMessage {
 export function useInboxDecision(item: InboxItem) {
   const enabled = item.kind === 'decision'
   const decisionId = enabled ? item.id.replace(/^decision:/, '') : undefined
+  const sourceId = enabled ? item.source?.messageId : undefined
   const conversation = item.source?.conversationId ?? (item.projectId ? `pm:${item.projectId}` : '')
   const messages = useMessages(conversation, enabled && !!conversation)
+  const [missingSource, setMissingSource] = useState<string>()
   const find = (list: Message[] | undefined) => list?.find(
     (message): message is DecisionMessage => isDecisionMessage(message) && message.decisionId === decisionId,
   )
-  const decision = find(messages.data) ?? messages.data?.find(
-    (message): message is DecisionMessage => isDecisionMessage(message) && message.id === item.source?.messageId,
-  )
+  const source = sourceId ? messages.data?.find(message => message.id === sourceId) : undefined
+  const decision = source && isDecisionMessage(source) ? source : find(messages.data)
+  const sourcePending = !!(sourceId && !source && !decision && missingSource !== sourceId && messages.data)
+  useLoadMessage(conversation, sourcePending ? sourceId : undefined, messages.data, () => setMissingSource(sourceId))
   const otherConversation = item.projectId ? `${conversation.startsWith('group:') ? 'pm' : 'group'}:${item.projectId}` : ''
   const otherMessages = useMessages(otherConversation, enabled && !!otherConversation && !messages.isPending && !decision)
+  const matchedDecision = enabled ? decision ?? find(otherMessages.data) : undefined
   return {
-    decision: enabled ? decision ?? find(otherMessages.data) : undefined,
-    loading: !!conversation && (messages.isLoading || (!!otherConversation && !decision && otherMessages.isLoading)),
+    decision: matchedDecision,
+    loading: enabled && !matchedDecision && (messages.isLoading || sourcePending || otherMessages.isLoading),
   }
 }
 
-export function InboxDecisionDetail({ heading, decision, loading, detail, choice, resolved, actions }: {
-  heading: string
+export function InboxDecisionDetail({ decision, loading, detail, choice, resolved, actions }: {
   decision?: DecisionMessage
   loading: boolean
   detail: string
@@ -40,10 +44,11 @@ export function InboxDecisionDetail({ heading, decision, loading, detail, choice
   actions: InboxItem['actions']
 }) {
   const card = decision?.kind === 'decision' ? decision : undefined
-  const context = [card?.situation, card?.context, card?.draft?.summary, decision?.kind === 'text' ? decision.summary : undefined]
-  const question = decision?.question?.trim() || heading
-  const body = [...new Set([question, ...context, ...(!decision && !/^推荐[：:]/.test(detail) ? [detail] : [])]
-    .map(text => text?.trim()).filter((text): text is string => !!text))]
+  const legacy = decision?.kind === 'text' ? decision : undefined
+  const body = [...new Set([
+    decision?.question, card?.situation, card?.context, card?.draft?.summary, legacy?.summary, legacy?.text,
+  ].map(text => text?.trim()).filter((text): text is string => !!text))]
+  if (!body.length && detail && !/^推荐[：:]/.test(detail)) body.push(detail)
   const recommendation = detail.match(/^推荐[：:]\s*([^\n]+)/)?.[1]
   const options = decision?.options ?? actions.map(action => ({
     ...action, detail: '', recommended: recommendation === action.label || recommendation?.startsWith(`${action.label}。`),
@@ -67,8 +72,12 @@ export function InboxDecisionDetail({ heading, decision, loading, detail, choice
               <div className="flex min-w-0 flex-wrap items-center gap-(--ui-space-8)">
                 <Text kind="body" className="min-w-0 font-semibold text-(--ui-ink-1)">{option.label}</Text>
                 {option.recommended && <Badge tone="primary" icon={<Star />}>推荐</Badge>}
+                {choice && (decision?.chosen ? decision.chosen === option.id : choice === option.label) &&
+                  <Badge tone="success" icon={<Check />}>已选择</Badge>}
               </div>
-              {option.detail && <Text kind="body" render={<p />} className="whitespace-pre-wrap">{replaceUtcWithBeijing(option.detail)}</Text>}
+              {option.detail?.trim()
+                ? <Text kind="body" render={<p />} className="whitespace-pre-wrap">{replaceUtcWithBeijing(option.detail)}</Text>
+                : decision?.options && <Text kind="meta" render={<p />}>说明未知（决策消息未提供说明）</Text>}
             </li>
           ))}
         </Inset>}
@@ -78,7 +87,7 @@ export function InboxDecisionDetail({ heading, decision, loading, detail, choice
           <Text kind="body" render={<dt />} className="font-semibold text-(--ui-ink-1)">当前选择</Text>
           <Text kind="body" render={<dd />} aria-live="polite" className="min-w-0">
             {choice ? <Badge tone="success" icon={<Check />} className="h-auto max-w-full whitespace-normal">{choice}</Badge>
-              : resolved ? '未知（未记录选项）' : '尚未选择'}
+              : resolved ? '未知（未记录选项）' : loading ? '正在读取选择…' : '尚未选择'}
           </Text>
         </div>
       </dl>
