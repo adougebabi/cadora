@@ -173,12 +173,16 @@ printf '%s\n' '{"type":"thread.started","thread_id":"original-dev-session"}' '{"
 		}
 		return state("awaiting_merge")()
 	})
+	// The background process the first dev run left behind was stopped when that run ended (leftovers.go),
+	// not kept until the task is done.
 	pid := strings.TrimSpace(run(t, tmp, "cat", childFile))
-	data, err := os.ReadFile(filepath.Join(registry, "processes.json"))
-	if err != nil || !strings.Contains(string(data), `"pid": `+pid) {
-		t.Fatalf("missing dev child %s: %s %v", pid, data, err)
+	if _, err := os.Stat(filepath.Join(registry, "processes.json")); !os.IsNotExist(err) {
+		data, _ := os.ReadFile(filepath.Join(registry, "processes.json"))
+		t.Fatalf("processes still registered while awaiting merge: %s", data)
 	}
-	run(t, tmp, "kill", "-0", pid)
+	if log, _ := os.ReadFile(filepath.Join(registry, "cleanup.log")); !strings.Contains(string(log), "pid="+pid+" reason=run-ended") {
+		t.Fatalf("dev child %s not stopped at the end of its run:\n%s", pid, log)
+	}
 	got, _ := st.Task(task.ID)
 	if got.ReworkCount != 2 {
 		t.Fatalf("rework count = %d", got.ReworkCount)
@@ -214,11 +218,6 @@ printf '%s\n' '{"type":"thread.started","thread_id":"original-dev-session"}' '{"
 		t.Fatal(err)
 	}
 	waitFor("done", state("done"))
-	waitFor("process cleanup", func() bool {
-		_, err := os.Stat(filepath.Join(registry, "processes.json"))
-		log, _ := os.ReadFile(filepath.Join(registry, "cleanup.log"))
-		return os.IsNotExist(err) && strings.Contains(string(log), "pid="+pid+" reason=done")
-	})
 	waitFor("no worktrees left", func() bool { return len(taskDirs()) == 0 })
 	caches, _ := filepath.Glob(filepath.Join(nodeDir, "space", "repos", "*.git"))
 	if len(caches) != 1 {
