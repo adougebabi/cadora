@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log"
 )
 
 const cadoraIssueAuthConfigKey = "cadora_issues_github"
@@ -82,6 +83,23 @@ func (s *Store) MarkCadoraIssueReauth(connID string, rev int64, reason string) e
 		auth.Reauth = true
 		auth.ReauthReason = reason
 	})
+}
+
+// DropLegacyCadoraIssueToken removes the retired feedback setting during startup.
+func (s *Store) DropLegacyCadoraIssueToken() (bool, error) {
+	err := s.write([]string{"config"}, func(tx *sql.Tx) error {
+		var found int
+		if err := tx.QueryRow("SELECT 1 FROM config WHERE key=?", cadoraIssuesConfigKey).Scan(&found); err != nil {
+			return err
+		}
+		log.Print("旧的反馈令牌已停用并会从本机删除，请到 GitHub 撤销它。")
+		_, err := tx.Exec("DELETE FROM config WHERE key=?", cadoraIssuesConfigKey)
+		return err
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func (s *Store) DisconnectCadoraIssueAuth() error {

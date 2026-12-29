@@ -43,7 +43,7 @@ func t808Setup(t *testing.T, repo string) (*store.Store, string, *cadoraissue.Se
 		t.Fatal(err)
 	}
 	st.AssignSpace("demo", sp)
-	if _, err := st.SaveCadoraIssueToken("token", false); err != nil {
+	if err := st.ConnectCadoraIssueAuth(store.CadoraIssueAuth{AccessToken: "token"}); err != nil {
 		t.Fatal(err)
 	}
 	var made atomic.Int32
@@ -58,7 +58,7 @@ func t808Setup(t *testing.T, repo string) (*store.Store, string, *cadoraissue.Se
 		fmt.Fprintf(w, `{"number":%d,"html_url":"https://github.com/adougebabi/cadora/issues/%d","state":"open"}`, n, n)
 	}))
 	t.Cleanup(srv.Close)
-	svc := &cadoraissue.Service{Store: st, BaseURL: srv.URL, Review: func(context.Context, string, string, string) ([]cadoraissue.Finding, error) { return nil, nil }}
+	svc := &cadoraissue.Service{Store: st, BaseURL: srv.URL, Auth: &cadoraissue.Auth{Store: st}, Review: func(context.Context, string, string, string) ([]cadoraissue.Finding, error) { return nil, nil }}
 	return st, sp, svc, &made
 }
 
@@ -301,15 +301,19 @@ func TestSystemTurnCreatesOneCadoraIssue(t *testing.T) {
 		t.Fatalf("issues = %+v, created %d", xs, made.Load())
 	}
 
-	// Without a token the new one is only saved: it counts too, and can be retried in the same turn.
-	st.SaveCadoraIssueToken("", true)
+	// Without a GitHub connection the new one is only saved: it counts too, and can be retried in the same turn.
+	if err := st.DisconnectCadoraIssueAuth(); err != nil {
+		t.Fatal(err)
+	}
 	tl := toolset(st, "demo", "", svc)
 	tl.issueSource = "stall"
 	saved := t807Call(t, tl, other.name, other.args)
 	if saved["result"] != "manual" {
-		t.Fatalf("no token: %+v", saved)
+		t.Fatalf("disconnected: %+v", saved)
 	}
-	st.SaveCadoraIssueToken("token", false)
+	if err := st.ConnectCadoraIssueAuth(store.CadoraIssueAuth{AccessToken: "token"}); err != nil {
+		t.Fatal(err)
+	}
 	third := t808Issue("原型页面打不开", "预览一直空白")
 	if got := t807Call(t, tl, third.name, third.args); got["result"] != "rejected" {
 		t.Fatalf("second new one: %+v", got)

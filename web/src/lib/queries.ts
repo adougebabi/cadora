@@ -61,8 +61,30 @@ export function useDeleteCadoraIssue(projectId: string) {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['cadoraIssues', projectId] }),
   })
 }
-export const useCadoraIssueSettings = () => useQuery({ queryKey: ['cadoraIssueSettings'], queryFn: api.cadoraIssueSettings })
-export function useSaveCadoraIssueSettings() { const qc = useQueryClient(); return useMutation({ mutationFn: (input: { token?: string; clearToken?: boolean }) => api.saveCadoraIssueSettings(input), onSuccess: data => qc.setQueryData(['cadoraIssueSettings'], data) }) }
+const cadoraIssueSettingsKey = ['cadoraIssueSettings']
+export const useCadoraIssueSettings = () => useQuery({
+  queryKey: cadoraIssueSettingsKey,
+  queryFn: ({ signal }) => api.cadoraIssueSettings(signal),
+  refetchInterval: ({ state }) => state.data?.auth?.available && state.data.auth.state === 'pending' ? 3000 : false,
+  refetchIntervalInBackground: true,
+})
+export function useCadoraGitHubAuth() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (action: 'connect' | 'cancel' | 'disconnect') => {
+      switch (action) {
+        case 'connect': return api.connectCadoraGitHub()
+        case 'cancel': return api.cancelCadoraGitHubConnect()
+        case 'disconnect': return api.disconnectCadoraGitHub()
+      }
+    },
+    onSuccess: async data => {
+      await qc.cancelQueries({ queryKey: cadoraIssueSettingsKey, exact: true })
+      qc.setQueryData(cadoraIssueSettingsKey, data)
+      void qc.invalidateQueries({ queryKey: ['cadoraIssues'] })
+    },
+  })
+}
 export function useTestCadoraIssueSettings() { return useMutation({ mutationFn: () => api.testCadoraIssueSettings() }) }
 
 export const useProject = (id: string) => useQuery({ queryKey: ['project', id], queryFn: () => api.project(id) })

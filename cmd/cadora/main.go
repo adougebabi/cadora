@@ -25,7 +25,6 @@ import (
 	"cadora/internal/chatmodel"
 	"cadora/internal/events"
 	"cadora/internal/flow"
-	"cadora/internal/ghissue"
 	"cadora/internal/model"
 	"cadora/internal/plugin"
 	"cadora/internal/pm"
@@ -169,6 +168,9 @@ func serve(args []string) error {
 	if err := st.MigrateChatModels(); err != nil {
 		return fmt.Errorf("move the model settings into API engines: %w", err)
 	}
+	if _, err := st.DropLegacyCadoraIssueToken(); err != nil {
+		return fmt.Errorf("remove retired feedback credential: %w", err)
+	}
 	models := &chatmodel.Resolver{Store: st}
 	agent := pm.New(st, nil)
 	agent.Models = models.PM
@@ -178,17 +180,8 @@ func serve(args []string) error {
 	if _, name := models.AssistName(); name != "" {
 		log.Printf("helper model (summaries, failure explanations): %s", name)
 	}
-	githubAPIURL := os.Getenv(brand.EnvPrefix + "GITHUB_API_URL")
-	issueAuth := &cadoraissue.Auth{
-		Store:      st,
-		APIBaseURL: githubAPIURL,
-		RepoID:     brand.IssueRepoID,
-		Device: &ghissue.DeviceClient{
-			ClientID: envOr(brand.EnvPrefix+"GITHUB_APP_CLIENT_ID", brand.GitHubAppClientID),
-			BaseURL:  os.Getenv(brand.EnvPrefix + "GITHUB_WEB_URL"),
-		},
-	}
-	ci := &cadoraissue.Service{Store: st, Version: Version, BaseURL: githubAPIURL, Auth: issueAuth}
+	issueAuth := cadoraissue.NewGitHubAuth(st)
+	ci := &cadoraissue.Service{Store: st, Version: Version, BaseURL: issueAuth.APIBaseURL, Auth: issueAuth}
 	agent.Issues = ci
 	ci.Review = agent.Review
 	srv := &api.Server{Store: st, CadoraIssues: ci, Events: hub, DataDir: *dir, Version: Version, PublicURL: strings.TrimRight(*publicURL, "/"),

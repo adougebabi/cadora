@@ -60,7 +60,6 @@ func (s *Server) cadoraIssueRoutes(a func(string, handler)) {
 	a("POST /api/v1/projects/{p}/cadora-issues/sync", s.syncCadoraIssues)
 	a("DELETE /api/v1/projects/{p}/cadora-issues/{id}", s.deleteCadoraIssue)
 	a("GET /api/v1/settings/cadora-issues", s.getCadoraSettings)
-	a("PUT /api/v1/settings/cadora-issues", s.putCadoraSettings)
 	a("POST /api/v1/settings/cadora-issues/github/connect", s.connectCadoraGitHub)
 	a("DELETE /api/v1/settings/cadora-issues/github/connect", s.cancelCadoraGitHubConnect)
 	a("DELETE /api/v1/settings/cadora-issues/github", s.disconnectCadoraGitHub)
@@ -151,31 +150,13 @@ func (s *Server) getCadoraSettings(_ http.ResponseWriter, _ *http.Request, _ *st
 	if e != nil {
 		return nil, e
 	}
-	return s.cadoraSettings(auth)
+	return cadoraSettings(auth), nil
 }
-func (s *Server) cadoraSettings(auth cadoraissue.AuthStatus) (any, error) {
-	v, e := s.Store.CadoraIssueTokenView()
-	if e != nil {
-		return nil, e
-	}
+func cadoraSettings(auth cadoraissue.AuthStatus) map[string]any {
 	return map[string]any{
 		"repo": cadoraissue.TargetRepo, "repoUrl": "https://github.com/" + cadoraissue.TargetRepo,
-		"hasToken": v.HasToken, "tokenMasked": v.TokenMasked, "updatedAt": v.Updated,
 		"mode": cadoraIssueMode(auth), "auth": auth,
-	}, nil
-}
-func (s *Server) putCadoraSettings(w http.ResponseWriter, r *http.Request, ses *store.Session) (any, error) {
-	var in struct {
-		Token string `json:"token"`
-		Clear bool   `json:"clearToken"`
 	}
-	if e := decode(r, &in, 16<<10); e != nil {
-		return nil, e
-	}
-	if _, e := s.Store.SaveCadoraIssueToken(in.Token, in.Clear); e != nil {
-		return nil, e
-	}
-	return s.getCadoraSettings(w, r, ses)
 }
 func (s *Server) connectCadoraGitHub(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 	auth, e := s.issueAuth().Connect(r.Context())
@@ -186,7 +167,7 @@ func (s *Server) connectCadoraGitHub(_ http.ResponseWriter, r *http.Request, _ *
 		}
 		return nil, e
 	}
-	return s.cadoraSettings(auth)
+	return cadoraSettings(auth), nil
 }
 func (s *Server) cancelCadoraGitHubConnect(w http.ResponseWriter, r *http.Request, ses *store.Session) (any, error) {
 	s.issueAuth().Cancel()

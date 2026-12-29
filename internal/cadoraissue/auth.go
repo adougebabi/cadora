@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"log"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"cadora/internal/brand"
 	"cadora/internal/ghissue"
 	"cadora/internal/store"
 )
@@ -50,6 +52,23 @@ type Auth struct {
 	refreshMu sync.Mutex
 	// refreshFailures lets requests that waited for a failed refresh share its outcome.
 	refreshFailures atomic.Int64
+}
+
+// NewGitHubAuth configures feedback authorization for this server.
+func NewGitHubAuth(s *store.Store) *Auth {
+	clientID := os.Getenv(brand.EnvPrefix + "GITHUB_APP_CLIENT_ID")
+	if clientID == "" {
+		clientID = brand.GitHubAppClientID
+	}
+	return &Auth{
+		Store:      s,
+		APIBaseURL: os.Getenv(brand.EnvPrefix + "GITHUB_API_URL"),
+		RepoID:     brand.IssueRepoID,
+		Device: &ghissue.DeviceClient{
+			ClientID: clientID,
+			BaseURL:  os.Getenv(brand.EnvPrefix + "GITHUB_WEB_URL"),
+		},
+	}
 }
 
 // deviceSession is a pending authorization. It lives only in memory.
@@ -442,25 +461,17 @@ func (a *Auth) markReauth(c credential) error {
 // github sends the requests of one operation. It is the only way this package reaches GitHub.
 type github struct {
 	baseURL string
-	auth    *Auth // nil: the saved personal access token, until it is removed
+	auth    *Auth
 	mu      sync.Mutex
 	cred    credential
 }
 
 // github picks the credential for an operation. The error is a *ghissue.Error when there is none to use.
 func (s *Service) github(ctx context.Context) (*github, error) {
-	g := &github{baseURL: s.BaseURL, auth: s.Auth}
 	if s.Auth == nil {
-		token, _, err := s.Store.CadoraIssueToken()
-		if err != nil {
-			return nil, err
-		}
-		if token == "" {
-			return nil, credentialError(codeNotConfigured)
-		}
-		g.cred.token = token
-		return g, nil
+		return nil, credentialError(codeNotConfigured)
 	}
+	g := &github{baseURL: s.BaseURL, auth: s.Auth}
 	var err error
 	// The record is already saved as being submitted: a closed page must not interrupt it here.
 	g.cred, err = s.Auth.credential(context.WithoutCancel(ctx))
@@ -472,9 +483,6 @@ func (s *Service) github(ctx context.Context) (*github, error) {
 
 // CheckAuthorization checks repository access and fills in a missing account name.
 func (s *Service) CheckAuthorization(ctx context.Context) (ghissue.CheckResult, string, error) {
-	if s.Auth == nil {
-		return ghissue.CheckResult{}, "", credentialError(codeNotConfigured)
-	}
 	g, err := s.github(ctx)
 	if err != nil {
 		return ghissue.CheckResult{}, "", err
@@ -526,7 +534,7 @@ func (g *github) call(ctx context.Context, fn func(*ghissue.Client) error) error
 	cred := g.cred
 	g.mu.Unlock()
 	err := fn(&ghissue.Client{BaseURL: g.baseURL, Token: cred.token})
-	if g.auth == nil || errorCode(err) != "TOKEN_INVALID" {
+	if errorCode(err) != "TOKEN_INVALID" {
 		return err
 	}
 	cred, renewErr := g.auth.renew(ctx, cred)

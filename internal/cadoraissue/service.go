@@ -19,8 +19,7 @@ type Service struct {
 	Store   *store.Store
 	Version string
 	BaseURL string
-	// Auth is the GitHub authorization. When set, the saved personal access token is never read; nil keeps
-	// using that token until the feature is removed.
+	// Auth manages GitHub authorization. Nil means GitHub is disconnected.
 	Auth     *Auth
 	Review   func(context.Context, string, string, string) ([]Finding, error)
 	mu       sync.Mutex
