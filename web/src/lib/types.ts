@@ -1434,5 +1434,25 @@ export interface CadoraIssuesResponse {
   authState?: CadoraIssueAuthState
 }
 export interface CadoraIssueRetryResponse { result: 'created' | 'linked' | 'submitted' | 'failed' | 'pending' | 'manual'; issue: CadoraIssue }
-export interface CadoraIssueSettings { repo: string; repoUrl: string; hasToken: boolean; tokenMasked: string; updatedAt: number }
-export interface CadoraIssueTestResponse { ok: boolean; code: string; summary: string; expiresAt: string }
+export interface CadoraIssueDevicePrompt {
+  userCode: string
+  verificationUri: string
+  expiresAt: number
+}
+export interface CadoraIssueAuth {
+  available: boolean
+  state: CadoraIssueAuthState
+  login?: string | null
+  connectedAt?: number | null
+  accessExpiresAt?: number | null
+  refreshExpiresAt?: number | null
+  error?: string | null
+  device?: CadoraIssueDevicePrompt
+}
+export interface CadoraIssueSettings {
+  repo: string
+  repoUrl: string
+  mode: 'github' | 'manual'
+  auth: CadoraIssueAuth
+}
+export interface CadoraIssueTestResponse { ok: boolean; code: string; summary: string; expiresAt?: string }

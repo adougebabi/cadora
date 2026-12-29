@@ -1522,7 +1522,9 @@ export const api = {
   syncCadoraIssues: (projectId: string) => cadoraIssuesMock.sync(projectId),
   deleteCadoraIssue: (projectId: string, id: string) => cadoraIssuesMock.remove(projectId, id),
   cadoraIssueSettings: () => { recordMockRequest('/settings/cadora-issues'); return cadoraIssuesMock.getSettings() },
-  saveCadoraIssueSettings: (input: { token?: string; clearToken?: boolean }) => cadoraIssuesMock.saveSettings(input),
+  connectCadoraGitHub: () => { recordMockRequest('POST /settings/cadora-issues/github/connect'); return cadoraIssuesMock.connect(() => notify(['issues'])) },
+  cancelCadoraGitHubConnect: () => { recordMockRequest('DELETE /settings/cadora-issues/github/connect'); return cadoraIssuesMock.cancelConnect() },
+  disconnectCadoraGitHub: () => { recordMockRequest('DELETE /settings/cadora-issues/github'); return cadoraIssuesMock.disconnect() },
   testCadoraIssueSettings: () => cadoraIssuesMock.testSettings(),
   async saveSettings(projectId: string, patch: Partial<ProjectSettings>) {
     await wait(200)

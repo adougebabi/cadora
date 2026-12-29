@@ -155,8 +155,10 @@ export const httpApi = {
   deleteCadoraIssue: async (projectId: string, id: string) => {
     await call<null>('DELETE', `/projects/${enc(projectId)}/cadora-issues/${enc(id)}`)
   },
-  cadoraIssueSettings: () => call<CadoraIssueSettings>('GET', '/settings/cadora-issues'),
-  saveCadoraIssueSettings: (input: { token?: string; clearToken?: boolean }) => call<CadoraIssueSettings>('PUT', '/settings/cadora-issues', input),
+  cadoraIssueSettings: (signal?: AbortSignal) => call<CadoraIssueSettings>('GET', '/settings/cadora-issues', undefined, signal),
+  connectCadoraGitHub: () => call<CadoraIssueSettings>('POST', '/settings/cadora-issues/github/connect', {}),
+  cancelCadoraGitHubConnect: () => call<CadoraIssueSettings>('DELETE', '/settings/cadora-issues/github/connect'),
+  disconnectCadoraGitHub: () => call<CadoraIssueSettings>('DELETE', '/settings/cadora-issues/github'),
   testCadoraIssueSettings: () => call<CadoraIssueTestResponse>('POST', '/settings/cadora-issues/test', {}),
   provider: () => call<ProviderSettings>('GET', '/provider'),
   modelTiers: () => call<GlobalTiers>('GET', '/model-tiers'),
