@@ -33,6 +33,34 @@ function getSidebarScope(qc: QueryClient): SidebarCacheScope | null {
 
 export const useProjects = (enabled = true) => useQuery({ queryKey: ['projects'], queryFn: api.projects, enabled })
 export const useCadoraIssues = (projectId: string) => useQuery({ queryKey: ['cadoraIssues', projectId], queryFn: () => api.cadoraIssues(projectId) })
+type CadoraIssuesData = import('./types').CadoraIssuesResponse
+/** Refresh issue states from GitHub. A failure leaves the list as it was. */
+export function useSyncCadoraIssues(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.syncCadoraIssues(projectId),
+    onSuccess: async data => {
+      await qc.cancelQueries({ queryKey: ['cadoraIssues', projectId] })
+      qc.setQueryData<CadoraIssuesData>(['cadoraIssues', projectId], data)
+    },
+  })
+}
+export function useRetryCadoraIssue(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api.retryCadoraIssue(projectId, id),
+    onSuccess: ({ issue }) => qc.setQueryData<CadoraIssuesData>(['cadoraIssues', projectId], old =>
+      old && { ...old, items: old.items.map(item => item.id === issue.id ? issue : item) }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['cadoraIssues', projectId] }),
+  })
+}
+export function useDeleteCadoraIssue(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api.deleteCadoraIssue(projectId, id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['cadoraIssues', projectId] }),
+  })
+}
 export const useCadoraIssueSettings = () => useQuery({ queryKey: ['cadoraIssueSettings'], queryFn: api.cadoraIssueSettings })
 export function useSaveCadoraIssueSettings() { const qc = useQueryClient(); return useMutation({ mutationFn: (input: { token?: string; clearToken?: boolean }) => api.saveCadoraIssueSettings(input), onSuccess: data => qc.setQueryData(['cadoraIssueSettings'], data) }) }
 export function useTestCadoraIssueSettings() { return useMutation({ mutationFn: () => api.testCadoraIssueSettings() }) }

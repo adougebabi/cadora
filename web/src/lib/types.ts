@@ -1420,5 +1420,6 @@ export interface CadoraIssue {
   updatedAt: number
 }
 export interface CadoraIssuesResponse { repo: string; configured: boolean; isCadora: boolean; items: CadoraIssue[] }
+export interface CadoraIssueRetryResponse { result: 'created' | 'linked' | 'submitted' | 'failed' | 'pending'; issue: CadoraIssue }
 export interface CadoraIssueSettings { repo: string; repoUrl: string; hasToken: boolean; tokenMasked: string; updatedAt: number }
 export interface CadoraIssueTestResponse { ok: boolean; code: string; summary: string; expiresAt: string }

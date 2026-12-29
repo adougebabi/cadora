@@ -414,6 +414,7 @@ const zh = {
     membersHint: '点头像看详情、改名字、换头像',
     emptyChat: '在 PM 对话里提个需求，PM 会在这里派工',
     placeholder: '发到项目组，@ 提及成员…',
+    placeholderNamed: '发到 {{project}} 项目组，@ 提及成员…',
     settings: '项目设置',
   },
   task: {

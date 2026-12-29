@@ -8,8 +8,8 @@ import { PlanAnswerFlow } from '@/components/plan/answer-flow'
 import { planRejection } from '@/lib/plan-rejection'
 import { useBots, useFeedback, useTask } from '@/lib/queries'
 import type { ResultCardMessage, Task } from '@/lib/types'
-import { cn } from '@/lib/utils'
-import { ChatCard, ChatCardBody, ChatCardEyebrow, ChatCardText, ChatCardTitle, SourceTaskRef } from './card'
+import { ChatCard, ChatCardBody, ChatCardText, ChatCardTitle } from './card'
+import { TaskChip } from './thinking'
 import { InlineMarkdown } from './markdown'
 
 /** 已回答的问题: the answers given to this version, read back under the card while the rewrite runs. */
@@ -135,26 +135,26 @@ export function PlanCard({ m, task, version, onTaskClick }: {
   return (
     <ChatCard className="w-full scroll-my-(--ui-space-8) gap-(--ui-space-8) max-md:px-(--ui-space-16) max-md:py-(--ui-space-8) md:gap-(--ui-space-12)">
       <ChatCardText>
+        {/* Cadora Channels G01 等待确认: plan name (opens the document) with its task chip; the version state only once settled. */}
         <div className="flex min-w-0 items-center gap-(--ui-space-8)">
-          <ChatCardEyebrow icon={created ? CircleCheck : rejection ? TriangleAlert : FileText} tone={created ? 'success' : rejection ? 'warning' : 'primary'}>
-            <SourceTaskRef id={m.taskId} task={detail.data ?? task} onClick={onTaskClick} />
-            {' · '}{version == null ? '版本未知' : `v${version}`} · {status}
-          </ChatCardEyebrow>
-          <Link
-            {...taskRoute}
-            hash={latest ? 'technical-plan' : undefined}
-            aria-label={documentLabel}
-            className="ms-auto inline-flex min-h-(--ui-control-h-compact) max-w-full items-center gap-(--ui-space-4) rounded-(--ui-radius-control) hover:text-(--ui-ink-1) hover:underline focus-visible:outline-(length:--ui-focus-width) focus-visible:outline-(--ui-focus) [@media(max-width:768px),(pointer:coarse)]:min-h-(--ui-control-h-touch)"
-          >
-            {current ? '方案文档' : documentLabel} <ChevronRight className="size-(--ui-space-16) shrink-0" aria-hidden />
-          </Link>
+          {created ? <CircleCheck className="size-(--ui-icon-md) shrink-0 text-(--ui-success-ink)" aria-hidden />
+            : rejection ? <TriangleAlert className="size-(--ui-icon-md) shrink-0 text-(--ui-warning)" aria-hidden />
+              : <FileText className="size-(--ui-icon-md) shrink-0 text-(--ui-primary-ink)" aria-hidden />}
+          <ChatCardTitle className="min-w-0 flex-1">
+            <Link {...taskRoute} hash={latest ? 'technical-plan' : undefined} title={documentLabel} className="hover:underline focus-visible:outline-(length:--ui-focus-width) focus-visible:outline-(--ui-focus)">
+              {(detail.data ?? task)?.title?.trim() || '技术方案'}
+            </Link>
+          </ChatCardTitle>
+          <TaskChip id={m.taskId} task={detail.data ?? task} onClick={onTaskClick} />
         </div>
+        <Text kind="meta" data-plan-state="" className="text-(--ui-ink-3)">
+          {version == null ? '版本未知' : `v${version}`} · {status}
+        </Text>
         {rejection && (
           <Text kind="meta" role="status" className="min-w-0 whitespace-pre-wrap text-(--ui-ink-2) [overflow-wrap:anywhere]">
             {rejection.reason}
           </Text>
         )}
-        <ChatCardTitle>{(detail.data ?? task)?.title?.trim() || '技术方案'}</ChatCardTitle>
         {/* Cadora Iris: only a plan waiting on you shows its full summary; settled versions are short cards. */}
         {!waiting && (
           <ChatCardBody data-plan-short="">
@@ -166,30 +166,19 @@ export function PlanCard({ m, task, version, onTaskClick }: {
           </ChatCardBody>
         )}
         {waiting && <ChatCardBody>
-          <dl className="grid gap-(--ui-space-4) md:gap-(--ui-space-8)">
-            <div data-plan-point="change">
-              <dt className="inline font-medium text-(--ui-ink-1)">核心改动：</dt>
-              <dd className="inline"><InlineMarkdown text={summary || '本版方案未提供改动摘要。'} /></dd>
-            </div>
-            <div data-plan-point="risk" className={cn(risks.length > 0 && 'flex min-w-0 items-start gap-(--ui-space-4) text-(--ui-warning-ink)')}>
-              <dt className={cn('font-medium', risks.length ? 'flex shrink-0 items-center gap-(--ui-space-4)' : 'inline text-(--ui-ink-1)')}>
-                {risks.length > 0 && <TriangleAlert className="size-(--ui-space-16) shrink-0 text-(--ui-warning)" aria-hidden />}
-                风险提示：
-              </dt>
-              <dd className={risks.length ? 'min-w-0' : 'inline'}>
-                {risks.length
-                  ? risks.map((risk, index) => <p key={index}><InlineMarkdown text={risk} /></p>)
-                  : plan ? '本版方案未列出风险。' : unavailable}
-              </dd>
-            </div>
-            <div data-plan-point="criteria">
-              <dt className="inline font-medium text-(--ui-ink-1)">验收标准：</dt>
-              {criteria.length > 1
-                ? <dd><ul className="list-disc ps-(--ui-space-16)">{criteria.map((item, index) => <li key={index}><InlineMarkdown text={item} /></li>)}</ul></dd>
-                : <dd className="inline"><InlineMarkdown text={criteria[0] || (plan ? '本版方案未提供具体的验收条件。' : unavailable)} /></dd>}
-            </div>
-          </dl>
+          <InlineMarkdown text={summary || (plan ? '本版方案未提供改动摘要。' : unavailable)} />
         </ChatCardBody>}
+        {waiting && risks.length > 0 && (
+          <div data-plan-point="risk" className="flex min-w-0 items-start gap-(--ui-space-4) text-(length:--ui-text-detail) text-(--ui-warning-ink)">
+            <TriangleAlert className="mt-(--ui-space-2) size-(--ui-icon-sm) shrink-0 text-(--ui-warning)" aria-label="风险" />
+            <div className="min-w-0">{risks.map((risk, index) => <p key={index}><InlineMarkdown text={risk} /></p>)}</div>
+          </div>
+        )}
+        {waiting && criteria.length > 0 && (
+          <Link {...taskRoute} hash="technical-plan" data-plan-point="criteria" className="inline-flex w-fit items-center gap-(--ui-space-2) text-(length:--ui-text-detail) text-(--ui-ink-2) hover:text-(--ui-ink-1)">
+            验收标准 {criteria.length} 项<ChevronRight className="size-(--ui-icon-sm)" aria-hidden />
+          </Link>
+        )}
       </ChatCardText>
       {canAnswer && current && (
         <PlanAnswers
@@ -213,7 +202,7 @@ export function PlanCard({ m, task, version, onTaskClick }: {
         <footer data-plan-actions="" className="flex min-w-0 flex-wrap items-center gap-(--ui-space-4) md:gap-(--ui-space-8)">
           <Text kind="meta" className="min-w-0 text-(--ui-ink-2)">
             {canApprove
-              ? count == null ? '开发任务数量未知，方案未附任务清单。' : `确认后自动创建 ${count} 个开发任务`
+              ? count == null ? '开发任务数量未知，方案未附任务清单。' : `确认后创建 ${count} 个任务`
               : approvalHint || '审批状态未知，暂未读取到方案审批信息。'}
           </Text>
           <div className="ms-auto flex max-w-full flex-wrap justify-end gap-(--ui-space-8)">
@@ -225,7 +214,7 @@ export function PlanCard({ m, task, version, onTaskClick }: {
             )}
             {canApprove && (
               <Action variant="primary" size="compact" render={<Link {...taskRoute} hash="plan-approve" />} nativeButton={false} role="link">
-                确认方案并开任务
+                确认方案
               </Action>
             )}
           </div>

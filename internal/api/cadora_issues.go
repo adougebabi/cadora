@@ -7,6 +7,7 @@ import (
 	"cadora/internal/store"
 	"context"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -33,7 +34,10 @@ type cadoraIssueView struct {
 	Updated     int64  `json:"updatedAt"`
 }
 
-func issueView(x model.CadoraIssue) cadoraIssueView {
+func (s *Server) issueView(x model.CadoraIssue) cadoraIssueView {
+	if s.Store.CadoraIssueInterrupted(x) {
+		x.State, x.ErrorCode, x.Error = "failed", "INTERRUPTED", "提交中断，不确定 GitHub 是否已收到；重试时会先查找，不会重复创建"
+	}
 	v := cadoraIssueView{ID: x.ID, Kind: x.Kind, Area: x.Area, Title: x.Title, Body: x.Body, TaskID: x.TaskID, Source: x.Source, State: x.State, IssueNumber: x.IssueNumber, IssueURL: x.IssueURL, IssueState: x.IssueState, StateReason: x.StateReason, SyncedAt: x.SyncedAt, SyncError: x.SyncError, ErrorCode: x.ErrorCode, Error: x.Error, ReportCount: x.ReportCount, Created: x.Created, Updated: x.Updated}
 	if x.State == "failed" && x.Reviewed && x.ErrorCode != "REVIEW_UNAVAILABLE" && x.ErrorCode != "CONTENT_BLOCKED" {
 		label := "bug"
@@ -66,7 +70,7 @@ func (s *Server) listCadoraIssues(_ http.ResponseWriter, r *http.Request, _ *sto
 	}
 	out := make([]cadoraIssueView, 0, len(xs))
 	for _, x := range xs {
-		out = append(out, issueView(x))
+		out = append(out, s.issueView(x))
 	}
 	p, e := s.Store.Project(r.PathValue("p"))
 	if e != nil {
@@ -80,8 +84,20 @@ func (s *Server) retryCadoraIssue(_ http.ResponseWriter, r *http.Request, _ *sto
 	if e != nil {
 		return nil, e
 	}
+	if res.Result == "rejected" {
+		// The page needs a record it can show: keep the content and say which section was blocked.
+		reasons := make([]string, 0, len(res.Findings))
+		for _, f := range res.Findings {
+			reasons = append(reasons, f.Field+"："+f.Hint)
+		}
+		x, e := s.Store.FailCadoraIssue(r.PathValue("p"), r.PathValue("id"), "CONTENT_BLOCKED", "内容没有通过涉密检查，需要让 PM 改写后再提。"+strings.Join(reasons, "；"), "")
+		if e != nil {
+			return nil, e
+		}
+		res.Result, res.Issue = "failed", x
+	}
 	if res.Issue != nil {
-		v := issueView(*res.Issue)
+		v := s.issueView(*res.Issue)
 		return map[string]any{"result": res.Result, "issue": v}, nil
 	}
 	return res, nil
@@ -93,7 +109,7 @@ func (s *Server) syncCadoraIssues(_ http.ResponseWriter, r *http.Request, _ *sto
 	}
 	out := make([]cadoraIssueView, 0, len(xs))
 	for _, x := range xs {
-		out = append(out, issueView(x))
+		out = append(out, s.issueView(x))
 	}
 	p, e := s.Store.Project(r.PathValue("p"))
 	if e != nil {

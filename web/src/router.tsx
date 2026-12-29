@@ -1,4 +1,4 @@
-import { redirect, createHashHistory, createRootRoute, createRoute, createRouter, lazyRouteComponent as lazy, Outlet } from '@tanstack/react-router'
+import { redirect, createHashHistory, createMemoryHistory, createRootRoute, createRoute, createRouter, lazyRouteComponent as lazy, Outlet } from '@tanstack/react-router'
 import { AppShell } from '@/components/layout'
 import type { ComponentType } from 'react'
 import { toast } from 'sonner'
@@ -55,10 +55,10 @@ const groupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid
   message: searchText(s.message),
 }), component: lazyRouteComponent(pageChunks.group) })
 const taskRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/task/$tid', component: lazyRouteComponent(pageChunks.task) })
-export type ProjectSettingsTab = 'members' | 'workflow' | 'repository' | 'quota'
+export type ProjectSettingsTab = 'members' | 'workflow' | 'repository' | 'quota' | 'feedback'
 
 const projectSettingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/settings', validateSearch: (s): { avatar?: string; bot?: string; botTab?: 'quota'; tab?: ProjectSettingsTab } => ({
-  tab: s.tab === 'workflow' || s.tab === 'repository' || s.tab === 'quota' || s.tab === 'members' ? s.tab : undefined,
+  tab: s.tab === 'workflow' || s.tab === 'repository' || s.tab === 'quota' || s.tab === 'feedback' || s.tab === 'members' ? s.tab : undefined,
   avatar: typeof s.avatar === 'string' ? s.avatar : undefined,
   bot: typeof s.bot === 'string' ? s.bot : undefined,
   botTab: typeof s.bot === 'string' && s.botTab === 'quota' ? 'quota' : undefined,
@@ -80,9 +80,19 @@ const protoRoute = createRoute({ getParentRoute: () => rootRoute, path: '/proto/
 
 const routeTree = rootRoute.addChildren([homeRoute, inboxRoute, legacyInboxRoute, spacesRoute, settingsRoute, pmRoute, groupRoute, taskRoute, projectSettingsRoute, knowledgeRoute, automationsRoute, historyRoute, newProjectRoute, setupRoute, protoRoute])
 
+function createAppHistory() {
+  try {
+    return createHashHistory()
+  } catch {
+    // Sandboxed prototype previews lack allow-same-origin, so Safari/WebKit blocks history.replaceState.
+    const initial = typeof window !== 'undefined' && window.location.hash.startsWith('#') ? window.location.hash.slice(1) || '/' : '/'
+    return createMemoryHistory({ initialEntries: [initial] })
+  }
+}
+
 export const router = createRouter({
   routeTree,
-  history: createHashHistory(),
+  history: createAppHistory(),
   defaultPreload: 'intent',
   // Renders inside the root Outlet, so a crashing page only replaces the content area.
   defaultErrorComponent: RouteError,

@@ -5,6 +5,9 @@
   .iris-admin-tabs[data-ui-tabs] { height: var(--ui-space-48); background: var(--iris-header-bg); border-bottom: 1px solid var(--ui-border-card); }
   .iris-admin-tabs [role=tablist] { height: 100%; justify-content: space-between; padding-inline: var(--ui-space-14) var(--ui-space-32); }
   .iris-admin-tabs [role=tab] { flex: none; height: 100%; min-width: 0; padding: 0; align-items: center; font-size: var(--ui-text-2); font-weight: 400; color: var(--ui-ink-2); }
+  /* Two-character labels are narrower than a finger: widen the hit area, not the label. */
+  .iris-admin-tabs [role=tab] { position: relative; }
+  .iris-admin-tabs [role=tab]::after { content: ''; position: absolute; inset-block: 0; inset-inline: min(0px, (100% - var(--ui-control-h-touch)) / 2); }
   .iris-admin-tabs [role=tab][data-active] { font-weight: 700; color: var(--ui-primary-ink); }
   .iris-admin-tabs [data-ui-tab-indicator] { height: var(--ui-indicator); border-radius: var(--ui-radius-bar); background: var(--ui-primary); }
 }
@@ -14,10 +17,3 @@
 .iris-recheck [data-slot=button], .iris-recheck button { height: auto; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; font-size: var(--ui-text-detail); font-weight: 500; color: var(--ui-primary-ink); }
 @media (hover: hover) and (pointer: fine) { .iris-recheck :is([data-slot=button], button):not(:disabled):hover { text-decoration: underline; text-underline-offset: 3px; } }
 .iris-recheck svg { display: none; }
-
-@media (width < 769px) {
-  .iris-admin-tabs-even [role=tablist] { justify-content: stretch; padding-inline: 0; }
-  .iris-admin-tabs-even [role=tab] { flex: 1 1 0; justify-content: center; }
-  .iris-admin-tabs-even [data-ui-tab-indicator] { --indicator-w: var(--ui-space-56); width: var(--indicator-w); translate: calc(var(--active-tab-left) + (var(--active-tab-width) - var(--indicator-w)) / 2) 0; }
-  .spaces-page [data-content-panel] { padding-inline: var(--ui-space-4); padding-block-start: var(--ui-space-12); }
-}

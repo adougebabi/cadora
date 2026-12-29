@@ -2,7 +2,7 @@ import { useContext } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { PageTopBar } from '@/components/layout/page-top-bar'
 import { SettingsScopeSwitch } from '@/components/layout/settings-scope'
-import { AdminShell } from '@/components/layout/admin-shell'
+import { ADMIN_CONTENT_WIDTH, AdminShell } from '@/components/layout/admin-shell'
 import { TabsRoot, TabsList, TabsContent } from '@/components/ui/tabs'
 import { EnginesSettings } from '@/components/settings/engines'
 import { GeneralSettings } from '@/components/settings/general'
@@ -32,8 +32,6 @@ const tabs = [
   { value: 'projects', label: '项目', Content: ProjectsSettings },
 ] as const
 
-const settingsWidth = 'mx-auto w-full min-w-0 max-lg:px-5 max-lg:sm:px-(--ui-space-24) md:max-lg:w-4/5 md:max-lg:px-0 lg:reading-width'
-
 export default function SettingsPage() {
   const desktop = useIsFrameDesktop()
   const wide = useIsDesktop('(min-width: 1280px)')
@@ -49,15 +47,15 @@ export default function SettingsPage() {
       const next = tabs.find(tab => tab.value === value)?.value
       void navigate({ search: { section: next === 'general' ? undefined : next }, replace: true })
     }}>
-      <div className="sticky top-0 z-20 bg-background">
+      <div className="sticky top-0 z-20 min-w-0 bg-background">
         <PageTopBar desktop={desktop} project={projectName} title="设置" subtitle="个人偏好与全局配置"
           back="previous" mobileSubtitle="个人偏好与全局配置" mobileAction={<SettingsScopeSwitch scope="global" />} />
-        {!wide && <div className={settingsWidth}>
+        {!wide && <div className={ADMIN_CONTENT_WIDTH}>
           <TabsList label="全局设置" items={tabs} value={section} fill={!desktop} className="iris-admin-tabs" />
         </div>}
       </div>
       <AdminShell wide={wide} place={{ scope: 'global', item: section }}>
-        <TabsContent key={section} value={section} className={wide ? undefined : `${settingsWidth} pt-7 pb-(--ui-space-20) sm:pb-(--ui-space-24)`}>
+        <TabsContent key={section} value={section}>
           <Content />
         </TabsContent>
       </AdminShell>

@@ -68,7 +68,7 @@ func (s *Server) siteRoutes(mux *http.ServeMux) {
 		h.Set("Access-Control-Allow-Origin", "*")
 		h.Set("X-Frame-Options", "SAMEORIGIN")
 		self := s.origin(r) + store.SitePath + token + "/"
-		h.Set("Content-Security-Policy", fmt.Sprintf("sandbox allow-scripts; default-src 'none'; script-src 'self' %[1]s 'unsafe-inline'; style-src 'self' %[1]s 'unsafe-inline'; img-src 'self' %[1]s data: blob:; font-src 'self' %[1]s data:; connect-src 'self' %[1]s; frame-ancestors 'self'", self))
+		h.Set("Content-Security-Policy", fmt.Sprintf("sandbox allow-scripts; default-src 'none'; script-src 'self' %[1]s 'unsafe-inline'; style-src 'self' %[1]s 'unsafe-inline'; img-src 'self' %[1]s data: blob:; font-src 'self' %[1]s data:; connect-src 'self' %[1]s; manifest-src 'self' %[1]s; frame-ancestors 'self'", self))
 		http.ServeContent(w, r, name, fi.ModTime(), f)
 	})
 }

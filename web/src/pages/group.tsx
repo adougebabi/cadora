@@ -298,7 +298,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
             <ChatPane
               layout="group"
               conversationId={`group:${pid}`}
-              placeholder={t('group.placeholder')}
+              placeholder={project.data?.name ? t('group.placeholderNamed', { project: project.data.name.split(' · ')[0] }) : t('group.placeholder')}
               onSent={() => { toggleFilter(false); setMobileFilterOpen(false) }}
               extra={bots.data && <NewTaskButton projectId={pid} bots={team} headless />}
               aboveComposer={!desktop && current ? (
@@ -306,7 +306,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
               ) : desktop && current ? (
                 <p className="frame-thread-note" role="status"><ListFilter aria-hidden />当前仅显示 {current.id} 的记录
                   <button type="button" onClick={() => void setChatFilters({ thread: undefined })}>返回全部消息</button></p>
-              ) : bots.data?.length ? <MembersPill team={bots.data} tasks={tasks.data} onClick={() => openMembers(pid)} /> : undefined}
+               ) : !desktop && bots.data?.length ? <MembersPill team={bots.data} tasks={tasks.data} onClick={() => openMembers(pid)} /> : undefined}
               topSlot={
                 <>
                   {desktop && filtering && <SubHeaderBar pinned={false} id="group-chat-filter" className="group-chat-column flex min-w-0 shrink-0 items-center gap-2 no-scrollbar overflow-x-auto py-2" role="group" aria-label="筛选群聊">
