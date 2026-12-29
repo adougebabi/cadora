@@ -48,7 +48,7 @@
 .iris-card-eyebrow[data-card-eyebrow=success] { color: var(--ui-success-ink); }
 .iris-card-eyebrow [data-task-ref] { color: inherit; font-family: inherit; font-size: inherit; text-decoration: none; }
 
-[data-chat-layout] [data-pattern-card], [data-chat-layout] [data-pattern-card][data-core-card] {
+[data-chat-layout] [data-pattern-card]:not([data-surface=open]), [data-chat-layout] [data-pattern-card][data-core-card]:not([data-surface=open]) {
   inline-size: 100%; max-inline-size: var(--ui-layout-chat-card); padding: var(--ui-space-16); gap: var(--ui-space-10);
   border: 1px solid var(--ui-border-card); border-radius: var(--ui-radius-card); background: var(--ui-surface-2); box-shadow: none;
 }

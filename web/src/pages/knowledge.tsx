@@ -246,7 +246,7 @@ export default function KnowledgePanel({ pid, toolbar, scrollInMain }: {
 function ProposalCard({ p, onOpen }: { p: Proposal; onOpen: () => void }) {
   return (
     <article id={p.id} tabIndex={-1} data-proposal-card
-      className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-(--ui-space-12) gap-y-(--ui-space-8) rounded-(--ui-radius-card) bg-(--ui-user-bubble) p-(--ui-space-16) outline-offset-2 focus-visible:outline-2 focus-visible:outline-(--ui-focus)">
+      data-surface="card" className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-(--ui-space-12) gap-y-(--ui-space-8) outline-offset-2 focus-visible:outline-2 focus-visible:outline-(--ui-focus)">
       <h3 className="col-span-2 text-(length:--ui-text-card) font-bold text-(--ui-ink-1)">{p.title}</h3>
       {p.reason && <p className="col-span-2 line-clamp-2 text-(length:--ui-text-2) text-(--ui-ink-2)">{p.reason}</p>}
       <p className="pt-(--ui-space-12) pb-(--ui-space-8) text-(length:--ui-text-detail) text-(--ui-ink-3)">

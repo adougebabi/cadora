@@ -99,7 +99,8 @@ export function CommitCard({ m, commit, verifier, onTaskClick }: ReplyProps & { 
   const title = m.taskTitle ? `${m.taskTitle}已提交` : commitCardTitle(count)
   const cleaned = cleanup && cleanup.directories > 0
   return (
-    <ChatCard data-commit-card="">
+    // Cadora Mobile M05 / G01: a work report reads in the flow of the chat, not as a framed card.
+    <ChatCard data-commit-card="" surface="open">
       <ChatCardEyebrow icon={GitBranch} tone="neutral">
         <TaskRef id={m.taskId} title={title} onClick={onTaskClick} /> · 开发完成 · {count} 个文件
       </ChatCardEyebrow>

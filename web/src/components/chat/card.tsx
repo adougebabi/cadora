@@ -23,6 +23,7 @@ export function ChatCard({
   bubble,
   compact,
   render,
+  surface,
   ...props
 }: {
   children: ReactNode
@@ -31,6 +32,8 @@ export function ChatCard({
   bubble?: boolean
   compact?: boolean
   render?: ComponentProps<typeof Card>['render']
+  /** Display type: 'card' (default, the framed content card) or 'open' (a work report laid out in the flow, no frame). */
+  surface?: 'card' | 'open'
   'data-core-card'?: 'anomaly' | 'acceptance'
   'data-slot'?: string
   'data-decision-card'?: string
@@ -43,7 +46,7 @@ export function ChatCard({
       </div>
     )
   }
-  return <Card {...props} render={render} aria-busy={busy || undefined} className={cn('@container', compact && 'chat-card-compact', className)}>{children}</Card>
+  return <Card {...props} data-surface={surface} render={render} aria-busy={busy || undefined} className={cn('@container', compact && 'chat-card-compact', className)}>{children}</Card>
 }
 
 export function ChatStatusHead({ avatar, name, at, label, icon, tone }: {
