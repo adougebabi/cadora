@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { useId, useRef, useState, useSyncExternalStore } from 'react'
-import { Bell, Check, CheckCheck, ChevronDown, ChevronRight, CircleAlert, ClipboardCheck, GitMerge, ListChecks, MessagesSquare, TriangleAlert } from 'lucide-react'
+import { ArrowLeftToLine, Bell, Check, CheckCheck, ChevronDown, ChevronRight, CircleAlert, ClipboardCheck, GitMerge, ListChecks, MessagesSquare, TriangleAlert } from 'lucide-react'
 import { ProjectMark, useProjectList } from '@/components/layout/desktop-frame'
 import { ShotCompare } from '@/components/task/decision'
 import { RunRecordSheet } from '@/components/task/run-record'
@@ -278,9 +278,11 @@ export default function InboxPage() {
   }
 
   const markReadAction = (
-    <button type="button" className="inline-flex h-(--ui-control-h-icon) items-center gap-2 rounded-(--ui-radius-control) px-1 text-(length:--ui-text-2) text-(--ui-ink-2) disabled:opacity-50 max-lg:w-(--ui-control-h-icon) max-lg:justify-center [&_svg]:size-(--ui-icon-md) max-lg:[&_svg]:size-(--ui-icon-lg)"
+    <button type="button" className={desktopHeader && !split
+      ? 'inline-flex h-(--ui-control-h-icon) items-center gap-2 rounded-(--ui-radius-control) px-1 text-(length:--ui-text-2) text-(--ui-ink-2) disabled:opacity-50 max-lg:w-(--ui-control-h-icon) max-lg:justify-center [&_svg]:size-(--ui-icon-md) max-lg:[&_svg]:size-(--ui-icon-lg)'
+      : 'inline-flex h-(--ui-control-h-icon) items-center gap-(--ui-space-6) rounded-(--ui-radius-control) px-1 text-(length:--ui-text-detail) text-(--ui-ink-2) disabled:opacity-50 [&_svg]:size-(--ui-icon-sm)'}
       aria-label="全部已读" disabled={!unread.length || marked.size > 0} aria-busy={marked.size > 0} onClick={markAllRead}>
-      <CheckCheck aria-hidden strokeWidth={1.75} /><span className="max-lg:sr-only">全部已读</span>
+      <CheckCheck aria-hidden strokeWidth={1.75} /><span className={desktopHeader && !split ? 'max-lg:sr-only' : undefined}>全部已读</span>
     </button>
   )
   const selectedTab: 'pending' | 'handled' | 'all' = selectedFilter === 'all' || selectedFilter === 'handled' ? selectedFilter : 'pending'
@@ -298,7 +300,7 @@ export default function InboxPage() {
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set())
   const toggleGroup = (id: string) => setFolded(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next })
   return (
-    <div className="inbox-page" data-split={split || undefined}>
+    <div className="inbox-page" data-split={split || undefined} data-g10={split || !desktopHeader || undefined}>
       {/* Cadora Inbox G10 (PC): the list column carries its own title; the pane has the item's project bar. */}
       {!split && <div className="inbox-top">
         <PageTopBar
@@ -335,7 +337,7 @@ export default function InboxPage() {
               {visibleGroups.map((group, groupIndex) => (
                 <section key={group.id} aria-labelledby={`inbox-group-${group.id}`} className="inbox-group">
                   <div id={`inbox-group-${group.id}`}>
-                    <InboxSectionTitle title={group.title} count={group.items.length} open={!folded.has(group.id)} onToggle={split ? () => toggleGroup(group.id) : undefined} />
+                    <InboxSectionTitle title={group.title} count={group.items.length} open={!folded.has(group.id)} onToggle={split || !desktopHeader ? () => toggleGroup(group.id) : undefined} />
                   </div>
                   <MotionFold open={!folded.has(group.id)}>
                   <ul>
@@ -375,7 +377,8 @@ export default function InboxPage() {
       </div>
       {!split && selected && (
         <div className="inbox-sheet" role="dialog" aria-label="验收详情">
-          <PageTopBar desktop={false} title="验收详情" back={{ label: '返回收件箱', onClick: () => setSelectedId(undefined) }} />
+          {/* Cadora Inbox M22: the same project bar as the PC pane, with the way back to the list. */}
+          <InboxPaneHeader item={selected} onBack={() => setSelectedId(undefined)} />
           <InboxCard key={selected.id} item={selected} unread={false} alignActionsToEnd mode="detail" />
         </div>
       )}
@@ -406,19 +409,20 @@ function InboxSectionTitle({ title, count, open, onToggle }: { title: string; co
 }
 
 /** Cadora Inbox G10: the pane's bar names the item's project and task, with a way into its group chat. */
-function InboxPaneHeader({ item }: { item: InboxItem }) {
+function InboxPaneHeader({ item, onBack }: { item: InboxItem; onBack?: () => void }) {
   const projects = useProjectList()
   const pid = item.projectId ?? item.affectedTasks?.[0]?.projectId
   const index = projects.findIndex(project => project.id === pid)
   const taskId = item.taskId ?? (item.affectedTasks?.length === 1 ? item.affectedTasks[0].id : undefined)
   return (
-    <header className="frame-view-header inbox-pane-head">
+    <header className="frame-view-header inbox-pane-head pt-safe" data-page-top-bar={onBack ? 'mobile' : undefined}>
+      {onBack && <button type="button" className="iris-icon-btn" aria-label="返回收件箱" onClick={onBack}><ArrowLeftToLine aria-hidden /></button>}
       {pid ? <>
         {index >= 0 && <ProjectMark index={index} size="sm" />}
         <span className="inbox-pane-project">{projects[index]?.name ?? pid}</span>
         {taskId && <><span aria-hidden className="inbox-pane-sep">·</span>
           <Link to="/p/$pid/task/$tid" params={{ pid, tid: taskId }} className="frame-filter-chip"><span aria-hidden className="frame-filter-dot" />{taskId}</Link></>}
-        <Link to="/p/$pid/group" params={{ pid }} search={taskId ? { thread: taskId } : {}} className="inbox-pane-chat"><MessagesSquare aria-hidden />项目群聊</Link>
+        <Link to="/p/$pid/group" params={{ pid }} search={taskId ? { thread: taskId } : {}} className="inbox-pane-chat"><MessagesSquare aria-hidden /><span>项目群聊</span></Link>
       </> : <span className="inbox-pane-project">{item.quotaTarget?.name ?? (item.kind === 'space' ? '空间管理' : '通知')}</span>}
     </header>
   )
