@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"log"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"cadora/internal/brand"
 	"cadora/internal/ghissue"
 	"cadora/internal/store"
 )
@@ -50,6 +52,23 @@ type Auth struct {
 	refreshMu sync.Mutex
 	// refreshFailures lets requests that waited for a failed refresh share its outcome.
 	refreshFailures atomic.Int64
+}
+
+// NewGitHubAuth configures feedback authorization for this server.
+func NewGitHubAuth(s *store.Store) *Auth {
+	clientID := os.Getenv(brand.EnvPrefix + "GITHUB_APP_CLIENT_ID")
+	if clientID == "" {
+		clientID = brand.GitHubAppClientID
+	}
+	return &Auth{
+		Store:      s,
+		APIBaseURL: os.Getenv(brand.EnvPrefix + "GITHUB_API_URL"),
+		RepoID:     brand.IssueRepoID,
+		Device: &ghissue.DeviceClient{
+			ClientID: clientID,
+			BaseURL:  os.Getenv(brand.EnvPrefix + "GITHUB_WEB_URL"),
+		},
+	}
 }
 
 // deviceSession is a pending authorization. It lives only in memory.
