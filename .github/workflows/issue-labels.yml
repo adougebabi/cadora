@@ -23,7 +23,7 @@ jobs:
           ISSUE_TITLE: ${{ github.event.issue.title }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
         run: |
-          label=$(sh scripts/issue-label.sh "$ISSUE_TITLE")
+          label=$(sh scripts/issue-label.sh)
           if [ -n "$label" ]; then
             gh issue edit "$ISSUE_NUMBER" --add-label "$label"
           fi
