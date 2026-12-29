@@ -237,6 +237,7 @@ export interface CriteriaChange {
 }
 
 export interface Task {
+  parentActivity?: 'running' | 'queued'
   /** Latest verification, item by item (T-328); only on single-task reads, absent for older tasks. */
   acceptanceResult?: AcceptanceResult
   instanceId?: string
@@ -789,6 +790,8 @@ export interface InboxItem {
   id: string
   kind: InboxKind
   decisionKind?: string
+  /** The complete decision when it is available with the inbox item. */
+  decision?: DecisionCardMessage
   source?: InboxSource
   projectId?: string
   taskId?: string

@@ -735,3 +735,118 @@
 .inbox-sheet .inbox-pane-head { padding-inline: var(--ui-space-6) var(--ui-space-8); background: var(--ui-frame-content); }
 .inbox-sheet .inbox-pane-chat { width: var(--ui-control-h-icon); padding: 0; justify-content: center; }
 .inbox-sheet .inbox-pane-chat > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Decision detail. PC: it grows in the layout scroller like every other detail, with the actions kept in view.
+   Phone / tablet: the sheet is a dialog, so the reading area scrolls inside it. */
+.inbox-sheet[aria-modal="true"] {
+  overflow: hidden;
+}
+
+html:has(.inbox-sheet[aria-modal="true"]) {
+  scrollbar-gutter: auto;
+}
+
+main:has(.inbox-sheet[aria-modal="true"]) {
+  overflow: hidden;
+}
+
+.tab-shell:has(.inbox-sheet[aria-modal="true"]) > .tab-bar {
+  display: none;
+}
+
+.inbox-detail[data-decision-detail] {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.inbox-decision-reading {
+  min-inline-size: 0;
+}
+
+.inbox-sheet[aria-modal="true"] .inbox-detail[data-decision-detail] {
+  flex: 1 1 0;
+  min-block-size: 0;
+}
+
+.inbox-sheet[aria-modal="true"] .inbox-decision-reading {
+  flex: 1 1 0;
+  min-block-size: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+
+.inbox-decision-reading:focus-visible {
+  outline: var(--ui-focus-width) solid var(--ui-focus);
+  outline-offset: calc(-1 * var(--ui-focus-width));
+}
+
+.inbox-decision-option {
+  inline-size: 100%;
+  min-block-size: var(--ui-control-h-touch);
+  text-align: start;
+}
+
+.inbox-decision-option:enabled:hover {
+  background: var(--ui-user-bubble);
+}
+
+.inbox-decision-option:focus-visible {
+  outline: var(--ui-focus-width) solid var(--ui-focus);
+  outline-offset: calc(-1 * var(--ui-focus-width));
+  border-radius: var(--ui-radius-control);
+}
+
+.inbox-detail[data-decision-detail] > .inbox-detail-actions {
+  flex: none;
+}
+
+.inbox-sheet[aria-modal="true"] .inbox-detail[data-decision-detail] > .inbox-detail-actions {
+  position: static;
+}
+
+.inbox-detail[data-decision-detail] .inbox-detail-note {
+  flex-basis: max-content;
+}
+
+.inbox-detail[data-decision-detail] > .inbox-detail-actions > [data-button-variant="ghost"] {
+  margin-inline-end: 0;
+}
+
+.inbox-detail[data-decision-detail] > .inbox-detail-actions [data-slot=button] {
+  min-block-size: var(--ui-control-h-touch);
+  min-inline-size: var(--ui-control-h-touch);
+  block-size: auto;
+  max-inline-size: 100%;
+  padding-block: var(--ui-space-8);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.inbox-detail[data-decision-detail] .inbox-decision-actions {
+  max-inline-size: 100%;
+}
+
+.inbox-detail[data-decision-detail] > .inbox-detail-actions > [data-button-variant="danger"] {
+  margin-inline-end: auto;
+}
+
+.inbox-sheet[aria-modal="true"] .inbox-detail {
+  padding-block-start: var(--ui-space-16);
+}
+
+.inbox-sheet[aria-modal="true"] .inbox-detail-actions {
+  background: var(--ui-surface-1);
+}
+
+.inbox-sheet[aria-modal="true"] .inbox-detail[data-decision-detail] .inbox-detail-note {
+  display: block;
+  flex-basis: 100%;
+}
+
+.inbox-sheet[aria-modal="true"] .inbox-detail[data-decision-detail] > .inbox-detail-actions [data-slot=button] {
+  padding-inline: var(--ui-space-10);
+}
+
+.inbox-sheet[aria-modal="true"] .inbox-detail[data-decision-detail] > .inbox-detail-actions > [data-button-variant="ghost"] {
+  flex: 0 0 auto;
+}

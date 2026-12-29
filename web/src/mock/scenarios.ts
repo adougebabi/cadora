@@ -1,5 +1,6 @@
 import { coverageFixtures, type CoverageData } from './coverage-states.ts'
 import { chatCoverageScenarios } from './coverage-chat.ts'
+import { longDecisionInboxItem } from './inbox.ts'
 import type { Bot, InboxItem, Message, Project, Run, Space, Task } from '@/lib/types'
 
 export {
@@ -192,6 +193,9 @@ export function injectScenario(data: ScenarioData & CoverageData, now: number) {
       break
     case 'inbox-list':
       addInboxRows(data.inbox, now)
+      break
+    case 'inbox-decision-long':
+      data.inbox.push(longDecisionInboxItem(now))
       break
     case 'inbox-unread':
       addUnreadInbox(data.inbox, now)

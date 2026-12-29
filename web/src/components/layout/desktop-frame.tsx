@@ -2,6 +2,7 @@ import { createContext, useContext, useLayoutEffect, useMemo, useRef, type React
 import { workingCount } from '@/lib/member-activity'
 import { useProjectNav, useProjectNavStore, type ProjectEntry, type ProjectNav } from '@/lib/project-nav'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 import {
   BookOpen, Bot as BotIcon, Boxes, ChevronDown, ChevronRight, CircleDashed, Clock3, Columns3, FolderKanban, History,
   Inbox, MessageCircle, Plus, Server, Settings, Sparkles, Waypoints,
@@ -11,7 +12,7 @@ import { BotAvatar, MemberAvatar } from '@/components/bot/avatar'
 import { useAllBots, useConversations, useKnowledge, useMe, useTasks, useTeam } from '@/lib/queries'
 import { useOverviewSegment } from '@/lib/overview'
 import { boardCardCount } from '@/lib/board-counts'
-import { BOARD_LANES } from '@/lib/queue'
+import { displayState, projectTaskGroups } from '@/lib/queue'
 import { useUi } from '@/store/ui'
 import type { Task } from '@/lib/types'
 import './desktop-frame.css'
@@ -122,12 +123,10 @@ function SearchGlyph() {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
 }
 
-const runningLanes = new Set(BOARD_LANES.filter(l => l.key === 'doing' || l.key === 'verify' || l.key === 'merge').flatMap(l => l.states))
-const queuedLanes = new Set(BOARD_LANES.find(l => l.key === 'todo')!.states)
-
 /** 项目导航: members, the five common entries, then the tasks in progress / in the queue as chat filters. */
 /** variant 'home': the phone's 工作台 (Cadora Mobile M01) — the same entries and groups under the project header. */
 export function ProjectColumn({ pid, variant = 'column' }: { pid: string; variant?: 'column' | 'home' }) {
+  const { t } = useTranslation()
   const location = useRouterState({ select: s => s.location })
   const teamQuery = useTeam(pid)
   const team = teamQuery.data ?? []
@@ -165,9 +164,7 @@ export function ProjectColumn({ pid, variant = 'column' }: { pid: string; varian
   const pmUnread = !!conversations.data?.some(c => c.projectId === pid && c.kind === 'pm' && c.unread > 0)
   const groupUnread = !!conversations.data?.some(c => c.projectId === pid && c.kind === 'group' && c.unread > 0)
   const total = useMemo(() => tasks.data ? boardCardCount(tasks.data) : undefined, [tasks.data])
-  const top = (tasks.data ?? []).filter(t => !t.parentId)
-  const running = top.filter(t => runningLanes.has(t.state))
-  const queued = top.filter(t => queuedLanes.has(t.state))
+  const { running, queued } = useMemo(() => projectTaskGroups(tasks.data ?? []), [tasks.data])
   const bot = (task: Task) => allBots.find(b => b.id === (task.runBotId ?? task.botId))
   const entry = (props: { to: string; icon: ReactNode; label: string; count?: number; selected: boolean; unread?: boolean; search?: Record<string, unknown> }) => (
     <Link to={props.to} params={{ pid }} search={props.search ?? {}} className="frame-entry" data-selected={props.selected || undefined}
@@ -189,12 +186,18 @@ export function ProjectColumn({ pid, variant = 'column' }: { pid: string; varian
         : <span className="frame-task frame-task-loading" aria-busy="true">读取中…</span>)}
       {open[key] && list.map(task => {
         const who = bot(task)
+        const parent = task.parentId ? t('subtask.belongsTo', { id: task.parentId }) : undefined
+        const phase = parent ? t(`taskState.${displayState(task)}`, { defaultValue: '未知' }) : undefined
         const attention = task.state === 'awaiting_approval' || task.state === 'awaiting_merge' || task.state === 'parked' || task.state === 'paused'
         return (
           <Link key={task.id} to="/p/$pid/group" params={{ pid }} search={{ thread: task.id }} className="frame-task"
-            data-selected={(at('/group') && thread === task.id) || undefined} title={`${task.id} · ${task.title}`}>
+            data-subtask={parent ? '' : undefined}
+            data-selected={(at('/group') && thread === task.id) || undefined} title={[task.id, task.title, parent, phase].filter(Boolean).join(' · ')}>
             {key === 'running' && who ? <MemberAvatar bot={who} size={23} /> : key === 'running' ? <Clock3 aria-hidden /> : <CircleDashed aria-hidden className="frame-task-queued" />}
-            <span className="frame-task-title">{task.title}</span>
+            {parent ? <span className="grid min-w-0 flex-1">
+              <span className="frame-task-title">{task.title}</span>
+              <span className="truncate text-(length:--ui-text-3)">{parent} · {phase}</span>
+            </span> : <span className="frame-task-title">{task.title}</span>}
             {attention && <span className="frame-attention" aria-label="需要处理" />}
           </Link>
         )

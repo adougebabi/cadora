@@ -297,7 +297,9 @@ type Task struct {
 	Kind          string `json:"kind"`
 	Title         string `json:"title"`
 	State         string `json:"state"`
-	ParkedReason  string `json:"parkedReason,omitempty"`
+	// ParentActivity is derived from child states for an open container. State still controls its lifecycle.
+	ParentActivity string `json:"parentActivity,omitempty"`
+	ParkedReason   string `json:"parkedReason,omitempty"`
 	// QueueReason explains dispatch order. QueueWait separates dependency and quota holds.
 	QueueReason string `json:"queueReason,omitempty"`
 	QueueWait   string `json:"queueWait,omitempty"`
@@ -715,6 +717,8 @@ type InboxItem struct {
 	DecisionKind  string       `json:"decisionKind,omitempty"`
 	// Source (suggestions and plans): the message the item was raised from.
 	Source *InboxSource `json:"source,omitempty"`
+	// Decision (decisions): the complete decision card, so the inbox can show it without the chat.
+	Decision *Message `json:"decision,omitempty"`
 	// AutoAt (decisions): when the recommended option is taken if he has not answered; 0 when it waits.
 	AutoAt      int64    `json:"autoAt,omitempty"`
 	ID          string   `json:"id"`

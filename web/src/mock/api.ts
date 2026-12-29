@@ -2,7 +2,7 @@ import { blockedTasks } from '@/lib/engine-impact'
 // Local data source for demo pages, including mutations and change notifications.
 import * as seed from './data'
 import type { Rejection, RejectCategory, RejectNote } from '@/lib/types'
-import { demoCredentials, demoStorageKey, isDemoEntry } from './config'
+import { demoCredentials, demoStorageKey, inboxHistoryStorageKey, isDemoEntry } from './config'
 import type { GlobalTiers } from '@/lib/model-tiers'
 import { addQuotedReplies } from './quoted-replies'
 import { detailTasks } from './task-detail'
@@ -28,7 +28,7 @@ import { toPlainText } from '@/lib/markdown'
 import { cleanLabel, distinctLabels, labelKey, MAX_LABEL_LENGTH, MAX_TASK_LABELS } from '@/lib/labels'
 import { actionLines, assignmentLine } from '@/store/action-echo'
 import { ApiError } from '@/lib/http'
-import { applyMoveToTasks, isOpenTask, laneOf, normalizePriority, normalizeSize, sortByQueue } from '@/lib/queue'
+import { applyMoveToTasks, isOpenTask, isRunningTask, laneOf, normalizePriority, normalizeSize, sortByQueue } from '@/lib/queue'
 import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, EffortChoices, PrototypeInfo } from '@/lib/types'
 import { unavailable } from '@/lib/types'
 import type { Bot, BotPatch, ChatImage, CheckKey, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Memory, MentionCandidate, Message, NewProject, Overview, ProgressMessage, Project, ProjectCheck, ProjectSettings, ProviderSettings, QueueEntry, QuotaWindowKey, Role, SlotOverride, SlotOverrideInput, SlotPolicy, Space, Task, TaskUsage, TextMessage } from '@/lib/types'
@@ -78,6 +78,29 @@ if (inboxMode() === 'investigation-proposal') {
   db.inbox = investigationProposalInbox()
   db.messages.push(investigationProposalMessage())
 }
+
+// The inbox already saves the demo decision outcome. Restore it when reseeding the preview.
+function restoreDispatchDecision() {
+  const item = db.inbox.find(entry => entry.id === 'decision:D-745')
+  const card = item?.decision
+  if (!card) return
+  try {
+    const history: { item?: { id?: string }; optionId?: string }[] = JSON.parse(localStorage.getItem(inboxHistoryStorageKey()) ?? '[]')
+    const choice = history.find(entry => entry?.item?.id === item.id)?.optionId
+    const option = card.options.find(entry => entry.id === choice)
+    if (!option) return
+    const message = db.messages.find(entry => entry.id === card.id)
+    if (message?.kind === 'decision') {
+      message.chosen = option.id
+      message.chosenLabel = option.label
+    }
+    db.inbox = db.inbox.filter(entry => entry.id !== item.id)
+  } catch {
+    // A fresh preview is still usable when browser storage is unavailable.
+  }
+}
+
+if (isDemoEntry || import.meta.env?.VITE_DATA === 'mock') restoreDispatchDecision()
 
 const scenario = isDemoEntry || import.meta.env?.VITE_DATA === 'mock' ? injectScenario(db, seed.demoNow) : null
 
@@ -637,8 +660,18 @@ function projectTasks(projectId: string) {
   const spaces = slotSnapshot()
   return db.tasks.filter(task => task.projectId === projectId).map(task => {
     const slotLimit = taskSlotLimit(task, spaces, db.bots, activeOverrides())
-    return slotLimit ? { ...task, slotLimit } : task
+    return withParentActivity(slotLimit ? { ...task, slotLimit } : task)
   })
+}
+
+function withParentActivity(task: Task): Task {
+  if (task.kind !== 'parent' || !isOpenTask(task)) return task
+  const children = db.tasks.filter(child => child.projectId === task.projectId && child.parentId === task.id)
+  if (children.some(isRunningTask)) return { ...task, parentActivity: 'running' }
+  if (children.length && children.every(child => child.state === 'triage' || child.state === 'ready')) {
+    return { ...task, parentActivity: 'queued' }
+  }
+  return task
 }
 
 export const api = {
@@ -811,7 +844,7 @@ export const api = {
     }
     const t = taskById(id)
     if (t?.plan && t.state === 'awaiting_approval') t.plan.approval = mockPlanApproval(t.plan)
-    return respond(t ? withGate(t) : null, null)
+    return respond(t ? withGate(withParentActivity(t)) : null, null)
   },
   async runs(taskId: string) {
     if (taskId === 'T-91193' && scenario === 'taskRunLoading') await wait(coverageDelays.taskRunLoading)
@@ -1437,7 +1470,6 @@ export const api = {
     if (draftConv && chosenLabel) {
       push({ id: nextId('m'), conversationId: draftConv, author: 'user', at: Date.now(), kind: 'text', text: `${decisionId} 选了「${chosenLabel}」`, decisionId })
     }
-    if (decisionId === 'D-draft') return {}
     if (decisionId === 'D-limit' || decisionId === 'D-49-group') {
       const task = taskById('T-91049')
       if (task && optionId === 'retry') {

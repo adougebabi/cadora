@@ -107,6 +107,7 @@ const zh = {
   },
   parentSummary: {
     active: '进行中',
+    queued: '排队中',
     blocked: '有卡住',
     done: '已完成',
     level: { high: '高', medium: '中', low: '低' },

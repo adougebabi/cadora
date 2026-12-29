@@ -1,5 +1,5 @@
 import { projectKnowledge } from './knowledge.ts'
-import { createInboxItems } from './inbox.ts'
+import { createInboxItems, dispatchDecisionMessage } from './inbox.ts'
 // Fictional scenarios for the demo entry and the control-plane demo seed.
 import type { AcceptanceResult, Bot, InboxItem, Message, Project, Run, Space, Task, KnowledgeView } from '../lib/types.ts'
 
@@ -634,6 +634,7 @@ const quotaReminder = inbox.find(item => item.kind === 'quota')!
 const pausedRun = runs.find(run => run.state === 'suspended' && run.taskId === quotaReminder.affectedTasks?.[0]?.id)!
 
 export const messages: Message[] = [
+  dispatchDecisionMessage(now),
   { id: 'cad-offline', conversationId: 'pm:cadora', author: 'system', at: min(17), kind: 'event', text: 'T-91050 的执行空间已离线' },
   { id: 'cad-p-stuck', conversationId: 'pm:cadora', author: 'pm', at: min(16), kind: 'text', taskId: 'T-91050', text: '负责发布交付模板的节点掉线了，我会等备用节点上线再继续 T-91050。' },
   {
