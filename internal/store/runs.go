@@ -1746,7 +1746,8 @@ func devChecksSection(checks []model.Check) string {
 		}
 		fmt.Fprintf(&b, "- %s（标准 %s）：%s\n", c.ID, strings.Join(c.Criteria, ","), truncate(what, 300))
 	}
-	b.WriteString("你交付前，系统会在你的工作区先跑一遍这些检查和回归测试，没过的会交回给你修。\n\n")
+	b.WriteString("你交付前，系统会在你的工作区先跑一遍这些检查和回归测试，没过的会交回给你修。" +
+		"所以开发中只跑和你改动直接相关的单个检查；不要自己跑整套 e2e 或浏览器测试，也不要留下后台的预览服务或浏览器，它们和别的任务抢同一台机器。\n\n")
 	return b.String()
 }
 

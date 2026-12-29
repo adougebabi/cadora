@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"runtime"
 	"strings"
 	"time"
 
@@ -20,7 +21,8 @@ import (
 //     the Go test suite).
 
 // heavyLimit is how many heavy steps may run at once: what the Spaces page set, else Config.HeavyRuns, else
-// half the slots (at least one).
+// half the slots, and no more than one per two CPUs (at least one). 2026-12-28: browser checks from three
+// verifications at once filled a 4-core space, so they all timed out together.
 func (n *Node) heavyLimit() int {
 	n.mu.Lock()
 	slots, set := n.slots, n.heavyRuns
@@ -34,8 +36,11 @@ func (n *Node) heavyLimit() int {
 	if slots == 0 && n.Cfg != nil {
 		slots = n.Cfg.Slots
 	}
-	return max(1, (slots+1)/2)
+	return max(1, min((slots+1)/2, numCPU()/2))
 }
+
+// numCPU is the machine's CPU count (a variable for tests).
+var numCPU = runtime.NumCPU
 
 // heavyPoll is how often a waiting heavy step looks again.
 var heavyPoll = 2 * time.Second
