@@ -3,10 +3,14 @@
 // 任何宽度都没有横向溢出，底部操作区一直可见。手机和平板在详情弹层内滚动，页面不动；PC 只有布局的 main 滚动（T-847）。
 // CADORA_EVIDENCE_DIR 存在时，每个宽度保存顶部、中部、底部三张截图。
 import assert from 'node:assert/strict'
-import { chromium } from '@playwright/test'
+import { createRequire } from 'node:module'
+
+const require = createRequire(import.meta.url)
+const evidenceDir = process.env.CADORA_EVIDENCE_DIR
+const launch = require(evidenceDir ? evidenceDir + '/browser.cjs' : '../../../internal/space/browser.cjs')
 
 const base = (process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
-const shots = process.env.CADORA_EVIDENCE_DIR
+const shots = evidenceDir
 const long = {
   name: 'long', url: '/#/inbox?mock-scenario=inbox-decision-long', card: '交付批次核对结果互相矛盾', screens: 2,
   landmarks: ['正文开头：', '第 1 批交付核对', '第 12 批交付核对', '涉及分支：', '完整记录：', '正文结尾：',
@@ -104,7 +108,7 @@ async function check(browser, scene, width, height) {
   await page.close()
 }
 
-const browser = await chromium.launch()
+const browser = await launch()
 try {
   const sizes = [[375, 812], [390, 844], [500, 844], [768, 1024], [1024, 768], [1280, 800], [1440, 900]]
   const runs = [d745, long].flatMap(scene => sizes.map(([width, height]) => [scene, width, height]))

@@ -2,7 +2,11 @@
 // 收件箱点开待拍板的决策卡：详情面板内有标题、问题正文（含问题所指的复盘原文）、全部选项及说明、推荐标记、
 // 当前选择和后续动作；页面不横向溢出；选完后重新打开能看到我的选择。
 import assert from 'node:assert/strict'
-import { chromium } from '@playwright/test'
+import { createRequire } from 'node:module'
+
+const require = createRequire(import.meta.url)
+const evidenceDir = process.env.CADORA_EVIDENCE_DIR
+const launch = require(evidenceDir ? evidenceDir + '/browser.cjs' : '../../../internal/space/browser.cjs')
 
 const base = (process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
 const cards = [
@@ -34,8 +38,10 @@ const cards = [
 async function checkContent(page, detail, { heading, body, options }, name) {
   await detail.getByRole('heading', { name: heading }).waitFor({ timeout: 15000 })
   await detail.and(page.locator('[aria-busy="true"]')).waitFor({ state: 'detached', timeout: 15000 })
+  const optionList = detail.getByRole('list', { name: '决策选项' })
+  assert.equal(await optionList.getByRole('listitem').count(), options.length, `${name}：完整选项数量`)
   for (const option of options) {
-    const row = detail.getByRole('listitem').filter({ hasText: option.detail })
+    const row = optionList.getByRole('listitem').filter({ hasText: option.detail })
     assert.equal(await row.count(), 1, `${name}：选项「${option.label}」的说明`)
     assert.ok((await row.innerText()).includes(option.label), `${name}：说明和选项「${option.label}」在同一行`)
     assert.equal(await row.getByText('推荐', { exact: true }).count(), option.recommended ? 1 : 0, `${name}：推荐标记只在推荐项上`)
@@ -53,7 +59,7 @@ async function checkContent(page, detail, { heading, body, options }, name) {
   assert.ok(overflow.every(extra => extra <= 0), `${name}：页面和详情区都没有横向溢出（${overflow}）`)
 }
 
-const browser = await chromium.launch()
+const browser = await launch()
 try {
   await Promise.all([[1280, 800], [375, 812]].map(async ([width, height]) => {
     for (const scene of cards) {
@@ -75,6 +81,12 @@ try {
       await checkContent(page, detail, scene, `${name} 已选择`)
       assert.ok((await detail.innerText()).replace(/\s+/g, '').includes(`当前选择${scene.choose}`), `${name}：显示我的选择`)
       assert.ok(await detail.getByText('由 PM 按决策结果跟进').isVisible(), `${name}：选完后的后续动作说明`)
+
+      if (width < 1280) await page.getByRole('button', { name: '返回收件箱' }).click()
+      await page.getByRole('tab', { name: /^已处理/ }).click()
+      await page.getByRole('button', { name: new RegExp(scene.heading) }).click()
+      await checkContent(page, detail, scene, `${name} 从历史重新打开`)
+      assert.ok((await detail.innerText()).replace(/\s+/g, '').includes(`当前选择${scene.choose}`), `${name}：历史详情显示我的选择`)
       await context.close()
     }
   }))

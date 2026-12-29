@@ -84,10 +84,10 @@ export function InboxDecisionDetail({ decision, detail, choice, chosenOptionId, 
         </div>
       </section>
       <section className="grid min-w-0 gap-(--ui-space-12)">
-        <Text kind="title" render={<h3 />}>决策选项</Text>
+        <Text kind="title" id={optionGroupId} render={<h3 />}>决策选项</Text>
         {!decision?.options && <Text kind="meta" render={<p />}>完整选项未知（决策消息未提供选项）</Text>}
         {decision?.options?.length === 0 && <Text kind="body" render={<p />}>没有可选项</Text>}
-        {options.length > 0 && <Inset render={<ul />} className="min-w-0 divide-y divide-(--ui-border-card)">
+        {options.length > 0 && <Inset render={<ul />} aria-labelledby={optionGroupId} className="min-w-0 divide-y divide-(--ui-border-card)">
           {options.map((option, index) => {
             const canChoose = !resolved && actions.some(action => action.id === option.id)
             const descriptionId = `${optionGroupId}-description-${index}`
