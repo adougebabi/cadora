@@ -97,11 +97,7 @@ function scrollParent(el: HTMLElement | null): HTMLElement {
   // The group log owns its scroll position even before its messages overflow.
   const groupScroller = el?.closest<HTMLElement>('#group-chat-scroll')
   if (groupScroller) return groupScroller
-  for (let p = el?.parentElement; p; p = p.parentElement) {
-    const oy = getComputedStyle(p).overflowY
-    if ((oy === 'auto' || oy === 'scroll') && p.scrollHeight > p.clientHeight) return p
-  }
-  return document.scrollingElement as HTMLElement
+  return el?.closest('main') ?? document.scrollingElement as HTMLElement
 }
 
 /**
@@ -1825,7 +1821,7 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
   const canSend = hasContent && !isSending
   const sendLabel = waiting ? t('chat.sendWhenUploaded') : isSending ? t('chat.sending') : t('chat.send')
   return (
-    <div className={cn('pb-safe', group ? 'group-chat-composer' : 'sticky bottom-0 z-10 bg-background')}>
+    <div className={cn('pb-safe', group && 'group-chat-composer')}>
       {top}
       <form
         className={cn('pt-1 pb-3.5 lg:pb-4', group ? 'group-chat-column' : 'chat-column-inset')}

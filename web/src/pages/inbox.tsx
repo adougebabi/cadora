@@ -232,7 +232,14 @@ export default function InboxPage() {
   const countsReady = inbox.data !== undefined
   const listed = [...visibleGroups.flatMap(group => group.items), ...(showNotices && (filter === 'notices' || noticesOpen) ? notices : [])]
   const selected = split ? listed.find(item => item.id === selectedId) ?? listed[0] : listed.find(item => item.id === selectedId)
-  const cardProps = (item: InboxItem) => ({ mode: 'list' as const, selected: split && item.id === selected?.id, onSelect: () => setSelectedId(item.id) })
+  const cardProps = (item: InboxItem) => ({
+    mode: 'list' as const,
+    selected: split && item.id === selected?.id,
+    onSelect: () => {
+      setSelectedId(item.id)
+      if (split) filterRail.current?.closest('main')?.scrollTo({ top: 0 })
+    },
+  })
   const isRead = (item: InboxItem) => !!item.read || marked.has(item.id)
   const unread = items.filter(item => !isRead(item))
 
@@ -308,6 +315,7 @@ export default function InboxPage() {
           testId="inbox-bar"
           title="收件箱"
           subtitle={subtitle}
+          mobileCompact
           back={desktopHeader ? 'home' : false}
           action={markReadAction}
         />
@@ -318,10 +326,8 @@ export default function InboxPage() {
 
       <div className="inbox-split">
       <div className="inbox-list" data-reading-surface={split || undefined}>
-      {split && <header className="inbox-list-head" data-testid="inbox-bar" data-page-top-bar="desktop">
-        <h1>收件箱</h1><span className="sr-only">{subtitle}</span>
-        {markReadAction}
-      </header>}
+      {split && <PageTopBar desktop testId="inbox-bar" title="收件箱"
+        action={<><span className="sr-only">{subtitle}</span>{markReadAction}</>} />}
       {split && <div ref={filterRail} className="inbox-filter-rail">{filterTabs}</div>}
       <div className={split ? 'inbox-content' : 'inbox-content lg:reading-width'} aria-busy={filterPending}>
         <QueryView
@@ -419,11 +425,11 @@ function InboxPaneHeader({ item, onBack }: { item: InboxItem; onBack?: () => voi
       {onBack && <button type="button" className="iris-icon-btn" aria-label="返回收件箱" onClick={onBack}><ArrowLeftToLine aria-hidden /></button>}
       {pid ? <>
         {index >= 0 && <ProjectMark index={index} size="sm" />}
-        <span className="inbox-pane-project">{projects[index]?.name ?? pid}</span>
+        <span className="inbox-pane-project truncate">{projects[index]?.name ?? pid}</span>
         {taskId && <><span aria-hidden className="inbox-pane-sep">·</span>
           <Link to="/p/$pid/task/$tid" params={{ pid, tid: taskId }} className="frame-filter-chip"><span aria-hidden className="frame-filter-dot" />{taskId}</Link></>}
         <Link to="/p/$pid/group" params={{ pid }} search={taskId ? { thread: taskId } : {}} className="inbox-pane-chat"><MessagesSquare aria-hidden /><span>项目群聊</span></Link>
-      </> : <span className="inbox-pane-project">{item.quotaTarget?.name ?? (item.kind === 'space' ? '空间管理' : '通知')}</span>}
+      </> : <span className="inbox-pane-project truncate">{item.quotaTarget?.name ?? (item.kind === 'space' ? '空间管理' : '通知')}</span>}
     </header>
   )
 }
