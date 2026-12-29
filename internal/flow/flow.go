@@ -90,7 +90,9 @@ type CheckResult struct {
 	Status   string   `json:"status"`
 	Summary  string   `json:"summary,omitempty"`
 	Criteria []string `json:"criteria,omitempty"`
-	Output   string   `json:"output,omitempty"` // last lines, for the failure report
+	// Ms is how long the check took (2026-12-28: to see which checks make a verification slow).
+	Ms     int64  `json:"ms,omitempty"`
+	Output string `json:"output,omitempty"` // last lines, for the failure report
 	// AI marks a criterion judged by the verify bot's engine rather than by a command or request.
 	AI bool `json:"ai,omitempty"`
 	// Cause of a failure, when its reporter knows it: CauseEnv, CauseMock. Empty: see FailureCause.

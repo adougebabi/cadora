@@ -52,11 +52,25 @@ func TestSkipUntouched(t *testing.T) {
 // No more than heavyLimit heavy steps run at once; the others wait and then run.
 func TestHeavyStepsAreLimited(t *testing.T) {
 	heavyPoll = 5 * time.Millisecond
+	defer func(f func() int) { numCPU = f }(numCPU)
+	numCPU = func() int { return 16 }
 	n := &Node{Cfg: &Config{Slots: 4}}
 	n.slots = 4
 	if got := n.heavyLimit(); got != 2 {
 		t.Fatalf("limit for 4 slots = %d, want 2", got)
 	}
+	// A small machine: no more than one heavy step per two CPUs, whatever the slots.
+	numCPU = func() int { return 4 }
+	n.slots = 8
+	if got := n.heavyLimit(); got != 2 {
+		t.Fatalf("limit for 8 slots on 4 CPUs = %d, want 2", got)
+	}
+	numCPU = func() int { return 1 }
+	if got := n.heavyLimit(); got != 1 {
+		t.Fatalf("limit on 1 CPU = %d, want 1", got)
+	}
+	numCPU = func() int { return 16 }
+	n.slots = 4
 	var now, peak atomic.Int32
 	var wg sync.WaitGroup
 	for range 5 {
