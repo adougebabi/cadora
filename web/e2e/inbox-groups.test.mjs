@@ -46,7 +46,8 @@ test('pending groups use the same arrays as their counts and handled items follo
   assert.match(page, /exceptions = items\.filter\(item => inboxGroup\(item\) === 'exceptions'\)/)
   assert.match(page, /title: '等你拍板', items: decisions/)
   assert.match(page, /title: '异常与卡住', items: exceptions/)
-  assert.match(page, /\{group\.title\} <span>\{group\.items\.length\}<\/span>/)
+  // Cadora Inbox G10: each group heading folds its list and shows the same count.
+  assert.match(page, /<InboxSectionTitle title=\{group\.title\} count=\{group\.items\.length\}/)
   assert.match(page, /visibleGroups\.map[\s\S]*group\.items\.map[\s\S]*\(filter === 'all' \|\| filter === 'handled'\) && <HandledSection/)
   assert.match(page, /history = handled\.filter\(entry => !liveIds\.has\(entry\.item\.id\)\)/)
 })
