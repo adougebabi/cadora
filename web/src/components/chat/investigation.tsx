@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { EvidenceImage } from '@/components/common/evidence-image'
 import { Action, SideSheet, Text } from '@/components/patterns'
 import { CardActions } from './card-actions'
 import { useTranslation } from 'react-i18next'
@@ -116,7 +117,7 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
                   title={label}
                   className="flex w-28 max-w-full flex-col gap-1 rounded-md focus-visible:outline-2 focus-visible:outline-(--ui-focus)"
                 >
-                  <img src={api.artifactUrl(e.artifact)} alt={label ? '' : '调查证据截图'} className="aspect-[4/3] w-full rounded-md object-cover object-top" loading="lazy" />
+                  <EvidenceImage artifactId={e.artifact} alt={label || '调查证据截图'} className="aspect-[4/3] w-full rounded-md object-cover object-top" />
                   {label && <span className="line-clamp-2 [overflow-wrap:anywhere]">{label}</span>}
                 </a>
               )

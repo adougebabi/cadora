@@ -10,7 +10,7 @@ import { Markdown } from '@/components/chat/markdown'
 import { Chip } from '@/components/ui/chip'
 import { PageContainer } from '@/components/layout/page-container'
 import { PageTopBar } from '@/components/layout/page-top-bar'
-import { useIsDesktop } from '@/lib/use-desktop'
+import { useIsFrameDesktop } from '@/lib/use-desktop'
 import { EmptyState, Pill, QueryView } from '@/components/common'
 import { CodeDesignCard, FeedbackSheet, isCodeDesign } from '@/components/design/card'
 import { usePrototype, usePrototypeInfo, useTask, useTaskAction } from '@/lib/queries'
@@ -19,7 +19,7 @@ import { cn } from '@/lib/utils'
 
 export default function ProtoPage() {
   const { t } = useTranslation()
-  const desktop = useIsDesktop('(min-width: 769px)')
+  const desktop = useIsFrameDesktop()
   const { protoId } = useParams({ from: '/proto/$protoId' })
   const { task: taskId } = useSearch({ from: '/proto/$protoId' })
   const proto = usePrototype(protoId)

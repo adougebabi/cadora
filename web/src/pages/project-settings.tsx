@@ -1,4 +1,4 @@
-import { useIsDesktop } from '@/lib/use-desktop'
+import { useIsDesktop, useIsFrameDesktop } from '@/lib/use-desktop'
 import { TabsRoot, TabsList, TabsContent } from '@/components/ui/tabs'
 import type { ProjectSettingsTab } from '@/router'
 import { PageTopBar } from '@/components/layout/page-top-bar'
@@ -31,7 +31,7 @@ import { AdminShell } from '@/components/layout/admin-shell'
 export default function ProjectSettingsPage() {
   const { t } = useTranslation()
   const { pid } = useParams({ from: '/p/$pid/settings' })
-  const desktop = useIsDesktop('(min-width: 769px)')
+  const desktop = useIsFrameDesktop()
   const wide = useIsDesktop('(min-width: 1280px)')
   const project = useProject(pid)
   const { tab } = useSearch({ from: '/p/$pid/settings' })

@@ -18,7 +18,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from '@/components/ui/sheet'
-import { useIsDesktop } from '@/lib/use-desktop'
+import { useIsFrameDesktop } from '@/lib/use-desktop'
 import { cn } from '@/lib/utils'
 
 const modalSizes = {
@@ -186,7 +186,7 @@ export function FormOverlay({
   className?: string
   children: ReactNode
 }) {
-  const desktop = useIsDesktop('(min-width: 768px)')
+  const desktop = useIsFrameDesktop()
   const useDialog = mode === 'dialog' || (mode === 'auto' && desktop)
 
   if (useDialog) {
@@ -282,7 +282,7 @@ export function SideSheet({
   children: ReactNode
 }) {
   // Cadora Iris: on phones a side panel rises from the bottom like every other sheet (B 27 运行明细).
-  const desktop = useIsDesktop('(min-width: 768px)')
+  const desktop = useIsFrameDesktop()
   const side = sideProp ?? (desktop ? 'right' : 'bottom')
   return (
     <Sheet open={open} onOpenChange={onOpenChange} modal={modal}>

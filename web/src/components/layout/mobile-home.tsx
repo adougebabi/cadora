@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ChevronDown, Plus, Search, Settings } from 'lucide-react'
-import { ProjectColumn, ProjectMark, useProjectList } from './desktop-frame'
+import { ProjectColumn, ProjectMark, useProjectListQuery } from './desktop-frame'
+import { ErrorState, ListSkeleton } from '@/components/common'
 import './mobile-frame.css'
 import { readRecentProject, recentProjectStorageKey } from '@/lib/overview'
 import { GlobalSearch } from './global-search'
@@ -10,7 +11,7 @@ import { EmptyState } from '@/components/patterns'
 /** Cadora Mobile M01–M04: the phone's 工作台 is the current project's home. The title opens a drawer of
  *  project tiles (M02); picking one switches the home in place and remembers it for this tab. */
 export function MobileProjectHome() {
-  const projects = useProjectList()
+  const { projects, status, retry } = useProjectListQuery()
   const [chosen, setChosen] = useState(() => readRecentProject())
   const [drawer, setDrawer] = useState(false)
   const [searching, setSearching] = useState(false)
@@ -22,6 +23,8 @@ export function MobileProjectHome() {
     setDrawer(false)
     try { sessionStorage.setItem(recentProjectStorageKey, id) } catch { /* Private browsing */ }
   }
+  if (status === 'pending') return <div className="m-home" aria-busy="true"><ListSkeleton rows={6} /></div>
+  if (status === 'error') return <ErrorState title="项目列表没有读取成功" detail="网络恢复后重试即可。" onRetry={retry} />
   if (!projects.length) return <EmptyState scope="page" reason="new" title="还没有项目" detail="新建一个项目，让 PM 带着团队开工。"
     action={{ nativeButton: false, render: <Link to="/projects/new" />, children: '新建项目' }} />
   return (
