@@ -155,6 +155,14 @@ export function injectScenario(data: ScenarioData & CoverageData, now: number) {
     coverageFixtures[scenario as keyof typeof coverageFixtures](data, now)
   }
   switch (scenario) {
+    case 'quote-toolbar': {
+      const conversationId = `pm:${projectId}`
+      // Show a settled conversation so the short reply is the last row, below any completed progress.
+      data.messages = data.messages.filter(message => message.id !== 'cad-progress')
+      const latest = data.messages.reduce((at, message) => message.conversationId === conversationId ? Math.max(at, message.at) : at, now)
+      data.messages.push({ id: 't849-pm-short', conversationId, author: 'user', kind: 'text', at: latest + 1, text: '好' })
+      break
+    }
     case 'pmTimelineUnknown':
       pmTimelineUnknown(data.bots)
       break

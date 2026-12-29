@@ -19,12 +19,13 @@ main:has(> [data-group-chat-page]) {
   }
 
   @media (min-width: 768px) and (hover: hover) and (pointer: fine) {
-    /* Floats over the message's top end instead of reserving a row under every message (G01 spacing). */
+    /* Floats flush below the bubble so the pointer can reach it without changing message spacing. */
     .quote-toolbar {
       position: absolute;
       z-index: 2;
-      inset-block-start: calc(-1 * var(--ui-space-16));
-      inset-inline-end: 0;
+      inset-block-start: 100%;
+      inset-inline-start: 0;
+      inline-size: max-content;
       display: flex;
       padding: var(--ui-space-2);
       border: 1px solid var(--ui-border-card);
@@ -34,6 +35,15 @@ main:has(> [data-group-chat-page]) {
       opacity: 0;
       pointer-events: none;
       transition: opacity var(--ui-motion-exit) var(--ui-motion-ease-out);
+    }
+
+    .quote-own-lane .quote-toolbar {
+      inset-inline: auto 0;
+    }
+
+    /* Leave room at the scroll limit for the last bubble's toolbar. */
+    .quote-log:has(> li:last-of-type [data-quote-toolbar]) {
+      padding-block-end: calc(var(--ui-control-h-compact) + 2 * var(--ui-space-2) + 2px + var(--ui-space-4));
     }
 
     @media (prefers-reduced-motion: reduce) {
