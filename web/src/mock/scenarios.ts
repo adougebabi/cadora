@@ -155,6 +155,29 @@ export function injectScenario(data: ScenarioData & CoverageData, now: number) {
     coverageFixtures[scenario as keyof typeof coverageFixtures](data, now)
   }
   switch (scenario) {
+    case 'quote-toolbar': {
+      const conversationId = `pm:${projectId}`
+      // Keep the selected decision and a plain reply in a scrollable, settled conversation.
+      data.messages = data.messages.filter(message => message.conversationId !== conversationId ||
+        message.id === 'cad-p-card' || message.id === 'cad-p4')
+      data.messages.push(...Array.from({ length: 14 }, (_, index): Message => ({
+        id: `t849-pm-note-${index + 1}`, conversationId, author: 'pm', kind: 'text', at: now + index,
+        text: `我已核对第 ${index + 1} 批交付记录。`,
+      })))
+      data.messages.push({ id: 't849-pm-short', conversationId, author: 'user', kind: 'text', at: now + 14, text: '好' })
+      break
+    }
+    case 'quote-toolbar-group': {
+      const conversationId = `group:${projectId}`
+      // Plain text neighbors keep geometry measurements independent of card loading and mock progress updates.
+      data.messages = data.messages.filter(message => message.conversationId !== conversationId)
+      data.messages.push(
+        { id: 't849-group-before', conversationId, author: 'bot:cad-dev', kind: 'text', at: now - 2, text: '我已核对交付清单。' },
+        { id: 't849-group-text', conversationId, author: 'bot:cad-dev', kind: 'text', at: now - 1, text: '我按反馈更新了交付说明。' },
+        { id: 't849-group-after', conversationId, author: 'bot:cad-dev', kind: 'text', at: now, text: '我会把检查结果补到交付记录里。' },
+      )
+      break
+    }
     case 'pmTimelineUnknown':
       pmTimelineUnknown(data.bots)
       break
