@@ -1396,7 +1396,9 @@ export interface PlanAnswer {
 }
 
 export type CadoraIssueKind = 'bug' | 'improvement'
-export type CadoraIssueState = 'submitting' | 'submitted' | 'failed'
+/** manual: reviewed and saved, waiting for a person to submit it on GitHub. */
+export type CadoraIssueState = 'submitting' | 'submitted' | 'failed' | 'manual'
+export type CadoraIssueAuthState = 'none' | 'pending' | 'connected' | 'reauth'
 export interface CadoraIssue {
   id: string
   kind: CadoraIssueKind
@@ -1415,11 +1417,22 @@ export interface CadoraIssue {
   errorCode: string
   error: string
   manualUrl: string
+  /** The link carries only the start of the text; manualBody is the full text to copy. */
+  manualTruncated?: boolean
+  manualBody?: string
   reportCount: number
   createdAt: number
   updatedAt: number
 }
-export interface CadoraIssuesResponse { repo: string; configured: boolean; isCadora: boolean; items: CadoraIssue[] }
-export interface CadoraIssueRetryResponse { result: 'created' | 'linked' | 'submitted' | 'failed' | 'pending'; issue: CadoraIssue }
+export interface CadoraIssuesResponse {
+  repo: string
+  configured: boolean
+  isCadora: boolean
+  items: CadoraIssue[]
+  mode?: 'github' | 'manual'
+  /** Missing on older servers: configured then tells whether GitHub is connected. */
+  authState?: CadoraIssueAuthState
+}
+export interface CadoraIssueRetryResponse { result: 'created' | 'linked' | 'submitted' | 'failed' | 'pending' | 'manual'; issue: CadoraIssue }
 export interface CadoraIssueSettings { repo: string; repoUrl: string; hasToken: boolean; tokenMasked: string; updatedAt: number }
 export interface CadoraIssueTestResponse { ok: boolean; code: string; summary: string; expiresAt: string }

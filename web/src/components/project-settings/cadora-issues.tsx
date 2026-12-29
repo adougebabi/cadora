@@ -1,13 +1,14 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Ban, Bug, CheckCircle2, ChevronDown, CircleDot, CircleHelp, Copy, ExternalLink, KeyRound, LoaderCircle, MessageSquareWarning, RotateCw, TriangleAlert, XCircle, type LucideIcon } from 'lucide-react'
+import { Ban, Bug, CheckCircle2, ChevronDown, CircleDot, CircleHelp, Copy, ExternalLink, LoaderCircle, MessageSquareWarning, RotateCw, SquarePen, TriangleAlert, Unplug, XCircle, type LucideIcon } from 'lucide-react'
 import { Action, ConfirmDialog, EmptyState, PanelSection } from '@/components/patterns'
 import { ErrorState, ListSkeleton, Pill, QueryView, TimeAgo } from '@/components/common'
 import { MotionFold } from '@/components/common/motion-fold'
 import { useCadoraIssues, useDeleteCadoraIssue, useRetryCadoraIssue, useSyncCadoraIssues } from '@/lib/queries'
+import { writeClipboard } from '@/lib/clipboard'
 import type { Tone } from '@/lib/status'
-import type { CadoraIssue } from '@/lib/types'
+import type { CadoraIssue, CadoraIssuesResponse } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 const kindLabels: Partial<Record<string, string>> = { bug: '缺陷', improvement: '优化' }
@@ -16,6 +17,7 @@ interface IssueStatus { label: string; tone: Tone; icon: LucideIcon; note?: stri
 
 function issueStatus(issue: CadoraIssue): IssueStatus {
   if (issue.state === 'failed') return { label: '提交失败', tone: 'destructive', icon: XCircle }
+  if (issue.state === 'manual') return { label: '待手动提交', tone: 'neutral', icon: SquarePen }
   if (issue.state === 'submitting') return { label: '提交中', tone: 'neutral', icon: LoaderCircle }
   if (issue.issueState === 'open') return { label: '处理中', tone: 'neutral', icon: CircleDot }
   const unknown = { label: '未知', tone: 'neutral', icon: CircleHelp } as const
@@ -28,13 +30,19 @@ function issueStatus(issue: CadoraIssue): IssueStatus {
   return { ...unknown, note: issue.syncError ? undefined : '还没有从 GitHub 取到状态' }
 }
 
+/** Whether feedback can be submitted automatically right now. */
+function isConnected({ authState, configured }: CadoraIssuesResponse) {
+  return authState ? authState === 'connected' : configured
+}
+
 /** 问题反馈：本项目由 PM bot 提给 Cadora 的 issue，只读。 */
 export function CadoraIssues({ projectId }: { projectId: string }) {
   const issues = useCadoraIssues(projectId)
   const sync = useSyncCadoraIssues(projectId)
   const { mutate: syncNow } = sync
   const data = issues.data
-  const canSync = !!data && data.configured && !data.isCadora && data.items.length > 0
+  const connected = !!data && isConnected(data)
+  const canSync = connected && !data.isCadora && data.items.length > 0
 
   const synced = useRef(false)
   useEffect(() => {
@@ -60,15 +68,15 @@ export function CadoraIssues({ projectId }: { projectId: string }) {
         error={retry => <ErrorState onRetry={retry} title="暂时读不到问题反馈" detail={issues.error?.message} />}
         empty={null}
       >
-        {({ items, configured, isCadora }) => (
+        {({ items, authState, isCadora }) => (
           <div className="grid min-w-0 gap-(--ui-space-16)">
             {!isCadora && (
               <p className="text-(length:--ui-text-detail) leading-5 text-(--iris-muted)">PM bot 提给 Cadora 的缺陷和优化。目标仓库是公开的，展开可以看到公开的全文。</p>
             )}
-            {!isCadora && !configured && (
-              <Notice icon={KeyRound} title="还没有配置 GitHub 令牌"
-                action={<Action variant="secondary" size="compact" nativeButton={false} render={<Link to="/settings" search={{}} />}>去设置令牌</Action>}>
-                新的反馈会先存成失败记录，填好令牌后重试即可。
+            {!isCadora && !connected && (
+              <Notice icon={Unplug} title={authState === 'reauth' ? 'GitHub 授权已失效' : '还没有连接 GitHub'}
+                action={<Action variant="secondary" size="compact" nativeButton={false} render={<Link to="/settings" search={{}} />}>{authState === 'reauth' ? '去重新连接' : '去连接 GitHub'}</Action>}>
+                {authState === 'reauth' ? '重新连接之前，反馈会先整理好，由你在 GitHub 上手动提交。' : '反馈会先整理好，由你在 GitHub 上手动提交。连接后可以自动提交。'}
               </Notice>
             )}
             {sync.isError && (
@@ -77,7 +85,7 @@ export function CadoraIssues({ projectId }: { projectId: string }) {
               </Notice>
             )}
             {items.length > 0
-              ? <ul aria-label="已提交的问题反馈" className="grid min-w-0 gap-(--ui-space-32) pt-(--ui-space-8)">{items.map(issue => <IssueRow key={issue.id} projectId={projectId} issue={issue} />)}</ul>
+              ? <ul aria-label="已提交的问题反馈" className="grid min-w-0 gap-(--ui-space-32) pt-(--ui-space-8)">{items.map(issue => <IssueRow key={issue.id} projectId={projectId} issue={issue} connected={connected} />)}</ul>
               : <Empty projectId={projectId} isCadora={isCadora} />}
           </div>
         )}
@@ -116,13 +124,26 @@ function Notice({ icon: Icon, title, children, action, role }: {
   )
 }
 
-function IssueRow({ projectId, issue }: { projectId: string; issue: CadoraIssue }) {
+function IssueRow({ projectId, issue, connected }: { projectId: string; issue: CadoraIssue; connected: boolean }) {
   const [open, setOpen] = useState(false)
   const bodyId = useId()
   const titleId = useId()
   const retry = useRetryCadoraIssue(projectId)
   // A refetch during the retry reads the record as submitting; keep the reason and the buttons in place.
-  const failed = issue.state === 'failed' || retry.isPending
+  const [retriedManual, setRetriedManual] = useState(false)
+  const manual = issue.state === 'manual' || (retry.isPending && retriedManual)
+  const failed = !manual && (issue.state === 'failed' || retry.isPending)
+  const submit = () => {
+    setRetriedManual(manual)
+    retry.mutate(issue.id, {
+      onSuccess: ({ result }) => {
+        if (result === 'manual') toast('还没有提交：GitHub 没有连接，请手动提交')
+        else if (result === 'failed') toast.error(manual ? '自动提交没有成功，内容已保留' : '重试没有成功，内容已保留')
+        else if (result === 'pending') toast('正在提交，稍后刷新查看')
+        else toast.success('已提交到 GitHub')
+      },
+    })
+  }
   const status = issueStatus(issue)
   const submitted = issue.state === 'submitted'
   return (
@@ -145,7 +166,8 @@ function IssueRow({ projectId, issue }: { projectId: string; issue: CadoraIssue 
           <span className="min-w-0 wrap-anywhere">最近一次同步失败，显示的是上次的状态。原因：{issue.syncError}</span>
         </p>
       )}
-      {failed && <Failure projectId={projectId} issue={issue} retry={retry} />}
+      {manual && <ManualSubmit projectId={projectId} issue={issue} retry={retry} connected={connected} onSubmit={submit} />}
+      {failed && <Failure projectId={projectId} issue={issue} retry={retry} onSubmit={submit} />}
       <div className="flex min-w-0 items-center justify-between gap-(--ui-space-12)">
         <button type="button" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen(!open)}
           className="-my-(--ui-space-4) inline-flex min-h-(--ui-control-h-touch) items-center gap-(--ui-space-4) rounded-(--ui-radius-control) text-(length:--ui-text-detail) font-medium text-(--ui-ink-2) hover:text-(--ui-ink-1) focus-visible:outline-2 focus-visible:outline-(--ui-focus)">
@@ -169,16 +191,44 @@ function IssueRow({ projectId, issue }: { projectId: string; issue: CadoraIssue 
   )
 }
 
-function Failure({ projectId, issue, retry }: { projectId: string; issue: CadoraIssue; retry: ReturnType<typeof useRetryCadoraIssue> }) {
-  const [confirming, setConfirming] = useState(false)
-  const remove = useDeleteCadoraIssue(projectId)
-  const submit = () => retry.mutate(issue.id, {
-    onSuccess: ({ result }) => {
-      if (result === 'failed') toast.error('重试没有成功，内容已保留')
-      else if (result === 'pending') toast('正在提交，稍后刷新查看')
-      else toast.success('已提交到 GitHub')
-    },
-  })
+interface PendingRecordProps {
+  projectId: string
+  issue: CadoraIssue
+  retry: ReturnType<typeof useRetryCadoraIssue>
+  onSubmit: () => void
+}
+
+/** A reviewed record nobody has submitted yet. It is a next step for the user, not an error. */
+function ManualSubmit({ projectId, issue, retry, connected, onSubmit }: PendingRecordProps & { connected: boolean }) {
+  const copyBody = async (text: string) => {
+    if (await writeClipboard(text)) toast.success('已复制全文')
+    else toast.error('浏览器未允许写入剪贴板，全文没有复制')
+  }
+  return (
+    <div className="grid min-w-0 gap-(--ui-space-12)">
+      <div data-issue-manual className="grid min-w-0 gap-(--ui-space-8) rounded-(--ui-radius-inset) bg-(--ui-surface-3) px-(--ui-space-12) py-(--ui-space-10) text-(length:--ui-text-detail) leading-5 wrap-anywhere text-(--ui-ink-2)">
+        <p className="text-(--ui-ink-1)">内容已通过检查，还没有提交到 GitHub。打开后确认并提交即可，作者是你自己的 GitHub 账号。</p>
+        <p>已经手动提交过的，之后连接 GitHub 再点「自动提交」会先查找，不会重复创建。</p>
+        {issue.manualTruncated && (
+          <div data-issue-truncated className="flex min-w-0 flex-wrap items-center justify-between gap-(--ui-space-8)">
+            <p className="min-w-0 text-(--ui-ink-1)">内容较长，链接里放不下。先复制全文，打开后替换正文再提交。</p>
+            {issue.manualBody && <Action variant="secondary" size="compact" onClick={() => void copyBody(issue.manualBody!)}><Copy aria-hidden />复制全文</Action>}
+          </div>
+        )}
+        {retry.isError && <p role="status" className="text-(--ui-danger-ink)">自动提交的请求没有成功：{retry.error.message || '原因未知'}</p>}
+      </div>
+      <div role="group" aria-label="待手动提交记录操作" className="flex min-w-0 items-center gap-(--ui-space-8)">
+        {issue.manualUrl && (
+          <Action variant="primary" size="compact" nativeButton={false} disabled={retry.isPending} render={<a href={issue.manualUrl} target="_blank" rel="noreferrer" />}>去 GitHub 手动提交</Action>
+        )}
+        {connected && <Action variant="secondary" size="compact" busy={retry.isPending} disabled={retry.isPending} onClick={onSubmit}>自动提交</Action>}
+        <DeleteRecord projectId={projectId} issue={issue} disabled={retry.isPending} title="删除这条待提交记录" />
+      </div>
+    </div>
+  )
+}
+
+function Failure({ projectId, issue, retry, onSubmit }: PendingRecordProps) {
   return (
     <div className="grid min-w-0 gap-(--ui-space-12)">
       <div role="status" className="grid min-w-0 gap-(--ui-space-4) rounded-(--ui-radius-inset) bg-(--ui-danger-soft) px-(--ui-space-12) py-(--ui-space-10) text-(length:--ui-text-detail) leading-5 wrap-anywhere text-(--ui-danger-ink)">
@@ -186,16 +236,26 @@ function Failure({ projectId, issue, retry }: { projectId: string; issue: Cadora
         {retry.isError && <p>重试请求没有成功：{retry.error.message || '原因未知'}</p>}
       </div>
       <div role="group" aria-label="失败记录操作" className="flex min-w-0 items-center gap-(--ui-space-8)">
-        <Action variant="secondary" size="compact" busy={retry.isPending} disabled={retry.isPending || remove.isPending} onClick={submit}>重试提交</Action>
+        <Action variant="secondary" size="compact" busy={retry.isPending} disabled={retry.isPending} onClick={onSubmit}>重试提交</Action>
         {issue.manualUrl && (
           <Action variant="ghost" size="compact" nativeButton={false} disabled={retry.isPending} render={<a href={issue.manualUrl} target="_blank" rel="noreferrer" />}>去 GitHub 手动提交</Action>
         )}
-        <Action variant="destructive" size="compact" className="ms-auto" disabled={retry.isPending || remove.isPending} onClick={() => { remove.reset(); setConfirming(true) }}>删除</Action>
+        <DeleteRecord projectId={projectId} issue={issue} disabled={retry.isPending} title="删除这条失败记录" />
       </div>
-      <ConfirmDialog open={confirming} onOpenChange={setConfirming} title="删除这条失败记录" confirmLabel="删除记录"
+    </div>
+  )
+}
+
+function DeleteRecord({ projectId, issue, disabled, title }: { projectId: string; issue: CadoraIssue; disabled: boolean; title: string }) {
+  const [confirming, setConfirming] = useState(false)
+  const remove = useDeleteCadoraIssue(projectId)
+  return (
+    <>
+      <Action variant="destructive" size="compact" className="ms-auto" disabled={disabled || remove.isPending} onClick={() => { remove.reset(); setConfirming(true) }}>删除</Action>
+      <ConfirmDialog open={confirming} onOpenChange={setConfirming} title={title} confirmLabel="删除记录"
         description="只删除这里保存的内容，不会改动 GitHub。删除后不能恢复。"
         error={remove.isError ? remove.error.message || '删除失败' : null} busy={remove.isPending}
         onConfirm={() => remove.mutate(issue.id, { onSuccess: () => { setConfirming(false); toast.success('记录已删除') } })} />
-    </div>
+    </>
   )
 }

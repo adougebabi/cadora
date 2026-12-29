@@ -11,7 +11,8 @@ let updatedAt = token ? Date.now() : 0
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 const minute = 60_000
 
-/** issue-empty, issue-failed, issue-unconfigured, issue-sync-failed, issue-unknown; none: a mixed list. */
+/** issue-empty, issue-failed, issue-unconfigured, issue-reauth, issue-connected, issue-sync-failed, issue-unknown; none: a mixed list.
+ *  issue-connected: the records of issue-unconfigured after GitHub was connected. */
 function readScenario(): string {
   const raw = `${globalThis.location?.search ?? ''} ${globalThis.location?.hash ?? ''}`
   return new URLSearchParams(raw.includes('?') ? raw.slice(raw.indexOf('?') + 1) : '').get('mock-scenario') ?? ''
@@ -20,7 +21,7 @@ function readScenario(): string {
 const opened = readScenario()
 const scenario = () => readScenario() || opened
 /** Settings always tell the truth about the token; the list scenarios only pretend one is saved. */
-const configured = () => !!token || scenario() !== 'issue-unconfigured'
+const configured = () => scenario() !== 'issue-reauth' && (!!token || scenario() !== 'issue-unconfigured')
 
 const body = (scene: string, symptom: string) => `使用场景\n${scene}\n\n出现的问题\n${symptom}\n\n影响\n需要手动重复操作\n\n运行环境\nCadora 版本：未知\n引擎类型：codex`
 
@@ -35,6 +36,18 @@ function issue(id: string, title: string, patch: Partial<CadoraIssue> = {}): Cad
 }
 const failed = (id: string, title: string, patch: Partial<CadoraIssue> = {}) =>
   issue(id, title, { state: 'failed', issueState: '', syncedAt: 0, errorCode: 'UNREACHABLE', error: '连接 GitHub 超时，稍后可以重试', manualUrl: `${repoUrl}/issues/new?title=${encodeURIComponent(title)}`, ...patch })
+/** Waiting to be submitted by hand. The server puts the feedback number and a hidden marker in the text. */
+function manual(id: string, title: string, patch: Partial<CadoraIssue> = {}): CadoraIssue {
+  const row = issue(id, title, { state: 'manual', issueState: '', syncedAt: 0, errorCode: 'NOT_CONFIGURED', ...patch })
+  const full = `${row.body}\n\n反馈编号：${id}\n<!-- cadora-issue:${id} -->`
+  const link = (text: string) => `${repoUrl}/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(text)}`
+  if (link(full).length <= 8000) return { ...row, manualUrl: link(full) }
+  return { ...row, manualUrl: link(full.slice(0, 700)), manualTruncated: true, manualBody: full }
+}
+const manualRows = (patch: Partial<CadoraIssue> = {}) => [
+  manual('CI-9c1f07', '[缺陷] 反馈表单无法保存', patch),
+  manual('CI-4d8a12', '[缺陷] 长篇运行记录导出后缺少后半段', { body: body('导出一次很长的运行记录', Array.from({ length: 40 }, (_, i) => `第 ${i + 1} 步：打开运行记录并导出，文件只包含前半段内容。`).join('\n')), ...patch }),
+]
 
 function fixtures(projectId: string): CadoraIssue[] {
   if (projectId === 'cadora') return []
@@ -43,7 +56,9 @@ function fixtures(projectId: string): CadoraIssue[] {
     case 'issue-empty': return []
     case 'issue-unknown': return [issue('CI-0e44d2', '[缺陷] 通知点开后停在空白页', { issueNumber: 57, issueState: '', syncedAt: 0 })]
     case 'issue-failed': return [failed('CI-9c1f07', '[缺陷] 反馈表单无法保存')]
-    case 'issue-unconfigured': return [failed('CI-9c1f07', '[缺陷] 反馈表单无法保存', { errorCode: 'NOT_CONFIGURED', error: '未配置 GitHub 令牌，请先配置后重试' })]
+    case 'issue-unconfigured': return manualRows()
+    case 'issue-connected': return manualRows()
+    case 'issue-reauth': return manualRows({ errorCode: 'REAUTH_REQUIRED', error: 'GitHub 授权已失效，请重新连接' })
   }
   return [
     failed('CI-9c1f07', '[缺陷] 反馈表单无法保存'),
@@ -66,23 +81,25 @@ function find(projectId: string, id: string): CadoraIssue {
 function settings(): CadoraIssueSettings { return { repo, repoUrl, hasToken: !!token, tokenMasked: token ? `••••${token.slice(-4)}` : '', updatedAt } }
 export const cadoraIssuesMock = {
   async list(projectId: string): Promise<CadoraIssuesResponse> {
-    return { repo, configured: configured(), isCadora: projectId === 'cadora', items: structuredClone(seed(projectId)) }
+    const list: CadoraIssuesResponse = { repo, configured: configured(), isCadora: projectId === 'cadora', items: structuredClone(seed(projectId)) }
+    // The other scenarios answer like a server that does not report the authorization yet.
+    return scenario() === 'issue-reauth' ? { ...list, mode: 'manual', authState: 'reauth' } : list
   },
-  /** The first retry of a record fails again, the next one goes through. */
+  /** The first retry of a failed record fails again, the next one goes through; a manual record goes through at once. */
   async retry(projectId: string, id: string): Promise<CadoraIssueRetryResponse> {
     const row = find(projectId, id)
     await wait(600)
     if (!configured()) {
-      Object.assign(row, { errorCode: 'NOT_CONFIGURED', error: '未配置 GitHub 令牌，请先配置后重试' })
-      return { result: 'failed', issue: structuredClone(row) }
+      Object.assign(row, manual(row.id, row.title, { ...row, state: 'manual' }))
+      return { result: 'manual', issue: structuredClone(row) }
     }
     const attempt = (retries.get(id) ?? 0) + 1
     retries.set(id, attempt)
-    if (attempt === 1) {
+    if (row.state === 'failed' && attempt === 1) {
       Object.assign(row, { errorCode: 'RATE_LIMITED', error: 'GitHub 请求次数已达上限，请稍后再试', updatedAt: Date.now() })
       return { result: 'failed', issue: structuredClone(row) }
     }
-    Object.assign(row, { state: 'submitted', issueNumber: 64, issueUrl: `${repoUrl}/issues/64`, issueState: 'open', errorCode: '', error: '', manualUrl: '', updatedAt: Date.now() })
+    Object.assign(row, { state: 'submitted', issueNumber: 64, issueUrl: `${repoUrl}/issues/64`, issueState: 'open', errorCode: '', error: '', manualUrl: '', manualTruncated: undefined, manualBody: undefined, updatedAt: Date.now() })
     return { result: 'created', issue: structuredClone(row) }
   },
   /** issue-sync-failed: opening the page fails for one issue, asking again fails as a whole. */
@@ -98,7 +115,7 @@ export const cadoraIssuesMock = {
     return this.list(projectId)
   },
   async remove(projectId: string, id: string) {
-    if (find(projectId, id).state !== 'failed') throw new ApiError(409, 'STATE', '只能删除失败记录')
+    if (!['failed', 'manual'].includes(find(projectId, id).state)) throw new ApiError(409, 'STATE', '只能删除还没有提交的记录')
     byProject.set(projectId, seed(projectId).filter(item => item.id !== id))
   },
   async getSettings() { return settings() },

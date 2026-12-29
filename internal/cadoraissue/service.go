@@ -16,9 +16,12 @@ import (
 const TargetRepo = store.CadoraRepo
 
 type Service struct {
-	Store    *store.Store
-	Version  string
-	BaseURL  string
+	Store   *store.Store
+	Version string
+	BaseURL string
+	// Auth is the GitHub authorization. When set, the saved personal access token is never read; nil keeps
+	// using that token until the feature is removed.
+	Auth     *Auth
 	Review   func(context.Context, string, string, string) ([]Finding, error)
 	mu       sync.Mutex
 	lastSync map[string]time.Time
@@ -122,20 +125,16 @@ func (s *Service) beginAndSend(ctx context.Context, projectID string, in Input, 
 			out.New = result == "created"
 		}
 	}()
-	token, _, err := s.Store.CadoraIssueToken()
+	gh, err := s.github(ctx)
 	if err != nil {
-		return nil, err
-	}
-	if token == "" {
-		return s.saveForManual(projectID, issue)
+		return s.failGitHub(projectID, issue, err)
 	}
 	body := WithID(rendered.Body, issue.ID)
 	gctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
 	defer cancel()
-	client := &ghissue.Client{BaseURL: s.BaseURL, Token: token}
 	var gi *ghissue.Issue
 	if issue.Attempts > 0 {
-		gi, err = client.FindMarker(gctx, TargetRepo, "cadora-issue:"+issue.ID, markerSince(issue))
+		gi, err = gh.findMarker(gctx, issue)
 		if err != nil {
 			return s.failGitHub(projectID, issue, err)
 		}
@@ -144,7 +143,7 @@ func (s *Service) beginAndSend(ctx context.Context, projectID string, in Input, 
 			return &Result{Result: "linked", Issue: issue}, nil
 		}
 	}
-	gi, err = client.Create(gctx, TargetRepo, rendered.Title, body, rendered.Labels)
+	gi, err = gh.create(gctx, rendered.Title, body, rendered.Labels)
 	if err != nil {
 		return s.failGitHub(projectID, issue, err)
 	}
@@ -155,13 +154,29 @@ func (s *Service) beginAndSend(ctx context.Context, projectID string, in Input, 
 	return &Result{Result: "created", Issue: issue}, nil
 }
 
-// saveForManual records that there is no credential to submit with; the person submits the issue by hand.
-func (s *Service) saveForManual(projectID string, issue *model.CadoraIssue) (*Result, error) {
-	issue, err := s.Store.FailCadoraIssue(projectID, issue.ID, codeNotConfigured, "还没有连接 GitHub", "")
-	if err != nil {
-		return nil, err
-	}
-	return &Result{Result: "manual", Issue: issue}, nil
+// findMarker looks for the GitHub issue of a record that may have been sent before; nil when there is none.
+func (g *github) findMarker(ctx context.Context, issue *model.CadoraIssue) (gi *ghissue.Issue, err error) {
+	err = g.call(ctx, func(c *ghissue.Client) (e error) {
+		gi, e = c.FindMarker(ctx, TargetRepo, "cadora-issue:"+issue.ID, markerSince(issue))
+		return e
+	})
+	return gi, err
+}
+
+func (g *github) create(ctx context.Context, title, body string, labels []string) (gi *ghissue.Issue, err error) {
+	err = g.call(ctx, func(c *ghissue.Client) (e error) {
+		gi, e = c.Create(ctx, TargetRepo, title, body, labels)
+		return e
+	})
+	return gi, err
+}
+
+func (g *github) get(ctx context.Context, number int) (gi *ghissue.Issue, err error) {
+	err = g.call(ctx, func(c *ghissue.Client) (e error) {
+		gi, e = c.Get(ctx, TargetRepo, number)
+		return e
+	})
+	return gi, err
 }
 
 // markerSince bounds the search for a record's marker: its issue cannot be older than the record. The day
@@ -176,13 +191,22 @@ func similarFindings(xs []model.CadoraIssue) []Finding {
 	}
 	return out
 }
+
+// failGitHub records why a record was not submitted. Without a usable credential the result is "manual":
+// the person submits the issue by hand.
 func (s *Service) failGitHub(projectID string, issue *model.CadoraIssue, err error) (*Result, error) {
 	code, msg, raw := "UNREACHABLE", err.Error(), ""
 	var ge *ghissue.Error
 	if errors.As(err, &ge) {
 		code, msg, raw = ge.Code, ge.Message, ge.Raw
 	}
-	issue, _ = s.Store.FailCadoraIssue(projectID, issue.ID, code, msg, raw)
+	issue, ferr := s.Store.FailCadoraIssue(projectID, issue.ID, code, msg, raw)
+	if ferr != nil {
+		return nil, ferr
+	}
+	if needsManual(err) {
+		return &Result{Result: "manual", Issue: issue}, nil
+	}
 	return &Result{Result: "failed", Issue: issue}, nil
 }
 
@@ -234,22 +258,18 @@ func (s *Service) Retry(ctx context.Context, projectID, id string) (*Result, err
 	return s.sendExisting(ctx, projectID, issue, rendered)
 }
 func (s *Service) sendExisting(ctx context.Context, pid string, issue *model.CadoraIssue, r Rendered) (*Result, error) {
-	token, _, e := s.Store.CadoraIssueToken()
+	gh, e := s.github(ctx)
 	if e != nil {
-		return nil, e
-	}
-	if token == "" {
-		return s.saveForManual(pid, issue)
+		return s.failGitHub(pid, issue, e)
 	}
 	gctx, c := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
 	defer c()
-	cl := &ghissue.Client{BaseURL: s.BaseURL, Token: token}
-	gi, e := cl.FindMarker(gctx, TargetRepo, "cadora-issue:"+issue.ID, markerSince(issue))
+	gi, e := gh.findMarker(gctx, issue)
 	if e != nil {
 		return s.failGitHub(pid, issue, e)
 	}
 	if gi == nil {
-		gi, e = cl.Create(gctx, TargetRepo, r.Title, WithID(r.Body, issue.ID), r.Labels)
+		gi, e = gh.create(gctx, r.Title, WithID(r.Body, issue.ID), r.Labels)
 	}
 	if e != nil {
 		return s.failGitHub(pid, issue, e)
@@ -276,16 +296,15 @@ func (s *Service) Sync(ctx context.Context, projectID string) ([]model.CadoraIss
 	if e != nil {
 		return nil, e
 	}
-	token, _, e := s.Store.CadoraIssueToken()
-	if e != nil {
-		return nil, e
-	}
-	if token == "" {
+	gh, ghErr := s.github(ctx)
+	if needsManual(ghErr) {
 		return items, nil
+	}
+	if ghErr != nil && errorCode(ghErr) == "" {
+		return nil, ghErr
 	}
 	gctx, c := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	defer c()
-	cl := &ghissue.Client{BaseURL: s.BaseURL, Token: token}
 	sem := make(chan struct{}, 4)
 	var wg sync.WaitGroup
 	for i := range items {
@@ -297,7 +316,11 @@ func (s *Service) Sync(ctx context.Context, projectID string) ([]model.CadoraIss
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			gi, e := cl.Get(gctx, TargetRepo, items[i].IssueNumber)
+			var gi *ghissue.Issue
+			e := ghErr
+			if e == nil {
+				gi, e = gh.get(gctx, items[i].IssueNumber)
+			}
 			if e != nil {
 				items[i].SyncError = e.Error()
 				_, _ = s.Store.SaveSync(projectID, items[i].ID, store.CadoraIssueSync{IssueNumber: items[i].IssueNumber, IssueURL: items[i].IssueURL, IssueState: items[i].IssueState, StateReason: items[i].StateReason, SyncedAt: items[i].SyncedAt, SyncError: e.Error()})
