@@ -1,10 +1,10 @@
 import { Action } from '@/components/patterns'
+import { EvidenceImage } from '@/components/common/evidence-image'
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Check, ChevronDown, ChevronRight, ChevronUp, ClipboardList, CornerDownRight, GitBranch, Loader2, MousePointerClick, TriangleAlert } from 'lucide-react'
 import { CardLabels } from '@/components/task/labels'
-import { api } from '@/lib/backend'
 import { useTaskAction } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import { ChatCard, ChatCardActions, ChatCardBody, ChatCardEyebrow, ChatCardInset, ChatCardText, ChatCardTitle, cardRowClass, useGroupChatLayout } from '@/components/chat/card'
@@ -210,7 +210,7 @@ export function DesignChatCard({
                   >
                     {/* 10px tile − 6px padding = 4px (U-05) */}
                     <span className={cn('block h-[5.5rem] overflow-hidden rounded-[4px] bg-background', wide ? 'w-full' : 'w-[3.125rem]')}>
-                      <img src={api.artifactUrl(s.artifactId!)} alt={label} loading="lazy" className="h-full w-full object-cover object-top" />
+                      <EvidenceImage artifactId={s.artifactId!} alt={label} className="h-full w-full object-cover object-top" />
                     </span>
                   </button>
                 )
@@ -252,7 +252,7 @@ export function DesignChatCard({
                       className={cn(tileClass, 'flex-col gap-1.5')}
                     >
                       <span className={cn('block w-full overflow-hidden rounded-[4px] bg-background', s.viewport > 600 ? 'aspect-video' : 'aspect-[9/16] max-h-56')}>
-                        <img src={api.artifactUrl(s.artifactId!)} alt={label} loading="lazy" className="h-full w-full object-cover object-top" />
+                        <EvidenceImage artifactId={s.artifactId!} alt={label} className="h-full w-full object-cover object-top" />
                       </span>
                       <span className="block w-full min-w-0 truncate px-0.5 text-xs text-muted-foreground tabular-nums">{label}</span>
                     </button>

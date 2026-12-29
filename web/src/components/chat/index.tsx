@@ -3,7 +3,7 @@ import { EmojiButton } from './emoji-picker'
 import './layout.css'
 import { Action, ModalDialog } from '@/components/patterns'
 import { QuotaCard } from './quota-card'
-import { useIsDesktop } from '@/lib/use-desktop'
+import { useIsFrameDesktop } from '@/lib/use-desktop'
 import { Component, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
@@ -240,9 +240,12 @@ export function MessageList({
   autoScroll = false,
   jumpOffset = 'bottom-24',
   groupLayout,
+  quoteFrom,
 }: {
   directPm?: Bot
   messages: Message[]
+  /** The whole conversation, when `messages` is a filtered view: a reply still finds the message it quotes. */
+  quoteFrom?: Message[]
   tasks?: Task[]
   projectId?: string
   onTaskClick?: (taskId: string) => void
@@ -257,7 +260,7 @@ export function MessageList({
 }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const compact = !useIsDesktop('(min-width: 769px)')
+  const compact = !useIsFrameDesktop()
   const lookup = useBotLookup(projectId)
   const taskById = new Map(tasks?.map(task => [task.id, task]))
   const references = useMessageReferences({ taskById, lookup, projectId, onTaskClick })
@@ -298,7 +301,7 @@ export function MessageList({
   const selectQuote = useQuoteDrafts((s) => s.select)
   const sentExcerpts = useQuoteDrafts((s) => s.sentExcerpts)
   const user = useMe().data?.user
-  const quoteSources = new Map(messages.filter(canQuote).map((m) => [m.id, m]))
+  const quoteSources = new Map((quoteFrom ?? messages).filter(canQuote).map((m) => [m.id, m]))
 
   function buildQuote(message: Message, excerpt?: string) {
     const task = 'taskId' in message && message.taskId ? taskById.get(message.taskId) : undefined
@@ -1626,7 +1629,7 @@ function PrototypeCard({ m, recipient, labels, onTaskClick, supersededBy }: { m:
       <ChatCardInset>
         <button type="button" onClick={open} className={cn(cardRowClass, 'gap-3 p-1.5 pe-3')}>
           {m.screenshot ? (
-            <img src={api.artifactUrl(m.screenshot)} alt="" loading="lazy" className="h-20 w-12 shrink-0 rounded-[4px] bg-background object-cover object-top" />
+            <EvidenceImage artifactId={m.screenshot} alt="原型截图" className="h-20 w-12 shrink-0 rounded-(--ui-radius-bar) bg-background object-cover object-top" />
           ) : (
             <ScreenshotThumb variant="proto" className="h-20 w-12 shrink-0 rounded-[4px] border-0" />
           )}

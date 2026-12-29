@@ -10,7 +10,7 @@ import { ModelTiersSettings } from '@/components/settings/model-tiers'
 import { ProjectsSettings } from '@/components/settings/projects'
 import { CurrentProject } from '@/lib/overview'
 import { useProjects } from '@/lib/queries'
-import { useIsDesktop } from '@/lib/use-desktop'
+import { useIsDesktop, useIsFrameDesktop } from '@/lib/use-desktop'
 import type { CustomEngine } from '@/lib/types'
 
 // The same list as EngineExamples in internal/onboard/engines.go, which says why each flag is there; a Go test
@@ -35,7 +35,7 @@ const tabs = [
 const settingsWidth = 'mx-auto w-full min-w-0 max-lg:px-5 max-lg:sm:px-(--ui-space-24) md:max-lg:w-4/5 md:max-lg:px-0 lg:reading-width'
 
 export default function SettingsPage() {
-  const desktop = useIsDesktop('(min-width: 769px)')
+  const desktop = useIsFrameDesktop()
   const wide = useIsDesktop('(min-width: 1280px)')
   const currentProject = useContext(CurrentProject)
   const { data: projects } = useProjects(desktop)

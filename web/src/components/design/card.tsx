@@ -1,4 +1,5 @@
 import { Action, ActionRow } from '@/components/patterns'
+import { EvidenceImage } from '@/components/common/evidence-image'
 import { create } from 'zustand'
 import { AttachNoticeBar, AttachTray, BubbleImages } from '@/components/chat/images'
 import { EMPTY_PENDING, useAttachments } from '@/store/attachments'
@@ -183,7 +184,6 @@ export function CodeDesignCard({
               )}
             >
               {shots.map((s, idx) => {
-                const url = api.artifactUrl(s.artifactId!)
                 const label = `${s.name} · ${s.viewport}px`
                 const wide = s.viewport > 600
                 return (
@@ -196,7 +196,7 @@ export function CodeDesignCard({
                   >
                     {/* 10px tile − 6px padding = 4px (U-05) */}
                     <span className={cn('block w-full overflow-hidden rounded-[4px] bg-background', delivery || wide ? 'aspect-video' : 'aspect-[9/16] max-h-56')}>
-                      <img src={url} alt={label} loading="lazy" className={cn('h-full w-full object-top', delivery ? 'object-contain' : 'object-cover')} />
+                      <EvidenceImage artifactId={s.artifactId!} alt={label} className={cn('h-full w-full object-top', delivery ? 'object-contain' : 'object-cover')} />
                     </span>
                     <span className="block w-full min-w-0 truncate px-0.5 text-xs text-muted-foreground tabular-nums">{label}</span>
                   </button>
@@ -390,13 +390,7 @@ export function ScreenshotLightbox({
       ) : undefined}
     >
       <div className="min-h-60 flex-1 overflow-auto overscroll-contain rounded-lg bg-muted p-2">
-        <img
-          src={url}
-          alt={label}
-          width={active.viewport}
-          height={active.viewport > 600 ? 900 : 812}
-          className="mx-auto h-auto max-w-full rounded-md"
-        />
+        <EvidenceImage key={active.artifactId} artifactId={active.artifactId} alt={label} className="mx-auto h-auto max-w-full rounded-md" />
       </div>
     </ModalDialog>
   )

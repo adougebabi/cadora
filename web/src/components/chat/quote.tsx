@@ -36,16 +36,29 @@ interface QuoteDrafts {
   rememberExcerpt: (key: string, excerpt: string) => void
 }
 
+// Sent excerpts outlive a reload: a reply keeps showing the exact passage it quoted.
+const EXCERPTS_KEY = 'cadora.quote-excerpts'
+const EXCERPTS_MAX = 300
+function readExcerpts(): Record<string, string> {
+  try { return JSON.parse(localStorage.getItem(EXCERPTS_KEY) ?? '{}') as Record<string, string> } catch { return {} }
+}
+function writeExcerpts(excerpts: Record<string, string | undefined>) {
+  const entries = Object.entries(excerpts)
+  const kept = entries.length > EXCERPTS_MAX ? Object.fromEntries(entries.slice(-EXCERPTS_MAX)) : excerpts
+  try { localStorage.setItem(EXCERPTS_KEY, JSON.stringify(kept)) } catch { /* storage full or blocked: keep them for this session */ }
+  return kept
+}
+
 export const useQuoteDrafts = create<QuoteDrafts>((set) => ({
   byConversation: {},
-  sentExcerpts: {},
+  sentExcerpts: typeof localStorage === 'undefined' ? {} : readExcerpts(),
   select: (conversationId, quote) => set(({ byConversation }) => {
     if (quote) return { byConversation: { ...byConversation, [conversationId]: quote } }
     const next = { ...byConversation }
     delete next[conversationId]
     return { byConversation: next }
   }),
-  rememberExcerpt: (key, excerpt) => set(({ sentExcerpts }) => ({ sentExcerpts: { ...sentExcerpts, [key]: excerpt } })),
+  rememberExcerpt: (key, excerpt) => set(({ sentExcerpts }) => ({ sentExcerpts: writeExcerpts({ ...sentExcerpts, [key]: excerpt }) })),
 }))
 
 export const excerptKey = (conversationId: string, replyTo: string, text: string) => `${conversationId}|${replyTo}|${text.trim()}`

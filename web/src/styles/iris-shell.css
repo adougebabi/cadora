@@ -157,3 +157,21 @@
   .inbox-history { border: 0; border-radius: 0; background: transparent; }
 }
 .automation-label { font-size: var(--ui-text-detail); font-weight: 500; line-height: 1; color: var(--ui-ink-1); }
+
+/* Touch contract (Cadora Mobile: 44px targets). Hand-written icon and text actions keep their small visual size
+   but take the same 44px hit area as a standard Action on phones and coarse pointers. */
+@media (max-width: 768px), (pointer: coarse) {
+  :is(.iris-icon-btn, .iris-answer-link, .iris-profile-close, .board-m-filter, .m-trail button) { position: relative; }
+  :is(.iris-icon-btn, .iris-answer-link, .iris-profile-close, .board-m-filter, .m-trail button)::after {
+    content: ""; position: absolute; inset: min(0px, calc((100% - var(--ui-control-h-touch)) / 2));
+  }
+}
+
+/* Display types. A component says what it is; these rules say how each looks, so pages stop overriding
+   one another's cards. bubble = a chat message bubble; open = a report in the flow, no frame;
+   card = the neutral content card; inset = a block set into a card. */
+[data-surface=card] { padding: var(--ui-space-16); border: 1px solid var(--ui-border-card); border-radius: var(--ui-radius-card); background: var(--ui-surface-2); box-shadow: none; }
+[data-surface=inset] { padding: var(--ui-space-12); border-radius: var(--ui-radius-inset); background: var(--ui-surface-3); }
+[data-surface=bubble] { padding: var(--ui-space-10) var(--ui-space-14); border-radius: var(--ui-radius-bubble); background: var(--ui-user-bubble); }
+[data-surface=open] { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+[data-chat-layout] [data-pattern-card][data-surface=open] { inline-size: 100%; max-inline-size: var(--ui-layout-chat-card); gap: var(--ui-space-6); }

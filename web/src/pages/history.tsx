@@ -6,7 +6,7 @@ import { EmptyState } from '@/components/patterns'
 import { MobileTrailHeader } from '@/components/layout/mobile-trail'
 import { ViewHeader } from '@/components/layout/view-header'
 import { useAllBots, useTasks } from '@/lib/queries'
-import { useIsDesktop } from '@/lib/use-desktop'
+import { useIsFrameDesktop } from '@/lib/use-desktop'
 import type { Task } from '@/lib/types'
 
 const DAY = 24 * 60 * 60 * 1000
@@ -25,7 +25,7 @@ function period(at: number, now = new Date()) {
 /** Cadora Mobile M20 / PC 历史任务: the project's finished and canceled tasks, newest first, by time. */
 export default function HistoryPage() {
   const { pid } = useParams({ from: '/p/$pid/history' })
-  const desktop = useIsDesktop('(min-width: 769px)')
+  const desktop = useIsFrameDesktop()
   const tasks = useTasks(pid)
   const bots = useAllBots().data ?? []
   return (

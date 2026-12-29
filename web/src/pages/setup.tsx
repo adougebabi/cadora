@@ -5,7 +5,7 @@ import { AlertTriangle, CheckCircle2, CircleDashed, Loader2, Plus, RotateCw, Ser
 import { PageContainer } from '@/components/layout/page-container'
 import { CopyCommand, EmptyState, Pill, QueryView, Section, StatusDot, useTimeAgo } from '@/components/common'
 import { PageTopBar } from '@/components/layout/page-top-bar'
-import { useIsDesktop } from '@/lib/use-desktop'
+import { useIsFrameDesktop } from '@/lib/use-desktop'
 import { Action, Card, EmptyState as PatternEmptyState } from '@/components/patterns'
 import { AddBotSheet, engineSpaces } from '@/components/bot/add-bot'
 import { DocsSection } from '@/components/setup/docs-card'
@@ -18,7 +18,7 @@ import type { CheckKey, Project, ProjectCheck } from '@/lib/types'
 
 export default function SetupPage() {
   const { t } = useTranslation()
-  const desktop = useIsDesktop('(min-width: 769px)')
+  const desktop = useIsFrameDesktop()
   const { pid } = useParams({ from: '/p/$pid/setup' })
   const project = useProject(pid)
   const recheck = useRecheck(pid)
