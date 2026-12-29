@@ -5,6 +5,7 @@ import { create } from 'zustand'
 import { BotAvatar } from '@/components/bot/avatar'
 import { Pill } from '@/components/common'
 import { Button } from '@/components/ui/button'
+import { Action } from '@/components/patterns'
 import { toPlainText } from '@/lib/markdown'
 import type { Bot, Message, Task } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -203,9 +204,9 @@ export function ComposerQuote({ quote, onRemove }: { quote: QuotePreview; onRemo
           {quote.excerpt ? `「${quote.summary}」` : quote.summary}
         </span>
       </div>
-      <Button type="button" variant="ghost" size="sm" iconOnly className="iris-reply-context-close" aria-label="取消引用" title="取消引用（Esc）" onClick={onRemove}>
+      <Action variant="ghost" iconOnly className="iris-reply-context-close" aria-label="取消引用" title="取消引用（Esc）" onClick={onRemove}>
         <X aria-hidden />
-      </Button>
+      </Action>
     </div>
   )
 }
