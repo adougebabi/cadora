@@ -11,7 +11,7 @@
        The budget leaves out the safe-area insets (notch and home indicator), which the header pads for
        on its own, and keeps a little headroom under the 12% line. */
     --inbox-sticky-share: 0.115;
-    --inbox-bar-row: calc(var(--spacing) * 12);
+    --inbox-bar-row: var(--ui-page-header-mobile-h);
     --inbox-viewport: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
     --inbox-filter-row: clamp(
       var(--ui-control-h-compact),
@@ -25,7 +25,7 @@
   }
 
   .inbox-top:has(> [data-page-top-bar="desktop"]) {
-    --inbox-bar-row: calc(var(--spacing) * 14);
+    --inbox-bar-row: var(--ui-view-header-h);
   }
 
   .inbox-filter-rail {
@@ -424,24 +424,27 @@
   }
 }
 
-/* Cadora Iris PC inbox (≥1280): list column + detail pane under the full-width header. */
+/* Cadora Iris PC inbox: both columns grow in the layout scroller. */
 @layer components {
   .inbox-page[data-split] .inbox-split {
     display: grid;
     grid-template-columns: var(--ui-inbox-list-w) minmax(0, 1fr);
-    align-items: start;
+    align-items: stretch;
+    min-block-size: calc(100dvh - var(--ui-frame-title-h));
   }
 
   .inbox-page[data-split] .inbox-list {
     min-inline-size: 0;
-    min-block-size: calc(100dvh - var(--ui-page-header-h));
+    display: flex;
+    flex-direction: column;
     background: var(--ui-surface-2);
   }
 
   .inbox-page[data-split] .inbox-filter-rail {
     position: sticky;
-    inset-block-start: var(--ui-page-header-h);
+    inset-block-start: var(--ui-view-header-h);
     z-index: 5;
+    flex: none;
     block-size: auto;
     padding: var(--ui-space-12) var(--ui-space-16) 0;
     background: var(--ui-surface-2);
@@ -496,13 +499,9 @@
   }
 
   .inbox-pane {
-    position: sticky;
-    inset-block-start: var(--ui-page-header-h);
-    display: grid;
-    block-size: calc(100dvh - var(--ui-page-header-h));
-    overflow-y: auto;
-    border-inline-start: 1px solid var(--ui-seam);
-    background: var(--ui-surface-2);
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
   }
 
   .inbox-detail {
@@ -670,12 +669,8 @@
 .inbox-sheet .inbox-detail-actions > [data-slot=button] { white-space: nowrap; padding-inline: var(--ui-space-10); min-width: 0; }
 
 /* ---- Cadora Inbox G10 (PC): a list column like the project column, the pane like the task page ---- */
-.inbox-page[data-split] .inbox-split { align-items: stretch; height: 100%; }
-.inbox-page[data-split] .inbox-list { display: flex; flex-direction: column; min-block-size: 0; height: calc(100dvh - var(--ui-frame-title-h)); overflow-y: auto; background: var(--ui-frame-project); box-shadow: inset -1px 0 0 var(--ui-border-card); }
-.inbox-list-head { position: sticky; top: 0; z-index: 6; display: flex; align-items: center; justify-content: space-between; flex: none; height: var(--ui-view-header-h); padding-inline: var(--ui-space-20) var(--ui-space-16); background: var(--ui-frame-project); }
-.inbox-list-head h1 { font-size: var(--ui-text-card); font-weight: 700; color: var(--ui-ink-1); }
-.inbox-list-head [aria-label="全部已读"] { font-size: var(--ui-text-detail); }
-.inbox-page[data-split] .inbox-filter-rail { inset-block-start: var(--ui-view-header-h); height: var(--ui-control-h-touch); padding: 0 var(--ui-space-20); background: var(--ui-frame-project); }
+.inbox-page[data-split] .inbox-list { background: var(--ui-frame-project); box-shadow: inset -1px 0 0 var(--ui-border-card); }
+.inbox-page[data-split] .inbox-filter-rail { height: var(--ui-control-h-touch); padding: 0 var(--ui-space-20); background: var(--ui-frame-project); }
 .inbox-page[data-split] .inbox-filter-rail [role=tab] { height: calc(var(--ui-control-h-touch) - 1px); }
 .inbox-page[data-g10] .inbox-content { padding: var(--ui-space-16) var(--ui-space-12) var(--ui-space-24); }
 .inbox-page[data-g10] .inbox-group { margin-block-end: var(--ui-space-16); }
@@ -705,7 +700,7 @@
 .inbox-row-meta { grid-column: 2; font-size: var(--ui-text-3); }
 .inbox-row-chevron { grid-column: 3; grid-row: 1 / span 2; width: var(--ui-icon-sm); height: var(--ui-icon-sm); color: var(--iris-muted); }
 
-.inbox-page[data-split] .inbox-pane { position: static; display: flex; flex-direction: column; height: calc(100dvh - var(--ui-frame-title-h)); block-size: auto; border: 0; background: var(--bg-canvas); }
+.inbox-page[data-split] .inbox-pane { background: var(--bg-canvas); }
 .inbox-pane-head { position: sticky; top: 0; z-index: 5; border-block-end: 1px solid var(--ui-border-card); }
 .inbox-pane-project { font-size: var(--ui-text-2); font-weight: 700; color: var(--ui-ink-1); }
 .inbox-pane-sep { color: var(--iris-muted); }
@@ -728,9 +723,6 @@
 .inbox-detail-note { flex: 1; min-width: 0; font-size: var(--ui-text-detail); color: var(--ui-ink-2); }
 .inbox-page[data-split] .inbox-detail-actions > [data-button-variant="secondary"], .inbox-sheet .inbox-detail-actions > [data-button-variant="secondary"] { background: var(--ui-surface-2); }
 
-.inbox-page[data-split] { height: 100%; overflow: hidden; }
-.inbox-page[data-split] .inbox-list, .inbox-page[data-split] .inbox-pane { height: 100%; }
-.inbox-page[data-split] .inbox-split { height: 100%; min-height: 0; }
 .inbox-page[data-split] .inbox-detail-actions, .inbox-sheet .inbox-detail-actions { margin-inline: 0; }
 .inbox-page[data-g10] .inbox-card[data-mode="list"] { min-height: 0; }
 
@@ -744,7 +736,8 @@
 .inbox-sheet .inbox-pane-chat { width: var(--ui-control-h-icon); padding: 0; justify-content: center; }
 .inbox-sheet .inbox-pane-chat > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-.inbox-pane:has(> [data-decision-detail]),
+/* Decision detail. PC: it grows in the layout scroller like every other detail, with the actions kept in view.
+   Phone / tablet: the sheet is a dialog, so the reading area scrolls inside it. */
 .inbox-sheet[aria-modal="true"] {
   overflow: hidden;
 }
@@ -762,20 +755,22 @@ main:has(.inbox-sheet[aria-modal="true"]) {
 }
 
 .inbox-detail[data-decision-detail] {
-  flex: 1 1 0;
   min-inline-size: 0;
-  min-block-size: 0;
   overflow-wrap: anywhere;
 }
 
-.inbox-pane:has(> [data-decision-detail]) > .inbox-pane-head {
-  flex-shrink: 0;
+.inbox-decision-reading {
+  min-inline-size: 0;
 }
 
-.inbox-decision-reading {
+.inbox-sheet[aria-modal="true"] .inbox-detail[data-decision-detail] {
   flex: 1 1 0;
   min-block-size: 0;
-  min-inline-size: 0;
+}
+
+.inbox-sheet[aria-modal="true"] .inbox-decision-reading {
+  flex: 1 1 0;
+  min-block-size: 0;
   overflow: hidden auto;
   overscroll-behavior: contain;
 }
@@ -802,8 +797,11 @@ main:has(.inbox-sheet[aria-modal="true"]) {
 }
 
 .inbox-detail[data-decision-detail] > .inbox-detail-actions {
-  position: static;
   flex: none;
+}
+
+.inbox-sheet[aria-modal="true"] .inbox-detail[data-decision-detail] > .inbox-detail-actions {
+  position: static;
 }
 
 .inbox-detail[data-decision-detail] .inbox-detail-note {

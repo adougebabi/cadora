@@ -7,13 +7,22 @@ const dispatchDecisionTitle = '「T-745」反复出问题，按上面说的做�
 /** The PM write-up the question refers to. As on the server, only the inbox item carries it with the card. */
 const dispatchDecisionContext = `**复盘：为什么反复失败**
 
-验收脚本在页面外壳出现后就开始截图，这时详情还在加载，两次都把加载中的空白当成了布局问题。
+第一次验收在页面外壳出现后就开始截图，这时详情还在加载，脚本把加载中的空白当成了布局问题。第二次虽然多等了两秒，但手机端的消息列表比桌面端晚返回，截图里仍然只有标题和一句推荐语。
+
+两次失败都没有指向真正的代码缺陷：分支上的类型检查、单元测试和本地预览全部通过，人工打开同一条决策时，正文和选项也能正常显示。继续按原来的顺序重跑，大概率会得到第三次同样的结果。
 
 **新做法**
 
 1. 先等问题正文和全部选项出现，再开始截图和测量。
 2. 桌面和手机各验收一次，失败时同时保留截图和当时的页面内容。
-3. 如果第三次仍失败，停止派工，由 PM 带着两端截图来找你。`
+3. 长内容要滚动到底部再截一张，确认最后一个选项的说明和当前选择都能读到。
+4. 如果第三次仍失败，停止派工，由 PM 带着两端截图来找你。
+
+**影响范围**
+
+只调整验收脚本的等待条件和截图顺序，不改产品代码，也不影响正在排队的其他任务。预计多占用一个验收槽位约二十分钟。
+
+复盘结尾：两种选择都会保留现有分支和失败记录，之后可以随时改主意。`
 
 export function dispatchDecisionMessage(now: number): DecisionCardMessage {
   return {
@@ -22,8 +31,14 @@ export function dispatchDecisionMessage(now: number): DecisionCardMessage {
     question: 'T-745 连续两次在详情加载完成前被判失败。是暂停派工等人工核对，还是调整验收顺序后再派一次？',
     situation: '两次验收都读到了尚未渲染的详情。分支和失败截图已保留，需复验才能判断是否存在布局问题。',
     options: [
-      { id: 'pause', label: '先别派了', detail: '暂停本轮派工，保留分支和两次失败记录。由 PM 先人工核对页面，再决定何时恢复。' },
-      { id: 'continue', label: '按新做法继续', detail: '沿用现有分支再派一次。等正文和选项完整显示后再验收；若仍失败，保留截图交 PM 复核。', recommended: true },
+      { id: 'pause', label: '先别派了', detail: `暂停本轮派工，保留分支和两次失败记录。由 PM 先人工核对页面，再决定何时恢复。
+核对时会在桌面和手机上各打开一次这条决策，逐项比对正文、选项说明和当前选择，并把结果写回任务。
+代价是依赖这项改动的后续任务要一起等待，今天内大概率无法合并；好处是不再消耗运行额度，也不会产生第三条误判记录。
+暂停说明结尾：恢复派工前会再来问你一次。` },
+      { id: 'continue', label: '按新做法继续', detail: `沿用现有分支再派一次。等正文和选项完整显示后再验收；若仍失败，保留截图交 PM 复核。
+开发 bot 不需要重写代码，只更新验收脚本的等待条件，再补上手机端滚动到底部的截图。
+代价是多用一次运行额度；好处是通过后可以直接进入合并队列，后续任务不用等待人工核对。
+继续说明结尾：第三次仍失败就自动停下，不会再重试。`, recommended: true },
     ],
   }
 }
@@ -100,6 +115,17 @@ export function createInboxItems(tasks: Task[], now = Date.now()): InboxItem[] {
       id: 'failure:T-91049', kind: 'failure', projectId: 'cadora', taskId: 'T-91049', title: 'T-91049 给草稿增加直接送审选项',
       detail: '已达 11 次重试上限，送审路由检查仍未通过', at: hr(1),
       actions: [{ id: 'view', label: '查看任务' }, { id: 'retry', label: '再给 2 次机会', primary: true }],
+    },
+    {
+      id: 'failure:cad-update-anomaly', kind: 'failure', projectId: 'cadora', title: '群聊动态：dev 收到一笔额外推送',
+      source: { kind: 'proposal', conversationId: 'group:cadora', messageId: 'cad-update-anomaly' },
+      detail: '已对未关联任务的提交 7d35703 启动自动巡检，并安排 T-91048 重跑检查。', at: hr(3),
+      actions: [{ id: 'view', label: '查看详情' }, { id: 'ok', label: '知道了', primary: true }],
+    },
+    {
+      id: 'merge:T-91031', kind: 'merge', projectId: 'mist-tide', taskId: 'T-91031', title: 'T-91031 任务卡：发布巡展登记改动',
+      detail: '两个子任务都已完成，等合并', at: hr(3), read: true,
+      actions: [{ id: 'view', label: '看证据' }, { id: 'merge', label: '合并', primary: true }],
     },
     {
       id: 'knowledge:KP-21', kind: 'knowledge', projectId: 'mist-tide', proposalId: 'KP-21', title: '标本草案应在同页确认',

@@ -6,9 +6,7 @@ import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
-// Shared top bar for the three tab pages (workbench, inbox, settings).
-// Phone: one 48px row (h-12 + safe area), PC: one 56px PageHeader (h-14). Both keep the same
-// surface, 1px divider, gutters and title size whatever the left/right slots contain.
+// Shared top bar for the tab pages. The compact phone variant shares the project view's chrome.
 export function PageTopBar({
   desktop,
   title,
@@ -16,6 +14,7 @@ export function PageTopBar({
   project,
   subtitle,
   mobileSubtitle,
+  mobileCompact,
   back,
   action,
   mobileAction,
@@ -42,6 +41,7 @@ export function PageTopBar({
   subtitle?: ReactNode
   /** Phone only: optional second line under the mobile title. */
   mobileSubtitle?: ReactNode
+  mobileCompact?: boolean
   /** Phone only: secondary pages get the arrow back button; omit it on the workbench. */
   back?: false | 'home' | 'previous' | { label: string; onClick: () => void }
   /** At most one compact action, normally a PageTopBarAction. */
@@ -65,7 +65,7 @@ export function PageTopBar({
   }
 
   return (
-    <MobilePageHeader title={mobileTitle ?? title} subtitle={mobileSubtitle} leading={mobileLeading} back={back ?? false}
+    <MobilePageHeader title={mobileTitle ?? title} subtitle={mobileSubtitle} leading={mobileLeading} back={back ?? false} compact={mobileCompact}
       actions={mobileAction === undefined ? action : mobileAction} search={search} testId={testId} className={className} />
   )
 }

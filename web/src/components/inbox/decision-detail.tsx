@@ -123,7 +123,7 @@ export function InboxDecisionDetail({ decision, detail, choice, chosenOptionId, 
         </Inset>}
       </section>
       <dl className="grid gap-(--ui-space-8) border-t border-(--ui-border-card) pt-(--ui-space-12)">
-        <div ref={currentChoice} tabIndex={-1} className="flex flex-wrap items-baseline gap-x-(--ui-space-12) gap-y-(--ui-space-4)">
+        <div ref={currentChoice} tabIndex={-1} className="flex scroll-mb-(--ui-space-96) flex-wrap items-baseline gap-x-(--ui-space-12) gap-y-(--ui-space-4)">
           <Text kind="body" render={<dt />} className="font-semibold text-(--ui-ink-1)">当前选择</Text>
           <Text kind="body" render={<dd />} aria-live="polite" className="min-w-0">
             {choice ? <Badge tone="success" icon={<Check />} className="h-auto max-w-full whitespace-normal">{choice}</Badge>

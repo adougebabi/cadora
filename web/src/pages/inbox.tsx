@@ -254,12 +254,14 @@ export default function InboxPage() {
     setSelectedOtherId(undefined)
     void navigate({ search: previous => ({ ...previous, decision: id }), replace: true, resetScroll: false })
   }
+  // Both columns share the layout scroller, so a newly picked item starts from its title.
+  const scrollToTop = () => { if (split) filterRail.current?.closest('main')?.scrollTo({ top: 0 }) }
   const closeDetail = () => {
     setSelectedOtherId(undefined)
     if (decisionId) void navigate({ search: previous => ({ ...previous, decision: undefined }), replace: true, resetScroll: false })
   }
   const selectedDetail = selected && (
-    <InboxSelectedDetail key={selected.id} item={selected}
+    <InboxSelectedDetail key={selected.id} item={selected} ownScroll={!split}
       handledDecision={handledDecision}
       onDecisionPending={pending => {
         if (pending && decisionId !== selected.id) openDecision(selected.id)
@@ -275,6 +277,7 @@ export default function InboxPage() {
         closeDetail()
         setSelectedOtherId(item.id)
       }
+      scrollToTop()
     },
   })
   const isRead = (item: InboxItem) => !!item.read || marked.has(item.id)
@@ -352,6 +355,7 @@ export default function InboxPage() {
           testId="inbox-bar"
           title="收件箱"
           subtitle={subtitle}
+          mobileCompact
           back={desktopHeader ? 'home' : false}
           action={markReadAction}
         />
@@ -362,10 +366,8 @@ export default function InboxPage() {
 
       <div className="inbox-split">
       <div className="inbox-list" data-reading-surface={split || undefined} inert={mobileDecisionOpen}>
-      {split && <header className="inbox-list-head" data-testid="inbox-bar" data-page-top-bar="desktop">
-        <h1>收件箱</h1><span className="sr-only">{subtitle}</span>
-        {markReadAction}
-      </header>}
+      {split && <PageTopBar desktop testId="inbox-bar" title="收件箱"
+        action={<><span className="sr-only">{subtitle}</span>{markReadAction}</>} />}
       {split && <div ref={filterRail} className="inbox-filter-rail">{filterTabs}</div>}
       <div className={split ? 'inbox-content' : 'inbox-content lg:reading-width'} aria-busy={filterPending}>
         <QueryView
@@ -414,7 +416,7 @@ export default function InboxPage() {
               )}
               {(filter === 'all' || filter === 'handled') && <HandledSection entries={history} desktop={desktop}
                 staggerOffset={noticeOffset + visibleNotices} open={historyOpen} onToggle={filter === 'all' ? () => setHistoryOpen(open => !open) : undefined}
-                onOpenDecision={openDecision} />}
+                onOpenDecision={id => { openDecision(id); scrollToTop() }} />}
             </>
           )}
         </QueryView>
@@ -464,7 +466,7 @@ function InboxPaneHeader({ item, onBack }: { item: InboxItem; onBack?: () => voi
   if (onBack && item.kind === 'decision') {
     return (
       <PageTopBar desktop={false} title={(pid && (projects[index]?.name ?? pid)) || '决策详情'}
-        mobileLeading={index >= 0 ? <ProjectMark index={index} size="sm" /> : undefined}
+        mobileCompact mobileLeading={index >= 0 ? <ProjectMark index={index} size="sm" /> : undefined}
         back={{ label: '返回收件箱', onClick: onBack }}
         action={pid && <Action variant="ghost" iconOnly aria-label="项目群聊" nativeButton={false}
           render={<Link to="/p/$pid/group" params={{ pid }} search={taskId ? { thread: taskId } : {}} />}><MessagesSquare aria-hidden /></Action>} />
@@ -475,11 +477,11 @@ function InboxPaneHeader({ item, onBack }: { item: InboxItem; onBack?: () => voi
       {onBack && <button type="button" className="iris-icon-btn" aria-label="返回收件箱" onClick={onBack}><ArrowLeftToLine aria-hidden /></button>}
       {pid ? <>
         {index >= 0 && <ProjectMark index={index} size="sm" />}
-        <span className="inbox-pane-project">{projects[index]?.name ?? pid}</span>
+        <span className="inbox-pane-project truncate">{projects[index]?.name ?? pid}</span>
         {taskId && <><span aria-hidden className="inbox-pane-sep">·</span>
           <Link to="/p/$pid/task/$tid" params={{ pid, tid: taskId }} className="frame-filter-chip"><span aria-hidden className="frame-filter-dot" />{taskId}</Link></>}
         <Link to="/p/$pid/group" params={{ pid }} search={taskId ? { thread: taskId } : {}} className="inbox-pane-chat"><MessagesSquare aria-hidden /><span>项目群聊</span></Link>
-      </> : <span className="inbox-pane-project">{item.quotaTarget?.name ?? (item.kind === 'space' ? '空间管理' : '通知')}</span>}
+      </> : <span className="inbox-pane-project truncate">{item.quotaTarget?.name ?? (item.kind === 'space' ? '空间管理' : '通知')}</span>}
     </header>
   )
 }
@@ -566,17 +568,18 @@ function InboxCardTitle({ title, unread }: { title: string; unread?: boolean }) 
   )
 }
 
-function InboxSelectedDetail({ item, handledDecision, onDecisionPending }: {
+function InboxSelectedDetail({ item, ownScroll, handledDecision, onDecisionPending }: {
   item: InboxItem
+  ownScroll: boolean
   handledDecision?: Handled
   onDecisionPending: (pending: boolean) => void
 }) {
   const decisionDetails = useInboxDecision(item)
-  return <InboxCard item={item} unread={false} alignActionsToEnd mode="detail"
+  return <InboxCard item={item} unread={false} alignActionsToEnd mode="detail" ownScroll={ownScroll}
     decisionDetails={decisionDetails} handledDecision={handledDecision} onDecisionPending={onDecisionPending} />
 }
 
-function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, onSelect, decisionDetails, handledDecision, onDecisionPending }: {
+function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, onSelect, ownScroll, decisionDetails, handledDecision, onDecisionPending }: {
   item: InboxItem
   unread: boolean
   alignActionsToEnd: boolean
@@ -584,6 +587,8 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
   mode?: 'card' | 'list' | 'detail'
   selected?: boolean
   onSelect?: () => void
+  /** The decision text scrolls inside the sheet; in the split view it grows in the layout scroller. */
+  ownScroll?: boolean
   decisionDetails?: ReturnType<typeof useInboxDecision>
   handledDecision?: Handled
   onDecisionPending?: (pending: boolean) => void
@@ -834,7 +839,7 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
       </>
     return (
       <article className="inbox-detail" data-tone={tone} data-decision-detail={decisionDetail || undefined} aria-busy={busy || reset.busy || decisionLoading || undefined}>
-        {decisionDetail ? <div className="inbox-decision-reading" role="region" aria-label="决策内容" tabIndex={0}>{reading}</div> : reading}
+        {decisionDetail ? <div className="inbox-decision-reading" role="region" aria-label="决策内容" tabIndex={ownScroll ? 0 : undefined}>{reading}</div> : reading}
         {decisionDetail ? <footer className="inbox-detail-actions">
           <p className="inbox-detail-note">{decisionResolved ? '由 PM 按决策结果跟进' : '确认后由 PM 安排执行'}</p>
           {availableDecisionActions.filter(action => isDanger(action.id)).map(action => (

@@ -1,6 +1,6 @@
 // cadora: T-833 C1
 // 收件箱点开待拍板的决策卡：详情面板内有标题、问题正文（含问题所指的复盘原文）、全部选项及说明、推荐标记、
-// 当前选择和后续动作；内容在面板内滚动，页面不横向溢出；选完后重新打开能看到我的选择。
+// 当前选择和后续动作；页面不横向溢出；选完后重新打开能看到我的选择。
 import assert from 'node:assert/strict'
 import { chromium } from '@playwright/test'
 
