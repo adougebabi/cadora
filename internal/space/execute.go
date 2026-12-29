@@ -95,6 +95,7 @@ func (n *Node) execute(parent context.Context, spec store.RunSpec) {
 
 func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (result store.RunResult) {
 	ctx = processes.WithTask(ctx, n.Dir, spec.TaskID)
+	defer n.runStarted(spec.TaskID)()
 	ctx, release := n.useDependencies(ctx, spec.Repo.URL, spec.TaskID)
 	defer release()
 	switch spec.Kind {
