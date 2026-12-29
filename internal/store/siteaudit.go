@@ -40,7 +40,27 @@ type SiteAuditReport struct {
 	Pages     []SiteAuditPage `json:"pages"`
 	Skipped   string          `json:"skipped,omitempty"`
 	Error     string          `json:"error,omitempty"`
+	// Regression: the whole regression suite on the target branch (recipe audit.regression); nil when not set.
+	Regression *SiteAuditRegression `json:"regression,omitempty"`
 }
+
+// SiteAuditRegression is the result of the whole regression suite. Error: it could not run (or reported nothing).
+type SiteAuditRegression struct {
+	Total  int                 `json:"total"`
+	Ms     int64               `json:"ms"`
+	Failed []RegressionFailure `json:"failed,omitempty"`
+	Error  string              `json:"error,omitempty"`
+}
+
+// RegressionFailure is one regression test that failed, with the end of its output.
+type RegressionFailure struct {
+	File     string `json:"file"`
+	TimedOut bool   `json:"timedOut,omitempty"`
+	Output   string `json:"output,omitempty"`
+}
+
+// regressionFinding is how a failed regression test is listed among the findings.
+const regressionFinding = "回归测试没过："
 
 // SiteAuditPage is one page at one width. Styles: part name → computed style (nil when not found).
 type SiteAuditPage struct {
@@ -148,6 +168,11 @@ func siteAuditFindings(r SiteAuditReport) []string {
 			}
 		}
 	}
+	if r.Regression != nil {
+		for _, f := range r.Regression.Failed {
+			out = append(out, regressionFinding+f.File)
+		}
+	}
 	return out
 }
 
@@ -195,12 +220,14 @@ func (s *Store) SaveSiteAudit(spaceID, projectID string, r SiteAuditReport) erro
 			return nil
 		}
 		pages := map[string]bool{}
-		var scroll, overflow, style int
+		var scroll, overflow, style, regress int
 		for _, p := range r.Pages {
 			pages[p.Name] = true
 		}
 		for _, f := range fresh {
 			switch {
+			case strings.HasPrefix(f, regressionFinding):
+				regress++
 			case strings.Contains(f, "双滚动条"):
 				scroll++
 			case strings.Contains(f, "横向溢出"):
@@ -213,7 +240,7 @@ func (s *Store) SaveSiteAudit(spaceID, projectID string, r SiteAuditReport) erro
 		for _, k := range []struct {
 			n    int
 			name string
-		}{{scroll, "双滚动条"}, {overflow, "横向溢出"}, {style, "页面之间样式不一致"}} {
+		}{{regress, "回归测试没过"}, {scroll, "双滚动条"}, {overflow, "横向溢出"}, {style, "页面之间样式不一致"}} {
 			if k.n > 0 {
 				kinds = append(kinds, fmt.Sprintf("%s %d 处", k.name, k.n))
 			}
@@ -222,14 +249,18 @@ func (s *Store) SaveSiteAudit(spaceID, projectID string, r SiteAuditReport) erro
 		if len(listed) > siteAuditMax {
 			listed = append(append([]string{}, listed[:siteAuditMax]...), fmt.Sprintf("……还有 %d 处", len(fresh)-siteAuditMax))
 		}
+		what := fmt.Sprintf("%d 个页面", len(pages))
+		if r.Regression != nil && r.Regression.Error == "" {
+			what += fmt.Sprintf("，跑了全部 %d 个回归测试", r.Regression.Total)
+		}
 		if err := mirrorPM(tx, now, projectID, chatLine{
-			Text:   fmt.Sprintf("今天巡检了 %d 个页面，新发现 %s。", len(pages), strings.Join(kinds, "、")),
+			Text:   fmt.Sprintf("今天巡检了 %s，新发现 %s。", what, strings.Join(kinds, "、")),
 			Detail: strings.Join(listed, "\n"),
 		}); err != nil {
 			return err
 		}
 		d := &model.Decision{ProjectID: projectID, Kind: decisionSiteAudit, CreatedAt: now, Recommendation: SiteAuditOptCreate,
-			Question: fmt.Sprintf("巡检新发现 %d 处界面问题（%s），要建一个任务修吗？", len(fresh), strings.Join(kinds, "、")),
+			Question: fmt.Sprintf("巡检新发现 %d 处问题（%s），要建一个任务修吗？", len(fresh), strings.Join(kinds, "、")),
 			Options: []model.Option{
 				{ID: SiteAuditOptCreate, Label: "建任务修", Detail: "我把这些问题写成一个任务派下去", Recommended: true},
 				{ID: SiteAuditOptIgnore, Label: "先不管", Detail: "这批问题下次巡检不再提"},
@@ -243,10 +274,12 @@ func (s *Store) applySiteAudit(d model.Decision) error {
 	if d.Choice != SiteAuditOptCreate {
 		return nil
 	}
-	var raw string
-	s.db.QueryRow("SELECT fresh FROM site_audits WHERE project_id=?", d.ProjectID).Scan(&raw)
+	var raw, result string
+	s.db.QueryRow("SELECT fresh, result FROM site_audits WHERE project_id=?", d.ProjectID).Scan(&raw, &result)
 	var fresh []string
 	decodeJSON(raw, &fresh)
+	var report SiteAuditReport
+	decodeJSON(result, &report)
 	if len(fresh) == 0 {
 		return nil
 	}
@@ -255,9 +288,53 @@ func (s *Store) applySiteAudit(d model.Decision) error {
 	if bot == "" {
 		return nil
 	}
-	brief := "每日巡检在目标分支的预览上发现了下面这些界面问题，逐条修掉：\n\n- " + strings.Join(fresh, "\n- ") +
-		"\n\n要求：页面的纵向滚动交给布局最外层的滚动容器，区块不要各自 overflow-y-auto；内容不能比屏幕宽；和参考页不一样的部分改成和参考页一致（写的是实际生效的样式值）。改完在 375、768、1280 三个宽度下对比截图。"
-	_, err := s.CreateTask(d.ProjectID, NewTask{Title: "修复巡检发现的界面问题", Brief: brief, Bot: bot, Pool: true, By: "pm",
-		Criteria: []model.Criterion{{Text: "当在 375、768、1280 宽度打开巡检列出的页面时，应不再出现列出的双滚动条、横向溢出和与参考页不一致的样式"}}})
+	var ui, regress []string
+	for _, f := range fresh {
+		if file, ok := strings.CutPrefix(f, regressionFinding); ok {
+			regress = append(regress, file)
+		} else {
+			ui = append(ui, f)
+		}
+	}
+	brief := "每日巡检在目标分支上发现了下面这些问题，逐条修掉：\n\n- " + strings.Join(fresh, "\n- ")
+	var criteria []model.Criterion
+	if len(ui) > 0 {
+		brief += "\n\n界面问题的要求：页面的纵向滚动交给布局最外层的滚动容器，区块不要各自 overflow-y-auto；内容不能比屏幕宽；和参考页不一样的部分改成和参考页一致（写的是实际生效的样式值）。改完在 375、768、1280 三个宽度下对比截图。"
+		criteria = append(criteria, model.Criterion{Text: "当在 375、768、1280 宽度打开巡检列出的页面时，应不再出现列出的双滚动条、横向溢出和与参考页不一致的样式"})
+	}
+	if len(regress) > 0 {
+		brief += regressionBrief(fresh, report.Regression)
+		criteria = append(criteria, model.Criterion{Text: "当在 mock 预览上运行 " + strings.Join(regress, "、") + " 时，应全部通过"})
+	}
+	title := "修复巡检发现的界面问题"
+	if len(ui) == 0 {
+		title = "修复每日全量回归没过的测试"
+	}
+	_, err := s.CreateTask(d.ProjectID, NewTask{Title: title, Brief: brief, Bot: bot, Pool: true, By: "pm", Criteria: criteria})
 	return err
+}
+
+// regressionBrief is the part of the fix task about the regression tests the daily audit found failing on the
+// target branch: which, with the end of their output, and how to decide between the code and the test.
+func regressionBrief(fresh []string, r *SiteAuditRegression) string {
+	if r == nil {
+		return ""
+	}
+	var b strings.Builder
+	for _, f := range r.Failed {
+		if !contains(fresh, regressionFinding+f.File) {
+			continue
+		}
+		if b.Len() == 0 {
+			b.WriteString("\n\n回归测试（全量，在目标分支上）没过的：先判断是代码改坏了还是测试已经过时。代码坏了就修代码；测试过时就按现在的设计更新这个测试（这个任务允许改它们），在说明里写清楚理由。\n")
+		}
+		fmt.Fprintf(&b, "\n### %s\n", f.File)
+		if f.TimedOut {
+			b.WriteString("超时\n")
+		}
+		if out := strings.TrimSpace(f.Output); out != "" {
+			b.WriteString("```\n" + truncate(out, 1500) + "\n```\n")
+		}
+	}
+	return b.String()
 }

@@ -51,6 +51,7 @@ func (n *Node) selfCheck(ctx context.Context, spec store.RunSpec, work string, r
 	defer release()
 	env, broken := startEnv(ctx, work, recipe, rep)
 	defer env.stop()
+	env.changed = changed
 	if broken != nil {
 		rep.log("自检跳过：验收环境没起来（" + broken.Summary + "），交给验收")
 		return nil
