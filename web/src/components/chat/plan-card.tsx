@@ -1,3 +1,4 @@
+import { compactCards } from '@/components/chat/presentation'
 import { Link } from '@tanstack/react-router'
 import { ChevronRight, CircleCheck, FileText, Hourglass, TriangleAlert } from 'lucide-react'
 import { useId, useState, type ReactNode } from 'react'
@@ -53,7 +54,7 @@ function PlanAnswers({ questions, saved, quote, sending, error, onSend }: {
 }) {
   const [drafts, setDrafts] = useState<Draft[]>(() => questions.map((q, i) => toDraft(q, saved[i])))
   return (
-    <PlanAnswerFlow
+    <PlanAnswerFlow fromChat
       questions={questions}
       drafts={drafts}
       onChangeDraft={(index, next) => setDrafts(current => current.map((d, i) => (i === index ? { ...d, ...next } : d)))}
@@ -118,6 +119,13 @@ export function PlanCard({ m, task, version, onTaskClick }: {
   const approvalHint = approval?.openQuestions
     ? `还有 ${approval.openQuestions} 个问题待拍板${approval.pendingAnswers ? `，${approval.pendingAnswers} 条答复待处理` : '，请继续答复'}。`
     : approval?.message
+  if (compactCards && historical) return (
+    <div className="chat-archive lc-archive">
+      <TaskChip id={m.taskId} task={detail.data ?? task} onClick={onTaskClick} />
+      <span>方案 v{version} 已由 v{latest?.version} 替代</span>
+      <Link {...taskRoute} hash="technical-plan">最新方案<ChevronRight size={14} aria-hidden /></Link>
+    </div>
+  )
   const returnAction = (
     <Action size="compact" render={<Link {...taskRoute} hash="plan-feedback" />} nativeButton={false} role="link" className="justify-self-end">
       退回修改

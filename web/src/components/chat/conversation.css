@@ -1,0 +1,184 @@
+html [data-chat-layout] [data-status-process] {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  max-inline-size: 100%;
+  color: var(--ui-ink-2);
+}
+html [data-chat-layout] [data-status-process] > summary {
+  font-size: 13px;
+  min-height: 34px;
+  padding: 4px 0;
+  color: var(--ui-ink-3);
+  cursor: pointer;
+}
+html [data-chat-layout] [data-status-level='milestone'] [data-pattern-card] {
+  border: none;
+  background: transparent;
+  padding: 3px 0;
+  box-shadow: none;
+}
+.chat-processes {
+  padding: 3px 0 3px 8px;
+  font-size: 14px;
+  color: var(--ui-ink-2);
+}
+.chat-processes ol {
+  display: grid;
+  gap: 9px;
+  margin-block: 6px;
+}
+.chat-processes [data-status-process] > summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: fit-content;
+  list-style: none;
+}
+.chat-processes summary svg {
+  transform: rotate(-90deg);
+}
+.chat-processes details[open] > summary svg {
+  transform: none;
+}
+.chat-brief {
+  font-size: var(--ui-text-chat, 15px);
+  line-height: 1.75;
+  max-width: 43rem;
+  overflow-wrap: anywhere;
+}
+.chat-brief > button {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  flex-wrap: wrap;
+  background: var(--muted);
+  font-size: 13px;
+  line-height: 20px;
+  margin-top: 8px;
+  cursor: pointer;
+  border-radius: 10px;
+  padding: 7px 12px;
+  color: var(--ui-ink-2);
+}
+.chat-brief > button:hover {
+  background: var(--accent);
+}
+.chat-warning {
+  color: var(--ui-warning-ink, #b86124);
+}
+@media (max-width: 600px) {
+  .chat-brief > button {
+    gap: 7px;
+    font-size: 12px;
+    padding: 8px;
+  }
+  .chat-processes {
+    padding-inline: 0;
+  }
+}
+.chat-archive,
+.chat-wait,
+.chat-history {
+  font-size: 14px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  color: var(--ui-ink-2);
+}
+.chat-archive,
+.chat-history > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.chat-history > div {
+  font-size: 13px;
+  color: var(--ui-ink-3);
+}
+html [data-chat-layout] [data-acceptance='failed'][data-pattern-card] {
+  box-shadow: none;
+  border-color: transparent;
+  background: transparent;
+  padding: 6px 0;
+}
+html [data-chat-layout]
+  .quote-log
+  [data-pattern-card]:where([data-design-card='approved'], [data-acceptance='merged']) {
+  box-shadow: none;
+  background: var(--muted);
+  padding-block: 10px;
+}
+/* Constrain the handoff's grid track, not the entire message viewport. */
+html [data-chat-layout] [data-dispatch]:has(> .iris-handoff) {
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  min-width: 0;
+}
+html [data-chat-layout] .iris-handoff {
+  min-width: 0;
+  max-width: 100%;
+}
+html [data-chat-layout] .iris-handoff b {
+  min-width: 2em;
+}
+html [data-chat-layout] [data-dispatch='batch'] button.truncate {
+  position: relative;
+}
+@media (max-width: 360px) {
+  html [data-chat-layout] .iris-handoff {
+    padding-inline: 7px;
+    gap: 4px;
+  }
+}
+
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  html [data-chat-layout] .quote-log {
+    --quote-action-size: 24px;
+    --quote-action-gap: 2px;
+    padding-block-end: var(--quote-action-size);
+
+    /* The log already separates rows by 4px. Keep the targets clear of the
+       next message even in a run from one author, without reflow on hover. */
+    > li:has(.quote-source) + li {
+      padding-block-start: calc(var(--quote-action-size) - 4px);
+    }
+
+    .quote-toolbar {
+      inset: auto;
+      inset-block-start: 100%;
+      inset-inline-start: 0;
+      inline-size: max-content;
+      padding: 0;
+      gap: var(--quote-action-gap);
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+    }
+
+    /* Short outgoing bubbles can be narrower than the three actions. */
+    .quote-own-lane .quote-toolbar {
+      inset-inline-start: min(0px, calc(100% - 3 * var(--quote-action-size) - 2 * var(--quote-action-gap)));
+    }
+
+    .quote-toolbar > button {
+      --button-height: var(--quote-action-size);
+      --button-ink: var(--ui-ink-3);
+      min-inline-size: var(--button-height);
+      block-size: var(--button-height);
+      border: 2px solid transparent;
+      border-radius: 7px;
+    }
+
+    .quote-toolbar > button:is(:hover, :focus-visible) {
+      --button-ink: var(--ui-ink-1);
+      background: var(--ui-surface-3) padding-box;
+    }
+
+    .quote-toolbar svg {
+      width: 15px;
+      height: 15px;
+    }
+  }
+}

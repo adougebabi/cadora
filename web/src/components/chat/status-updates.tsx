@@ -1,7 +1,9 @@
+import { groupRecords } from '@/components/chat/presentation'
+import { Processes } from './summaries'
 import { useState, type ReactNode } from 'react'
 import { Check, ChevronDown, ChevronRight, TriangleAlert } from 'lucide-react'
 import { Pill, TimeAgo } from '@/components/common'
-import type { Author, Bot } from '@/lib/types'
+import type { Author, Bot, Task } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { anomalyCardText, anomalyConflictCount } from '@/lib/chat-anomaly'
 import { useMe, useProjects } from '@/lib/queries'
@@ -294,7 +296,12 @@ function isKeyStatus(update: GroupStatusUpdate) {
   return update.level === 'milestone' || update.level === 'abnormal'
 }
 
-export function GroupStatusUpdates({ updates, ...props }: StatusUpdateProps & { updates: GroupStatusUpdate[] }) {
+export function GroupStatusUpdates({ updates, tasks, pinned, filtered, ...props }: StatusUpdateProps & {
+  updates: GroupStatusUpdate[]
+  tasks: Map<string, Task>
+  pinned: Set<string>
+  filtered: boolean
+}) {
   const rows: ReactNode[] = []
   let previousVisible: GroupStatusUpdate | undefined
   for (let index = 0; index < updates.length;) {
@@ -309,7 +316,12 @@ export function GroupStatusUpdates({ updates, ...props }: StatusUpdateProps & { 
     } else {
       let end = index + 1
       while (end < updates.length && !isKeyStatus(updates[end])) end++
-      rows.push(<ProcessTimeline key={update.id} updates={updates.slice(index, end)} {...props} />)
+      const entries = updates.slice(index, end)
+      rows.push(groupRecords
+        ? <Processes key={update.id} tasks={tasks} pinned={pinned} filtered={filtered} updates={entries}
+            release={props.releaseFollow}
+            render={entry => <ProcessRecord key={entry.id} entry={{ update: entry, ...statusContent(entry) }} {...props} />} />
+        : <ProcessTimeline key={update.id} updates={entries} {...props} />)
       index = end
     }
   }

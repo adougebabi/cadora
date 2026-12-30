@@ -13,6 +13,9 @@
   },
   "scripts": {
     "dev": "vite",
+    "lab": "vite --config chat-lab/vite.config.ts",
+    "lab:build": "vite build --config chat-lab/vite.config.ts",
+    "lab:test": "node --test chat-lab/check.mjs && node chat-lab/smoke.mjs && node chat-lab/cards.test.mjs && node chat-lab/prototypes.test.mjs",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "check:tokens": "node scripts/check-ui-tokens.mjs",

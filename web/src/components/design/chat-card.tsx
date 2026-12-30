@@ -1,3 +1,4 @@
+import { groupRecords, compactCards } from '@/components/chat/presentation'
 import { Action } from '@/components/patterns'
 import { EvidenceImage } from '@/components/common/evidence-image'
 import { useId, useRef, useState, type ReactNode } from 'react'
@@ -139,6 +140,9 @@ export function DesignChatCard({
       {action && <div className="flex justify-end">{action}</div>}
     </ChatCard>
   )
+  if (groupRecords && supersededBy && !unfolded)
+    return <div className="chat-archive">{headerStart} · {versionLabel} · 已由第 {supersededBy} 版替代
+      <Action variant="ghost" size="compact" onClick={() => setUnfolded(true)}>回看</Action></div>
   if (supersededBy && !unfolded) return short('neutral', versionLabel, '旧版原型仅供回看', `当前版本是第 ${supersededBy} 版。`,
     <Action variant="ghost" size="compact" aria-expanded={false} aria-label={`${t('design.expandOld', { v: version })}：${note}`} onClick={() => setUnfolded(true)}>
       展开<ChevronDown data-icon="inline-end" aria-hidden />
@@ -156,7 +160,7 @@ export function DesignChatCard({
   }
 
   return (
-    <ChatCard busy={act.isPending}>
+    <ChatCard busy={act.isPending} className={compactCards ? "lc-prototype" : undefined} data-chat-pending={showActions || undefined}>
       <ChatCardText>
         <div className="flex min-w-0 items-start gap-3">
           <ChatCardEyebrow icon={ClipboardList} tone={state === 'rejected' ? 'danger' : state === 'approved' ? 'success' : 'primary'}>
@@ -194,7 +198,7 @@ export function DesignChatCard({
           )}
 
           {shots.length > 0 && !showAll && (
-            <div className="flex min-w-0 items-stretch gap-1.5">
+            <div className={compactCards ? "lc-shots" : "flex min-w-0 items-stretch gap-1.5"}>
               {picks.map((idx) => {
                 const s = shots[idx]
                 const wide = s.viewport > 600

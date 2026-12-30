@@ -1,0 +1,8 @@
+// The app always ships the approved presentation. The isolated review build
+// aliases this module to compare it with the previous rendering on the same data.
+import './conversation.css'
+import './cards.css'
+
+export const compactCards = true
+export const briefReports = true
+export const groupRecords = true

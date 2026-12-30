@@ -81,7 +81,7 @@ export function QuotaCard({ quota, detail, at, bot, tasks, onTaskClick }: {
   // Cadora Iris 额度限制 (07): one bot paused vs a shared account; 解除暂停 lives in the 额度限制 sheet.
   const retry = quota.manualOnly ? '需要手动处理。' : until ? `预计 ${formatBeijingTime(until)} 重新探测。` : '等待额度恢复。'
   return (
-    <ChatCard busy={busy} data-quota={accountWide ? 'account' : 'bot'}>
+    <ChatCard busy={busy} data-quota={accountWide ? 'account' : 'bot'} data-chat-pending={!waiting && (!accountWide || quota.manualOnly) || undefined}>
       {accountWide ? <>
         <ChatCardEyebrow icon={TriangleAlert} tone="warning">{title}</ChatCardEyebrow>
         <ChatCardTitle>共用账号暂时无法派工</ChatCardTitle>

@@ -1,3 +1,5 @@
+import { briefReports } from '@/components/chat/presentation'
+import { Brief } from './summaries'
 import { useState, type ReactNode } from 'react'
 import { Check, ClipboardCheck, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
@@ -194,7 +196,7 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick,
           outcomeTone={passed ? 'success' : result.escalated ? 'warning' : 'neutral'}
         >
           {m.acceptance?.checks.map(c => <p key={c.id} className="text-(length:--ui-text-3) text-(--ui-ink-2)">{c.id} · {c.status} {c.summary}</p>)}
-          {decisionAuthor && m.evidence?.filter(e => e.kind === 'screenshotIssue').map(e => <p key={e.label} className="text-warning-ink">{e.label}</p>)}
+          {(decisionAuthor || briefReports) && m.evidence?.filter(e => e.kind === 'screenshotIssue').map(e => <p key={e.label} className="text-warning-ink">{e.label}</p>)}
           {!passed && !screenshots?.length && <p className="text-(length:--ui-text-3) text-(--ui-ink-3)">本次验收未提供截图</p>}
           {result.runId && <DialogTrigger handle={logDialog} render={<Action variant="secondary" size="compact" className="justify-self-start" />}>查看运行日志 Trace</DialogTrigger>}
           {screenshots?.map(e => <figure key={e.artifactId} className="grid gap-(--ui-space-4)"><figcaption className="text-(length:--ui-text-3) text-(--ui-ink-2)">{e.label}</figcaption><EvidenceImage artifactId={e.artifactId!} alt={e.label} className="w-full rounded-(--ui-radius-control) border" /></figure>)}
@@ -234,7 +236,7 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick,
       ? '验收结果已更新，请查看当前任务'
       : '操作未完成，请重试'
     return (
-      <ChatCard data-core-card="acceptance" busy={decision.isPending}>
+      <ChatCard data-core-card="acceptance" data-chat-pending={!status || undefined} busy={decision.isPending}>
         <ChatStatusHead {...decisionAuthor} at={m.at} label="验收通过" icon={Check} tone="success" />
         {status ? (
           <div role="status" className="flex min-w-0 items-center gap-(--ui-space-4) text-(length:--ui-text-3)">
@@ -288,6 +290,13 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick,
   const ok = items.filter(item => item.passed && item.status !== 'skip').length
   const eyebrowRef = <TaskChip plain id={m.taskId} task={detail ?? task} onClick={onTaskClick} onOpenChange={fresh} />
   const elapsed = formatElapsed(result.elapsedSec)
+  if (briefReports && (passed || result.state === 'failed') && !unproved && !result.escalated && !m.actions?.length && items.length) {
+    return <>
+      <Brief result={result} chip={<TaskChip id={m.taskId} task={detail ?? task} onClick={onTaskClick} onOpenChange={fresh} />}
+        recipient={returned} open={() => setReportOpen(true)} merged={passed && sha ? branch : undefined} />
+      {dialogs}
+    </>
+  }
   const reportAction = <Action variant="ghost" size="compact" onClick={() => setReportOpen(true)}>{passed ? '查看验收报告' : '查看报告'}</Action>
   if (passed && sha && !unproved) return (
     <ChatCard data-acceptance="merged">

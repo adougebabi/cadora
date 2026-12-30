@@ -1,3 +1,4 @@
+import { compactCards } from '@/components/chat/presentation'
 import { Check } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Action, Badge, Control } from '@/components/patterns'
@@ -10,7 +11,8 @@ import { InlineMarkdown } from '@/components/chat/markdown'
  * folded above it, then a preview of the whole reply before it is sent. Chat plan cards and the
  * task detail both answer plan questions through this flow.
  */
-export function PlanAnswerFlow({ questions, drafts, onChangeDraft, quote, onSend, sending, sendLabel = '发送答复', error, footnote }: {
+export function PlanAnswerFlow({ fromChat = false, questions, drafts, onChangeDraft, quote, onSend, sending, sendLabel = '发送答复', error, footnote }: {
+  fromChat?: boolean
   questions: PlanQuestionItem[]
   drafts: Draft[]
   onChangeDraft: (index: number, next: Partial<Draft>) => void
@@ -25,6 +27,7 @@ export function PlanAnswerFlow({ questions, drafts, onChangeDraft, quote, onSend
 }) {
   const headingId = useId()
   const total = questions.length
+  const inChat = compactCards && fromChat
   const texts = drafts.map(fromDraft)
   const firstOpen = texts.findIndex(text => !text)
   const [phase, setPhase] = useState<'asking' | 'preview'>(() => (firstOpen < 0 ? 'preview' : 'asking'))
@@ -72,7 +75,7 @@ export function PlanAnswerFlow({ questions, drafts, onChangeDraft, quote, onSend
   if (phase === 'preview') {
     return (
       <section data-plan-answer="preview" aria-labelledby={headingId} className="iris-answer grid min-w-0 gap-(--ui-space-12)">
-        {header('预览答复', `${total} / ${total}`)}
+        {header('预览答复', inChat ? ('已答 '+texts.filter(Boolean).length+' / '+total) : `${total} / ${total}`)}
         <div className="grid min-w-0 gap-(--ui-space-8) rounded-(--ui-radius-inset) bg-(--ui-surface-3) p-(--ui-space-12)">
           {quote && (
             <blockquote className="grid min-w-0 gap-(--ui-space-2) border-s-2 border-(--ui-primary) ps-(--ui-space-10) text-(length:--ui-text-3)">
@@ -100,12 +103,12 @@ export function PlanAnswerFlow({ questions, drafts, onChangeDraft, quote, onSend
   const labelId = `${headingId}-q`
   return (
     <section data-plan-answer="asking" aria-labelledby={headingId} onKeyDown={onKeyDown} className="iris-answer grid min-w-0 gap-(--ui-space-12)">
-      {header('需要你确认', `${at + 1} / ${total}`)}
+      {header(inChat ? '请确认' : '需要你确认', `${at + 1} / ${total}`)}
       {at > 0 && (
         <ul className="grid min-w-0 gap-(--ui-space-4)" aria-label="已答问题">
           {questions.slice(0, at).map((q, i) => (
             <li key={i} className="iris-answer-done" title={q.question}>
-              <Check className="size-(--ui-icon-sm) shrink-0 text-(--ui-ink-3)" aria-hidden />
+              {(!inChat || texts[i]) && <Check className="size-(--ui-icon-sm) shrink-0 text-(--ui-ink-3)" aria-hidden />}
               <span className="min-w-0 flex-1 truncate">{i + 1}. {texts[i] || '未回答'}</span>
               <button type="button" className="iris-answer-link font-semibold" aria-label={`修改第 ${i + 1} 题`} onClick={() => edit(i)}>修改</button>
             </li>
