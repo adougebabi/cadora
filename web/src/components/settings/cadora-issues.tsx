@@ -42,8 +42,10 @@ export function GitHubAppSetupGuide() {
   )
 }
 
-export function DevicePrompt({ device, busy, onCancel }: {
+export function DevicePrompt({ device, error, busy, onCancel }: {
   device: CadoraIssueDevicePrompt
+  /** Why the latest polls failed; the server keeps retrying. */
+  error?: string | null
   busy: boolean
   onCancel: () => void
 }) {
@@ -67,6 +69,7 @@ export function DevicePrompt({ device, busy, onCancel }: {
   return (
     <>
       <p className={stateClass}><Clock aria-hidden className={iconClass} />等待 GitHub 授权</p>
+      {error && <FeedbackMessage error message={`连续多次没有查到授权结果：${error}。系统仍在自动重试，无需重新连接`} />}
       <p>在 GitHub 授权页输入下方的设备码</p>
       <div className={actionsClass}>
         <code className="text-(length:--ui-text-display) font-semibold tabular-nums">{device.userCode}</code>
@@ -137,7 +140,7 @@ export function CadoraIssuesSettings() {
             <p><GitHubAppSetupGuide /></p>
           </>
         ) : auth.state === 'pending' ? (
-          device ? <DevicePrompt key={device.expiresAt} device={device} busy={changeAuth.isPending} onCancel={() => changeAuth.mutate('cancel')} />
+          device ? <DevicePrompt key={device.expiresAt} device={device} error={auth.error} busy={changeAuth.isPending} onCancel={() => changeAuth.mutate('cancel')} />
             : (
               <>
                 <p className={stateClass}><CircleHelp aria-hidden className={iconClass} />设备码未知</p>
