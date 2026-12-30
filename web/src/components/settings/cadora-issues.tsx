@@ -35,7 +35,7 @@ export function GitHubAppSetupGuide() {
       <a className={linkClass} href="https://github.com/settings/developers" target="_blank" rel="noreferrer">
         GitHub Developer Settings（GitHub Apps）
       </a>
-      {' '}获取 Client ID（需开启 Device Flow），在部署环境变量 <code className="font-mono">CADORA_GITHUB_APP_CLIENT_ID</code> 中配置，并前往{' '}
+      {' '}获取公开 Client ID，并在 GitHub App 设置中启用 Device Flow。使用 Docker Compose 部署时，在部署目录的 <code className="font-mono">.env</code> 文件中配置环境变量 <code className="font-mono">CADORA_GITHUB_APP_CLIENT_ID</code>，然后前往{' '}
       <Link className={linkClass} to="/settings">通用设置 → Cadora 问题反馈</Link>
       {' '}完成连接。
     </span>
@@ -134,6 +134,7 @@ export function CadoraIssuesSettings() {
           <>
             <p className={stateClass}><CircleHelp aria-hidden className={iconClass} />此版本未配置 GitHub App</p>
             <p>{manualSubmission}</p>
+            <p><GitHubAppSetupGuide /></p>
           </>
         ) : auth.state === 'pending' ? (
           device ? <DevicePrompt key={device.expiresAt} device={device} busy={changeAuth.isPending} onCancel={() => changeAuth.mutate('cancel')} />
