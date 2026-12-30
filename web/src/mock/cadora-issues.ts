@@ -54,11 +54,19 @@ if (opened === 'auth-reauth' || opened === 'issue-reauth') auth = { ...connected
 else if (opened === 'auth-denied') auth.error = denied
 else if (opened.startsWith('issue-') && opened !== 'issue-unconfigured') auth = connectedAuth()
 
+/** auth-poll-error: polls keep failing. auth-poll-recovers: they fail for 8 s, then GitHub answers that it is
+ *  waiting, and 8 s later the authorization succeeds. Each phase outlasts the page's 3 s refresh. */
+const pollScenario = opened === 'auth-poll-error' || opened === 'auth-poll-recovers'
+const pollPhase = 8000
+const pollError = '未收到有效的 GitHub 授权响应，请稍后重试'
+let pollStarted = Date.now()
 let device = opened === 'auth-pending'
   ? (loadPendingDevice() ?? newDevicePrompt())
   : opened === 'auth-expired'
     ? newDevicePrompt(4500)
-    : loadPendingDevice()
+    : pollScenario
+      ? newDevicePrompt()
+      : loadPendingDevice()
 let completionTimer: ReturnType<typeof setTimeout> | undefined
 
 function clearDevice() {
@@ -72,7 +80,13 @@ function settings(): CadoraIssueSettings {
     clearDevice()
     auth = { ...auth, error: '设备码已过期，请重新发起 GitHub 连接' }
   }
-  const current = device ? { ...auth, state: 'pending' as const, error: '', device } : auth
+  const elapsed = Date.now() - pollStarted
+  if (device && opened === 'auth-poll-recovers' && elapsed >= 2 * pollPhase) {
+    clearDevice()
+    auth = connectedAuth()
+  }
+  const failing = opened === 'auth-poll-error' || (opened === 'auth-poll-recovers' && elapsed < pollPhase)
+  const current = device ? { ...auth, state: 'pending' as const, error: failing ? pollError : '', device } : auth
   return { repo, repoUrl, mode: current.state === 'connected' ? 'github' : 'manual', auth: current }
 }
 
@@ -187,13 +201,13 @@ export const cadoraIssuesMock = {
     if (current.auth.state === 'pending') return current
     device = newDevicePrompt()
     savePendingDevice(device)
-    if (scenario() !== 'auth-poll-refresh') {
-      completionTimer = setTimeout(() => {
-        clearDevice()
-        auth = opened === 'auth-denied' ? { ...auth, error: denied } : connectedAuth()
-        onChange()
-      }, 4500)
-    }
+    pollStarted = Date.now()
+    if (pollScenario || scenario() === 'auth-poll-refresh') return settings()
+    completionTimer = setTimeout(() => {
+      clearDevice()
+      auth = opened === 'auth-denied' ? { ...auth, error: denied } : connectedAuth()
+      onChange()
+    }, 4500)
     return settings()
   },
   async cancelConnect() {
