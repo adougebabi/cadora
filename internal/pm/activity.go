@@ -102,6 +102,8 @@ func toolActivity(name, args string) string {
 		return on("打回", "", "打回任务")
 	case "ask_decision":
 		return "整理选项给你选"
+	case "start_discussion":
+		return "请方案 bot 一起讨论"
 	case "start_investigation":
 		return "让人去现场查一下"
 	case "request_plan":

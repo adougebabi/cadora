@@ -171,7 +171,7 @@ func TestPrecheckUsesVerificationSpaceExecutableInventory(t *testing.T) {
 func TestPrecheckLeavesOtherCreationAlone(t *testing.T) {
 	st, _ := opsSetup(t) // no repository inventory reported: nothing can be told, nothing is stopped
 	tl := toolset(st, "demo", "")
-	res := call(t, tl, "create_tasks", map[string]any{"direct_reason": "直接建", "tasks": []map[string]any{
+	res := call(t, tl, "create_tasks", map[string]any{"no_journey_reason": "互不相关", "direct_reason": "直接建", "tasks": []map[string]any{
 		{"title": "设置页加暗色模式", "criteria": []string{"当切换时，应变暗"}},
 		{"title": "首页加载变快", "criteria": []string{"当打开首页时，应能看到标题"},
 			"checks": []map[string]any{{"criterion": 1, "url": "/", "contains": []string{"root"}}}},

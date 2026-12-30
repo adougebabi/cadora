@@ -13,6 +13,7 @@ import (
 
 func samplePlan() *model.TechPlan {
 	return &model.TechPlan{
+		Journey:  &model.Journey{Text: "长按一条消息点收藏 → 打开收藏页 → 看到这条消息"},
 		Summary:  "加一张 favorites 表，API 两个接口，分两个任务做",
 		Approach: "新表 + 唯一索引；接口在 internal/api/fav.go",
 		API:      []model.PlanAPIChange{{Method: "POST", Path: "/api/v1/favorites", Change: "add"}},

@@ -13,7 +13,7 @@ import (
 func TestUIAndBackendRequestGetsADesign(t *testing.T) {
 	st, _ := opsSetup(t)
 	tl := toolset(st, "demo", "")
-	args := map[string]any{"title": "通知设置改版", "tasks": []map[string]any{
+	args := map[string]any{"title": "通知设置改版", "journey": map[string]any{"text": "打开设置 → 关掉邮件通知 → 刷新后仍是关的"}, "tasks": []map[string]any{
 		{"title": "通知偏好接口", "brief": "加接口", "criteria": []string{"当保存偏好时，应持久化"}, "module": "api", "deps": []string{}, "areas": []string{"internal/api/notify.go"}, "labels": []string{"优化"}},
 		{"title": "设置页通知区改版", "brief": "改界面", "criteria": []string{"当打开设置页时，应看到分组的通知开关"}, "module": "web", "deps": []string{"通知偏好接口"}, "areas": []string{"web/src/pages/settings.tsx"}, "labels": []string{"优化"}},
 	}}

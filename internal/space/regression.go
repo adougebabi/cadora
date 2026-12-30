@@ -30,6 +30,9 @@ type RegressionRunner struct {
 	Timeout int    `yaml:"timeout"` // seconds; 0 = 10 minutes
 }
 
+// notBuilt matches a test run that never ran: Go could not build it, or a script imports a missing module.
+var notBuilt = regexp.MustCompile(`\[(build|setup) failed\]|ERR_MODULE_NOT_FOUND|Cannot find module|does not provide an export named`)
+
 var regressionTag = regexp.MustCompile(`cadora:\s*(T-\d+)\s+([CR][0-9.]+)`)
 
 // globMatch matches a slash path against a glob where * stays within a directory and ** spans them.
@@ -221,9 +224,15 @@ func (n *Node) regressionBefore(ctx context.Context, spec store.RunSpec, work st
 		if !ok {
 			continue
 		}
-		if passed, _ := runAll(env, byRunner); passed {
+		passed, tail := runAll(env, byRunner)
+		if passed {
 			out[i].Status = "fail"
 			out[i].Summary = fmt.Sprintf("%s 的回归测试在改动前的代码上也能通过，说明它没测到这次的改动：让它断言这次新增或修好的行为（守护型标准除外）", id)
+		} else if notBuilt.MatchString(tail) {
+			// The test names code this change adds, so it cannot even build before it: that says nothing about
+			// whether it tests the behaviour. The AI verify bot reads it and judges the criterion.
+			out[i].Status = "unverified"
+			out[i].Summary = "回归测试改动后通过；改动前编译不过（引用了这次新增的代码），不能证明它测到了行为，以验收 bot 的判断为准"
 		} else {
 			out[i].Summary = "回归测试改动后通过、改动前失败"
 		}

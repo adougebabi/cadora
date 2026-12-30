@@ -50,7 +50,7 @@ func TestDraftConfirmReportsExistingAndCreated(t *testing.T) {
 	for _, title := range titles {
 		items = append(items, map[string]any{"title": title, "criteria": []string{"当打开时，应可用"}})
 	}
-	call(t, tl, "propose_tasks", map[string]any{"summary": "四项改进", "tasks": items})
+	call(t, tl, "propose_tasks", map[string]any{"no_journey_reason": "互不相关", "summary": "四项改进", "tasks": items})
 	first := call(t, tl, "confirm_draft", map[string]any{})
 	var ids []string
 	for _, c := range first["created"].([]any) {
@@ -61,7 +61,7 @@ func TestDraftConfirmReportsExistingAndCreated(t *testing.T) {
 	}
 
 	// C1: every item already exists.
-	d := call(t, tl, "propose_tasks", map[string]any{"summary": "再做一遍", "tasks": items})
+	d := call(t, tl, "propose_tasks", map[string]any{"no_journey_reason": "互不相关", "summary": "再做一遍", "tasks": items})
 	reply := clickBuild(t, st, d["decision"].(string))
 	want := "这 4 项已经建过，这次没有重复建：" + strings.Join(ids, "、") + "。"
 	if reply.Body["text"] != want || reply.Body["detail"] != nil {
@@ -82,7 +82,7 @@ func TestDraftConfirmReportsExistingAndCreated(t *testing.T) {
 
 	// C2: one new item alongside two existing ones.
 	mixed := []map[string]any{items[0], {"title": "账单页加筛选", "criteria": []string{"当筛选时，应只显示匹配项"}}, items[1]}
-	d = call(t, tl, "propose_tasks", map[string]any{"summary": "补一项", "tasks": mixed})
+	d = call(t, tl, "propose_tasks", map[string]any{"no_journey_reason": "互不相关", "summary": "补一项", "tasks": mixed})
 	reply = clickBuild(t, st, d["decision"].(string))
 	text, _ := reply.Body["text"].(string)
 	if !strings.HasPrefix(text, "我新建了 T-") || !strings.Contains(text, "另外 2 项已经建过，这次没有重复建："+ids[0]+"、"+ids[1]) {

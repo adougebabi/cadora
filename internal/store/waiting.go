@@ -257,7 +257,7 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 				continue
 			}
 			online = append(online, sp)
-			why, err := spaceCapable(tx, sp.id, q.kind, designInCode)
+			why, err := spaceCapable(tx, sp.id, q.task, q.kind, designInCode)
 			if err != nil {
 				readFailed = err
 				break

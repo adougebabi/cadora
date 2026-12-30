@@ -16,7 +16,7 @@ func TestCreateTasksNeedsDraftForBigRequests(t *testing.T) {
 	if tasks, _ := st.Tasks("demo"); len(tasks) != 0 {
 		t.Fatalf("built anyway: %+v", tasks)
 	}
-	direct := strings.Replace(three, `{"tasks"`, `{"direct_reason":"直接建，不用给我看","tasks"`, 1)
+	direct := strings.Replace(three, `{"tasks"`, `{"direct_reason":"直接建，不用给我看","no_journey_reason":"互不相关","tasks"`, 1)
 	if out, _ := tl.run("create_tasks", direct); strings.Contains(out, "error") {
 		t.Fatalf("he said to skip the draft: %s", out)
 	}

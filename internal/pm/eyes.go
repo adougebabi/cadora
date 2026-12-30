@@ -164,8 +164,8 @@ func (t *tools) viewImages(args string) (string, string) {
 	return jsonText(map[string]any{"shown": shown, "missing": missing}), ""
 }
 
-// viewEvidence shows a dev task's latest verification: each criterion's verdict, and its screenshots as
-// pictures, so PM can sign the merge from what it saw (store/merge_signoff.go).
+// viewEvidence shows a dev task's latest verification: each criterion's verdict, its screenshots as
+// pictures and its text evidence, so PM can sign the merge from what it saw (store/merge_signoff.go).
 func (t *tools) viewEvidence(args string) (string, string) {
 	fail := func(err error) (string, string) { return jsonText(map[string]string{"error": err.Error()}), "" }
 	var in struct {
@@ -192,7 +192,14 @@ func (t *tools) viewEvidence(args string) (string, string) {
 		}
 	}
 	out := map[string]any{"task": task.ID, "title": task.Title, "state": task.State, "summary": task.Summary, "criteria": crits, "screenshots": labels}
+	texts := t.st.TaskEvidenceText(task.ID)
+	if len(texts) > 0 {
+		out["files"] = texts
+		out["filesNote"] = "验收 bot 留下的请求、返回和命令输出（文件名以标准编号开头）。逐条看：它真的证明了这条标准吗？对不上、或者只证明了没报错，就打回"
+	}
 	switch {
+	case shown == 0 && len(texts) > 0:
+		out["vision"] = "没有可看的截图，看 files 里的文字证据；涉及界面的标准没有截图就不要签字"
 	case !t.vision:
 		out["vision"] = "当前模型看不了图：只能根据标准的结论判断，拿不准就不要签字"
 	case shown == 0:

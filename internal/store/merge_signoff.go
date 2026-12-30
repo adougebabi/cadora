@@ -188,6 +188,44 @@ func (s *Store) TaskEvidence(taskID string) []Evidence {
 	return out
 }
 
+// TextEvidence is a text file the AI verify bot left as proof: a request and its answer, command output.
+type TextEvidence struct {
+	Name string `json:"name"`
+	Text string `json:"text"`
+}
+
+// maxEvidenceText bounds what PM reads of one evidence file, maxEvidenceFiles how many.
+const (
+	maxEvidenceText  = 2000
+	maxEvidenceFiles = 12
+)
+
+// TaskEvidenceText lists the text evidence of the task's latest finished verification. Backend work has no
+// screenshots; without this PM signed it on the verdicts alone.
+func (s *Store) TaskEvidenceText(taskID string) []TextEvidence {
+	rows, err := s.db.Query(`SELECT id, name FROM artifacts WHERE kind='file' AND name LIKE 'verdict-%' AND run_id=(
+		SELECT id FROM runs WHERE task_id=? AND kind='verify' AND state='succeeded' ORDER BY ended DESC, id DESC LIMIT 1)
+		ORDER BY name LIMIT ?`, taskID, maxEvidenceFiles)
+	if err != nil {
+		return nil
+	}
+	var ids, names []string
+	for rows.Next() {
+		var id, name string
+		if rows.Scan(&id, &name) == nil {
+			ids, names = append(ids, id), append(names, name)
+		}
+	}
+	rows.Close()
+	var out []TextEvidence
+	for i, id := range ids {
+		if _, data, err := s.ArtifactData(id); err == nil {
+			out = append(out, TextEvidence{Name: strings.TrimPrefix(names[i], "verdict-"), Text: truncate(strings.ToValidUTF8(string(data), "�"), maxEvidenceText)})
+		}
+	}
+	return out
+}
+
 // RevertMerged creates the task that rolls a merged task back (git revert of its merge commit), for the
 // dev bot that made it, at the front of the queue.
 func (s *Store) RevertMerged(taskID, reason string) (*model.Task, error) {

@@ -42,7 +42,7 @@ func (a *Agent) automationTurn(ctx context.Context, conv string, j *store.Automa
 
 	note := fmt.Sprintf("%s到点执行自动化《%s》（%s）。这是系统通知，不是他新发的消息。按下面的要求做，只能用查看类工具，不能建任务或改动任何东西；需要建任务就在消息里提出，等他回复。没有值得说的就只回复 SKIP。要求：%s",
 		ReportMarker, item.Name, item.ScheduleText(), item.Prompt)
-	reply, _, err := a.lookTurn(ctx, item.ProjectID, conv, note, automationTools, true, "")
+	reply, _, err := a.lookTurn(ctx, item.ProjectID, conv, note, automationTools, true, "", effortTalk)
 	if err != nil || reply == "" || strings.EqualFold(reply, "SKIP") {
 		return a.finishAutomationRun(runID, "", err)
 	}

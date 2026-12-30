@@ -26,24 +26,6 @@ func aiVerifier(engineKey string) bool {
 	return engineKey != "" && engineKey != "script" && !isAPIKey(engineKey)
 }
 
-// uncheckedCriteria are the criteria none of the task's checks covers.
-func uncheckedCriteria(criteria []model.Criterion, checks []model.Check) []model.Criterion {
-	var out []model.Criterion
-	for _, c := range criteria {
-		covered := false
-		for _, ck := range checks {
-			if slices.Contains(ck.Criteria, c.ID) {
-				covered = true
-				break
-			}
-		}
-		if !covered {
-			out = append(out, c)
-		}
-	}
-	return out
-}
-
 // VerdictFile is the file the AI verify bot writes into its output directory.
 const VerdictFile = "verdict.json"
 
@@ -53,8 +35,8 @@ const VerdictFile = "verdict.json"
 func renderVerifyBrief(taskID, title, brief, target, branch string, criteria []model.Criterion) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# 验收任务 %s：%s\n\n", taskID, title)
-	b.WriteString("你是验收 bot。开发 bot 已经在分支 " + branch + " 上完成了这个任务，脚本检查也跑过了。")
-	b.WriteString("你的工作是逐条判断下面这些**没有脚本检查覆盖**的验收标准是否真的做到了，并留下证据。你不写代码，不修 bug。\n\n")
+	b.WriteString("你是验收 bot。开发 bot 已经在分支 " + branch + " 上完成了这个任务，脚本检查也跑过了，但检查是 PM 写的、测试是开发 bot 自己写的，它们通过不等于做到了。")
+	b.WriteString("你的工作是像测试一样挑刺：逐条判断下面的验收标准是否真的做到了，并留下证据。你不写代码，不修 bug。\n\n")
 	if s := strings.TrimSpace(brief); s != "" {
 		if r := []rune(s); len(r) > 3000 {
 			s = string(r[:3000]) + "…"
@@ -67,10 +49,12 @@ func renderVerifyBrief(taskID, title, brief, target, branch string, criteria []m
 	}
 	fmt.Fprintf(&b, `
 ## 怎么验
-- 当前目录是任务分支的代码。先看改动：git diff origin/%[1]s...HEAD（加 --stat 看范围）。
+- **先想再看**：读代码之前，先只根据任务说明和验收标准，给每条标准列出要试的场景（正常用法、空数据和边界值、错误输入、重复操作；有状态的还要试重启或刷新之后），写进 %[2]s/scenarios.md。然后逐个去试。先看代码容易顺着开发的思路走。
+- 当前目录是任务分支的代码。看改动：git diff origin/%[1]s...HEAD（加 --stat 看范围）。
 - 验收配方里的服务已经跑起来了：BASE_URL 是第一个服务的地址，每个服务还有自己的 BASE_URL_<服务名大写>（比如 BASE_URL_API）。先 env | grep BASE_URL 看有哪些。环境变量为空就是没有服务，只能读代码。服务怎么起的、登录用的测试账号，写在目标分支的验收配方里：git show origin/%[1]s:%[4]s
 - 能从外部验证的就从外部验证：
-  - 接口：curl "$BASE_URL_API/..."（或对应服务的地址），把请求和关键返回存成证据；
+  - 接口：curl "$BASE_URL_API/..."（或对应服务的地址），写操作之后再读一次，确认真的生效了；把命令和关键返回存成 evidence/ 下的 .txt；
+  - 后端内部逻辑（定时、并发、续期等从外面触发不了的）：读这次的测试，确认断言的正是这条标准、不是只断言没报错，再跑一遍，输出存成证据；
   - 浏览器：只用空间自带的 Chromium，脚本里写 const browser = await require('%[2]s/browser.cjs')()（参数同 chromium.launch，Playwright 对象用 require('%[2]s/browser.cjs').playwright()）。不要指定 executablePath 或 channel，不要用系统 Chrome、其他运行目录里的 Playwright，也不要自己安装浏览器。browser.cjs 报错就把错误原文写进 reason，标为 unverified。
   - 界面：在 %[2]s/ 下写 Playwright 脚本。按验收配方和应用路由使用实际数据中的 ID，保留 URL 的 hash。打开页面并操作到指定状态，等待能证明该场景已就绪的目标 DOM 可见，再判断标准并截图到 %[2]s/evidence/。
   - 就绪条件要按宽度判断：验收配方里写的就绪元素在某个宽度本来就不存在时（比如只在桌面显示的侧栏），改用页面主体内容判断就绪，不要因此把标准判成 unverified。
@@ -79,7 +63,7 @@ func renderVerifyBrief(taskID, title, brief, target, branch string, criteria []m
 - 不要改仓库里的文件，不要提交，不要停止或重启服务。临时文件只写在 %[2]s/ 下。
 
 ## 判断标准
-- pass：你看到了直接证据，证明这条标准做到了。
+- pass：你看到了直接证据，证明这条标准做到了。evidence 里要有对应的文件（请求和返回、截图、命令输出）；只能靠读代码确认的，把依据的「文件:行号」写进 reason。两样都没有的 pass 会被系统当成 unverified。
 - fail：你看到了证据，证明没做到或做错了。reason 写清楚现象和复现步骤，开发 bot 会照着修。
 - unverified：拿不到足够证据下结论（服务没起来、要登录、要真实数据等）。不要猜，宁可 unverified。
 - fail 和 unverified 都要写 cause，说清是谁的事：
@@ -96,7 +80,7 @@ func renderVerifyBrief(taskID, title, brief, target, branch string, criteria []m
   ],
   "gaps": ["可选：漏掉的用例或场景，一条一句话"]
 }
-每条要你判断的标准都要有一项。evidence 是 %[2]s/ 下的相对路径，用于请求记录等。
+每条要你判断的标准都要有一项。evidence 是 %[2]s/ 下的相对路径，PM 签字前会看这些文件，里面不要有密码、令牌和 Cookie。
 `, target, OutPlaceholder, VerdictFile, flow.RecipePath)
 	return b.String()
 }
@@ -108,12 +92,11 @@ const verifyRulesMarker = "## 判断标准"
 const verifyRulesNote = "上面的规则也算验收的一部分：改动违反了其中一条（只看和这次改动有关的），就把最相关的那条验收标准判 fail，reason 里写规则编号（rule/…）和违反的位置。\n\n"
 
 // Keep the visual context even when every criterion is covered. The space checks the diff before invoking the engine.
-// A kept criterion is proved by its regression test (run before and after the change), so the AI does not
-// judge it again; a guard criterion is, since its test is only run after the change.
+// Every criterion is judged, also the ones a check or a kept regression test covers (2026-12-30): PM writes
+// the checks and the dev bot the tests, so a weak one used to prove a criterion nobody had looked at.
 // recheck (recheck.go): only the criteria that did not pass last round are judged.
 func aiVerifySpec(sp *RunSpec, title, brief string, criteria []model.Criterion, custom func(string) (engine.CustomDef, bool), recheck ...bool) {
-	todo := uncheckedCriteria(criteria, sp.Checks)
-	todo = slices.DeleteFunc(todo, func(c model.Criterion) bool { return c.Keep && !c.Guard })
+	todo := slices.Clone(criteria)
 	if len(recheck) > 0 && recheck[0] {
 		kept := reusedAIPasses(criteria)
 		todo = slices.DeleteFunc(todo, func(c model.Criterion) bool {

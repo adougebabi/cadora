@@ -3,7 +3,7 @@ import { EvidenceImage } from '@/components/common/evidence-image'
 import { Action, SideSheet, Text } from '@/components/patterns'
 import { CardActions } from './card-actions'
 import { useTranslation } from 'react-i18next'
-import { CircleCheck, FileText, Hourglass, CircleHelp, MessageSquareWarning, TriangleAlert } from 'lucide-react'
+import { CircleCheck, FileText, Hourglass, CircleHelp, MessageSquareWarning, MessagesSquare, TriangleAlert } from 'lucide-react'
 import { api } from '@/lib/backend'
 import type { InvestigationMessage, Task } from '@/lib/types'
 import { ChatCardBody, ChatCardEyebrow, ChatCardInset, ChatCardText, ChatCardTitle, ReportCard, SourceTaskRef, useGroupChatLayout } from './card'
@@ -12,6 +12,10 @@ import { Markdown } from './markdown'
 /** The card's processing state: always a word plus an icon, never colour alone (C2). */
 function investigationStatus(m: InvestigationMessage, group: boolean) {
   const routed = m.routed
+  const walked = m.report?.journey?.status
+  if (walked === 'pass') return { tone: 'success', icon: CircleCheck, label: '整个功能走通了' } as const
+  if (walked === 'blocked') return { tone: 'warning', icon: MessageSquareWarning, label: '缺东西，走不下去' } as const
+  if (walked) return { tone: 'warning', icon: TriangleAlert, label: '整个功能没走通' } as const
   if (routed?.errors?.length) return { tone: 'warning', icon: TriangleAlert, label: '分流出错' } as const
   if (group && !m.report) return { tone: 'warning', icon: TriangleAlert, label: '未附调查报告' } as const
   if (m.report?.need_evidence?.length) return { tone: 'warning', icon: MessageSquareWarning, label: '待补证据' } as const
@@ -21,13 +25,44 @@ function investigationStatus(m: InvestigationMessage, group: boolean) {
   return { tone: 'neutral', icon: Hourglass, label: '待分流' } as const
 }
 
-export function InvestigationCard({ m, taskById, onTaskClick }: {
+interface CardProps {
   m: InvestigationMessage
   taskById: Map<string, Task>
   onTaskClick?: (id: string) => void
-}) {
-  const { t } = useTranslation()
+  onReply?: () => void
+}
+
+export function InvestigationCard({ m, taskById, onTaskClick, onReply }: CardProps) {
   const group = useGroupChatLayout()
+  if (m.discuss) return <DiscussionCard m={m} taskById={taskById} onTaskClick={onTaskClick} onReply={onReply} />
+  return <ReportedInvestigation m={m} taskById={taskById} onTaskClick={onTaskClick} group={group} />
+}
+
+/** A discussion's answer reads like a long reply: shown whole, and answered by quoting it. */
+function DiscussionCard({ m, taskById, onTaskClick, onReply }: CardProps) {
+  const title = m.title?.trim() || '讨论'
+  return (
+    <ReportCard>
+      <ChatCardText>
+        <ChatCardEyebrow icon={MessagesSquare} tone="primary">
+          <SourceTaskRef id={m.taskId} task={taskById.get(m.taskId)} title={title} onClick={onTaskClick} />{' · 讨论'}
+        </ChatCardEyebrow>
+        <ChatCardBody>
+          {m.report?.conclusion?.trim() ? <Markdown text={m.report.conclusion} /> : '这次讨论没有留下回答。'}
+        </ChatCardBody>
+      </ChatCardText>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-(--ui-space-8)">
+        <Text kind="meta">引用这条回复就能接着讨论；讨论本身不会建任务。</Text>
+        {onReply && <CardActions actions={[{ key: 'reply', label: '接着讨论', onClick: onReply }]} />}
+      </div>
+    </ReportCard>
+  )
+}
+
+const journeyStatus: Record<string, string> = { pass: '走通', fail: '没走通', blocked: '走不下去', skipped: '没走到' }
+
+function ReportedInvestigation({ m, taskById, onTaskClick, group }: Omit<CardProps, 'onReply'> & { group: boolean }) {
+  const { t } = useTranslation()
   const r = m.report
   const evidence = r?.evidence ?? []
   const needed = r?.need_evidence ?? []
@@ -58,7 +93,7 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
             {m.taskId
               ? <SourceTaskRef id={m.taskId} task={taskById.get(m.taskId)} title={title} onClick={onTaskClick} />
               : '结论未关联调查任务'}
-            {' · '}{t('investigation.title')} · <span data-investigation-status="">{status.label}</span>
+            {' · '}{r?.journey ? '走通验收' : t('investigation.title')} · <span data-investigation-status="">{status.label}</span>
           </ChatCardEyebrow>
         </div>
         <ChatCardTitle>{title}</ChatCardTitle>
@@ -87,6 +122,7 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
         <Text kind="meta" data-slot="investigation-recorded">
           {taskIds.length > 0 ? (group ? `已记录待办：${taskIds.length} 项` : `已记录主线任务：${taskIds.join('、')}`)
             : routed?.decisions?.length ? t('investigation.decisions', { count: routed.decisions.length })
+            : r?.journey ? '按真实用法走过一遍，每一步见完整报告。'
             : routed ? '本次调查未记录主线任务。' : group && !r ? '这条消息未附调查报告。' : '等待分流'}
         </Text>
         <CardActions actions={[
@@ -99,6 +135,13 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
           <div className={group ? '[&>*]:[--md-sunken:var(--ui-surface-2)]!' : undefined}>
             {r?.conclusion?.trim() ? <Markdown text={r.conclusion} /> : '本次调查未提供结论摘要。'}
           </div>
+          {!!r?.journey?.steps?.length && (
+            <ol className="grid list-decimal gap-(--ui-space-8) ps-5 [overflow-wrap:anywhere]" aria-label="走的每一步">
+              {r.journey.steps.map((step, index) => (
+                <li key={index}><span className="font-medium">{journeyStatus[step.status] ?? '状态未知'}</span> · {step.step}{step.note && <Text kind="meta" render={<p />}>{step.note}</Text>}</li>
+              ))}
+            </ol>
+          )}
       <Text kind="meta" render={<div />} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <span className="font-medium">证据来源</span>
           {evidence.length === 0 && <span>本次调查未附上可查看的证据。</span>}

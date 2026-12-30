@@ -104,11 +104,13 @@ func createTasksParams(extra map[string]any, required ...string) map[string]any 
 		taskRequired = append(taskRequired, "side")
 	}
 	props := map[string]any{
-		"title":           map[string]any{"type": "string", "description": "多个任务的父任务名，用短语概括共同需求，重复派活沿用原名"},
-		"tasks":           map[string]any{"type": "array", "items": obj(taskFields, taskRequired...)},
-		"criteria_ok":     map[string]any{"type": "string", "description": "很少用。验收标准里确实要写死某个尺寸或一句精确文案（他明确要求的数值、他的原话）时，写明依据；否则尺寸写成约束（≥、≤、不溢出、一致），文案写成能判断的说法"},
-		"serial_reason":   map[string]any{"type": "string", "description": "这批任务有 3 级以上前后依赖（A→B→C）时必填：逐级说明后一个依赖前一个产出的什么（数据、接口、组件）。只是先后顺序、或改的是不同文件的，不要串，去掉 deps 让它们并行"},
-		"design_split_ok": map[string]any{"type": "string", "description": "很少用。带 design 的任务 areas 里也有后端代码、但后端部分太小不值得单独拆出来时，写明原因"},
+		"title":             map[string]any{"type": "string", "description": "多个任务的父任务名，用短语概括共同需求，重复派活沿用原名"},
+		"tasks":             map[string]any{"type": "array", "items": obj(taskFields, taskRequired...)},
+		"journey":           journeyParam,
+		"no_journey_reason": map[string]any{"type": "string", "description": "这几个任务互不相关、合起来不是一个功能时，一句话说明；否则两个以上任务必须写 journey"},
+		"criteria_ok":       map[string]any{"type": "string", "description": "很少用。验收标准里确实要写死某个尺寸或一句精确文案（他明确要求的数值、他的原话）时，写明依据；否则尺寸写成约束（≥、≤、不溢出、一致），文案写成能判断的说法"},
+		"serial_reason":     map[string]any{"type": "string", "description": "这批任务有 3 级以上前后依赖（A→B→C）时必填：逐级说明后一个依赖前一个产出的什么（数据、接口、组件）。只是先后顺序、或改的是不同文件的，不要串，去掉 deps 让它们并行"},
+		"design_split_ok":   map[string]any{"type": "string", "description": "很少用。带 design 的任务 areas 里也有后端代码、但后端部分太小不值得单独拆出来时，写明原因"},
 	}
 	for k, v := range extra {
 		props[k] = v
@@ -124,6 +126,8 @@ type dispatchArgs struct {
 	CriteriaOK   string `json:"criteria_ok"`
 	HotspotOK    string `json:"hotspot_ok"`
 	PrecheckOK   string `json:"precheck_ok"`
+	Journey      *model.Journey
+	NoJourney    string `json:"no_journey_reason"`
 	Draft        string
 	Tasks        []dispatchTaskArgs
 }
@@ -221,6 +225,11 @@ func (t *tools) defs() []provider.Tool {
 		fn("update_automation", "他说停掉、启用或改某个自动化的时间等设置时用。ID 不清楚就先用 list_automations 查。只传要改的字段，改时间时传完整 schedule，按北京时间。直接修改并立即生效，不发确认卡。内置每周复盘只能改 enabled，系统巡检只读", obj(updateAutomation, "id")),
 		fn("diagnose_dispatch", "队列不动、任务一直 ready、槽位说满了却没在跑、派工是不是停了——这类问题你自己直接查，不要发起调查（调查也要靠派工才能跑，派工停了就永远等不到）。立即执行、只读、不占槽位、不进队列。返回：是否停摆、原因、要他在哪台机器上执行什么命令、影响多少个排队运行、调度/worker/槽位/派工接口的依据；unclaimed 列出能开工却一直没派出去的任务和空间跳过它的原因，waitHours24h 是近 24 小时排队的时间按原因分的小时数（「为什么只有一两个 bot 在干活」先看这个）", nil),
 		fn("heal_dispatch", "派工自愈：释放被空间早就没在跑的运行空占的槽位（运行重新排队），给在等开始却没有排着运行的任务补排。立即执行，不占槽位、不进队列、不改队列顺序；做了什么会由你在群里一句话说明。先 diagnose_dispatch 看过再用", nil),
+		fn("start_discussion", "他想讨论而不是派活时用：问为什么总是这样、机制或设计有没有问题、该怎么取舍、某个方向行不行，或者同一个问题反复出现。由方案 bot 用最强的模型只读地看代码、git 历史和任务记录后直接回答他，可以来回聊；不会建任务也不会发卡片。这类问题你不要自己硬答，也不要当成需求去建任务。他说「就这么定」之后，再按讨论的结论用 request_plan 或 create_tasks 安排", obj(map[string]any{
+			"question":  map[string]any{"type": "string", "description": "他的原话，完整照抄，不要概括"},
+			"hints":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "有关的任务编号和已知事实"},
+			"follow_up": map[string]any{"type": "string", "description": "接着之前的讨论聊时填那次讨论的任务编号"},
+		}, "question")),
 		fn("start_investigation", "他让你分析、排查、看看什么情况（界面怪怪的、经常超时、某个报错是怎么回事）时，发起一次调查：由开发 bot 的引擎在空间上只读地去看现场（日志、页面、代码），交回结论、证据和建议，结论会直接发给他。你不要自己猜原因，也不要直接建修复任务。队列、派工、槽位、worker 的问题不要用它，用 diagnose_dispatch", obj(map[string]any{
 			"question":  map[string]any{"type": "string", "description": "他的原话，原样写，不要改写或总结"},
 			"hints":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "已知线索：项目记忆里相关的事实（部署在哪、日志在哪）、对话里提到的细节"},
@@ -496,6 +505,11 @@ func (t *tools) run(name, args string) (string, string) {
 				return fail(err)
 			}
 		}
+		if !t.confirmed {
+			if err := journeyError(in); err != nil {
+				return fail(err)
+			}
+		}
 		var out []store.PMCreatedTask
 		var errs []string
 		var dups []store.PMExistingTask
@@ -604,6 +618,9 @@ func (t *tools) run(name, args string) (string, string) {
 			botNames = append(botNames, botName)
 			batchIndexes = append(batchIndexes, i)
 			batch = append(batch, store.NewTask{DesignGroup: x.DesignGroup, Title: x.Title, Brief: x.Brief, Bot: bot, Pool: x.Bot == "", Criteria: crit, Module: x.Module, Areas: x.Areas, Platform: x.Platform, Deps: x.Deps, Parent: x.Parent, Checks: checks, Design: x.Design && designTask == "", DesignTask: designTask, DesignScope: scope, DesignReason: x.DesignReason, Images: pickImages(x.Images, recentImages), Priority: x.Priority, Size: x.Size, Labels: x.Labels, By: "pm"})
+		}
+		if len(batch) > 0 {
+			batch[0].Journey = in.Journey
 		}
 		// Checks that certainly cannot run keep the whole batch out of the queue (deps may name each other).
 		if len(batch) > 0 && strings.TrimSpace(in.PrecheckOK) == "" {
@@ -773,7 +790,7 @@ func (t *tools) run(name, args string) (string, string) {
 			return fail(err)
 		}
 		return jsonText(map[string]string{"id": task.ID, "state": "排队写方案，写好后会发方案卡片给他确认；确认后系统按方案建开发任务"}), "建了方案任务 " + task.ID
-	case "start_investigation":
+	case "start_investigation", "start_discussion":
 		var in struct {
 			Question string
 			Hints    []string
@@ -783,6 +800,14 @@ func (t *tools) run(name, args string) (string, string) {
 		}
 		if err := json.Unmarshal([]byte(args), &in); err != nil {
 			return fail(fmt.Errorf("参数不对：%v", err))
+		}
+		if name == "start_discussion" {
+			task, err := t.st.StartInvestigation(t.projectID, store.NewInvestigation{Question: in.Question, Hints: in.Hints, Images: pickImages(in.Images, t.recentImages()),
+				FollowUp: strings.ToUpper(strings.TrimSpace(in.FollowUp)), Discuss: true, Conversation: t.conv, Message: t.sourceMsg})
+			if err != nil {
+				return fail(err)
+			}
+			return jsonText(map[string]string{"id": task.ID, "state": "方案 bot 会直接在这个对话里回答；他引用那条回答就能接着聊，不用再经过你"}), "把问题交给方案 bot 讨论 " + task.ID
 		}
 		if in.FollowUp == "" {
 			// An investigation is a queued run: when the question is about dispatch itself, or dispatch is

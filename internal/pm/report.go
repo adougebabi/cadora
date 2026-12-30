@@ -181,7 +181,7 @@ func (a *Agent) reportTurn(ctx context.Context, projectID string, reps ...*store
 			extra = "（可用的工具：" + strings.Join(allowed, "、") + "。）\n\n" + cadoraIssueHint
 		}
 	}
-	reply, reasoning, err := a.lookTurn(ctx, projectID, r.Conversation, note+"\n\n"+extra, allowed, false, issueSource)
+	reply, reasoning, err := a.lookTurn(ctx, projectID, r.Conversation, note+"\n\n"+extra, allowed, false, issueSource, reportEffort(reps))
 	if err != nil {
 		return fmt.Errorf("report %s: %w", r.TaskID, err)
 	}
@@ -203,7 +203,7 @@ func (a *Agent) reportTurn(ctx context.Context, projectID string, reps ...*store
 
 // lookTurn runs only allowed tools. issueSource is the system notice a cadora issue filed in this turn comes
 // from ("" when the turn cannot file one). Report and retro requests keep the full tool catalog for prompt caching.
-func (a *Agent) lookTurn(ctx context.Context, projectID, conv, note string, allowed []string, automation bool, issueSource string) (string, *string, error) {
+func (a *Agent) lookTurn(ctx context.Context, projectID, conv, note string, allowed []string, automation bool, issueSource, effort string) (string, *string, error) {
 	resolve := a.model
 	if automation && a.AutomationModel != nil {
 		resolve = a.AutomationModel
@@ -227,7 +227,7 @@ func (a *Agent) lookTurn(ctx context.Context, projectID, conv, note string, allo
 		})
 	}
 	for i := 0; i < ReportSteps; i++ {
-		req := provider.Request{Messages: msgs, Tools: defs, MaxTokens: pmMaxOutputTokens, DisableThinking: true}
+		req := provider.Request{Messages: msgs, Tools: defs, MaxTokens: pmMaxOutputTokens, DisableThinking: true, Effort: effort}
 		if i == ReportSteps-1 {
 			req.NoToolCalls = true // last call: answer from what was found
 		}
@@ -488,6 +488,7 @@ func (a *Agent) engineeringTriageNote(r *store.Report, t *model.Task, kind strin
 		"verify_env":         "验收跑了，但验收环境或检查脚本出了问题（浏览器起不来、服务挂了、检查命令报错或超时），这一轮结果不可信，没有交回开发。看日志判断：是环境坏了就告诉他要修什么，或者用 start_investigation 派人查；查明其实是任务自己的问题（比如脚本一直在等页面上不存在的元素）就用 task_action back_to_dev 交回开发",
 		"knowledge_failed":   "知识更新没能写进仓库",
 		"plan_failed":        "技术方案没写出来",
+		"journey_failed":     "各个任务都合并了，但按真实用法把整个功能走一遍没走通",
 		"design_failed":      "设计停下来了，不能自动重试",
 		"repeat_failure":     "连续两次因为同一个原因失败，系统没有再重试",
 		"tool_blocked":       "要用的工具被引擎的权限拦住了，系统没有再重试",
@@ -502,6 +503,16 @@ func (a *Agent) engineeringTriageNote(r *store.Report, t *model.Task, kind strin
 		fmt.Fprintf(&b, "\n最近的报告：\n%s\n", truncate(t.LastReport, 1200))
 	}
 	b.WriteString(a.runsDigest(t.ID))
+	if kind == "journey_failed" {
+		fmt.Fprintf(&b, `
+怎么做：报告里写了走到哪一步、看到了什么。
+- 功能没做对或没接上：用 create_tasks 建修复任务，parent 填 %s，brief 写清卡在哪一步、现在看到什么、应该看到什么，不要只抄报错。几处问题就建几个，不要漏。修复合并后系统会自动从头再走一遍，不用你重试。
+- 看不出原因：用 start_investigation 去查。
+- 只是一次性的环境问题：task_action retry。
+不要改低真实用法来让它通过。
+回复：一句话告诉他整个功能还没走通、卡在哪、你安排了什么修复。`, t.ParentID)
+		return b.String()
+	}
 	b.WriteString(`
 怎么做（最近的运行和日志附在上面，不够再用 task_runs、task_log、diagnose 查）：
 1. 一次性的（网络抖动、目标分支刚好在动、空间刚重启）：用 task_action retry 再跑这一步，note 写清你看到的原因。retry 只会再跑停下的这一步（验收或合并），不会交给开发 bot。

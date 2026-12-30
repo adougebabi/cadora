@@ -59,10 +59,12 @@ type RunSpec struct {
 	Merge MergeSpec           `json:"merge"`
 	// Checks are the task's own checks (verify runs); the project recipe is read from the target branch.
 	Checks []model.Check `json:"checks,omitempty"`
-	// Criteria (verify runs) are the acceptance criteria no check covers, for the AI verify bot to judge with
+	// Criteria (verify runs) are the acceptance criteria, for the AI verify bot to judge with
 	// the engine (read-only, Brief says how). Empty: the verify run only runs checks.
-	Criteria      []model.Criterion `json:"criteria,omitempty"`
-	VisualContext string            `json:"visualContext,omitempty"`
+	Criteria []model.Criterion `json:"criteria,omitempty"`
+	// Services (investigate runs) asks the space to start the recipe's services first (journey.go).
+	Services      bool   `json:"services,omitempty"`
+	VisualContext string `json:"visualContext,omitempty"`
 	// Files are artifacts the space downloads into the run directory first (e.g. the approved prototype).
 	// The brief refers to them as {{file:<path>}}; the space replaces that with the local path.
 	Files []RunFile `json:"files,omitempty"`
@@ -660,6 +662,8 @@ type NewTask struct {
 	// APIInstance pins the task to one API engine instance (T-266): its runs use that instance and wait
 	// for it. Bot must run on the API engine. 0: whichever instance can take it.
 	APIInstance int64 `json:"apiInstanceId"`
+	// Journey is the real use that proves the whole dispatch (on any one of its tasks; see journey.go).
+	Journey *model.Journey `json:"journey,omitempty"`
 	// By is "pm" when PM created the task: it hands it out with an @mention in the group, and its
 	// acceptance criteria are marked as written by the system until the person edits them.
 	By string `json:"-"`
@@ -1336,6 +1340,19 @@ func (s *Store) NextRunContext(ctx context.Context, spaceID string) (*RunSpec, e
 				if sp.Engine.SessionID != "" {
 					sp.Engine.ResumePrompt = investigateResumePrompt(c.lastReport)
 				}
+				switch {
+				case taskFlagged(tx, c.taskID, flagJourney):
+					// Every walk starts from the first step, in a session of its own.
+					sp.Services = true
+					sp.Engine.SessionID, sp.Engine.SessionRun, sp.Engine.ResumePrompt, sp.Engine.SessionCost = "", "", "", 0
+					sp.Engine.MaxMinutes = max(sp.Engine.MaxMinutes, VerifyAIMinutes)
+					sp.Brief = renderJourneyBrief(c.taskID, c.title, c.brief, c.target, c.lastReport, flow.RecipePath)
+				case taskFlagged(tx, c.taskID, flagDiscuss):
+					sp.Brief = renderDiscussBrief(tx, c.taskID, c.projectID, c.title, c.brief)
+					if sp.Engine.SessionID != "" {
+						sp.Engine.ResumePrompt = discussResumePrompt(c.lastReport)
+					}
+				}
 				if files, section := refImages(tx, c.taskID, "investigate"); len(files) > 0 {
 					sp.Files = append(sp.Files, files...)
 					sp.Brief = strings.Replace(sp.Brief, "## 交付", section+"## 交付", 1)
@@ -1691,11 +1708,13 @@ func spaceAllowedErr(tx *sql.Tx, projectID, spaceID, kind string, st model.Proje
 // spaceCapable: whether the space's program can run this kind of run for the task at all (T-674). nextRun,
 // waitReasons and the unclaimed patrol share it, so a plan run waiting for a space with plan-draft says so
 // instead of looking startable while every space passes it over. "" means capable.
-func spaceCapable(tx *sql.Tx, spaceID, kind string, designInCode bool) (string, error) {
+func spaceCapable(tx *sql.Tx, spaceID, taskID, kind string, designInCode bool) (string, error) {
 	var feature, why string
 	switch {
 	case kind == "plan":
 		feature, why = FeaturePlan, "空间版本太旧，不能写方案（缺 "+FeaturePlan+"）"
+	case kind == "investigate" && taskFlagged(tx, taskID, flagJourney):
+		feature, why = FeatureJourney, "空间版本太旧，不能走通整个功能（缺 "+FeatureJourney+"）"
 	case kind == "investigate":
 		feature, why = FeatureInvestigate, "空间版本太旧，不能做调查"
 	case kind == "sync":
@@ -2933,6 +2952,10 @@ func (f *flowTx) parkCard(kind, reason string) error {
 	switch kind {
 	case "verify_failed":
 		text = " 的验收没跑起来，我查了运行报告，发现验收还没执行就中断了，建议先检查验收环境再重试。"
+	case stopJourney:
+		text = " 整个功能没走通，修过几轮还是不行，建议先看详情里卡在哪一步，再决定怎么改。"
+	case stopJourneyBlocked:
+		text = " 走到一半走不下去了，缺的东西要你来给（详情里写了缺什么、在哪里填），备好后点重试。"
 	case "verify_env":
 		text = " 的验收环境出了问题（浏览器、服务或检查脚本跑不起来），这一轮结果不可信，PM 也没能处理，建议先修好验收环境再重试。"
 	case "merge_failed":

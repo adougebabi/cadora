@@ -84,13 +84,20 @@ func (s *Store) prepareTasks(projectID string, inputs []NewTask) ([]*preparedTas
 }
 
 func (s *Store) insertTasks(tx *sql.Tx, projectID, title, parent string, batch []*preparedTask, filterAncestors bool) error {
+	journey, err := batchJourney(batch)
+	if err != nil {
+		return err
+	}
 	if parent != "" {
 		if err := validateParent(tx, projectID, parent); err != nil {
 			return err
 		}
-	} else if len(batch) > 1 || strings.TrimSpace(title) != "" {
-		var err error
-		parent, err = s.ensureParent(tx, projectID, title, batch)
+	} else if len(batch) > 1 || strings.TrimSpace(title) != "" || journey != nil {
+		size := len(batch)
+		if journey != nil {
+			size++ // the walk is a sub-task too: even a single task gets a container
+		}
+		parent, err = s.ensureParent(tx, projectID, title, batch, size)
 		if err != nil {
 			return err
 		}
@@ -115,6 +122,9 @@ func (s *Store) insertTasks(tx *sql.Tx, projectID, title, parent string, batch [
 		deps.add(task.id, task.Title)
 	}
 	if parent != "" {
+		if err := s.addJourney(tx, projectID, parent, journey, batch, &cards); err != nil {
+			return err
+		}
 		if _, err := adoptAsContainer(tx, s.now(), parent); err != nil {
 			return err
 		}
@@ -133,7 +143,7 @@ func validateParent(tx *sql.Tx, projectID, id string) error {
 	return nil
 }
 
-func (s *Store) ensureParent(tx *sql.Tx, projectID, title string, batch []*preparedTask) (string, error) {
+func (s *Store) ensureParent(tx *sql.Tx, projectID, title string, batch []*preparedTask, size int) (string, error) {
 	title = strings.Join(strings.Fields(title), " ")
 	if title == "" {
 		title = batchTopic(batch)
@@ -141,7 +151,7 @@ func (s *Store) ensureParent(tx *sql.Tx, projectID, title string, batch []*prepa
 	if utf8.RuneCountInString(title) > 120 {
 		return "", fail(400, "INVALID", "parent title must be at most 120 characters")
 	}
-	return s.namedParent(tx, projectID, title, len(batch))
+	return s.namedParent(tx, projectID, title, size)
 }
 
 func (s *Store) namedParent(tx *sql.Tx, projectID, title string, batchSize int) (string, error) {

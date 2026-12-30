@@ -72,9 +72,9 @@ func TestDirectDispatchClosesMatchingDraft(t *testing.T) {
 				{"title": "导出账单", "brief": "导出当前月份", "criteria": []string{"当导出时，应生成 CSV"}},
 				{"title": "筛选账单", "design": true, "criteria": []string{"当选择月份时，应更新账单"}},
 			}
-			draft := call(t, tools, "propose_tasks", map[string]any{"summary": "先做两项", "tasks": tasks})
+			draft := call(t, tools, "propose_tasks", map[string]any{"summary": "先做两项", "no_journey_reason": "两项互不相关", "tasks": tasks})
 			decision := draft["decision"].(string)
-			args := map[string]any{"direct_reason": "直接建", "tasks": tasks}
+			args := map[string]any{"direct_reason": "直接建", "no_journey_reason": "两项互不相关", "tasks": tasks}
 			switch name {
 			case "explicit draft":
 				tools = toolset(st, "demo", "")
@@ -129,7 +129,7 @@ func TestDirectDispatchLeavesRemainingDraftTasks(t *testing.T) {
 		{"title": "创建账单接口", "criteria": []string{"当查询账单时，应返回当前月份"}},
 		{"title": "核对账单字段", "deps": []string{"创建账单接口"}, "criteria": []string{"当读取账单时，应包括折扣金额"}},
 	}
-	draft := call(t, tools, "propose_tasks", map[string]any{"summary": "提供账单数据", "tasks": tasks})
+	draft := call(t, tools, "propose_tasks", map[string]any{"summary": "提供账单数据", "no_journey_reason": "互不相关", "tasks": tasks})
 	decision := draft["decision"].(string)
 	stale, err := st.PMDraftByDecision("demo", decision)
 	if err != nil || stale == nil {
@@ -196,6 +196,7 @@ func TestDirectDispatchLeavesUnverifiedDraftsOpen(t *testing.T) {
 			case "ambiguous match":
 				actual["duplicate_ok"] = true
 				args["tasks"] = []any{actual, actual}
+				args["no_journey_reason"] = "两项互不相关"
 			case "existing duplicate":
 				other := toolset(st, "demo", "different")
 				call(t, other, "create_tasks", map[string]any{"tasks": []any{
@@ -229,7 +230,7 @@ func TestDraftConfirmationRetainsUnmatchedRemainingTask(t *testing.T) {
 		{"title": "导出账单", "criteria": []string{"当导出账单时，应生成 CSV"}},
 		{"title": "筛选付款方式", "criteria": []string{"当筛选时，应包含现金付款"}},
 	}
-	draft := call(t, tools, "propose_tasks", map[string]any{"summary": "调整账单", "tasks": tasks})
+	draft := call(t, tools, "propose_tasks", map[string]any{"summary": "调整账单", "no_journey_reason": "两项互不相关", "tasks": tasks})
 	decision := draft["decision"].(string)
 	res := call(t, tools, "create_tasks", map[string]any{"draft": draft["draft"], "tasks": tasks[:1]})
 	covered := res["created"].([]any)[0].(map[string]any)["ID"]

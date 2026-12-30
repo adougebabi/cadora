@@ -31,6 +31,7 @@ type draftArgs struct {
 	SerialReason string `json:"serial_reason"`
 	CriteriaOK   string `json:"criteria_ok"`
 	SplitOK      string `json:"design_split_ok"`
+	Journey      *model.Journey
 	Tasks        []struct {
 		Title         string
 		Brief         string
@@ -97,6 +98,11 @@ func (t *tools) propose(args string) (string, string) {
 		return fail(err)
 	}
 	if err := designSplitError(args, in.SplitOK); err != nil {
+		return fail(err)
+	}
+	var whole dispatchArgs
+	json.Unmarshal([]byte(args), &whole)
+	if err := journeyError(whole); err != nil {
 		return fail(err)
 	}
 	var raw map[string]any
@@ -193,6 +199,9 @@ func (t *tools) addDraftFields(body map[string]any, in draftArgs) {
 		tasks = append(tasks, map[string]any{"title": x.Title, "side": side, "botName": name, "criteria": criteria})
 	}
 	body["summary"], body["tasks"], body["criteriaCount"] = body["text"], tasks, count
+	if in.Journey != nil && strings.TrimSpace(in.Journey.Text) != "" {
+		body["journey"] = in.Journey
+	}
 }
 
 func draftSize(size string) string {
@@ -326,6 +335,7 @@ func draftQuestion(title string, count int) string {
 // draftDetail is the task list the person reads under the summary.
 func draftDetail(in draftArgs) string {
 	var b strings.Builder
+	b.WriteString(journeyDetail(in.Journey))
 	for i, x := range in.Tasks {
 		fmt.Fprintf(&b, "%d. %s", i+1, x.Title)
 		var tags []string

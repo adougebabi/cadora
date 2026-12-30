@@ -52,6 +52,29 @@ func (n *Node) investigate(ctx context.Context, spec store.RunSpec, rep *reporte
 	spec.Engine.ResumePrompt = strings.ReplaceAll(spec.Engine.ResumePrompt, store.OutPlaceholder, out)
 	env := map[string]string{investigationDirEnv: out}
 
+	if spec.Services {
+		// Walking a feature (store/journey.go): the merged code runs for real while the bot uses it.
+		recipe, _, err := loadRecipe(ctx, work, spec.Repo.Target)
+		if err != nil {
+			return failed("验收配方有问题：%v", err)
+		}
+		if recipe == nil || len(recipe.Services) == 0 {
+			rep.log("验收配方里没有服务，走通验收只能从命令和代码入手")
+		} else {
+			release := n.acquireHeavy(ctx, rep, "走通验收")
+			defer release()
+			services, broken := startEnv(ctx, work, recipe, rep)
+			defer services.stop()
+			if broken != nil {
+				return failed("走通验收的服务没起来：%s\n%s", broken.Summary, broken.Output)
+			}
+			for k, v := range services.serviceVars() {
+				env[k] = v
+			}
+		}
+		writeBrowser(ctx, out)
+	}
+
 	rep.activity("调查中")
 	res, quotaReset, err := n.runInvestigation(ctx, eng, spec, work, env, rep)
 	if res.QuotaHit {
@@ -215,6 +238,9 @@ func (n *Node) uploadEvidence(ctx context.Context, runID, out string, inv *model
 			ID string `json:"id"`
 		}
 		name := fmt.Sprintf("evidence-%02d-%s", i+1, path.Base(e.File))
+		if strings.EqualFold(path.Ext(name), ".json") {
+			name += ".txt" // the server takes no .json artifact; a walk without evidence would not count
+		}
 		if _, err := n.upload(ctx, runID, name, data, &up); err != nil {
 			rep.log("上传证据失败：" + e.File + "：" + err.Error())
 			continue

@@ -20,7 +20,8 @@ import { RunRecordSheet } from '@/components/task/run-record'
 import { EmptyState, ListSkeleton, QueryView, TimeAgo } from '@/components/common'
 import { decisionStepSkipError, useAllBots, useBots, useDecide, useInbox, useTask, useVerification, useMarkInboxRead, useMessages, useProjects, useResolveInbox, useReviewProposal, useTaskAction } from '@/lib/queries'
 import { replaceUtcWithBeijing } from '@/lib/wait-reason'
-import type { InboxItem, InboxKind, Message } from '@/lib/types'
+import { JourneyBlock } from '@/components/common/journey'
+import type { InboxItem, InboxKind, Journey, Message } from '@/lib/types'
 import { inboxHistoryStorageKey } from '@/mock/config'
 import { inboxMessageTarget, messageHash } from '@/lib/message-focus'
 import { demoInboxHistory } from '@/lib/backend'
@@ -98,6 +99,7 @@ interface DraftInfo {
   summary?: string
   tasks: DraftTaskItem[]
   detail?: string
+  journey?: Journey
 }
 
 function parseDraftQuestion(title: string): { titleFromQuestion?: string; count: number } | null {
@@ -167,7 +169,7 @@ function resolveDraftInfo(
 
   const firstTaskTitle = tasks[0]?.title.replace(/^(前端|后端)\s*[:：]\s*/, '').trim()
   const title = rawTitle || titleFromQuestion || firstTaskTitle || (summary ? summary.slice(0, 40) : '')
-  return { decisionId, title, summary, tasks, detail }
+  return { decisionId, title, summary, tasks, detail, journey: textDraft?.journey ?? decisionDraft?.draft?.journey }
 }
 
 function formatDraftTitle(info: DraftInfo, count: number): string {
@@ -812,6 +814,12 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
             {draftInfo && item.projectId && <Link to="/p/$pid/pm" params={{ pid: item.projectId }} hash={draftInfo.decisionId}>回到 PM 私聊</Link>}
           </section>
         )}
+        {draftInfo?.journey?.text && (
+          <section className="inbox-detail-section" aria-labelledby={`${detailsId}-journey`}>
+            <h3 id={`${detailsId}-journey`}>做完后会这样走一遍，走通才算完成</h3>
+            <JourneyBlock journey={draftInfo.journey} titled={false} />
+          </section>
+        )}
         {!!draftInfo?.tasks.length && (
           <section className="inbox-detail-section" aria-labelledby={`${detailsId}-tasks`}>
             <h3 id={`${detailsId}-tasks`}>确认后创建 {draftInfo.tasks.length} 个任务</h3>
@@ -914,6 +922,7 @@ function InboxCard({ item, unread, alignActionsToEnd, mode = 'card', selected, o
       <MotionFold open={detailsOpen} id={detailsId}>
         {inlineView && <div className="inbox-card-details">
           {(draftInfo?.summary || detail) && <Markdown text={draftInfo?.summary || detail} />}
+          <JourneyBlock journey={draftInfo?.journey} />
           {!!draftInfo?.tasks.length && (
             <ol className="list-decimal ps-(--ui-space-20)">
               {draftInfo.tasks.map((task, index) => (

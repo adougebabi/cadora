@@ -877,6 +877,7 @@ export interface TextMessage extends MessageBase, PMChoice, ReplyStatus, StatusU
   summary?: string
   tasks?: { title: string; side: '前端' | '后端'; botName: string; criteria: string[] }[]
   criteriaCount?: number
+  journey?: Journey
   decisionId?: string
   question?: string
   options?: DecisionCardMessage['options']
@@ -1071,6 +1072,7 @@ export interface DecisionCardMessage extends MessageBase, PMChoice {
   context?: string
   draft?: {
     summary: string
+    journey?: Journey
     tasks: { title: string; assignee: string; criteria: string[] }[]
   }
   createdTasks?: { id: string; assignee: string }[]
@@ -1112,6 +1114,22 @@ export interface InvestigationReport {
   questions?: { question: string }[]
   need_evidence?: string[]
   memories?: string[]
+  /** Set by a run that walked a feature's journey. */
+  journey?: JourneyResult
+}
+
+/** One real use of a whole feature: walked on the real services once every task is merged. */
+export interface Journey {
+  text: string
+  /** What only the person can provide before it can be walked. */
+  needs?: string[]
+}
+
+/** How walking a journey went. */
+export interface JourneyResult {
+  status: 'pass' | 'fail' | 'blocked' | string
+  steps?: { step: string; status: string; note?: string }[]
+  missing?: string[]
 }
 
 /** An investigation's report card (design §7.8). routed is filled in once its items have been handled. */
@@ -1120,6 +1138,8 @@ export interface InvestigationMessage extends MessageBase {
   taskId: string
   title: string
   report: InvestigationReport
+  /** An answer in a discussion with the plan bot: nothing follows from it by itself. */
+  discuss?: boolean
   routed?: { tasks: string[]; decisions: string[]; memories: string[]; errors?: string[] }
 }
 
@@ -1346,6 +1366,7 @@ export interface TechPlan {
   summary: string
   goal?: string
   non_goals?: string[]
+  journey?: Journey
   approach: string
   alternatives?: { title: string; why_not: string }[]
   api?: { method?: string; path: string; change: string; detail?: string }[]
