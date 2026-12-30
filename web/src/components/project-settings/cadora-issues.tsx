@@ -1,14 +1,17 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { Ban, Bug, CheckCircle2, ChevronDown, CircleDot, CircleHelp, Copy, ExternalLink, LoaderCircle, MessageSquareWarning, RotateCw, SquarePen, TriangleAlert, Unplug, XCircle, type LucideIcon } from 'lucide-react'
-import { Action, ConfirmDialog, EmptyState, PanelSection } from '@/components/patterns'
+import { Action, Card, ConfirmDialog, EmptyState, PanelSection } from '@/components/patterns'
 import { ErrorState, ListSkeleton, Pill, QueryView, TimeAgo } from '@/components/common'
 import { MotionFold } from '@/components/common/motion-fold'
-import { useCadoraIssues, useDeleteCadoraIssue, useRetryCadoraIssue, useSyncCadoraIssues } from '@/lib/queries'
+import { DevicePrompt } from '@/components/settings/cadora-issues'
 import { writeClipboard } from '@/lib/clipboard'
+import { ApiError } from '@/lib/http'
+import { useCadoraGitHubAuth, useCadoraIssues, useCadoraIssueSettings, useDeleteCadoraIssue, useRetryCadoraIssue, useSyncCadoraIssues } from '@/lib/queries'
 import type { Tone } from '@/lib/status'
-import type { CadoraIssue, CadoraIssuesResponse } from '@/lib/types'
+import type { CadoraIssue, CadoraIssueAuthState, CadoraIssuesResponse } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 const kindLabels: Partial<Record<string, string>> = { bug: '缺陷', improvement: '优化' }
@@ -68,16 +71,13 @@ export function CadoraIssues({ projectId }: { projectId: string }) {
         error={retry => <ErrorState onRetry={retry} title="暂时读不到问题反馈" detail={issues.error?.message} />}
         empty={null}
       >
-        {({ items, authState, isCadora }) => (
+        {({ items, authState, isCadora, repo }) => (
           <div className="grid min-w-0 gap-(--ui-space-16)">
             {!isCadora && (
               <p className="text-(length:--ui-text-detail) leading-5 text-(--iris-muted)">PM bot 提给 Cadora 的缺陷和优化。目标仓库是公开的，展开可以看到公开的全文。</p>
             )}
             {!isCadora && !connected && (
-              <Notice icon={Unplug} title={authState === 'reauth' ? 'GitHub 授权已失效' : '还没有连接 GitHub'}
-                action={<Action variant="secondary" size="compact" nativeButton={false} render={<Link to="/settings" search={{}} />}>{authState === 'reauth' ? '去重新连接' : '去连接 GitHub'}</Action>}>
-                {authState === 'reauth' ? '重新连接之前，反馈会先整理好，由你在 GitHub 上手动提交。' : '反馈会先整理好，由你在 GitHub 上手动提交。连接后可以自动提交。'}
-              </Notice>
+              <GitHubConnectNotice projectId={projectId} repo={repo} authState={authState} />
             )}
             {sync.isError && (
               <Notice icon={TriangleAlert} title="状态没有刷新成功" role="status">
@@ -103,6 +103,120 @@ function Empty({ projectId, isCadora }: { projectId: string; isCadora: boolean }
         : '反馈由 PM bot 提交，不用填表。在 PM 私聊里描述遇到的问题，再说「这个提给 cadora」，它会整理好并提交。'}
       actionContent={<Action variant="secondary" nativeButton={false} render={<Link to="/p/$pid/pm" params={{ pid: projectId }} />}>打开 PM 私聊</Action>}
     />
+  )
+}
+
+function GitHubConnectNotice({ projectId, repo, authState }: {
+  projectId: string
+  repo: string
+  authState?: CadoraIssueAuthState
+}) {
+  const qc = useQueryClient()
+  const [initiated, setInitiated] = useState(false)
+  const settings = useCadoraIssueSettings(initiated || authState === 'pending')
+  const changeAuth = useCadoraGitHubAuth()
+  const auth = settings.data?.auth
+  const device = auth?.device
+
+  useEffect(() => {
+    if (auth?.state === 'connected') {
+      void qc.invalidateQueries({ queryKey: ['cadoraIssues', projectId] })
+    }
+  }, [auth?.state, projectId, qc])
+
+  const connect = () => {
+    setInitiated(true)
+    changeAuth.reset()
+    changeAuth.mutate('connect')
+  }
+
+  const manualUrl = repo ? `https://github.com/${repo}/issues/new` : ''
+  const manualAction = manualUrl ? (
+    <Action variant="secondary" size="compact" nativeButton={false} render={<a href={manualUrl} target="_blank" rel="noreferrer" />}>
+      去 GitHub 手动提交
+      <ExternalLink aria-hidden data-icon="inline-end" />
+    </Action>
+  ) : null
+
+  const unavailable = auth?.available === false
+    || (changeAuth.isError && changeAuth.error instanceof ApiError && changeAuth.error.code === 'GITHUB_APP_NOT_CONFIGURED')
+
+  if (unavailable) {
+    return (
+      <Notice icon={CircleHelp} title="此版本未配置 GitHub App" role="status" action={manualAction}>
+        当前无法自动连接 GitHub。反馈会先整理好，由你在 GitHub 上手动提交。
+      </Notice>
+    )
+  }
+
+  if (auth?.state === 'pending') {
+    return (
+      <Card width="full" className="gap-(--ui-space-12) p-(--ui-space-16)">
+        {device ? (
+          <DevicePrompt
+            key={device.expiresAt}
+            device={device}
+            busy={changeAuth.isPending}
+            onCancel={() => changeAuth.mutate('cancel')}
+          />
+        ) : (
+          <>
+            <p className="flex min-w-0 items-center gap-(--ui-space-8) font-semibold">
+              <CircleHelp aria-hidden className="size-(--ui-icon-md) shrink-0" />
+              设备码未知
+            </p>
+            <p className="text-(length:--ui-text-detail) leading-5 text-(--ui-ink-2)">授权服务未返回设备码，请取消后重新连接</p>
+            <div className="flex min-w-0 flex-wrap items-center gap-(--ui-space-8)">
+              <Action size="responsive" busy={changeAuth.isPending} onClick={() => changeAuth.mutate('cancel')}>取消连接</Action>
+              {manualAction}
+            </div>
+          </>
+        )}
+        {changeAuth.isError && changeAuth.variables === 'cancel' && (
+          <p role="status" className="text-(length:--ui-text-detail) leading-5 text-(--ui-danger-ink)">
+            {changeAuth.error instanceof ApiError ? changeAuth.error.message : '取消连接失败，请重试'}
+          </p>
+        )}
+      </Card>
+    )
+  }
+
+  const failureReason = changeAuth.isError && changeAuth.variables !== 'cancel'
+    ? (changeAuth.error instanceof ApiError ? changeAuth.error.message : '发起 GitHub 连接失败，请重试')
+    : (initiated && auth?.error ? auth.error : '')
+
+  if (failureReason) {
+    return (
+      <Notice
+        icon={TriangleAlert}
+        title={authState === 'reauth' ? 'GitHub 授权已失效' : 'GitHub 授权未完成'}
+        role="status"
+        action={(
+          <div role="toolbar" aria-label="GitHub 连接操作" className="flex min-w-0 flex-wrap items-center gap-(--ui-space-8)">
+            <Action variant="secondary" size="compact" busy={changeAuth.isPending} onClick={connect}>
+              {authState === 'reauth' ? '去重新连接' : '重试连接'}
+            </Action>
+            {manualAction}
+          </div>
+        )}
+      >
+        原因：{failureReason}。你可以重试连接，或先在 GitHub 上手动提交。
+      </Notice>
+    )
+  }
+
+  return (
+    <Notice
+      icon={Unplug}
+      title={authState === 'reauth' ? 'GitHub 授权已失效' : '还没有连接 GitHub'}
+      action={(
+        <Action variant="secondary" size="compact" busy={changeAuth.isPending} onClick={connect}>
+          {authState === 'reauth' ? '去重新连接' : '去连接 GitHub'}
+        </Action>
+      )}
+    >
+      {authState === 'reauth' ? '重新连接之前，反馈会先整理好，由你在 GitHub 上手动提交。' : '反馈会先整理好，由你在 GitHub 上手动提交。连接后可以自动提交。'}
+    </Notice>
   )
 }
 
