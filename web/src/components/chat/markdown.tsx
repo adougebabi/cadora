@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { MarkdownReferences } from './markdown-references'
 import { memo, useMemo, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
-import { closeDangling, isLegacyFeedbackLink, parseBlocks, parseInline, type Block, type Inline } from '@/lib/markdown'
+import { closeDangling, isFeedbackSettingsLink, parseBlocks, parseInline, type Block, type Inline } from '@/lib/markdown'
 
 // Markdown body of a chat bubble (ui-spec C-14). Everything is built as React elements from parsed data:
 // raw HTML in the source stays visible text and is never inserted into the DOM.
@@ -193,7 +193,7 @@ function renderInline(xs: Inline[], references = true): ReactNode[] {
         const className = 'rounded-sm text-(--md-link) underline decoration-1 underline-offset-2 outline-none hover:decoration-2 focus-visible:ring-2 focus-visible:ring-ring/50'
         const local = x.href.startsWith('#/') || x.href.startsWith(`${window.location.origin}/`)
         const hashIndex = x.href.indexOf('#')
-        if (local && hashIndex >= 0 && isLegacyFeedbackLink(x.href.slice(hashIndex))) {
+        if (local && hashIndex >= 0 && isFeedbackSettingsLink(x.href.slice(hashIndex))) {
           return <Link key={i} to="/settings" search={{ section: 'feedback' }} className={className}>{renderInline(x.c, false)}</Link>
         }
         return (

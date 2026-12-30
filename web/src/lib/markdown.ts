@@ -208,15 +208,17 @@ const PUNCT = /[!-/:-@[-`{-~]/
 const URL_RE = /^(?:https?:\/\/|www\.)[^\s<>"'`\u0080-\uffff]*[^\s<>"'`.,:;!?)\]}\u0080-\uffff]/i
 const WORD = /[\p{L}\p{N}]/u
 
-export function isLegacyFeedbackLink(hash: string) {
+export function isFeedbackSettingsLink(hash: string) {
   const [path, query] = hash.split('?')
-  return /^#?\/p\/[^/]+\/settings\/?$/.test(path) && new URLSearchParams(query).get('tab') === 'feedback'
+  const search = new URLSearchParams(query)
+  if (path === '#/settings') return search.get('section') === 'feedback'
+  return /^#\/p\/[^/]+\/settings\/?$/.test(path) && search.get('tab') === 'feedback'
 }
 
-/** Web, mail and legacy feedback links are clickable. Other schemes and relative paths render as text. */
+/** Web, mail and local feedback links are clickable. Other schemes and relative paths render as text. */
 export function safeHref(raw: string): string | null {
   const url = raw.trim()
-  if (url.startsWith('#/') && isLegacyFeedbackLink(url)) return url
+  if (isFeedbackSettingsLink(url)) return url
   if (/^www\./i.test(url)) return `https://${url}`
   return /^(?:https?:\/\/|mailto:)/i.test(url) ? url : null
 }

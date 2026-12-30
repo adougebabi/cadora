@@ -1,6 +1,6 @@
 import { useContext, type ReactNode } from 'react'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { AdminLayout } from '@/components/layout/admin-shell'
+import { AdminLayout, GLOBAL_SETTINGS_ITEMS } from '@/components/layout/admin-shell'
 import { TabsRoot, TabsContent } from '@/components/ui/tabs'
 import { Action } from '@/components/patterns'
 import { CadoraIssues } from '@/components/settings/feedback'
@@ -26,17 +26,17 @@ const examples: CustomEngine[] = [
   },
 ]
 
-const tabs = [
-  { value: 'general', label: '通用与外观', Content: GeneralSettings },
-  { value: 'engines', label: '引擎', Content: () => <EnginesSettings examples={examples} /> },
-  { value: 'model-tiers', label: '模型档位', Content: ModelTiersSettings },
-  { value: 'projects', label: '项目', Content: ProjectsSettings },
-  { value: 'feedback', label: '问题反馈', Content: CadoraIssues },
-] as const
+const panels = {
+  general: GeneralSettings,
+  engines: () => <EnginesSettings examples={examples} />,
+  'model-tiers': ModelTiersSettings,
+  projects: ProjectsSettings,
+  feedback: CadoraIssues,
+}
 
 export default function SettingsPage() {
   const { section = 'general' } = useSearch({ from: '/settings' })
-  const { Content } = tabs.find(tab => tab.value === section) ?? tabs[0]
+  const Content = panels[section]
   return <SettingsLayout section={section}><Content /></SettingsLayout>
 }
 
@@ -53,7 +53,7 @@ export function FeedbackGitHubPage() {
   )
 }
 
-function SettingsLayout({ section, children }: { section: typeof tabs[number]['value']; children: ReactNode }) {
+function SettingsLayout({ section, children }: { section: keyof typeof panels; children: ReactNode }) {
   const desktop = useIsFrameDesktop()
   const currentProject = useContext(CurrentProject)
   const { data: projects } = useProjects(desktop)
@@ -62,7 +62,7 @@ function SettingsLayout({ section, children }: { section: typeof tabs[number]['v
 
   return (
     <TabsRoot className="settings-page min-h-full min-w-0 gap-0 bg-background" value={section} onValueChange={value => {
-      const next = tabs.find(tab => tab.value === value)?.value
+      const next = GLOBAL_SETTINGS_ITEMS.find(tab => tab.value === value)?.value
       void navigate({ to: '/settings', search: { section: next === 'general' ? undefined : next }, replace: true })
     }}>
       <AdminLayout
@@ -72,7 +72,7 @@ function SettingsLayout({ section, children }: { section: typeof tabs[number]['v
         subtitle="个人偏好与全局配置"
         mobileSubtitle="个人偏好与全局配置"
         tabsLabel="全局设置"
-        tabs={tabs}
+        tabs={GLOBAL_SETTINGS_ITEMS}
         activeTab={section}
       >
         <TabsContent key={section} value={section}>

@@ -16,6 +16,15 @@ export type AdminPlace =
 
 const row = 'flex h-(--ui-control-h) items-center gap-4 rounded-xl px-3.5 text-(length:--ui-text-chat) leading-[23px] text-(--ui-ink-2) outline-offset-[-2px] hover:bg-(--press-bg-subtle) focus-visible:outline-2 focus-visible:outline-(--ui-focus) aria-[current=page]:bg-(--ui-user-bubble) aria-[current=page]:font-bold aria-[current=page]:text-(--ui-primary-ink) [&_svg]:size-(--ui-icon-md) [&_svg]:shrink-0 [&_svg]:stroke-[1.75]'
 
+// The wide directory and narrow settings tabs share their order and labels.
+export const GLOBAL_SETTINGS_ITEMS = [
+  { value: 'general', label: '通用与外观', icon: Settings },
+  { value: 'engines', label: '引擎', icon: Server },
+  { value: 'model-tiers', label: '模型档位', icon: SlidersHorizontal },
+  { value: 'projects', label: '项目', icon: Boxes },
+  { value: 'feedback', label: '问题反馈', icon: MessageSquareWarning },
+] as const satisfies readonly { value: Extract<AdminPlace, { scope: 'global' }>['item']; label: string; icon: LucideIcon }[]
+
 function Group({ title, children }: { title: ReactNode; children: ReactNode }) {
   return (
     <div className="grid">
@@ -36,13 +45,6 @@ export function AdminDirectory({ place }: { place: AdminPlace }) {
   const pid = place.scope === 'project' ? place.projectId : fallback
   const projectName = projects.data?.find(project => project.id === pid)?.name ?? pid
   const at = (scope: AdminPlace['scope'], item: string) => place.scope === scope && place.item === item ? 'page' as const : undefined
-  const global: { item: Extract<AdminPlace, { scope: 'global' }>['item']; label: string; icon: LucideIcon }[] = [
-    { item: 'general', label: '通用与外观', icon: Settings },
-    { item: 'engines', label: '引擎', icon: Server },
-    { item: 'model-tiers', label: '模型档位', icon: SlidersHorizontal },
-    { item: 'projects', label: '项目', icon: Boxes },
-    { item: 'feedback', label: '问题反馈', icon: MessageSquareWarning },
-  ]
   const project: { item: Extract<AdminPlace, { scope: 'project' }>['item']; label: string; icon: LucideIcon }[] = [
     { item: 'members', label: '成员与 Bot', icon: UsersRound },
     { item: 'workflow', label: '流程与策略', icon: GitMerge },
@@ -53,7 +55,7 @@ export function AdminDirectory({ place }: { place: AdminPlace }) {
     <nav aria-label="管理目录" data-admin-directory
       className="sticky top-(--ui-space-24) grid min-h-[calc(100dvh-158px)] content-start gap-9 self-start rounded-(--ui-radius-card-lg) border border-(--iris-admin-border) bg-card px-3.5 pt-4 pb-4">
       <Group title="个人与全局">
-        {global.map(({ item, label, icon: Icon }) => (
+        {GLOBAL_SETTINGS_ITEMS.map(({ value: item, label, icon: Icon }) => (
           <li key={item}>
             <Link to="/settings" search={{ section: item === 'general' ? undefined : item }} activeOptions={{ exact: true }} aria-current={at('global', item)} className={row}><Icon aria-hidden />{label}</Link>
           </li>
