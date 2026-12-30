@@ -47,7 +47,8 @@ try {
 
   // C3: 授权等待期间，反馈列表、待手动提交操作与展开全文保持可用
   await expect(section().getByRole('list', { name: '已提交的问题反馈' })).toBeVisible()
-  await expect(section().getByRole('link', { name: '去 GitHub 手动提交' }).first()).toBeVisible()
+  const manualSubmit = () => section().getByText('去 GitHub 手动提交', { exact: true }).first()
+  await expect(manualSubmit()).toBeVisible()
   const expandBtn = section().getByRole('button', { name: '待提交的全文' }).first()
   await expandBtn.click()
   await expect(expandBtn).toHaveAttribute('aria-expanded', 'true')
@@ -63,7 +64,7 @@ try {
   await control('去连接 GitHub').click()
   assert.ok(page.url().includes('/p/mist-tide/settings'), `C2 未配置时不应跳转到设置页，当前 URL=${page.url()}`)
   await expect(section()).toContainText('此版本未配置 GitHub App')
-  await expect(section().getByRole('link', { name: '去 GitHub 手动提交' }).first()).toHaveAttribute('href', /github\.com\/adougebabi\/cadora\/issues\/new/)
+  await expect(manualSubmit()).toHaveAttribute('href', /github\.com\/adougebabi\/cadora\/issues\/new/)
 
   // C2 (场景二): 授权失败时，在原处说明原因并给出重试与手动提交入口，不跳转设置页
   await openFeedback('auth-denied')
@@ -71,7 +72,7 @@ try {
   await expect(section(), 'C2 授权被拒绝后应在原处显示具体原因').toContainText('GitHub 授权已被拒绝')
   assert.ok(page.url().includes('/p/mist-tide/settings'), `C2 授权失败时不应跳转到设置页，当前 URL=${page.url()}`)
   await expect(control('重试连接')).toBeVisible()
-  await expect(section().getByRole('link', { name: '去 GitHub 手动提交' }).first()).toBeVisible()
+  await expect(manualSubmit()).toBeVisible()
 } finally {
   await browser?.close()
 }
