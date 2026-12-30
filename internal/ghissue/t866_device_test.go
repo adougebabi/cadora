@@ -1,10 +1,12 @@
 package ghissue
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -139,4 +141,66 @@ func TestDeviceNon2xxOAuthErrorClassification(t *testing.T) {
 			})
 		}
 	})
+}
+
+// cadora: T-866 C3
+func TestDeviceTokenResponseLogAndErrorRedaction(t *testing.T) {
+	const (
+		submittedDeviceCode = "0537secretdevicecodefort866redaction90"
+		leakedAccessToken   = "gho_secret_access_token_t866_log_check"
+		leakedDeviceCode    = "0537leakedbodydevicecodefort866check90"
+	)
+
+	for _, tc := range []struct {
+		name     string
+		status   int
+		body     string
+		wantCode string
+	}{
+		{
+			name:     "403 access_denied with plaintext token and device_code",
+			status:   http.StatusForbidden,
+			body:     fmt.Sprintf(`{"error":"access_denied","access_token":%q,"device_code":%q}`, leakedAccessToken, leakedDeviceCode),
+			wantCode: DeviceDenied,
+		},
+		{
+			name:     "200 invalid expiry with plaintext token and device_code",
+			status:   http.StatusOK,
+			body:     fmt.Sprintf(`{"access_token":%q,"device_code":%q,"expires_in":-1}`, leakedAccessToken, leakedDeviceCode),
+			wantCode: DeviceUnreachable,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			original := log.Writer()
+			log.SetOutput(&logs)
+			t.Cleanup(func() { log.SetOutput(original) })
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer server.Close()
+
+			client := DeviceClient{BaseURL: server.URL, ClientID: "app-id", HTTP: server.Client()}
+			_, err := client.Poll(context.Background(), submittedDeviceCode, 0)
+
+			var de *DeviceError
+			if !errors.As(err, &de) || de.Code != tc.wantCode {
+				t.Fatalf("expected *DeviceError with code %s, got %#v", tc.wantCode, err)
+			}
+
+			logText := logs.String()
+			renderedErr := fmt.Sprintf("%#v", err)
+			for _, secret := range []string{submittedDeviceCode, leakedAccessToken, leakedDeviceCode} {
+				if strings.Contains(logText, secret) {
+					t.Errorf("log output exposed plaintext secret %q: %s", secret, logText)
+				}
+				if strings.Contains(err.Error(), secret) || strings.Contains(de.Raw, secret) || strings.Contains(renderedErr, secret) {
+					t.Errorf("error object exposed plaintext secret %q", secret)
+				}
+			}
+		})
+	}
 }
