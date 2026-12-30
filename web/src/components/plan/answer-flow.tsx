@@ -103,7 +103,7 @@ export function PlanAnswerFlow({ fromChat = false, questions, drafts, onChangeDr
   const labelId = `${headingId}-q`
   return (
     <section data-plan-answer="asking" aria-labelledby={headingId} onKeyDown={onKeyDown} className="iris-answer grid min-w-0 gap-(--ui-space-12)">
-      {header(inChat ? '请确认' : '需要你确认', `${at + 1} / ${total}`)}
+      {header('需要你确认', `${at + 1} / ${total}`)}
       {at > 0 && (
         <ul className="grid min-w-0 gap-(--ui-space-4)" aria-label="已答问题">
           {questions.slice(0, at).map((q, i) => (
