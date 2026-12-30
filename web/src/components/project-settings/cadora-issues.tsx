@@ -6,7 +6,7 @@ import { Ban, Bug, CheckCircle2, ChevronDown, CircleDot, CircleHelp, Copy, Exter
 import { Action, Card, ConfirmDialog, EmptyState, PanelSection } from '@/components/patterns'
 import { ErrorState, ListSkeleton, Pill, QueryView, TimeAgo } from '@/components/common'
 import { MotionFold } from '@/components/common/motion-fold'
-import { DevicePrompt } from '@/components/settings/cadora-issues'
+import { DevicePrompt, GitHubAppSetupGuide } from '@/components/settings/cadora-issues'
 import { writeClipboard } from '@/lib/clipboard'
 import { ApiError } from '@/lib/http'
 import { useCadoraGitHubAuth, useCadoraIssues, useCadoraIssueSettings, useDeleteCadoraIssue, useRetryCadoraIssue, useSyncCadoraIssues } from '@/lib/queries'
@@ -15,6 +15,8 @@ import type { CadoraIssue, CadoraIssueAuthState, CadoraIssuesResponse } from '@/
 import { cn } from '@/lib/utils'
 
 const kindLabels: Partial<Record<string, string>> = { bug: '缺陷', improvement: '优化' }
+const cadoraFeedbackRepo = 'adougebabi/cadora'
+const cadoraManualIssueUrl = `https://github.com/${cadoraFeedbackRepo}/issues/new`
 
 interface IssueStatus { label: string; tone: Tone; icon: LucideIcon; note?: string }
 
@@ -71,13 +73,13 @@ export function CadoraIssues({ projectId }: { projectId: string }) {
         error={retry => <ErrorState onRetry={retry} title="暂时读不到问题反馈" detail={issues.error?.message} />}
         empty={null}
       >
-        {({ items, authState, isCadora, repo }) => (
+        {({ items, authState, isCadora }) => (
           <div className="grid min-w-0 gap-(--ui-space-16)">
             {!isCadora && (
               <p className="text-(length:--ui-text-detail) leading-5 text-(--iris-muted)">PM bot 提给 Cadora 的缺陷和优化。目标仓库是公开的，展开可以看到公开的全文。</p>
             )}
             {!isCadora && !connected && (
-              <GitHubConnectNotice projectId={projectId} repo={repo} authState={authState} />
+              <GitHubConnectNotice projectId={projectId} authState={authState} />
             )}
             {sync.isError && (
               <Notice icon={TriangleAlert} title="状态没有刷新成功" role="status">
@@ -106,9 +108,8 @@ function Empty({ projectId, isCadora }: { projectId: string; isCadora: boolean }
   )
 }
 
-function GitHubConnectNotice({ projectId, repo, authState }: {
+function GitHubConnectNotice({ projectId, authState }: {
   projectId: string
-  repo: string
   authState?: CadoraIssueAuthState
 }) {
   const qc = useQueryClient()
@@ -130,21 +131,37 @@ function GitHubConnectNotice({ projectId, repo, authState }: {
     changeAuth.mutate('connect')
   }
 
-  const manualUrl = repo ? `https://github.com/${repo}/issues/new` : ''
-  const manualAction = manualUrl ? (
-    <Action variant="secondary" size="compact" nativeButton={false} render={<a href={manualUrl} target="_blank" rel="noreferrer" />}>
+  const manualUrl = cadoraManualIssueUrl
+  const manualAction = (
+    <Action variant="ghost" size="compact" nativeButton={false} render={<a href={manualUrl} target="_blank" rel="noreferrer" />}>
       去 GitHub 手动提交
       <ExternalLink aria-hidden data-icon="inline-end" />
     </Action>
-  ) : null
+  )
+  const connectDeviceAction = (
+    <Action variant="secondary" size="compact" nativeButton={false} render={<a href="https://github.com/login/device" target="_blank" rel="noreferrer" />}>
+      去连接 GitHub
+      <ExternalLink aria-hidden data-icon="inline-end" />
+    </Action>
+  )
 
   const unavailable = auth?.available === false
     || (changeAuth.isError && changeAuth.error instanceof ApiError && changeAuth.error.code === 'GITHUB_APP_NOT_CONFIGURED')
 
   if (unavailable) {
     return (
-      <Notice icon={CircleHelp} title="此版本未配置 GitHub App" role="status" action={manualAction}>
-        当前无法自动连接 GitHub。反馈会先整理好，由你在 GitHub 上手动提交。
+      <Notice
+        icon={CircleHelp}
+        title="此版本未配置 GitHub App"
+        role="status"
+        action={(
+          <div role="toolbar" aria-label="GitHub 连接操作" className="flex min-w-0 flex-wrap items-center gap-(--ui-space-8)">
+            {connectDeviceAction}
+            {manualAction}
+          </div>
+        )}
+      >
+        当前部署未配置 GitHub App（缺少 Client ID），无法自动连接，可先手动提交；如需授权，请打开 GitHub 授权页并输入设备码。<GitHubAppSetupGuide />
       </Notice>
     )
   }
@@ -193,14 +210,15 @@ function GitHubConnectNotice({ projectId, repo, authState }: {
         role="status"
         action={(
           <div role="toolbar" aria-label="GitHub 连接操作" className="flex min-w-0 flex-wrap items-center gap-(--ui-space-8)">
-            <Action variant="secondary" size="compact" busy={changeAuth.isPending} onClick={connect}>
+            {connectDeviceAction}
+            <Action variant="ghost" size="compact" busy={changeAuth.isPending} onClick={connect}>
               {authState === 'reauth' ? '去重新连接' : '重试连接'}
             </Action>
             {manualAction}
           </div>
         )}
       >
-        原因：{failureReason}。你可以重试连接，或先在 GitHub 上手动提交。
+        原因：{failureReason}。请在 GitHub 授权页输入设备码完成连接，也可以重试连接或先在 GitHub 上手动提交。<GitHubAppSetupGuide />
       </Notice>
     )
   }

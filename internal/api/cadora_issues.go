@@ -104,7 +104,7 @@ func (s *Server) cadoraIssueList(projectID string, xs []model.CadoraIssue) (any,
 		return nil, e
 	}
 	return map[string]any{
-		"repo": p.Repo, "isCadora": store.IsCadoraProject(p, cadoraissue.TargetRepo), "items": out,
+		"repo": cadoraissue.TargetRepo, "isCadora": store.IsCadoraProject(p, cadoraissue.TargetRepo), "items": out,
 		"configured": auth.CanSubmit, "mode": cadoraIssueMode(auth), "authState": auth.State,
 	}, nil
 }
