@@ -103,8 +103,12 @@ func (s *Server) cadoraIssueList(projectID string, xs []model.CadoraIssue) (any,
 	if e != nil {
 		return nil, e
 	}
+	repo, ok := ghissue.ParseGitHubRepo(p.Repo)
+	if !ok {
+		repo = cadoraissue.TargetRepo
+	}
 	return map[string]any{
-		"repo": p.Repo, "isCadora": store.IsCadoraProject(p, cadoraissue.TargetRepo), "items": out,
+		"repo": repo, "isCadora": store.IsCadoraProject(p, cadoraissue.TargetRepo), "items": out,
 		"configured": auth.CanSubmit, "mode": cadoraIssueMode(auth), "authState": auth.State,
 	}, nil
 }

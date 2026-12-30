@@ -15,6 +15,20 @@ import type { CadoraIssue, CadoraIssueAuthState, CadoraIssuesResponse } from '@/
 import { cn } from '@/lib/utils'
 
 const kindLabels: Partial<Record<string, string>> = { bug: '缺陷', improvement: '优化' }
+const fallbackCadoraRepo = 'adougebabi/cadora'
+const githubDeviceAuthUrl = 'https://github.com/login/device'
+
+function resolveGitHubRepo(remote: string): string {
+  const cleaned = remote.trim().replace(/\/+$/, '').replace(/\.git$/i, '').replace(/\/+$/, '')
+  if (!cleaned) return fallbackCadoraRepo
+  const direct = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/.exec(cleaned)
+  if (direct) return `${direct[1]}/${direct[2]}`
+  const ssh = /^(?:ssh:\/\/)?[^@/\s]+@github\.com[:/]([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/i.exec(cleaned)
+  if (ssh) return `${ssh[1]}/${ssh[2]}`
+  const http = /^(?:https?|git):\/\/(?:[^@/\s]+@)?github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/i.exec(cleaned)
+  if (http) return `${http[1]}/${http[2]}`
+  return fallbackCadoraRepo
+}
 
 interface IssueStatus { label: string; tone: Tone; icon: LucideIcon; note?: string }
 
@@ -130,21 +144,37 @@ function GitHubConnectNotice({ projectId, repo, authState }: {
     changeAuth.mutate('connect')
   }
 
-  const manualUrl = repo ? `https://github.com/${repo}/issues/new` : ''
-  const manualAction = manualUrl ? (
-    <Action variant="secondary" size="compact" nativeButton={false} render={<a href={manualUrl} target="_blank" rel="noreferrer" />}>
+  const manualUrl = `https://github.com/${resolveGitHubRepo(repo)}/issues/new`
+  const manualAction = (
+    <Action variant="ghost" size="compact" nativeButton={false} render={<a href={manualUrl} target="_blank" rel="noreferrer" />}>
       去 GitHub 手动提交
       <ExternalLink aria-hidden data-icon="inline-end" />
     </Action>
-  ) : null
+  )
+  const connectDeviceAction = (
+    <Action variant="secondary" size="compact" nativeButton={false} render={<a href={githubDeviceAuthUrl} target="_blank" rel="noreferrer" />}>
+      去连接 GitHub
+      <ExternalLink aria-hidden data-icon="inline-end" />
+    </Action>
+  )
 
   const unavailable = auth?.available === false
     || (changeAuth.isError && changeAuth.error instanceof ApiError && changeAuth.error.code === 'GITHUB_APP_NOT_CONFIGURED')
 
   if (unavailable) {
     return (
-      <Notice icon={CircleHelp} title="此版本未配置 GitHub App" role="status" action={manualAction}>
-        当前无法自动连接 GitHub。反馈会先整理好，由你在 GitHub 上手动提交。
+      <Notice
+        icon={CircleHelp}
+        title="此版本未配置 GitHub App"
+        role="status"
+        action={(
+          <div role="toolbar" aria-label="GitHub 连接操作" className="flex min-w-0 flex-wrap items-center gap-(--ui-space-8)">
+            {connectDeviceAction}
+            {manualAction}
+          </div>
+        )}
+      >
+        当前部署未配置 GitHub App，无法自动连接，可先手动提交；如需授权，请打开 GitHub 授权页并输入设备码。
       </Notice>
     )
   }
@@ -193,14 +223,15 @@ function GitHubConnectNotice({ projectId, repo, authState }: {
         role="status"
         action={(
           <div role="toolbar" aria-label="GitHub 连接操作" className="flex min-w-0 flex-wrap items-center gap-(--ui-space-8)">
-            <Action variant="secondary" size="compact" busy={changeAuth.isPending} onClick={connect}>
+            {connectDeviceAction}
+            <Action variant="ghost" size="compact" busy={changeAuth.isPending} onClick={connect}>
               {authState === 'reauth' ? '去重新连接' : '重试连接'}
             </Action>
             {manualAction}
           </div>
         )}
       >
-        原因：{failureReason}。你可以重试连接，或先在 GitHub 上手动提交。
+        原因：{failureReason}。请在 GitHub 授权页输入设备码完成连接，也可以重试连接或先在 GitHub 上手动提交。
       </Notice>
     )
   }
