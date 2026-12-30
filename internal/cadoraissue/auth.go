@@ -3,6 +3,7 @@ package cadoraissue
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"strings"
@@ -163,29 +164,50 @@ func (a *Auth) poll(ctx context.Context, sess *deviceSession) {
 		wait = sleep
 	}
 	interval := sess.code.Interval
+	waitCount := 0
+	waitLogged := false
+	defer func() {
+		if waitCount > 0 && !waitLogged {
+			deviceFlowLog("device_flow_wait", sess.code.DeviceCode, fmt.Sprintf("count=%d", waitCount))
+		}
+	}()
 	for {
 		if wait(ctx, min(interval, sess.expires.Sub(a.now()))) != nil {
 			return
 		}
 		if !a.now().Before(sess.expires) {
+			deviceFlowLog("device_flow_wait", sess.code.DeviceCode, fmt.Sprintf("count=%d", waitCount))
+			waitLogged = true
+			deviceFlowLog("device_flow_timeout", sess.code.DeviceCode, "reason=expired")
 			a.endSession(sess, expiredMessage)
 			return
 		}
 		tokens, err := a.Device.Poll(ctx, sess.code.DeviceCode, a.RepoID)
 		if err == nil {
+			if waitCount > 0 {
+				deviceFlowLog("device_flow_wait", sess.code.DeviceCode, fmt.Sprintf("count=%d", waitCount))
+				waitLogged = true
+			}
+			deviceFlowLog("device_flow_token_exchanged", sess.code.DeviceCode, "status=ok")
 			a.finishSession(ctx, sess, tokens)
 			return
 		}
+		waitCount++
 		var de *ghissue.DeviceError
 		if !errors.As(err, &de) {
+			deviceFlowLog("device_flow_token_exchanged", sess.code.DeviceCode, "status=failed", "error="+deviceFlowSummary(err, sess.code.DeviceCode))
 			a.endSession(sess, "GitHub 授权失败，请重新连接")
 			return
 		}
 		switch de.Code {
-		case ghissue.DevicePending, ghissue.DeviceUnreachable:
+		case ghissue.DevicePending:
+		case ghissue.DeviceUnreachable:
+			deviceFlowLog("device_flow_network_error", sess.code.DeviceCode, "error="+deviceFlowSummary(de.Raw, sess.code.DeviceCode))
 		case ghissue.DeviceSlowDown:
+			deviceFlowLog("device_flow_rate_limited", sess.code.DeviceCode, "error="+deviceFlowSummary(de.Raw, sess.code.DeviceCode))
 			interval = max(interval+5*time.Second, de.Interval)
 		default:
+			deviceFlowLog("device_flow_token_exchanged", sess.code.DeviceCode, "status=failed", "error="+deviceFlowSummary(de.Message, sess.code.DeviceCode))
 			a.endSession(sess, de.Message)
 			return
 		}
@@ -223,20 +245,59 @@ func (a *Auth) finishSession(ctx context.Context, sess *deviceSession, tokens *g
 	}
 	// The name is only for display: without it the authorization works all the same.
 	client := &ghissue.Client{BaseURL: a.APIBaseURL, Token: tokens.AccessToken}
-	login, _ := client.Login(ctx)
+	login, loginErr := client.Login(ctx)
+	if loginErr != nil {
+		deviceFlowLog("device_flow_account_fetch_failed", sess.code.DeviceCode, "error="+deviceFlowSummary(loginErr, sess.code.DeviceCode))
+	}
 	saved, err := a.storeSession(sess, tokens, login)
 	if err != nil {
+		deviceFlowLog("device_flow_save_failed", sess.code.DeviceCode, "reason="+saveFailureReason(err), "error="+deviceFlowSummary(err, sess.code.DeviceCode))
 		a.endSession(sess, "GitHub 已授权，但保存到本机失败，请重新连接")
 		return
 	}
 	if !saved {
 		return
 	}
+	deviceFlowLog("device_flow_save_ok", sess.code.DeviceCode, "status=ok")
 	if login == "" {
-		log.Print("Cadora feedback: GitHub authorization connected")
+		log.Print("Cadora feedback: GitHub account connected")
 	} else {
-		log.Printf("Cadora feedback: GitHub authorization connected for %q", login)
+		log.Printf("Cadora feedback: GitHub account connected for %q", login)
 	}
+}
+
+func deviceFlowLog(stage, deviceCode string, fields ...string) {
+	log.Printf("%s time=%s device_code=%s %s", stage, time.Now().UTC().Format(time.RFC3339Nano), maskDeviceCode(deviceCode), strings.Join(fields, " "))
+}
+
+func maskDeviceCode(code string) string {
+	if len(code) <= 6 {
+		return strings.Repeat("*", len(code))
+	}
+	return code[:4] + strings.Repeat("*", len(code)-6) + code[len(code)-2:]
+}
+
+func deviceFlowSummary(value any, deviceCode string) string {
+	s := fmt.Sprint(value)
+	s = strings.ReplaceAll(s, deviceCode, maskDeviceCode(deviceCode))
+	for _, key := range []string{"client_secret", "access_token", "refresh_token", "Authorization", "authorization"} {
+		s = strings.ReplaceAll(s, key, "[redacted]")
+	}
+	if len(s) > 240 {
+		s = s[:240]
+	}
+	return s
+}
+
+func saveFailureReason(err error) string {
+	if err == nil {
+		return "unknown"
+	}
+	lower := strings.ToLower(err.Error())
+	if strings.Contains(lower, "constraint") || strings.Contains(lower, "not null") || strings.Contains(lower, "missing") {
+		return "字段缺失"
+	}
+	return "存储写入失败"
 }
 
 func (a *Auth) saveLogin(connID, login string) error {
@@ -296,7 +357,7 @@ func (a *Auth) Disconnect() error {
 	if err := a.Store.DisconnectCadoraIssueAuth(); err != nil {
 		return err
 	}
-	log.Print("Cadora feedback: GitHub authorization disconnected")
+	log.Print("Cadora feedback: GitHub account disconnected")
 	return nil
 }
 
@@ -454,7 +515,7 @@ func (a *Auth) markReauth(c credential) error {
 	if err := a.Store.MarkCadoraIssueReauth(c.connID, c.rev, reauthMessage); err != nil {
 		return err
 	}
-	log.Print("Cadora feedback: GitHub authorization needs to be renewed by the user")
+	log.Print("Cadora feedback: GitHub account needs to be renewed by the user")
 	return credentialError(codeReauthRequired)
 }
 
