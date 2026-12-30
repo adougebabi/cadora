@@ -14,7 +14,8 @@ import (
 	"cadora/internal/ghissue"
 )
 
-// cadora: T-867 C1 C2
+// cadora: T-867 C1
+// cadora: T-867 C2
 func TestT867SuccessfulDeviceTokenExchangeLogRedactsSecrets(t *testing.T) {
 	const accessToken = "gho_testTOKEN123"
 	const deviceCode = "device_code_T867_secret"
