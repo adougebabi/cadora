@@ -1429,9 +1429,10 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
   // Draft items that matched open tasks: nothing new was built for them, the card links the originals.
   const existing = direct ? (m.existingTaskIds ?? []).filter(id => !created.some(task => task.id === id)) : []
   if (groupRecords && !draft && !m.draftId && !created.length && !existing.length && (chosen || m.chosenLabel || m.resolved)) {
+    const answer = m.chosenLabel || choice?.label || chosen
     return <div className="chat-history" data-decision-card={m.decisionId}>
       {m.taskId && <TaskChip id={m.taskId} onClick={onTaskClick} />} {m.question}
-      <div><Check size={14} /> {m.chosenLabel || choice?.label || chosen || '已处理'}</div>
+      <div><Check size={14} /> {answer ? `${t('chat.chosen')}：${answer}` : '已处理'}</div>
     </div>
   }
   if (direct && (chosen || m.chosenLabel || m.resolved)) {

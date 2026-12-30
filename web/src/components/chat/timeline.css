@@ -132,7 +132,7 @@
   }
 }
 
-@media (max-width: 420px) {
+@container quote-log (max-width: 388px) {
   .group-timeline-slot
     + ol
     [data-pattern-card]
@@ -144,7 +144,7 @@
     min-height: 44px;
   }
 }
-@media (max-width: 360px) {
+@container quote-log (max-width: 328px) {
   .group-timeline-slot + ol [data-slot='message-head'] {
     column-gap: 4px;
   }
@@ -162,7 +162,7 @@
   --gt-gutter: max(0px, calc((100% - var(--ui-layout-chat)) / 2 - 23px));
   margin-inline-start: var(--gt-gutter);
   opacity: 0;
-  transition: opacity 150ms ease 180ms;
+  transition: opacity var(--ui-motion-exit) var(--ui-motion-standard) var(--ui-motion-exit);
 }
 .group-timeline-slot::before {
   content: '';
@@ -175,12 +175,12 @@
 .group-timeline-slot:has(.group-timeline[data-open]) .group-timeline,
 .group-timeline:not([data-dismissed]):has(:focus-visible) {
   opacity: 1;
-  transition-delay: 0s;
+  transition-delay: var(--ui-motion-instant);
 }
 @media (any-hover: hover) {
   .group-timeline-slot:hover .group-timeline:not([data-dismissed]) {
     opacity: 1;
-    transition-delay: 0s;
+    transition-delay: var(--ui-motion-instant);
   }
 }
 .group-timeline[data-dismissed] .gt-rail {

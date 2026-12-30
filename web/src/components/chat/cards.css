@@ -547,7 +547,7 @@ html [data-chat-layout] .quote-log {
   width: 18px;
   height: 18px;
 }
-@media (max-width: 1100px) {
+@media (max-width: 1023px) {
   [data-chat-layout] .quote-log + .sticky:has(.lc-return) {
     justify-content: flex-start;
     padding-inline: 14px;
@@ -620,7 +620,7 @@ html [data-chat-layout] .quote-log {
 }
 
 /* Chat content also needs to fit when no timeline anchors exist yet. */
-@media (max-width: 420px) {
+@media (max-width: 768px) {
   html [data-chat-layout] .group-chat-scroll {
     scrollbar-gutter: auto;
   }

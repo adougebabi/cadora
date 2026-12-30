@@ -91,9 +91,11 @@ export function flashMessage(row: HTMLElement) {
   flashes.get(doc)?.cancel()
   const reduced = doc.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches
   const tint = { backgroundColor: 'color-mix(in srgb, var(--ui-primary-ink) 10%, var(--ui-surface-1))' }
+  const theme = getComputedStyle(doc.documentElement)
+  const hold = parseFloat(theme.getPropertyValue('--ui-motion-spin'))
   const effect = surface.animate(
     reduced ? [tint, tint] : [{}, { ...tint, offset: 0.12 }, { ...tint, offset: 0.45 }, {}],
-    { duration: reduced ? 700 : 1400, easing: 'ease-out' },
+    { duration: reduced ? hold : hold * 2, easing: theme.getPropertyValue('--ui-motion-standard').trim() },
   )
   flashes.set(doc, effect)
 }

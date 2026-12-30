@@ -139,7 +139,8 @@ try {
       const rect = bar.getBoundingClientRect()
       return {
         below: Math.abs(rect.top - content.bottom) <= 1 && Math.abs(rect.left - content.left) <= 1,
-        compact: rect.width <= 80 && rect.height <= 24,
+        compact: rect.width === 100 && rect.height === 32,
+        iconSize: bar.querySelector('svg').getBoundingClientRect().width,
         background: getComputedStyle(bar).backgroundColor,
         buttons: [...bar.querySelectorAll('button')].map((b) => b.getAttribute('aria-label')),
       }
@@ -147,6 +148,7 @@ try {
     assert.deepEqual(placement, {
       below: true,
       compact: true,
+      iconSize: 15,
       background: 'rgba(0, 0, 0, 0)',
       buttons: ['引用', '复制', '转任务'],
     })

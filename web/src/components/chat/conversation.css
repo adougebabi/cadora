@@ -66,9 +66,9 @@ html [data-chat-layout] [data-status-level='milestone'] [data-pattern-card] {
   background: var(--accent);
 }
 .chat-warning {
-  color: var(--ui-warning-ink, #b86124);
+  color: var(--ui-warning-ink);
 }
-@media (max-width: 600px) {
+@container quote-log (max-width: 568px) {
   .chat-brief > button {
     gap: 7px;
     font-size: 12px;
@@ -126,16 +126,16 @@ html [data-chat-layout] .iris-handoff b {
 html [data-chat-layout] [data-dispatch='batch'] button.truncate {
   position: relative;
 }
-@media (max-width: 360px) {
+@container quote-log (max-width: 328px) {
   html [data-chat-layout] .iris-handoff {
     padding-inline: 7px;
     gap: 4px;
   }
 }
 
-@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+@media (min-width: 64rem) and (hover: hover) and (pointer: fine) {
   html [data-chat-layout] .quote-log {
-    --quote-action-size: 24px;
+    --quote-action-size: var(--ui-control-h-compact);
     --quote-action-gap: 2px;
     padding-block-end: var(--quote-action-size);
 
@@ -167,8 +167,8 @@ html [data-chat-layout] [data-dispatch='batch'] button.truncate {
       --button-ink: var(--ui-ink-3);
       min-inline-size: var(--button-height);
       block-size: var(--button-height);
-      border: 2px solid transparent;
-      border-radius: 7px;
+      border: var(--ui-space-6) solid transparent;
+      border-radius: var(--ui-radius-control);
     }
 
     .quote-toolbar > button:is(:hover, :focus-visible) {
