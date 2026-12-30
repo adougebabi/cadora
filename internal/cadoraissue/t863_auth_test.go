@@ -10,8 +10,11 @@ import (
 )
 
 // cadora: T-863 C1 C2 C3
+// cadora: T-863 C2
 func TestT863DeviceFlowLogFormat(t *testing.T) {
 	const deviceCode = "abcd-device-secret"
+	const accessToken = "access-token-plaintext"
+	const refreshToken = "refresh-token-plaintext"
 	var out bytes.Buffer
 	original := log.Writer()
 	log.SetOutput(&out)
@@ -29,7 +32,12 @@ func TestT863DeviceFlowLogFormat(t *testing.T) {
 			t.Fatalf("missing stage or time %q in %s", stage, text)
 		}
 	}
-	if strings.Contains(text, deviceCode) || strings.Contains(text, "access_token") || !strings.Contains(text, maskDeviceCode(deviceCode)) {
+	for _, secret := range []string{deviceCode, accessToken, refreshToken, "client_secret", "access_token", "Authorization: Bearer"} {
+		if strings.Contains(text, secret) {
+			t.Fatalf("log contains sensitive value %q: %s", secret, text)
+		}
+	}
+	if !strings.Contains(text, maskDeviceCode(deviceCode)) {
 		t.Fatalf("log leaked or failed to mask credentials: %s", text)
 	}
 }
