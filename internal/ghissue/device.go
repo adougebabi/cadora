@@ -3,8 +3,11 @@ package ghissue
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"math"
+	"mime"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -54,6 +57,9 @@ type DeviceError struct {
 	Message string
 	// Raw is a bounded, non-secret summary of the upstream failure.
 	Raw string
+	// InvalidResponse identifies an unusable HTTP response. Code stays
+	// DeviceUnreachable so callers retain the usual retry behavior.
+	InvalidResponse bool
 	// Interval is the new polling interval for SLOW_DOWN. If zero, callers
 	// should add five seconds to the current interval.
 	Interval time.Duration
@@ -70,15 +76,24 @@ func (c *DeviceClient) Start(ctx context.Context) (*DeviceCode, error) {
 		ExpiresIn       int64  `json:"expires_in"`
 		Interval        int64  `json:"interval"`
 	}
-	if err := c.postDeviceForm(ctx, "/login/device/code", url.Values{}, &result); err != nil {
+	response, err := c.postDeviceForm(ctx, "/login/device/code", url.Values{}, &result)
+	if err != nil {
 		return nil, err
 	}
 	expiresIn := deviceDuration(result.ExpiresIn)
 	interval := deviceDuration(result.Interval)
 	verification, err := url.Parse(result.VerificationURI)
-	if err != nil || verification.Host == "" || (verification.Scheme != "https" && verification.Scheme != "http") ||
-		result.DeviceCode == "" || result.UserCode == "" || expiresIn == 0 || (interval == 0 && result.Interval != 0) {
-		return nil, invalidDeviceResponse()
+	if result.DeviceCode == "" || result.UserCode == "" {
+		return nil, response.invalid("missing_device_fields")
+	}
+	if err != nil || verification.Host == "" || (verification.Scheme != "https" && verification.Scheme != "http") {
+		return nil, response.invalid("invalid_verification_uri")
+	}
+	if expiresIn == 0 {
+		return nil, response.invalid("invalid_expiry")
+	}
+	if interval == 0 && result.Interval != 0 {
+		return nil, response.invalid("invalid_interval")
 	}
 	if interval == 0 {
 		interval = 5 * time.Second
@@ -119,14 +134,17 @@ func (c *DeviceClient) exchangeDeviceToken(ctx context.Context, form url.Values)
 		ExpiresIn             int64  `json:"expires_in"`
 		RefreshTokenExpiresIn int64  `json:"refresh_token_expires_in"`
 	}
-	if err := c.postDeviceForm(ctx, "/login/oauth/access_token", form, &result); err != nil {
+	response, err := c.postDeviceForm(ctx, "/login/oauth/access_token", form, &result)
+	if err != nil {
 		return nil, err
 	}
 	accessDuration := deviceDuration(result.ExpiresIn)
 	refreshDuration := deviceDuration(result.RefreshTokenExpiresIn)
-	if result.AccessToken == "" || (accessDuration == 0 && result.ExpiresIn != 0) ||
-		(refreshDuration == 0 && result.RefreshTokenExpiresIn != 0) {
-		return nil, invalidDeviceResponse()
+	if result.AccessToken == "" {
+		return nil, response.invalid("missing_token")
+	}
+	if (accessDuration == 0 && result.ExpiresIn != 0) || (refreshDuration == 0 && result.RefreshTokenExpiresIn != 0) {
+		return nil, response.invalid("invalid_expiry")
 	}
 	now := time.Now()
 	tokens := &DeviceTokens{AccessToken: result.AccessToken, RefreshToken: result.RefreshToken}
@@ -146,9 +164,9 @@ func deviceDuration(seconds int64) time.Duration {
 	return time.Duration(seconds) * time.Second
 }
 
-func (c *DeviceClient) postDeviceForm(ctx context.Context, path string, form url.Values, out any) error {
+func (c *DeviceClient) postDeviceForm(ctx context.Context, path string, form url.Values, out any) (deviceResponse, error) {
 	if strings.TrimSpace(c.ClientID) == "" {
-		return classifyDeviceError("incorrect_client_credentials", 0)
+		return deviceResponse{}, classifyDeviceError("incorrect_client_credentials", 0)
 	}
 	base := strings.TrimSpace(c.BaseURL)
 	if base == "" {
@@ -157,7 +175,7 @@ func (c *DeviceClient) postDeviceForm(ctx context.Context, path string, form url
 	u, err := url.Parse(base)
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") ||
 		u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return &DeviceError{Code: DeviceUnreachable, Message: "GitHub 地址无效，请检查服务配置后重试"}
+		return deviceResponse{}, &DeviceError{Code: DeviceUnreachable, Message: "GitHub 地址无效，请检查服务配置后重试"}
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -165,7 +183,7 @@ func (c *DeviceClient) postDeviceForm(ctx context.Context, path string, form url
 	form.Set("client_id", c.ClientID)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.JoinPath(path).String(), strings.NewReader(form.Encode()))
 	if err != nil {
-		return &DeviceError{Code: DeviceUnreachable, Message: "无法发起 GitHub 授权请求，请检查服务配置后重试"}
+		return deviceResponse{}, &DeviceError{Code: DeviceUnreachable, Message: "无法发起 GitHub 授权请求，请检查服务配置后重试"}
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -176,24 +194,47 @@ func (c *DeviceClient) postDeviceForm(ctx context.Context, path string, form url
 	}
 	// A redirect could resend the form body with credentials to another host.
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	transport := client.Transport
+	if transport == nil {
+		transport = http.DefaultTransport
+	}
+	received := &deviceResponseTransport{RoundTripper: transport}
+	client.Transport = received
 	resp, err := client.Do(req)
+	response := deviceResponse{
+		endpoint: path, path: req.URL.EscapedPath(), http: received.response,
+		deviceCode: form.Get("device_code"), refreshToken: form.Get("refresh_token"),
+	}
 	if err != nil {
-		return &DeviceError{Code: DeviceUnreachable, Message: "无法连接 GitHub，请检查网络后重试", Raw: "network request failed"}
+		if received.response != nil {
+			return deviceResponse{}, response.invalid("read_failed")
+		}
+		return deviceResponse{}, &DeviceError{Code: DeviceUnreachable, Message: "无法连接 GitHub，请检查网络后重试", Raw: "network request failed"}
 	}
 	defer resp.Body.Close()
 
 	const maxDeviceBody = 64 << 10
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxDeviceBody+1))
-	if err != nil || len(body) > maxDeviceBody {
-		return invalidDeviceResponse()
+	response.body, err = io.ReadAll(io.LimitReader(resp.Body, maxDeviceBody+1))
+	if err != nil {
+		return deviceResponse{}, response.invalid("read_failed")
+	}
+	if len(response.body) > maxDeviceBody {
+		return deviceResponse{}, response.invalid("body_too_large")
 	}
 	// GitHub can return authorization errors with HTTP 200.
-	var failure struct {
+	var failure *struct {
 		Error    string          `json:"error"`
 		Interval json.RawMessage `json:"interval"`
 	}
-	if err := json.Unmarshal(body, &failure); err != nil {
-		return invalidDeviceResponse()
+	if err := json.Unmarshal(response.body, &failure); err != nil {
+		var typeErr *json.UnmarshalTypeError
+		if errors.As(err, &typeErr) {
+			return deviceResponse{}, response.invalid("invalid_field_type")
+		}
+		return deviceResponse{}, response.invalid("not_json")
+	}
+	if failure == nil {
+		return deviceResponse{}, response.invalid("invalid_field_type")
 	}
 	if failure.Error != "" {
 		var seconds int64
@@ -201,22 +242,121 @@ func (c *DeviceClient) postDeviceForm(ctx context.Context, path string, form url
 			_ = json.Unmarshal(failure.Interval, &seconds)
 		}
 		de := classifyDeviceError(failure.Error, deviceDuration(seconds))
-		de.Raw = deviceErrorSummary(failure.Error)
-		return de
+		summary := deviceErrorSummary(failure.Error)
+		if de == nil {
+			de = response.invalid("oauth_error")
+			de.Raw += " oauth_error=" + summary
+		} else {
+			de.Raw = summary
+		}
+		return deviceResponse{}, de
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 || json.Unmarshal(body, out) != nil {
-		return invalidDeviceResponse()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return deviceResponse{}, response.invalid("unexpected_status")
 	}
-	return nil
+	if json.Unmarshal(response.body, out) != nil {
+		return deviceResponse{}, response.invalid("invalid_field_type")
+	}
+	return response, nil
 }
 
-func invalidDeviceResponse() *DeviceError {
-	return &DeviceError{Code: DeviceUnreachable, Message: "未收到有效的 GitHub 授权响应，请稍后重试", Raw: "invalid GitHub response"}
+// The HTTP client can discard a response before returning an error, such as
+// when it fails to parse a redirect's Location header.
+type deviceResponseTransport struct {
+	http.RoundTripper
+	response *http.Response
+}
+
+func (t *deviceResponseTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	response, err := t.RoundTripper.RoundTrip(req)
+	if err == nil {
+		t.response = response
+	}
+	return response, err
+}
+
+type deviceResponse struct {
+	endpoint     string
+	path         string
+	http         *http.Response
+	body         []byte
+	deviceCode   string
+	refreshToken string
+}
+
+func (r deviceResponse) invalid(reason string) *DeviceError {
+	mediaType, _, _ := strings.Cut(r.http.Header.Get("Content-Type"), ";")
+	mediaType = strings.TrimSpace(mediaType)
+	if len(mediaType) <= maxDeviceDiagnosticValue {
+		mediaType, _, _ = mime.ParseMediaType(mediaType)
+	}
+	requestID := r.http.Header.Get("X-GitHub-Request-Id")
+	if !strings.Contains(mediaType, "/") {
+		mediaType = ""
+	}
+	const requestIDChars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:_-"
+	if strings.Trim(requestID, requestIDChars) != "" {
+		requestID = ""
+	}
+
+	var object map[string]json.RawMessage
+	var fields []string
+	secrets := []string{r.deviceCode, r.refreshToken}
+	if json.Unmarshal(r.body, &object) == nil && object != nil {
+		for _, name := range []string{
+			"access_token", "device_code", "error", "error_description", "error_uri",
+			"expires_in", "interval", "refresh_token", "refresh_token_expires_in",
+			"scope", "token_type", "user_code", "verification_uri",
+		} {
+			if _, ok := object[name]; ok {
+				fields = append(fields, name)
+			}
+		}
+		// A server can reflect credentials into headers as well as into the body.
+		for name, field := range object {
+			switch strings.ToLower(name) {
+			case "access_token", "device_code", "refresh_token", "user_code":
+				var value string
+				if json.Unmarshal(field, &value) == nil && value != "" {
+					secrets = append(secrets, value)
+				}
+			}
+		}
+	}
+	path := safeDeviceDiagnosticValue(r.path, secrets)
+	if path == "-" {
+		path = r.endpoint
+	}
+	// bytes counts the bytes read before any read error or size limit.
+	raw := fmt.Sprintf("reason=%s path=%s status=%d content_type=%s bytes=%d request_id=%s",
+		reason, path, r.http.StatusCode, safeDeviceDiagnosticValue(mediaType, secrets), len(r.body), safeDeviceDiagnosticValue(requestID, secrets))
+	if object != nil && len(fields) != 0 {
+		raw += " fields=" + strings.Join(fields, ",")
+	}
+	return &DeviceError{
+		Code: DeviceUnreachable, Message: "未收到有效的 GitHub 授权响应，请稍后重试",
+		Raw: raw, InvalidResponse: true,
+	}
+}
+
+const maxDeviceDiagnosticValue = 64
+
+func safeDeviceDiagnosticValue(value string, secrets []string) string {
+	if value == "" || len(value) > maxDeviceDiagnosticValue {
+		return "-"
+	}
+	lower := strings.ToLower(value)
+	for _, secret := range secrets {
+		if secret != "" && strings.Contains(lower, strings.ToLower(secret)) {
+			return "-"
+		}
+	}
+	return value
 }
 
 func deviceErrorSummary(code string) string {
 	switch code {
-	case "authorization_pending", "slow_down", "expired_token", "incorrect_device_code", "bad_verification_code", "access_denied", "device_flow_disabled", "bad_refresh_token", "expired_refresh_token", "incorrect_client_credentials", "invalid_client":
+	case "authorization_pending", "slow_down", "expired_token", "incorrect_device_code", "bad_verification_code", "access_denied", "device_flow_disabled", "bad_refresh_token", "expired_refresh_token", "incorrect_client_credentials", "invalid_client", "unsupported_grant_type", "Not Found":
 		return code
 	default:
 		return "GitHub returned an OAuth error"
@@ -240,6 +380,6 @@ func classifyDeviceError(code string, interval time.Duration) *DeviceError {
 	case "incorrect_client_credentials", "invalid_client":
 		return &DeviceError{Code: DeviceBadClient, Message: "GitHub App 的 Client ID 缺失或无效，请联系管理员检查配置"}
 	default:
-		return invalidDeviceResponse()
+		return nil
 	}
 }

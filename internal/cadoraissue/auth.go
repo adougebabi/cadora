@@ -202,7 +202,12 @@ func (a *Auth) poll(ctx context.Context, sess *deviceSession) {
 		switch de.Code {
 		case ghissue.DevicePending:
 		case ghissue.DeviceUnreachable:
-			deviceFlowLog("device_flow_network_error", sess.code.DeviceCode, "error="+deviceFlowSummary(de.Raw, sess.code.DeviceCode))
+			if de.InvalidResponse {
+				// Raw is built from bounded metadata and fixed field names in ghissue.
+				deviceFlowLog("device_flow_invalid_response", sess.code.DeviceCode, "error="+de.Raw)
+			} else {
+				deviceFlowLog("device_flow_network_error", sess.code.DeviceCode, "error="+deviceFlowSummary(de.Raw, sess.code.DeviceCode))
+			}
 		case ghissue.DeviceSlowDown:
 			deviceFlowLog("device_flow_rate_limited", sess.code.DeviceCode, "error="+deviceFlowSummary(de.Raw, sess.code.DeviceCode))
 			interval = max(interval+5*time.Second, de.Interval)
