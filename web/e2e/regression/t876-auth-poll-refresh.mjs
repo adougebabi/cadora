@@ -1,4 +1,6 @@
-// cadora: T-876 C1, C2, C3
+// cadora: T-876 C1
+// cadora: T-876 C2
+// cadora: T-876 C3
 import assert from 'node:assert/strict'
 import { expect as baseExpect } from '@playwright/test'
 import { launchBrowser, previewUrl } from './support/preview-url.mjs'
