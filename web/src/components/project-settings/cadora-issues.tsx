@@ -6,7 +6,7 @@ import { Ban, Bug, CheckCircle2, ChevronDown, CircleDot, CircleHelp, Copy, Exter
 import { Action, Card, ConfirmDialog, EmptyState, PanelSection } from '@/components/patterns'
 import { ErrorState, ListSkeleton, Pill, QueryView, TimeAgo } from '@/components/common'
 import { MotionFold } from '@/components/common/motion-fold'
-import { DevicePrompt } from '@/components/settings/cadora-issues'
+import { DevicePrompt, GitHubAppSetupGuide } from '@/components/settings/cadora-issues'
 import { writeClipboard } from '@/lib/clipboard'
 import { ApiError } from '@/lib/http'
 import { useCadoraGitHubAuth, useCadoraIssues, useCadoraIssueSettings, useDeleteCadoraIssue, useRetryCadoraIssue, useSyncCadoraIssues } from '@/lib/queries'
@@ -15,20 +15,9 @@ import type { CadoraIssue, CadoraIssueAuthState, CadoraIssuesResponse } from '@/
 import { cn } from '@/lib/utils'
 
 const kindLabels: Partial<Record<string, string>> = { bug: '缺陷', improvement: '优化' }
-const fallbackCadoraRepo = 'adougebabi/cadora'
+const cadoraFeedbackRepo = 'adougebabi/cadora'
+const cadoraManualIssueUrl = `https://github.com/${cadoraFeedbackRepo}/issues/new`
 const githubDeviceAuthUrl = 'https://github.com/login/device'
-
-function resolveGitHubRepo(remote: string): string {
-  const cleaned = remote.trim().replace(/\/+$/, '').replace(/\.git$/i, '').replace(/\/+$/, '')
-  if (!cleaned) return fallbackCadoraRepo
-  const direct = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/.exec(cleaned)
-  if (direct) return `${direct[1]}/${direct[2]}`
-  const ssh = /^(?:ssh:\/\/)?[^@/\s]+@github\.com[:/]([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/i.exec(cleaned)
-  if (ssh) return `${ssh[1]}/${ssh[2]}`
-  const http = /^(?:https?|git):\/\/(?:[^@/\s]+@)?github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/i.exec(cleaned)
-  if (http) return `${http[1]}/${http[2]}`
-  return fallbackCadoraRepo
-}
 
 interface IssueStatus { label: string; tone: Tone; icon: LucideIcon; note?: string }
 
@@ -85,13 +74,13 @@ export function CadoraIssues({ projectId }: { projectId: string }) {
         error={retry => <ErrorState onRetry={retry} title="暂时读不到问题反馈" detail={issues.error?.message} />}
         empty={null}
       >
-        {({ items, authState, isCadora, repo }) => (
+        {({ items, authState, isCadora }) => (
           <div className="grid min-w-0 gap-(--ui-space-16)">
             {!isCadora && (
               <p className="text-(length:--ui-text-detail) leading-5 text-(--iris-muted)">PM bot 提给 Cadora 的缺陷和优化。目标仓库是公开的，展开可以看到公开的全文。</p>
             )}
             {!isCadora && !connected && (
-              <GitHubConnectNotice projectId={projectId} repo={repo} authState={authState} />
+              <GitHubConnectNotice projectId={projectId} authState={authState} />
             )}
             {sync.isError && (
               <Notice icon={TriangleAlert} title="状态没有刷新成功" role="status">
@@ -120,9 +109,8 @@ function Empty({ projectId, isCadora }: { projectId: string; isCadora: boolean }
   )
 }
 
-function GitHubConnectNotice({ projectId, repo, authState }: {
+function GitHubConnectNotice({ projectId, authState }: {
   projectId: string
-  repo: string
   authState?: CadoraIssueAuthState
 }) {
   const qc = useQueryClient()
@@ -144,7 +132,7 @@ function GitHubConnectNotice({ projectId, repo, authState }: {
     changeAuth.mutate('connect')
   }
 
-  const manualUrl = `https://github.com/${resolveGitHubRepo(repo)}/issues/new`
+  const manualUrl = cadoraManualIssueUrl
   const manualAction = (
     <Action variant="ghost" size="compact" nativeButton={false} render={<a href={manualUrl} target="_blank" rel="noreferrer" />}>
       去 GitHub 手动提交
@@ -174,7 +162,7 @@ function GitHubConnectNotice({ projectId, repo, authState }: {
           </div>
         )}
       >
-        当前部署未配置 GitHub App，无法自动连接，可先手动提交；如需授权，请打开 GitHub 授权页并输入设备码。
+        当前部署未配置 GitHub App（缺少 Client ID），无法自动连接，可先手动提交；如需授权，请打开 GitHub 授权页并输入设备码。<GitHubAppSetupGuide />
       </Notice>
     )
   }
@@ -231,7 +219,7 @@ function GitHubConnectNotice({ projectId, repo, authState }: {
           </div>
         )}
       >
-        原因：{failureReason}。请在 GitHub 授权页输入设备码完成连接，也可以重试连接或先在 GitHub 上手动提交。
+        原因：{failureReason}。请在 GitHub 授权页输入设备码完成连接，也可以重试连接或先在 GitHub 上手动提交。<GitHubAppSetupGuide />
       </Notice>
     )
   }

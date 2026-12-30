@@ -8,9 +8,9 @@ import (
 	"cadora/internal/cadoraissue"
 )
 
-func TestCadoraIssueListNormalizesProjectRepo(t *testing.T) {
+func TestCadoraIssueListUsesCadoraTargetRepo(t *testing.T) {
 	s := t806APIStore(t)
-	if _, err := s.CreateProject("p-ssh", "SSH", "git@github.com:acme/app.git", "main"); err != nil {
+	if _, err := s.CreateProject("p-ssh", "SSH", "git@github.com:acme/companion-chat.git", "main"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.CreateProject("p-local", "Local", "/tmp/local-only", "main"); err != nil {
@@ -18,16 +18,10 @@ func TestCadoraIssueListNormalizesProjectRepo(t *testing.T) {
 	}
 	h, ses := t840Handler(t, s, &cadoraissue.Auth{Store: s})
 
-	for _, tc := range []struct {
-		project string
-		want    string
-	}{
-		{"p-ssh", "acme/app"},
-		{"p-local", cadoraissue.TargetRepo},
-	} {
-		w := t840Request(h, http.MethodGet, "/api/v1/projects/"+tc.project+"/cadora-issues", ses, false)
+	for _, project := range []string{"p-ssh", "p-local"} {
+		w := t840Request(h, http.MethodGet, "/api/v1/projects/"+project+"/cadora-issues", ses, false)
 		if w.Code != http.StatusOK {
-			t.Fatalf("%s: HTTP %d: %s", tc.project, w.Code, w.Body.String())
+			t.Fatalf("%s: HTTP %d: %s", project, w.Code, w.Body.String())
 		}
 		var out struct {
 			Repo string `json:"repo"`
@@ -35,8 +29,8 @@ func TestCadoraIssueListNormalizesProjectRepo(t *testing.T) {
 		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
 			t.Fatal(err)
 		}
-		if out.Repo != tc.want {
-			t.Errorf("%s: repo = %q, want %q", tc.project, out.Repo, tc.want)
+		if out.Repo != cadoraissue.TargetRepo {
+			t.Errorf("%s: repo = %q, want %q", project, out.Repo, cadoraissue.TargetRepo)
 		}
 	}
 }

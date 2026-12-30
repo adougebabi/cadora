@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from '@tanstack/react-router'
 import { CircleAlert, CircleCheck, CircleHelp, Clock, ExternalLink, Unplug } from 'lucide-react'
 import { TimeAgo } from '@/components/common'
 import { Action, Card, ConfirmDialog, PanelSection } from '@/components/patterns'
@@ -24,6 +25,20 @@ function FeedbackMessage({ message, error = false }: { message: string; error?: 
       {error && <CircleAlert aria-hidden className={iconClass} />}
       <span className="min-w-0">{message}</span>
     </p>
+  )
+}
+
+export function GitHubAppSetupGuide() {
+  return (
+    <span>
+      可在{' '}
+      <a className={linkClass} href="https://github.com/settings/developers" target="_blank" rel="noreferrer">
+        GitHub Developer Settings（GitHub Apps）
+      </a>
+      {' '}获取 Client ID（需开启 Device Flow），在部署环境变量 <code className="font-mono">CADORA_GITHUB_APP_CLIENT_ID</code> 中配置，并前往{' '}
+      <Link className={linkClass} to="/settings">通用设置 → Cadora 问题反馈</Link>
+      {' '}完成连接。
+    </span>
   )
 }
 
