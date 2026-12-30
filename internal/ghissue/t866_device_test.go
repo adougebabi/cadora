@@ -13,10 +13,31 @@ import (
 	"testing"
 )
 
+func newT866DeviceServer(t *testing.T, contentType string, status int, body string) (*httptest.Server, *string, *string) {
+	t.Helper()
+	var gotMethod, gotPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod = r.Method
+		gotPath = r.URL.Path
+		if r.URL.Path != "/login/oauth/access_token" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Content-Type", contentType)
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, body)
+	}))
+	return server, &gotMethod, &gotPath
+}
+
 // cadora: T-866 C1
 // cadora: T-866 C2
 // cadora: T-866 C3
-func TestDeviceNon2xxOAuthErrorClassification(t *testing.T) {
+func TestDeviceOAuthErrorClassificationT866(t *testing.T) {
 	const (
 		submittedDeviceCode = "secret-device-code-t866"
 		leakedAccessToken   = "gho_secret_access_token_t866"
@@ -47,16 +68,15 @@ func TestDeviceNon2xxOAuthErrorClassification(t *testing.T) {
 			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					w.Header().Set("Content-Type", "application/json")
-					w.WriteHeader(tc.status)
-					_, _ = io.WriteString(w, tc.body)
-				}))
+				server, gotMethod, gotPath := newT866DeviceServer(t, "application/json", tc.status, tc.body)
 				defer server.Close()
 
 				client := DeviceClient{BaseURL: server.URL, ClientID: "app-id", HTTP: server.Client()}
 				_, err := client.Poll(context.Background(), submittedDeviceCode, 0)
 
+				if *gotMethod != http.MethodPost || *gotPath != "/login/oauth/access_token" {
+					t.Fatalf("expected POST /login/oauth/access_token, got %s %s", *gotMethod, *gotPath)
+				}
 				var de *DeviceError
 				if !errors.As(err, &de) {
 					t.Fatalf("expected *DeviceError, got %T (%v)", err, err)
@@ -85,43 +105,53 @@ func TestDeviceNon2xxOAuthErrorClassification(t *testing.T) {
 		}
 	})
 
-	t.Run("non-2xx non-JSON body still classified as invalid response", func(t *testing.T) {
+	t.Run("non-2xx non-JSON or truncated JSON body still classified as invalid response", func(t *testing.T) {
 		for _, tc := range []struct {
-			name       string
-			status     int
-			body       string
-			wantReason string
+			name        string
+			status      int
+			contentType string
+			body        string
+			wantReason  string
 		}{
 			{
-				name:       "403 HTML body",
-				status:     http.StatusForbidden,
-				body:       "<html><body>Forbidden " + submittedDeviceCode + "</body></html>",
-				wantReason: "reason=not_json",
+				name:        "403 HTML body",
+				status:      http.StatusForbidden,
+				contentType: "text/html",
+				body:        "<html><body>Forbidden " + submittedDeviceCode + "</body></html>",
+				wantReason:  "reason=not_json",
 			},
 			{
-				name:       "502 HTML body",
-				status:     http.StatusBadGateway,
-				body:       "<html><body>Bad Gateway</body></html>",
-				wantReason: "reason=not_json",
+				name:        "502 HTML body",
+				status:      http.StatusBadGateway,
+				contentType: "text/html",
+				body:        "<html><body>Bad Gateway</body></html>",
+				wantReason:  "reason=not_json",
 			},
 			{
-				name:       "503 JSON without error field",
-				status:     http.StatusServiceUnavailable,
-				body:       `{"message":"Service Unavailable"}`,
-				wantReason: "reason=unexpected_status",
+				name:        "502 truncated JSON body",
+				status:      http.StatusBadGateway,
+				contentType: "application/json",
+				body:        `{"error":"access_`,
+				wantReason:  "reason=not_json",
+			},
+			{
+				name:        "503 JSON without error field",
+				status:      http.StatusServiceUnavailable,
+				contentType: "application/json",
+				body:        `{"message":"Service Unavailable"}`,
+				wantReason:  "reason=unexpected_status",
 			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					w.Header().Set("Content-Type", "text/html")
-					w.WriteHeader(tc.status)
-					_, _ = io.WriteString(w, tc.body)
-				}))
+				server, gotMethod, gotPath := newT866DeviceServer(t, tc.contentType, tc.status, tc.body)
 				defer server.Close()
 
 				client := DeviceClient{BaseURL: server.URL, ClientID: "app-id", HTTP: server.Client()}
 				_, err := client.Poll(context.Background(), submittedDeviceCode, 0)
 
+				if *gotMethod != http.MethodPost || *gotPath != "/login/oauth/access_token" {
+					t.Fatalf("expected POST /login/oauth/access_token, got %s %s", *gotMethod, *gotPath)
+				}
 				var de *DeviceError
 				if !errors.As(err, &de) {
 					t.Fatalf("expected *DeviceError, got %T (%v)", err, err)
@@ -144,7 +174,7 @@ func TestDeviceNon2xxOAuthErrorClassification(t *testing.T) {
 }
 
 // cadora: T-866 C3
-func TestDeviceTokenResponseLogAndErrorRedaction(t *testing.T) {
+func TestDeviceTokenResponseLogAndErrorRedactionT866(t *testing.T) {
 	const (
 		submittedDeviceCode = "0537secretdevicecodefort866redaction90"
 		leakedAccessToken   = "gho_secret_access_token_t866_log_check"
@@ -176,16 +206,15 @@ func TestDeviceTokenResponseLogAndErrorRedaction(t *testing.T) {
 			log.SetOutput(&logs)
 			t.Cleanup(func() { log.SetOutput(original) })
 
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(tc.status)
-				_, _ = io.WriteString(w, tc.body)
-			}))
+			server, gotMethod, gotPath := newT866DeviceServer(t, "application/json", tc.status, tc.body)
 			defer server.Close()
 
 			client := DeviceClient{BaseURL: server.URL, ClientID: "app-id", HTTP: server.Client()}
 			_, err := client.Poll(context.Background(), submittedDeviceCode, 0)
 
+			if *gotMethod != http.MethodPost || *gotPath != "/login/oauth/access_token" {
+				t.Fatalf("expected POST /login/oauth/access_token, got %s %s", *gotMethod, *gotPath)
+			}
 			var de *DeviceError
 			if !errors.As(err, &de) || de.Code != tc.wantCode {
 				t.Fatalf("expected *DeviceError with code %s, got %#v", tc.wantCode, err)

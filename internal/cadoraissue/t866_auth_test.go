@@ -49,6 +49,30 @@ func TestT866DeviceFlowAuthLogsRedactSecrets(t *testing.T) {
 			wantStage: "device_flow_invalid_response",
 			wantCode:  ghissue.DeviceUnreachable,
 		},
+		{
+			name:      "403 error_description echoing plaintext token and device_code",
+			status:    http.StatusForbidden,
+			mediaType: "application/json",
+			body:      fmt.Sprintf(`{"error":"access_denied","error_description":"token=%s device_code=%s"}`, leakedAccessToken, leakedBodyCode),
+			wantStage: "device_flow_token_exchanged",
+			wantCode:  ghissue.DeviceDenied,
+		},
+		{
+			name:      "403 empty error field with tokens in body",
+			status:    http.StatusForbidden,
+			mediaType: "application/json",
+			body:      fmt.Sprintf(`{"error":"","access_token":%q,"device_code":%q}`, leakedAccessToken, leakedBodyCode),
+			wantStage: "device_flow_invalid_response",
+			wantCode:  ghissue.DeviceUnreachable,
+		},
+		{
+			name:      "502 empty response body",
+			status:    http.StatusBadGateway,
+			mediaType: "text/plain",
+			body:      "",
+			wantStage: "device_flow_invalid_response",
+			wantCode:  ghissue.DeviceUnreachable,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var logs bytes.Buffer
@@ -56,7 +80,18 @@ func TestT866DeviceFlowAuthLogsRedactSecrets(t *testing.T) {
 			log.SetOutput(&logs)
 			t.Cleanup(func() { log.SetOutput(original) })
 
+			var gotMethod, gotPath string
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotMethod = r.Method
+				gotPath = r.URL.Path
+				if r.URL.Path != "/login/oauth/access_token" {
+					http.NotFound(w, r)
+					return
+				}
+				if r.Method != http.MethodPost {
+					w.WriteHeader(http.StatusMethodNotAllowed)
+					return
+				}
 				w.Header().Set("Content-Type", tc.mediaType)
 				w.WriteHeader(tc.status)
 				_, _ = io.WriteString(w, tc.body)
@@ -83,6 +118,10 @@ func TestT866DeviceFlowAuthLogsRedactSecrets(t *testing.T) {
 				expires: time.Now().Add(time.Minute),
 				cancel:  cancel,
 			})
+
+			if gotMethod != http.MethodPost || gotPath != "/login/oauth/access_token" {
+				t.Fatalf("expected POST /login/oauth/access_token, got %s %s", gotMethod, gotPath)
+			}
 
 			logText := logs.String()
 			if !strings.Contains(logText, tc.wantStage+" ") {
