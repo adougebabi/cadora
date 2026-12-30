@@ -27,7 +27,7 @@ function FeedbackMessage({ message, error = false }: { message: string; error?: 
   )
 }
 
-function DevicePrompt({ device, busy, onCancel }: {
+export function DevicePrompt({ device, busy, onCancel }: {
   device: CadoraIssueDevicePrompt
   busy: boolean
   onCancel: () => void

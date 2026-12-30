@@ -62,9 +62,10 @@ export function useDeleteCadoraIssue(projectId: string) {
   })
 }
 const cadoraIssueSettingsKey = ['cadoraIssueSettings']
-export const useCadoraIssueSettings = () => useQuery({
+export const useCadoraIssueSettings = (enabled = true) => useQuery({
   queryKey: cadoraIssueSettingsKey,
   queryFn: ({ signal }) => api.cadoraIssueSettings(signal),
+  enabled,
   refetchInterval: ({ state }) => state.data?.auth?.available && state.data.auth.state === 'pending' ? 3000 : false,
   refetchIntervalInBackground: true,
 })
