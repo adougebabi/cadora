@@ -1468,6 +1468,7 @@ export interface CadoraIssueAuth {
   connectedAt?: number | null
   accessExpiresAt?: number | null
   refreshExpiresAt?: number | null
+  /** While pending: why the latest polls got no usable response. The server keeps retrying. */
   error?: string | null
   device?: CadoraIssueDevicePrompt
 }
