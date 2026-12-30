@@ -47,13 +47,8 @@ async function openWorkflow(page, width, step) {
   const panel = main.getByRole('tabpanel')
   const lastSection = panel.getByRole('button', { name: '其他策略', exact: true })
   await step(pageHeader, target => expect(target).toBeVisible())
-  if (width >= 1280) {
-    const workflowLink = main.getByRole('navigation', { name: '管理目录' }).getByRole('link', { name: '流程与策略', exact: true })
-    await step(workflowLink, target => expect(target).toHaveAttribute('aria-current', 'page', { timeout: 15_000 }))
-  } else {
-    const workflowTab = main.getByRole('tab', { name: '流程与策略', exact: true })
-    await step(workflowTab, target => expect(target).toHaveAttribute('aria-selected', 'true', { timeout: 15_000 }))
-  }
+  const workflowTab = main.getByRole('tab', { name: '流程与策略', exact: true })
+  await step(workflowTab, target => expect(target).toHaveAttribute('aria-selected', 'true', { timeout: 15_000 }))
   await step(panel.getByRole('heading', { name: '推进方式', exact: true }), target => expect(target).toBeVisible())
 
   const openSpaces = panel.getByRole('button', { name: /^允许的空间/ })

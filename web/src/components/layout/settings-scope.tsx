@@ -8,7 +8,7 @@ import { useProjects } from '@/lib/queries'
 export type SettingsScope = 'global' | 'project' | 'spaces'
 
 /**
- * 设置、项目设置和空间是「设置」一级页的三个范围（ui-spec.md §2）。手机页头右侧的「切换」在三者之间跳转，
+ * 设置、项目设置和空间是「设置」一级页的三个范围（ui-spec.md §2）。页头右侧的「切换」在三者之间跳转，
  * 项目设置跟随当前项目；还没有项目时写明原因，不无声置灰（U-44）。
  */
 /** The project 项目设置 follows: the current one, else the last visited, else the first. */
@@ -34,7 +34,7 @@ export function SettingsScopeSwitch({ scope, projectId }: { scope: SettingsScope
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<button type="button" data-settings-scope aria-label="切换设置范围" className="inline-flex h-(--ui-control-h) items-center gap-(--ui-space-6) rounded-(--ui-radius-control) bg-(--ui-surface-3) ps-3.5 pe-3 text-(length:--ui-text-2) font-medium text-(--ui-ink-2)" />}>
+      <DropdownMenuTrigger render={<button type="button" data-settings-scope aria-label="切换设置范围" className="inline-flex h-(--ui-control-h) max-[769px]:min-h-(--ui-control-h-touch) items-center gap-(--ui-space-6) rounded-(--ui-radius-control) bg-(--ui-surface-3) ps-3.5 pe-3 text-(length:--ui-text-2) font-medium text-(--ui-ink-2)" />}>
         切换<ChevronDown aria-hidden className="transition-transform duration-(--ui-motion-enter) ease-(--ui-motion-standard) size-(--ui-icon-sm) in-aria-expanded:rotate-180 motion-reduce:transition-none" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-60 p-(--ui-space-4)">

@@ -157,20 +157,11 @@ for (const width of [375, 390, 500, 768, 1024, 1280, 1440]) {
         has: page.getByRole('heading', { name: /^(界面主题|外观)$/ }),
       })
       await expect(firstCard).toBeVisible()
-      if (width >= 1280) {
-        // Cadora Iris: wide screens trade the tabs for the admin directory card beside the content panel.
-        const directory = page.getByRole('navigation', { name: '管理目录' })
-        await expect(directory.getByRole('link', { name: '通用与外观' })).toHaveAttribute('aria-current', 'page')
-        await expect(page.getByRole('tablist', { name: '全局设置' })).toHaveCount(0)
-        const nav = await directory.boundingBox()
-        const panel = await page.locator('[data-admin-panel]').boundingBox()
-        assert.ok(Math.abs(nav.y - panel.y) < 1, 'directory and panel share their top edge')
-        assert.ok(panel.x > nav.x + nav.width, 'panel sits beside the directory')
-        return
-      }
+      await expect(page.getByRole('navigation', { name: '管理目录' })).toHaveCount(0)
       const tablist = page.getByRole('tablist', { name: '全局设置' })
+      await expect(tablist.getByRole('tab')).toHaveText(['通用与外观', '引擎', '模型档位', '项目', '问题反馈'])
       const tab = await tablist.boundingBox()
-      const card = await firstCard.boundingBox()
+      const card = await (width >= 1280 ? page.locator('[data-admin-panel]') : firstCard).boundingBox()
       assert.ok(Math.abs(tab.x - card.x) < 1, 'tab and card left edges')
       assert.ok(Math.abs(tab.x + tab.width - card.x - card.width) < 1, 'tab and card right edges')
       // Cadora Iris 通用与外观 (phone): the first section title sits 25px under the tab row.
@@ -359,12 +350,13 @@ test('390px: knowledge refresh on the sync line announces when refreshing', asyn
   }
 })
 
-for (const width of [390, 1280]) {
+for (const width of [375, 1280]) {
   test(`${width}px: admin pages (settings, project-settings, spaces) share shell geometry`, async () => {
     const page = await newPage(width, 844)
     const pages = [
       { path: '/#/settings', title: /设置$/ },
-      { path: '/#/settings?section=engines', title: /设置$/ },
+      { path: '/#/settings?section=projects', title: /设置$/, selected: '项目' },
+      { path: '/#/settings?section=feedback', title: /设置$/, selected: '问题反馈' },
       { path: '/#/p/cadora/settings', title: /项目设置$/ },
       { path: '/#/spaces', title: /空间$/ },
     ]
@@ -373,16 +365,23 @@ for (const width of [390, 1280]) {
       for (const target of pages) {
         await openPage(page, target)
         await expect(page.locator('[data-admin-layout]')).toBeVisible()
+        await expect(page.getByRole('navigation', { name: '管理目录' })).toHaveCount(0)
+        const tablist = page.getByRole('main').getByRole('tablist')
+        await expect(tablist).toHaveCount(1)
+        if (target.selected) {
+          await expect(tablist.getByRole('tab', { name: target.selected, exact: true })).toHaveAttribute('aria-selected', 'true')
+          await expect(tablist.locator('[data-ui-tab-indicator]')).toBeVisible()
+        }
         if (width >= 1280) {
           await expect(page.locator('.frame-project')).toBeVisible()
           await expect(page.locator('.frame-history')).toBeVisible()
           const main = await page.getByRole('main').boundingBox()
-          const nav = await page.getByRole('navigation', { name: '管理目录' }).boundingBox()
+          const tab = await tablist.boundingBox()
           const panel = await page.locator('[data-admin-panel]').boundingBox()
-          assert.ok(main && nav && panel, `${target.path} renders directory and admin panel`)
-          assert.ok(Math.abs(nav.y - panel.y) < 1, `${target.path} directory and panel align at top`)
+          assert.ok(main && tab && panel, `${target.path} renders tabs and admin panel`)
           assert.ok(panel.x + panel.width <= main.x + main.width + 1, `${target.path} panel fits inside main`)
-          boxes.push({ path: target.path, navOffset: nav.x - main.x, navW: nav.width, panelOffset: panel.x - main.x, panelW: panel.width })
+          assert.ok(Math.abs(tab.x - panel.x) < 1 && Math.abs(tab.width - panel.width) < 1, `${target.path} tabs align with panel`)
+          boxes.push({ left: panel.x - main.x, width: panel.width, tabTop: tab.y - main.y })
           const railCheck = await page.evaluate(() => {
             const rail = document.querySelector('.frame-project')
             const scroller = document.querySelector('.frame-project-scroll')
@@ -402,27 +401,27 @@ for (const width of [390, 1280]) {
           assert.ok(railCheck.historyHeight >= 40, `${target.path} 历史任务 keeps full row height`)
         } else {
           const main = await page.getByRole('main').boundingBox()
-          const tablist = await page.getByRole('tablist').boundingBox()
+          const tab = await tablist.boundingBox()
           const body = await page.locator('[data-admin-narrow]').boundingBox()
-          assert.ok(main && tablist && body, `${target.path} renders narrow admin tabs and body`)
+          assert.ok(main && tab && body, `${target.path} renders narrow admin tabs and body`)
           const bodyStyle = await page.locator('[data-admin-narrow]').evaluate(el => ({
             pl: parseFloat(getComputedStyle(el).paddingLeft),
             pr: parseFloat(getComputedStyle(el).paddingRight),
           }))
-          assert.ok(Math.abs(tablist.x - (body.x + bodyStyle.pl)) < 1, `${target.path} tablist left aligns with body gutter`)
-          assert.ok(Math.abs((tablist.x + tablist.width) - (body.x + body.width - bodyStyle.pr)) < 1, `${target.path} tablist right aligns with body gutter`)
-          boxes.push({ path: target.path, pl: bodyStyle.pl, pr: bodyStyle.pr })
+          assert.ok(Math.abs(tab.x - (body.x + bodyStyle.pl)) < 1, `${target.path} tablist left aligns with body gutter`)
+          assert.ok(Math.abs((tab.x + tab.width) - (body.x + body.width - bodyStyle.pr)) < 1, `${target.path} tablist right aligns with body gutter`)
+          boxes.push({
+            left: tab.x - main.x,
+            width: tab.width,
+            tabTop: target.path.startsWith('/#/settings') ? tab.y - main.y : undefined,
+          })
         }
       }
-      const [settingsBox, enginesBox, projectBox, spacesBox] = boxes
-      if (width >= 1280) {
-        assert.ok(Math.abs(spacesBox.navW - settingsBox.navW) < 1 && Math.abs(projectBox.navW - settingsBox.navW) < 1, 'admin directory width matches across all admin pages')
-        assert.ok(Math.abs(enginesBox.navOffset - settingsBox.navOffset) < 1 && Math.abs(enginesBox.panelW - settingsBox.panelW) < 1, '/#/settings?section=engines matches /#/settings panel geometry')
-        assert.ok(Math.abs(projectBox.navOffset - settingsBox.navOffset) < 1 && Math.abs(projectBox.panelW - settingsBox.panelW) < 1, '/#/p/cadora/settings matches /#/settings panel geometry')
-        assert.ok(Math.abs(spacesBox.navOffset - settingsBox.navOffset) < 1 && Math.abs(spacesBox.panelW - settingsBox.panelW) < 1, '/#/spaces matches /#/settings panel geometry')
-      } else {
-        assert.equal(spacesBox.pl, settingsBox.pl)
-        assert.equal(projectBox.pl, settingsBox.pl)
+      const [settingsBox, ...others] = boxes
+      for (const { tabTop, ...box } of others) {
+        assert.equal(box.left, settingsBox.left)
+        assert.equal(box.width, settingsBox.width)
+        if (tabTop !== undefined) assert.equal(tabTop, settingsBox.tabTop)
       }
     } finally {
       await page.close()

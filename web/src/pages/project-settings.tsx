@@ -70,9 +70,9 @@ export default function ProjectSettingsPage() {
   return (
     <TabsRoot value={currentTab} onValueChange={selectTab} className="min-h-full min-w-0 gap-0 bg-background">
       <AdminLayout
-        place={{ scope: 'project', item: currentTab, projectId: pid }}
+        scope="project"
+        projectId={pid}
         testId="project-settings-bar"
-        project={project.data?.name ?? pid}
         title={t('settings.project')}
         subtitle={project.data?.name ?? pid}
         mobileSubtitle={project.data?.name ?? pid}

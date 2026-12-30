@@ -12,7 +12,6 @@ const url = (project, scenario) => `${base}/#/p/${project}/settings?tab=feedback
 const tabs = {
   phone: ['成员', '流程策略', '仓库接入', '额度用量'],
   desktop: [/^成员与 Bot/, '流程与策略', /^仓库与接入检查/, '额度与用量'],
-  directory: ['成员与 Bot', '流程与策略', '仓库与接入', '额度与用量'],
 }
 const values = ['members', 'workflow', 'repository', 'quota']
 const heights = { 375: 812, 768: 1024, 1280: 900 }
@@ -70,11 +69,8 @@ async function check(width) {
 
   await page.goto('about:blank')
   await page.goto(`${base}/#/p/mist-tide/settings`)
-  const wide = width >= 1280
-  const items = wide
-    ? page.getByRole('navigation', { name: '管理目录' }).locator('a[href*="/p/mist-tide/settings"]')
-    : page.locator('main [role=tablist]').first().getByRole('tab')
-  await expect(items, `C5: ${width}px 应保留原有四个页签`).toHaveText(wide ? tabs.directory : width < 769 ? tabs.phone : tabs.desktop)
+  const items = page.getByRole('tablist', { name: '项目设置' }).getByRole('tab')
+  await expect(items, `C5: ${width}px 应保留原有四个页签`).toHaveText(width < 769 ? tabs.phone : tabs.desktop)
   for (const index of [0, 1, 2, 3]) {
     const item = items.nth(index)
     const hit = await item.evaluate(el => {
@@ -87,7 +83,7 @@ async function check(width) {
     })
     assert.ok(hit.inside && hit.hit && hit.area, `C5: ${width}px 第 ${index + 1} 个页签应完整可点 ${JSON.stringify(hit)}`)
     await item.click()
-    await expect(item).toHaveAttribute(wide ? 'aria-current' : 'aria-selected', wide ? 'page' : 'true')
+    await expect(item).toHaveAttribute('aria-selected', 'true')
     await expect.poll(() => new URL(page.url().replace('/#/', '/')).searchParams.get('tab') ?? 'members').toBe(values[index])
     await expect(page.locator('main [data-slot="tabs-content"]:visible')).toHaveCount(1)
   }

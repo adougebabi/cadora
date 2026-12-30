@@ -39,7 +39,6 @@
   --ui-shadow-toast: 0 10px 30px rgb(32 34 54 / 22%);
   --ui-scrim-soft: rgb(30 31 51 / 32%);
   --ui-card-w-compact: 360px;
-  --ui-admin-nav-w: 272px; /* Admin directory card beside settings, project settings and spaces (xl and up). */
   /* Theme picker previews (Cadora Iris 通用与外观): each tile shows its own theme whatever the current one is. */
   --ui-preview-light-bg: #ffffff;
   --ui-preview-light-rail: #eeeff6;

@@ -39,7 +39,6 @@ export default function SpacesPage() {
   const [joinLocal, setJoinLocal] = useState(false)
   const { join } = useSearch({ from: '/spaces' })
   const navigate = useNavigate({ from: '/spaces' })
-  // 接入空间 in the admin directory opens the same dialog through ?join (Cadora Iris 管理目录).
   const joinOpen = joinLocal || !!join
   const setJoinOpen = (open: boolean) => {
     setJoinLocal(open)
@@ -72,16 +71,14 @@ export default function SpacesPage() {
   return (
     <AdminLayout
       className="spaces-page"
-      place={{ scope: 'spaces', item: join ? 'join' : 'overview' }}
-      project="cadora"
+      scope="spaces"
       title={t('spaces.title')}
-      mobileTitle={t('spaces.title')}
       subtitle={spaces.data ? `全部项目 · ${spaces.data.length} 个空间` : '全部项目'}
       mobileSubtitle={spaces.data ? `全部项目 · ${spaces.data.length} 个空间` : spaces.isError ? '读取空间失败' : '正在读取空间…'}
       tabsLabel="空间"
       tabs={[{ value: 'overview', label: '空间概况' }, { value: 'runs', label: '运行明细' }, { value: 'join', label: '接入空间' }]}
       activeTab={join ? 'join' : 'overview'}
-      narrowTabsWrap={tabsEl => (
+      wrapTabs={tabsEl => (
         <TabsRoot value={join ? 'join' : 'overview'} onValueChange={value => {
           if (value === 'join') setJoinOpen(true)
           else if (value === 'runs') { const online = spaces.data?.find(space => space.state === 'online'); if (online) setSheet({ kind: 'runs', id: online.id }) }
