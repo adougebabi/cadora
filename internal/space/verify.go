@@ -88,6 +88,8 @@ type Service struct {
 	// Site is the directory (relative to the repository) where the start command leaves a static build of
 	// the app, e.g. web/dist. A code-mode design uploads it, so the person can click through the design.
 	Site string `yaml:"site"`
+	// Set per round (Recipe.forChecks): optional, its failure does not fail the round; skip, not started.
+	optional, skip bool
 }
 
 type ScreenshotSpec struct {
@@ -176,6 +178,10 @@ type verifyEnv struct {
 	// changed: the files the change touches, for checks that run only what it affects
 	// (CADORA_CHANGED_FILES, one per line; web/e2e/run-regression.mjs --changed). nil: not known.
 	changed []string
+	times   prepTimes
+	// down: services this round goes on without (leaveOut), and the results that say so.
+	down    map[string]bool
+	skipped []flow.CheckResult
 }
 
 func freePort() int {
@@ -209,8 +215,14 @@ func envName(name string) string {
 
 // serviceVars are the addresses of the recipe's services, for commands and the AI verify bot.
 func (e *verifyEnv) serviceVars() map[string]string {
-	vars := map[string]string{"PORT": strconv.Itoa(e.port), "BASE_URL": e.baseURL}
+	vars := map[string]string{}
+	if len(e.names) == 0 || !e.down[e.names[0]] {
+		vars["PORT"], vars["BASE_URL"] = strconv.Itoa(e.port), e.baseURL
+	}
 	for _, name := range e.names {
+		if e.down[name] {
+			continue
+		}
 		p := strconv.Itoa(e.ports[name])
 		vars["PORT_"+envName(name)] = p
 		vars["BASE_URL_"+envName(name)] = "http://127.0.0.1:" + p
@@ -261,49 +273,89 @@ func startEnv(ctx context.Context, work string, r *Recipe, rep *reporter, extraE
 		e.ports[sv.Name] = p
 		e.names = append(e.names, sv.Name)
 	}
+	var pending []string // the steps after setup, for its failure message
+	for _, sv := range r.Services {
+		if sv.Site != "" && !sv.skip {
+			pending = []string{stepBuild}
+		}
+	}
+	if len(r.Services) > 0 {
+		pending = append(pending, stepReady)
+	}
 	for i, cmd := range r.Setup {
+		e.times.setup()
 		rep.activity("准备：" + shortCmd(cmd))
 		ok, tail, err := e.shell(ctx, cmd, 15*time.Minute, rep)
+		e.times.done()
 		if err != nil || !ok {
-			return e, &flow.CheckResult{ID: fmt.Sprintf("setup-%d", i+1), Status: "error", Cause: flow.CauseEnv, Summary: "环境问题，准备步骤失败：" + shortCmd(cmd), Output: firstNonEmptyStr(tail, errString(err)),
+			last, all := e.times.report(pending...)
+			return e, &flow.CheckResult{ID: fmt.Sprintf("setup-%d", i+1), Status: "error", Cause: flow.CauseEnv, Summary: fmt.Sprintf("环境问题，准备步骤失败：%s，停在%s（%s）", shortCmd(cmd), last, all), Output: firstNonEmptyStr(tail, errString(err)),
 				Command: e.expand(cmd), FirstError: usefulError(firstNonEmptyStr(tail, errString(err)))}
 		}
 	}
 	for _, sv := range r.Services {
-		rep.activity("启动服务 " + sv.Name)
-		start := e.expand(sv.Start)
-		cmd := exec.Command("sh", "-c", start)
-		cmd.Dir = work
-		cmd.Env = e.environ(ctx)
-		cmd.WaitDelay = 2 * time.Second
-		out := &lineTail{max: 40, rep: rep}
-		cmd.Stdout, cmd.Stderr = out, out
-		process, err := processes.Start(ctx, cmd)
-		if err != nil {
-			return e, &flow.CheckResult{ID: "service-" + sv.Name, Status: "error", Summary: "服务启动失败", Output: err.Error(), Command: start, FirstError: err.Error()}
+		if sv.skip {
+			e.leaveOut(sv, "没有启动服务 "+sv.Name, rep)
+			continue
 		}
-		proc := &serviceProc{process: process, done: make(chan struct{})}
-		go func() {
-			_ = process.Wait()
-			close(proc.done)
-		}()
-		e.procs = append(e.procs, proc)
-		timeout := time.Duration(sv.Timeout) * time.Second
-		if timeout <= 0 {
-			timeout = 60 * time.Second
+		broken := e.startService(ctx, sv, rep)
+		if broken == nil {
+			continue
 		}
-		healthURL := e.healthURL(sv)
-		if ok, exited := waitHealthy(ctx, healthURL, timeout, proc.done); !ok {
-			out.flush()
-			summary := fmt.Sprintf("服务 %s 在 %v 内没有就绪", sv.Name, timeout)
-			if exited {
-				summary = fmt.Sprintf("服务 %s 启动后提前退出", sv.Name)
-			}
-			return e, &flow.CheckResult{ID: "service-" + sv.Name, Status: "error", Summary: summary, Output: out.String(), Command: start, FirstError: out.usefulError()}
+		if !sv.optional || ctx.Err() != nil {
+			return e, broken
 		}
-		rep.log(fmt.Sprintf("服务 %s 就绪：http://127.0.0.1:%d", sv.Name, e.ports[sv.Name]))
+		e.leaveOut(sv, broken.Summary, rep)
+	}
+	if _, all := e.times.report(); all != "" {
+		rep.log("准备耗时：" + all)
 	}
 	return e, nil
+}
+
+// startService starts one service and waits until it is healthy. A failure says which step it was in.
+func (e *verifyEnv) startService(ctx context.Context, sv Service, rep *reporter) *flow.CheckResult {
+	rep.activity("启动服务 " + sv.Name)
+	e.times.start(sv.Name)
+	defer e.times.done()
+	start := e.expand(sv.Start)
+	cmd := exec.Command("sh", "-c", start)
+	cmd.Dir = e.work
+	cmd.Env = e.environ(ctx)
+	cmd.WaitDelay = 2 * time.Second
+	out := &lineTail{max: 40, rep: rep, line: func(l string) { e.times.line(sv.Name, l) }}
+	cmd.Stdout, cmd.Stderr = out, out
+	process, err := processes.Start(ctx, cmd)
+	if err != nil {
+		return &flow.CheckResult{ID: "service-" + sv.Name, Status: "error", Summary: e.stuck("服务 " + sv.Name + " 启动失败"), Output: err.Error(), Command: start, FirstError: err.Error()}
+	}
+	proc := &serviceProc{process: process, done: make(chan struct{})}
+	go func() {
+		_ = process.Wait()
+		close(proc.done)
+	}()
+	e.procs = append(e.procs, proc)
+	timeout := time.Duration(sv.Timeout) * time.Second
+	if timeout <= 0 {
+		timeout = 60 * time.Second
+	}
+	healthURL := e.healthURL(sv)
+	if ok, exited := waitHealthy(ctx, healthURL, timeout, proc.done); !ok {
+		out.flush()
+		summary := fmt.Sprintf("服务 %s 在 %v 内没有就绪", sv.Name, timeout)
+		if exited {
+			summary = fmt.Sprintf("服务 %s 启动后提前退出", sv.Name)
+		}
+		return &flow.CheckResult{ID: "service-" + sv.Name, Status: "error", Summary: e.stuck(summary), Output: out.String(), Command: start, FirstError: out.usefulError()}
+	}
+	rep.log(fmt.Sprintf("服务 %s 就绪：http://127.0.0.1:%d", sv.Name, e.ports[sv.Name]))
+	return nil
+}
+
+// stuck adds to a service's failure the step it was in and how long each step took.
+func (e *verifyEnv) stuck(what string) string {
+	last, all := e.times.report(stepReady)
+	return fmt.Sprintf("%s，停在%s（%s）", what, last, all)
 }
 
 func (e *verifyEnv) healthURL(sv Service) string {
@@ -819,11 +871,13 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 	release := n.acquireHeavy(ctx, rep, "验收")
 	defer release()
 	ph.mark("wait")
+	recipe = recipe.forChecks(work, changed, append(append(append([]model.Check{}, recipeChecks...), spec.Checks...),
+		recipe.regressionChecks(changed, len(spec.Keep) > 0)...), len(spec.Criteria) > 0)
 	env, broken := startEnv(ctx, work, recipe, rep)
 	defer env.stop()
 	env.changed = changed
 	ph.mark("setup")
-	results := append([]flow.CheckResult{}, skipped...)
+	results := append(append([]flow.CheckResult{}, skipped...), env.skipped...)
 	if broken != nil {
 		results = append(results, *broken)
 	} else {
@@ -1109,14 +1163,17 @@ func (s *targetSync) run(ctx context.Context, fetch bool) *store.RunResult {
 			}
 		}
 	}
-	if changed := strings.Fields(gitOr(ctx, s.work, "-c", "core.quotepath=false", "diff", "--name-only", "origin/"+s.spec.Repo.Target+"...HEAD")); len(changed) > 0 {
+	changed := strings.Fields(gitOr(ctx, s.work, "-c", "core.quotepath=false", "diff", "--name-only", "origin/"+s.spec.Repo.Target+"...HEAD"))
+	if len(changed) == 0 {
+		changed = nil // unknown: run everything
+	} else {
 		todo, _ = skipUntouched(todo, changed) // checks whose paths the change does not touch are not rerun
 	}
 	todo = append(todo, s.spec.Checks...)
 	if len(todo) > 0 {
 		s.rep.activity(fmt.Sprintf("同步后重跑 %d 项检查", len(todo)))
 		release := s.n.acquireHeavy(ctx, s.rep, "重跑检查")
-		env, broken := startEnv(ctx, s.work, recipe, s.rep)
+		env, broken := startEnv(ctx, s.work, recipe.forChecks(s.work, changed, todo, false), s.rep)
 		var checks []flow.CheckResult
 		if broken != nil {
 			checks = append(checks, *broken)
@@ -1397,6 +1454,7 @@ type lineTail struct {
 	partial string
 	first   string // the first line that reads like an error, kept when later output pushes it out of lines
 	rep     *reporter
+	line    func(string) // called with every line; optional
 }
 
 func (t *lineTail) Write(p []byte) (int, error) {
@@ -1415,6 +1473,9 @@ func (t *lineTail) Write(p []byte) (int, error) {
 }
 
 func (t *lineTail) push(l string) {
+	if t.line != nil {
+		t.line(l)
+	}
 	if t.first == "" && isErrorLine(l) {
 		t.first = l
 	}
