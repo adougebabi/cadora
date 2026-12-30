@@ -1,3 +1,4 @@
+import { compactCards } from '@/components/chat/presentation'
 import { Check, CornerUpLeft, Loader2, TriangleAlert } from 'lucide-react'
 import { TimeAgo } from '@/components/common'
 import { Action, ModalDialog, Text } from '@/components/patterns'
@@ -120,14 +121,18 @@ export function MergeConfirmationCard({ m, task, onTaskClick }: {
   return (
     <ChatCard busy={act.isPending} data-merge-confirmation="pending">
       <ChatCardEyebrow icon={TriangleAlert} tone="warning">{taskRef} · 自动合并暂停</ChatCardEyebrow>
-      <ChatCardTitle>{title}还有 {count} 项未验证</ChatCardTitle>
-      <ChatCardBody>已通过 {passed ?? '未知'} 项{total != null ? ` / 共 ${total} 项` : ''}。请确认未验证的标准没问题再合并到 {branch || '目标分支'}。</ChatCardBody>
+      <ChatCardTitle>{title}{!compactCards && <>还有 {count} 项未验证</>}</ChatCardTitle>
+      <ChatCardBody>{compactCards ? <div className="lc-merge">
+        <b>{count ?? '部分'} 项未验证</b>
+        <span>{passed != null ? passed + ' 项通过' : '通过数未知'}</span>
+        <span>分支 {branch || '未知'}</span>
+      </div>:<>已通过 {passed ?? '未知'} 项{total != null ? ` / 共 ${total} 项` : ''}。请确认未验证的标准没问题再合并到 {branch || '目标分支'}。</>}</ChatCardBody>
       <ChatCardInset>
         <ul className="grid gap-(--ui-space-8)" role="list" aria-label={`未验证验收标准（${count}）`}>
           {shown.length ? shown.map(({ id, description }) => <li key={id} className={bullet}><span className="min-w-0">{description}</span></li>)
             : <li className={bullet}><span className="min-w-0 text-muted-foreground">这条消息没有保存未验证条目的描述</span></li>}
           {(unverified?.length ?? 0) > shown.length && <li className={bullet}><span className="min-w-0 text-(--iris-muted)">另有 {(unverified?.length ?? 0) - shown.length} 项</span></li>}
-          <li className={bullet}>{report}</li>
+          <li className={compactCards ? "lc-report" : bullet}>{report}</li>
         </ul>
       </ChatCardInset>
       <ChatCardActions

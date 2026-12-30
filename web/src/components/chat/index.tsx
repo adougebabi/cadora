@@ -1,3 +1,5 @@
+import { groupRecords, compactCards } from '@/components/chat/presentation'
+import { GroupTimeline } from './timeline'
 import { MotionFold } from '@/components/common/motion-fold'
 import { EmojiButton } from './emoji-picker'
 import './layout.css'
@@ -163,6 +165,7 @@ function useFollowBottom(
     }
     target.addEventListener('scroll', onScroll, { passive: true })
     target.addEventListener('scrollend', onScrollEnd)
+    window.addEventListener('chat-release-follow', release)
     target.addEventListener('wheel', onWheel as EventListener, { passive: true })
     target.addEventListener('touchstart', onTouchStart as EventListener, { passive: true })
     target.addEventListener('touchmove', onTouchMove as EventListener, { passive: true })
@@ -170,6 +173,7 @@ function useFollowBottom(
     return () => {
       target.removeEventListener('scroll', onScroll)
       target.removeEventListener('scrollend', onScrollEnd)
+      window.removeEventListener('chat-release-follow', release)
       target.removeEventListener('wheel', onWheel as EventListener)
       target.removeEventListener('touchstart', onTouchStart as EventListener)
       target.removeEventListener('touchmove', onTouchMove as EventListener)
@@ -237,11 +241,13 @@ export function MessageList({
   autoScroll = false,
   jumpOffset = 'bottom-24',
   groupLayout,
+  filtered = false,
   quoteFrom,
 }: {
   directPm?: Bot
   messages: Message[]
   /** The whole conversation, when `messages` is a filtered view: a reply still finds the message it quotes. */
+  filtered?: boolean
   quoteFrom?: Message[]
   tasks?: Task[]
   projectId?: string
@@ -262,6 +268,8 @@ export function MessageList({
   const taskById = new Map(tasks?.map(task => [task.id, task]))
   const references = useMessageReferences({ taskById, lookup, projectId, onTaskClick })
   const retrySend = useRetrySend()
+  const pinned = new Set((quoteFrom ?? conversationMessages).flatMap(m =>
+    m.kind === 'text' && m.replyToMessageId ? [m.replyToMessageId] : []))
   const visibleMessages = conversationMessages.filter(m => m.kind !== 'progress' || isThinking(m))
   // Live thinking rows are pinned after the conversation timeline. Keep every
   // ordinary message in its existing order, and preserve the relative order
@@ -392,28 +400,29 @@ export function MessageList({
   return (
     <GroupChatLayout.Provider value={!!groupLayout}>
     <MarkdownReferences.Provider value={references.standard}>
+    {groupLayout && groupRecords && <GroupTimeline list={listRef} messages={messages} tasks={tasks} release={releaseFollow} />}
     <ol ref={listRef} role="log" className={cn('quote-log space-y-1 py-5', groupLayout ? 'group-chat-column' : 'chat-column-inset')} aria-live="polite">
       {messages.map((m, i) => {
         const prev = messages[i - 1]
         const group = typeof m.conversationId === 'string' && m.conversationId.startsWith('group:')
         const newDay = group && prev && Number.isFinite(m.at) && Number.isFinite(prev.at) &&
           new Date(prev.at).toDateString() !== new Date(m.at).toDateString()
-        const previousUpdate = groupStatusUpdate(prev)
-        const update = groupStatusUpdate(m)
+        const previousUpdate = groupStatusUpdate(prev, groupRecords)
+        const update = groupStatusUpdate(m, groupRecords)
         if (update) {
           if (sameGroupStatusUpdates(previousUpdate, update)) return null
           const updates = [update]
           let j = i + 1
-          let next = groupStatusUpdate(messages[j])
+          let next = groupStatusUpdate(messages[j], groupRecords)
           while (next && sameGroupStatusUpdates(update, next)) {
             updates.push(next)
-            next = groupStatusUpdate(messages[++j])
+            next = groupStatusUpdate(messages[++j], groupRecords)
           }
           return (
             <li key={m.id} data-message-id={m.id} className="pt-2">
               {newDay && <DaySeparator at={m.at} />}
               <MarkdownReferences.Provider value={references.status}>
-                <GroupStatusUpdates updates={updates} lookup={lookup} releaseFollow={releaseFollow}
+                <GroupStatusUpdates filtered={filtered} tasks={taskById} pinned={pinned} updates={updates} lookup={lookup} releaseFollow={releaseFollow}
                   avatar={(author, bot, size) => <AuthorAvatar author={author} bot={bot} size={size} />} />
               </MarkdownReferences.Provider>
             </li>
@@ -501,10 +510,10 @@ export function MessageList({
     {follow.away && (
       <div className={cn('pointer-events-none sticky z-10 flex justify-center', jumpOffset)}>
         <div className="pointer-events-auto rounded-(--ui-radius-control) border bg-popover shadow-sm">
-          <Button variant="ghost" size="sm" onClick={follow.jump}>
+          <Action variant="ghost" size="compact" className={compactCards && !follow.unseen ? "lc-return" : undefined} title={compactCards && !follow.unseen ? t("chat.toBottom") : undefined} onClick={follow.jump}>
             <ArrowDown />
             {follow.unseen > 0 ? t('chat.newMessages', { count: follow.unseen }) : t('chat.toBottom')}
-          </Button>
+          </Action>
         </div>
       </div>
     )}
@@ -1118,6 +1127,8 @@ function SingleDispatch({ row: { item, task }, taskById, lookup, onTaskClick, st
   const blocked = !!item.failure || task?.queueWait === 'dependency_error' || (task?.queueWait === 'dependency' && blockers.length > 0)
   const queued = !blocked && task?.state === 'ready' && !!task.waiting && task.waiting !== '马上开始'
   const done = task?.state === 'done'
+  if (groupRecords && !item.failure && task?.queueWait === 'dependency' && blockers.length && blockers.every(d => d.task && !['canceled', 'parked', 'paused'].includes(d.task.state)))
+    return <div className="chat-wait" data-dispatch="auto-wait">{ref} 等待 {blockers.map(d => d.id).join('、')} 完成。{task.waiting}</div>
   if (blocked) return (
     <ChatCard data-dispatch="blocked">
       <ChatCardEyebrow icon={TriangleAlert} tone="warning">{ref} · 需处理</ChatCardEyebrow>
@@ -1146,7 +1157,7 @@ function SingleDispatch({ row: { item, task }, taskById, lookup, onTaskClick, st
     : done ? '已完成' : item.reassignedTo ? '已移交' : item.rework ? '返工' : undefined
   return (
     <div data-dispatch={kind} className="grid min-w-0 justify-items-start gap-(--ui-space-8)">
-      <WorkText>{bot && !done && <><Mention bot={bot} bubble />{' '}</>}{line}</WorkText>
+      {!(groupRecords && done) && <WorkText>{bot && !done && <><Mention bot={bot} bubble />{' '}</>}{line}</WorkText>}
       <HandoffBar to={bot} toLabel={bot ? undefined : to || '未指派'} status={handoffStatus}>
         <TaskChip id={item.taskId} task={task} onClick={onTaskClick} />
         <span className="min-w-0 truncate">{item.title}</span>
@@ -1177,6 +1188,7 @@ function DispatchCard({ items, taskById, lookup, onTaskClick }: MessageLinks & {
     : undefined
   const count = items.length
   if (count === 1) return <SingleDispatch row={rows[0]} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} status={status} />
+  if (!count) return <div className="chat-wait">暂无可显示的派工记录</div>
   const allDone = rows.every(({ task }) => task?.state === 'done')
   const blocked = rows.filter(({ item, task }) => item.failure || task?.queueWait === 'dependency_error')
   if (allDone) return (
@@ -1189,18 +1201,35 @@ function DispatchCard({ items, taskById, lookup, onTaskClick }: MessageLinks & {
   return (
     <div>
       <ChatCard data-dispatch="batch">
-        <ChatCardEyebrow icon={blocked.length ? TriangleAlert : MessageSquare} tone={blocked.length ? 'warning' : 'neutral'}>项目组 · {count} 项{blocked.length ? ` · ${blocked.length} 项需处理` : ''}</ChatCardEyebrow>
-        <ChatCardTitle>{count === 2 ? '两项任务已入队' : `${count} 项任务已入队`}</ChatCardTitle>
-        <ChatCardBody>
-          {count === 1 && (items[0].failure || items[0].note)
-            ? <>{items[0].failure && <span className="text-destructive">{items[0].failure} · </span>}{items[0].note}</>
-            : '全部已入队，按依赖顺序自动调度'}
-        </ChatCardBody>
+        {compactCards ? (
+          <div className="lc-caption">
+            <MessageSquare size={16} aria-hidden />
+            <b>{blocked.length ? '派工' : '已安排'} {count} 项任务</b>
+            {blocked.length > 0 && <span className="lc-warning">{blocked.length} 项受阻</span>}
+          </div>
+        ) : <>
+          <ChatCardEyebrow icon={blocked.length ? TriangleAlert : MessageSquare} tone={blocked.length ? 'warning' : 'neutral'}>项目组 · {count} 项{blocked.length ? ` · ${blocked.length} 项需处理` : ''}</ChatCardEyebrow>
+          <ChatCardTitle>{count === 2 ? '两项任务已入队' : `${count} 项任务已入队`}</ChatCardTitle>
+          <ChatCardBody>全部已入队，按依赖顺序自动调度</ChatCardBody>
+        </>}
         <ChatCardInset>
           <ul id={panelId} className="grid gap-(--ui-space-8)">
-            {rows.map(({ item, label }) => {
+            {rows.map(({ item, task, label }) => {
               const to = item.reassignedTo || item.to
               const bot = lookup(to)
+              if (compactCards) return <li key={item.taskId}>
+                <button type="button" className="lc-assignment" onClick={() => onTaskClick?.(item.taskId)}
+                  title={item.taskId + ' · ' + item.title + ' · ' + label}>
+                  <span className="lc-task">{item.title}</span>
+                  <span className="lc-owner">
+                    {bot && <MemberAvatar bot={bot} size={21} />}
+                    <span>{bot?.name.replace(/ Bot$/, '') || to || '未指派'}</span>
+                  </span>
+                  <ChevronRight size={14} aria-hidden />
+                </button>
+                {(item.failure || task?.queueWait === 'dependency_error') &&
+                  <p className="lc-warning">{item.failure || task?.waiting || '依赖受阻'}</p>}
+              </li>
               return (
                 <li key={item.taskId} className="flex min-w-0 items-center gap-(--ui-space-8) text-(length:--ui-text-detail) text-(--ui-ink-2) before:size-(--ui-space-4) before:shrink-0 before:rounded-full before:bg-current">
                   <button type="button" onClick={() => onTaskClick?.(item.taskId)} title={`${item.taskId} · ${label}`} className="min-w-0 truncate text-start hover:text-(--ui-ink-1)">
@@ -1214,10 +1243,10 @@ function DispatchCard({ items, taskById, lookup, onTaskClick }: MessageLinks & {
         </ChatCardInset>
         <div className="flex flex-wrap items-center justify-between gap-x-(--ui-space-8) text-(length:--ui-text-3) text-(--iris-muted)">
           <button type="button" aria-expanded={details} onClick={() => setDetails(v => !v)} className="inline-flex items-center gap-(--ui-space-4) hover:text-(--ui-ink-1)">
-            {details ? '收起派工及依赖链' : '查看全部派工及依赖链'}
+            {compactCards ? (details ? '收起详情' : '分工与依赖') : details ? '收起派工及依赖链' : '查看全部派工及依赖链'}
             <ChevronRight className={cn('size-(--ui-icon-sm)', details && 'rotate-90')} aria-hidden />
           </button>
-          <span>预计总耗时 {total ? `~${total}m` : '未知'}</span>
+          {compactCards ? (total && <span>预计 {total.toLocaleString()} 分钟</span>) : <span>预计总耗时 {total ? `~${total}m` : '未知'}</span>}
         </div>
         {details && (
           <section aria-label="派工及依赖链" className="iris-dispatch-details">
@@ -1399,6 +1428,13 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
   })) : undefined) ?? []
   // Draft items that matched open tasks: nothing new was built for them, the card links the originals.
   const existing = direct ? (m.existingTaskIds ?? []).filter(id => !created.some(task => task.id === id)) : []
+  if (groupRecords && !draft && !m.draftId && !created.length && !existing.length && (chosen || m.chosenLabel || m.resolved)) {
+    const answer = m.chosenLabel || choice?.label || chosen
+    return <div className="chat-history" data-decision-card={m.decisionId}>
+      {m.taskId && <TaskChip id={m.taskId} onClick={onTaskClick} />} {m.question}
+      <div><Check size={14} /> {answer ? `${t('chat.chosen')}：${answer}` : '已处理'}</div>
+    </div>
+  }
   if (direct && (chosen || m.chosenLabel || m.resolved)) {
     const first = created[0]?.id ?? m.taskId ?? m.taskIds?.[0]
     return (
@@ -1487,7 +1523,10 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
           {m.taskId && <><TaskRef id={m.taskId} onClick={onTaskClick} /> · </>}{m.resolved ? t('chat.resolved') : chosen ? t('chat.chosen') : t('chat.decisionPending')}
         </ChatCardEyebrow>
         <ChatCardTitle>{m.question}</ChatCardTitle>
+        {compactCards && (m.situation || m.context) && <p className="lc-context">{replaceUtcWithBeijing(m.situation || m.context || '')}</p>}
       </ChatCardText>)}
+      {compactCards && !chosen && !m.resolved && !plainOptions &&
+        <span className="lc-direct">点击选项直接提交</span>}
       {!chosen && !m.resolved && plainOptions && (
         <div className="grid gap-(--ui-space-8)">
           <CardActions actions={[...m.options].sort((x, y) => Number(!!y.recommended) - Number(!!x.recommended)).map(o => ({
@@ -1514,6 +1553,7 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
               aria-busy={decide.isPending && attempted === o.id || undefined}
               aria-pressed={chosen ? isChosen : undefined}
               onClick={() => choose(o.id)}
+              data-chat-choice={compactCards ? (o.recommended ? "suggested" : "normal") : undefined}
               className={cn(
                 cardRowClass,
                 'flex-col items-start gap-0.5 py-2.5 enabled:active:opacity-75 disabled:cursor-default',
@@ -1535,6 +1575,7 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
                 )}
               </span>
               {o.detail && <span className={cn("leading-relaxed [overflow-wrap:anywhere]", direct && "max-w-full text-xs text-muted-foreground")}>{o.detail}</span>}
+              {compactCards && !chosen && <ChevronRight className="lc-next" size={16} aria-hidden />}
             </button>
           )
         })}
@@ -1557,8 +1598,10 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
     <ChatCard
       busy={decide.isPending}
       data-decision-card={m.decisionId}
+      data-chat-pending={!chosen && !m.chosenLabel && !m.resolved && m.options.length > 0 || undefined}
       data-draft-highlighted={highlighted || undefined}
-      className={cn(draftHighlightBase, highlighted && draftHighlightActive)}
+      className={cn(draftHighlightBase, highlighted && draftHighlightActive,
+       compactCards && !draft && !m.taskId && plainOptions && !m.context && !m.situation && !m.resolved && !chosen && m.options.length > 0 && 'lc-quick')}
     >
       {chosen && (
         <Action variant="ghost" aria-expanded={expanded} onClick={() => setExpanded(open => !open)}>

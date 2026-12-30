@@ -251,6 +251,8 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
                   <DropdownMenu>
                     <DropdownMenuTrigger render={<button type="button" className="iris-icon-btn" aria-label="更多" />}><Ellipsis aria-hidden /></DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="min-w-40">
+                      {tab === 'chat' && <DropdownMenuItem className="min-h-11 gt-trigger"
+                        onClick={() => window.dispatchEvent(new Event('group-timeline-toggle'))}>消息时间轴</DropdownMenuItem>}
                       <DropdownMenuItem className="min-h-11" data-members-pill="" onClick={() => openMembers(pid)}>成员与动态</DropdownMenuItem>
                       <DropdownMenuItem className="min-h-11" onClick={() => navigate({ to: '/p/$pid/settings', params: { pid } })}>项目设置</DropdownMenuItem>
                     </DropdownMenuContent>
@@ -330,7 +332,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
                     return fields.join(' ').toLowerCase().includes(term)
                   })
                   if (!matches.length && current && !term && !list.some(m => messageTasks(m).includes(current.id))) return taskEmpty(current)
-                  return matches.length ? <MessageList key={current?.id} groupLayout autoScroll jumpOffset="bottom-2" messages={matches} quoteFrom={groupDispatches(list)} tasks={tasks.data} projectId={pid} onTaskClick={goTask} focusMessageId={focusMessageId} onFocusMessageHandled={clearFocusMessage} /> : <EmptyState scope="section" reason="filtered" title="没有匹配的消息" detail="试试其他任务或关键词"
+                  return matches.length ? <MessageList key={current?.id} groupLayout filtered={!!current || !!term} autoScroll jumpOffset="bottom-2" messages={matches} quoteFrom={groupDispatches(list)} tasks={tasks.data} projectId={pid} onTaskClick={goTask} focusMessageId={focusMessageId} onFocusMessageHandled={clearFocusMessage} /> : <EmptyState scope="section" reason="filtered" title="没有匹配的消息" detail="试试其他任务或关键词"
                     action={{ children: '清除筛选', size: 'compact', onClick: () => void setChatFilters({ thread: undefined, message: undefined }) }} />
                 }}
               </QueryView>

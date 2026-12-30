@@ -57,8 +57,9 @@ export function sameUpdates(a: Message | undefined, b: Message | undefined) {
 
 export type GroupStatusUpdate = EventMessage | TextMessage
 
-export function groupStatusUpdate(m?: Message): GroupStatusUpdate | undefined {
-  if (!m?.conversationId?.startsWith('group:') || m.author === 'user') return
+export function groupStatusUpdate(m?: Message, includePm = false): GroupStatusUpdate | undefined {
+  if (!m?.conversationId || m.author === 'user') return
+  if (!m.conversationId.startsWith('group:') && !(includePm && m.conversationId.startsWith('pm:'))) return
   if (m.kind !== 'event' && m.kind !== 'text') return
   if (typeof m.text !== 'string' || m.quota) return
   if (m.kind === 'event' && m.handoff) return

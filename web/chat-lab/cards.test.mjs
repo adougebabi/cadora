@@ -1,0 +1,99 @@
+import { chromium } from '@playwright/test'
+import assert from 'node:assert/strict'
+const browser = await chromium.launch()
+const base = 'http://127.0.0.1:5186/chat-lab/frame.html?mode=rules&seed=810&at=1798500000000'
+try {
+  const page = await browser.newPage()
+  page.setDefaultTimeout(6500)
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message.slice(0, 140)))
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text().slice(0, 120))
+  })
+  page.on('request', (r) => {
+    if (
+      /^https?:/.test(r.url()) &&
+      (!r.url().startsWith('http://127.0.0.1:5186/') || r.url().includes('/api/'))
+    )
+      errors.push(r.url())
+  })
+  const open = async (scene, chat = 'group', width = 390, extra = '') => {
+    await page.setViewportSize({ width, height: 844 })
+    await page.goto(base + '&scene=' + scene + '&chat=' + chat + extra + '#/p/cadora/' + chat)
+    await page.locator('[role=log]').waitFor()
+    await page.evaluate(() => window.dispatchEvent(new Event('chat-release-follow')))
+  }
+  const msg = (id) => page.locator('[data-message-id="' + id + '"]').last()
+  for (const chat of ['group', 'pm']) {
+    await open('plans', chat)
+    const plan = msg('cad-plan-ready')
+    const pick = plan.getByRole('radio', { name: /保留摘录/ })
+    await pick.click()
+    assert.equal(await pick.getAttribute('aria-checked'), 'true')
+    await plan.getByRole('button', { name: '预览答复' }).click()
+    const preview = plan.locator('[data-plan-answer=preview]')
+    assert.match(await preview.innerText(), /已答 2 \/ 2/)
+    assert.match(await preview.innerText(), /保留摘录/)
+    await preview.getByRole('button', { name: '返回修改' }).click()
+    await plan.locator('[data-plan-answer=asking]').waitFor()
+    await msg('cad-pm-plan-old').locator('.lc-archive').waitFor()
+    await open('cards', chat)
+    const quick = msg('lab-simple')
+    await quick.locator('.lc-quick').waitFor()
+    await quick.getByRole('button', { name: '一起检查' }).click()
+    await quick
+      .getByText(/已选择|一起检查/)
+      .first()
+      .waitFor()
+    await quick.locator('.lc-quick').waitFor({ state: 'detached' })
+    await open('dispatch', chat)
+    const assignment = msg('lab-edge-5')
+    assert.equal(await assignment.locator('.lc-assignment').count(), 2)
+    assert.match(await assignment.locator('.lc-owner').first().innerText(), /折纸/)
+    await assignment.getByRole('button', { name: '分工与依赖' }).click()
+    await assignment.locator('.iris-dispatch-details').waitFor()
+    await assignment.getByRole('button', { name: '收起详情' }).click()
+    await open('dev', chat)
+    const stopped = msg('cad-stopped')
+    assert.equal(await stopped.locator('pre').count(), 0)
+    await stopped.getByRole('button', { name: '看日志' }).click()
+    assert.match(await stopped.locator('pre').innerText(), /TS2339/)
+    await stopped.getByRole('button', { name: '收起日志' }).click()
+    console.log('通过', chat, '答复、预览、历史方案、快捷回复、派工、日志')
+  }
+  await open('media', 'group', 320, '&dark=1')
+  const proto = msg('group:cadora-design')
+  await proto.locator('.lc-shots button[aria-expanded=false]').click()
+  assert.ok((await proto.locator('img').count()) >= 10)
+  await open('verify', 'group', 1360)
+  const merge = msg('cad-merge-confirmation')
+  assert.match(await merge.locator('.lc-merge').innerText(), /3 项未验证/)
+  await merge.getByRole('button', { name: /查看完整报告/ }).click()
+  await page.getByRole('dialog').waitFor()
+  await page.keyboard.press('Escape')
+  await open('field', 'group', 1360, '&cards=0')
+  assert.equal(await page.locator('[data-chat-choice],.lc-assignment').count(), 0)
+  console.log('通过：缩略图展开、未验证合并报告、切回原卡片')
+  await open('review', 'group', 390)
+  await msg('cad-plan-ready').locator('[data-plan-answer]').waitFor()
+  const author = msg('cad-plan-ready').locator('[data-slot="message-head"] > span:first-child')
+  assert.ok(
+    await author.evaluate((el) => el.clientHeight < 30 && el.scrollWidth <= el.clientWidth + 1),
+    '方案师名称应完整且单行',
+  )
+  const cases = ['media', 'dispatch', 'plans', 'cards', 'verify', 'status', 'dev', 'review']
+  for (const scene of cases)
+    for (const chat of ['group', 'pm']) {
+      await open(scene, chat, 320, '&dark=1')
+      await page.evaluate(async () => {
+        await document.fonts.ready
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+      })
+      const spill = await page.locator('[role=log]').evaluate((l) => l.scrollWidth - l.clientWidth)
+      if (spill > 2) errors.push([scene, chat, '横向溢出', spill])
+    }
+  console.log('320px 深色', cases.length * 2, '组')
+  assert.deepEqual(errors.slice(0, 8), [])
+} finally {
+  await browser.close()
+}

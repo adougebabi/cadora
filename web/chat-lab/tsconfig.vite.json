@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.node.json",
+  "compilerOptions": { "tsBuildInfoFile": "../node_modules/.tmp/lab-node.tsbuildinfo" },
+  "include": ["vite.config.ts"]
+}

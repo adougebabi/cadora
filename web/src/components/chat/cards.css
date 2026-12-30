@@ -1,0 +1,655 @@
+/* Width follows the chat lane on both
+   direct and project conversations; inset panels are reserved for evidence. */
+html [data-chat-layout] .quote-log {
+  --lc-quiet: color-mix(in srgb, var(--ui-surface-3) 60%, var(--ui-surface-2));
+  --lc-sel: color-mix(in srgb, var(--ui-primary-ink) 8%, var(--ui-surface-2));
+  --lc-gap: 10px;
+
+  &
+    [data-pattern-card]:not([data-surface='open']):is(
+      [data-dispatch],
+      [data-development='stopped'],
+      [data-decision-card],
+      [data-merge-confirmation],
+      [data-design-card],
+      [data-core-card],
+      [data-quota],
+      .lc-prototype,
+      :has([data-plan-state])
+    ) {
+    max-inline-size: min(100%, 510px);
+    padding: 16px 18px;
+    gap: var(--lc-gap);
+    border-radius: var(--ui-radius-card);
+    border: 1px solid var(--ui-border-card);
+    box-shadow: var(--ui-shadow-card);
+    overflow-wrap: anywhere;
+  }
+  & [data-pattern-card][data-core-card]::before {
+    content: none;
+  }
+  & [data-pattern-card] [data-pattern-text='title'] {
+    font-size: 16px;
+    line-height: 1.48;
+  }
+  & [data-pattern-card] :is([data-pattern-action-group], [data-card-actions], [data-plan-actions]) {
+    margin-top: 2px;
+    padding: 0;
+    border: 0;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  &
+    [data-pattern-card]
+    :is([data-pattern-action-group], [data-card-actions], [data-plan-actions], [data-plan-answer])
+    [data-slot='button'] {
+    font-size: 13px;
+    font-weight: 500;
+    min-block-size: 34px;
+    padding-inline: 14px;
+    border-radius: 10px;
+    white-space: normal;
+    height: auto;
+    min-width: 0;
+  }
+  &
+    [data-pattern-card]
+    :is([data-pattern-action-group], [data-card-actions], [data-plan-actions])
+    [data-button-variant='secondary'] {
+    background: transparent;
+    color: var(--ui-ink-2);
+    border: 1px solid var(--ui-seam);
+  }
+  &
+    [data-pattern-card]
+    :is([data-pattern-action-group], [data-card-actions], [data-plan-actions])
+    [data-button-variant='secondary']:hover {
+    background: var(--ui-surface-3);
+  }
+  & [data-pattern-card] [data-plan-actions] > div {
+    flex-wrap: wrap;
+  }
+  & .lc-context {
+    font-size: 14px;
+    color: var(--ui-ink-2);
+    line-height: 1.65;
+  }
+  & [data-decision-card] [data-pattern-inset]:has([data-chat-choice]) {
+    background: none;
+    padding: 0;
+    gap: 0;
+    border-radius: 0;
+    border: 0;
+  }
+  & .lc-direct {
+    font-size: 12px;
+    color: var(--ui-ink-3);
+    margin-bottom: -6px;
+  }
+  & [data-decision-card] [data-chat-choice] {
+    display: flex;
+    flex-direction: column;
+    align-items: start;
+    position: relative;
+    gap: 3px;
+    background: transparent;
+    box-shadow: none;
+    border: 0;
+    border-radius: 0;
+    border-top: 1px solid var(--ui-border-card);
+    padding: 11px 26px 11px 3px;
+    text-align: left;
+    overflow-wrap: anywhere;
+    width: 100%;
+    white-space: normal;
+  }
+  & [data-decision-card] [data-chat-choice]:last-child {
+    margin-bottom: -5px;
+  }
+  & [data-chat-choice] > span:first-child > span:first-child {
+    color: var(--ui-ink-1);
+    font-weight: 600;
+    font-size: 14px;
+  }
+  & [data-chat-choice] > span:nth-child(2) {
+    color: var(--ui-ink-3);
+    font-size: 13px;
+    line-height: 1.6;
+  }
+  & [data-chat-choice] .lc-next {
+    position: absolute;
+    right: 5px;
+    top: calc(50% - 8px);
+    color: var(--ui-ink-3);
+  }
+  & [data-decision-card] [data-chat-choice]:enabled:is(:hover, :focus-visible) {
+    background: var(--lc-quiet);
+  }
+  & [data-chat-choice]:enabled:is(:hover, :focus-visible) .lc-next {
+    color: var(--ui-primary-ink);
+  }
+  & [data-chat-choice='suggested'] > span:first-child > span:nth-child(2),
+  & .iris-answer-option [data-pattern-badge] {
+    background: var(--lc-sel);
+    color: var(--ui-primary-ink);
+    font-size: 11px;
+    padding: 2px 6px;
+    min-height: 0;
+    line-height: 16px;
+    border-radius: 6px;
+    box-shadow: none;
+  }
+  & [data-pattern-card].lc-quick {
+    border: 0;
+    box-shadow: none;
+    background: transparent;
+    padding: 0;
+    gap: 8px;
+  }
+  & .lc-quick [data-pattern-text='title'] {
+    font-size: var(--ui-text-chat);
+    font-weight: 400;
+  }
+  & .lc-quick [data-card-actions] {
+    justify-content: flex-start;
+  }
+  & .lc-quick [data-card-actions] [data-slot='button'] {
+    border-radius: 20px;
+    color: var(--ui-primary-ink);
+    background: var(--ui-surface-2);
+    border: 1px solid var(--ui-border-card);
+  }
+  & .lc-quick [data-card-actions] [data-slot='button']:hover {
+    background: var(--lc-sel);
+  }
+  & [data-pattern-card]:has([data-plan-state]) > [data-pattern-text='body']:first-child {
+    gap: 6px;
+  }
+  & [data-plan-state] {
+    font-size: 12px;
+    color: var(--ui-ink-3);
+  }
+  & [data-plan-point='criteria'] {
+    color: var(--ui-primary-ink);
+    font-size: 13px;
+  }
+  & [data-plan-answer] {
+    border-top: 1px solid var(--ui-seam);
+    padding-top: 12px;
+    gap: 10px;
+  }
+  & [data-plan-answer] > div:first-child {
+    font-size: 13px;
+    color: var(--ui-ink-3);
+  }
+  & [data-plan-answer] > div:first-child h3 {
+    color: var(--ui-ink-2);
+    font-weight: 500;
+  }
+  & [data-plan-answer] > div:first-child > span {
+    font-size: 12px;
+    color: var(--ui-primary-ink);
+    font-variant-numeric: tabular-nums;
+  }
+  & [data-plan-question] {
+    gap: 8px;
+    font-size: 15px;
+    line-height: 1.6;
+  }
+  & .iris-answer-done {
+    background: transparent;
+    gap: 7px;
+    font-size: 13px;
+    min-height: 28px;
+    color: var(--ui-ink-2);
+    padding: 0;
+    border-radius: 0;
+  }
+  & .iris-answer-done > svg {
+    color: var(--ui-success-ink);
+  }
+  & .iris-answer-done .iris-answer-link {
+    font-weight: 500;
+    min-height: 28px;
+  }
+  & .iris-answer-option {
+    padding: 8px 10px;
+    text-align: start;
+    gap: 10px;
+    min-block-size: 40px;
+    align-items: baseline;
+    font-size: 14px;
+    line-height: 22px;
+  }
+  & .iris-answer-radio {
+    align-self: flex-start;
+    margin-top: 3px;
+  }
+  & .iris-answer-option:is(:hover, :focus-visible) {
+    background: var(--lc-quiet);
+  }
+  & .iris-answer-option[aria-checked='true'] {
+    background: var(--lc-sel);
+  }
+  & [data-plan-answer='preview'] blockquote {
+    padding: 0;
+    border: 0;
+    gap: 3px;
+  }
+  & [data-plan-answer='preview'] ol {
+    padding-top: 8px;
+    border-top: 1px solid var(--ui-seam);
+    line-height: 1.65;
+    gap: 6px;
+  }
+  & [data-plan-answer='preview'] ol li::marker {
+    color: var(--ui-ink-3);
+  }
+  & [data-plan-answer='preview'] > div:has(ol) {
+    background: var(--lc-quiet);
+  }
+  & [data-decision-card] [data-pattern-inset]:has(ol) {
+    background: transparent;
+    border: 0;
+    border-top: 1px solid var(--ui-seam);
+    border-radius: 0;
+    padding: 3px 0 0;
+    gap: 4px;
+  }
+  & [data-decision-card] [data-pattern-inset] ol li {
+    font-size: 14px;
+    line-height: 1.6;
+  }
+  & [data-decision-card] [data-pattern-inset] ol li > span:last-child {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    font-size: 12px;
+  }
+  & [data-decision-card] [data-pattern-inset] button[aria-expanded] {
+    color: var(--ui-primary-ink);
+    font-size: 13px;
+    padding: 0;
+    font-weight: 500;
+  }
+  & .lc-archive a {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    color: var(--ui-primary-ink);
+    font-size: 13px;
+  }
+  & .chat-history {
+    line-height: 1.6;
+    font-size: 14px;
+    color: var(--ui-ink-2);
+  }
+  & .chat-history > div {
+    margin-top: 4px;
+  }
+  & .chat-history > div svg {
+    color: var(--ui-success-ink);
+  }
+
+  & [data-dispatch='batch'] .lc-caption {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 15px;
+    color: var(--ui-ink-1);
+    flex-wrap: wrap;
+  }
+  & .lc-caption svg {
+    color: var(--ui-primary-ink);
+  }
+  & .lc-warning {
+    color: var(--ui-warning-ink);
+    font-size: 13px;
+  }
+  & [data-dispatch='batch'] [data-pattern-inset] {
+    padding: 0;
+    background: none;
+    border-radius: 0;
+  }
+  & [data-dispatch='batch'] [data-pattern-inset] > ul {
+    gap: 0;
+  }
+  & [data-dispatch='batch'] [data-pattern-inset] > ul > li {
+    min-width: 0;
+    border-bottom: 1px solid var(--ui-seam);
+  }
+  & .lc-assignment {
+    width: 100%;
+    display: flex;
+    gap: 10px;
+    text-align: left;
+    align-items: center;
+    padding: 9px 0;
+    font-size: 14px;
+    line-height: 1.55;
+  }
+  & .lc-task {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    color: var(--ui-ink-1);
+  }
+  & .lc-assignment:hover .lc-task {
+    color: var(--ui-primary-ink);
+  }
+  & .lc-owner {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 38%;
+    color: var(--ui-ink-2);
+    font-size: 13px;
+  }
+  & .lc-owner > span:last-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  & .lc-assignment > svg {
+    flex: none;
+    color: var(--ui-ink-3);
+  }
+  & [data-dispatch='batch'] button[aria-expanded] {
+    font-size: 13px;
+    color: var(--ui-primary-ink);
+  }
+  & [data-dispatch='done'][data-pattern-card] {
+    padding: 10px 14px;
+    box-shadow: none;
+    background: var(--lc-quiet);
+  }
+  & [data-dispatch='done'] [data-pattern-text='title'] {
+    font-weight: 500;
+    font-size: 14px;
+  }
+  & .lc-prototype [data-pattern-inset] {
+    background: none;
+    border-radius: 0;
+    padding: 0;
+    gap: 10px;
+  }
+  & .lc-prototype [data-pattern-inset] > button {
+    padding: 0;
+    border: 0;
+    background: none;
+    justify-content: start;
+    width: fit-content;
+    color: var(--ui-primary-ink);
+    font-size: 13px;
+    min-height: 28px;
+    gap: 6px;
+  }
+  & .lc-shots {
+    display: grid;
+    grid-template-columns: 62px minmax(0, 1fr) minmax(76px, auto);
+    gap: 8px;
+    max-width: 386px;
+    align-items: stretch;
+  }
+  & .lc-shots button {
+    box-shadow: none;
+    min-width: 0;
+    height: auto;
+    min-height: 0;
+    border: 1px solid var(--ui-seam);
+    border-radius: 9px;
+    background: var(--ui-surface-1);
+    padding: 4px;
+    overflow: hidden;
+  }
+  & .lc-shots button:hover {
+    border-color: var(--ui-primary-ink);
+  }
+  & .lc-shots button > span:has(img) {
+    height: 90px;
+    width: 100%;
+  }
+  & .lc-shots button[aria-expanded] {
+    font-size: 12px;
+    padding: 6px;
+    white-space: normal;
+    line-height: 1.55;
+    color: var(--ui-ink-2);
+  }
+  & .lc-shots button[aria-expanded] > span:first-child {
+    font-size: 16px;
+  }
+  & .lc-shots button[aria-expanded] > span:nth-child(2) {
+    display: inline;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  & .lc-shots button[aria-expanded] svg {
+    display: none;
+  }
+  & [data-merge-confirmation='pending'] [data-pattern-inset] {
+    background: var(--lc-quiet);
+    border: 0;
+    padding: 12px 14px;
+  }
+  & .lc-merge {
+    display: flex;
+    align-items: center;
+    gap: 6px 14px;
+    font-size: 13px;
+    flex-wrap: wrap;
+  }
+  & .lc-merge b {
+    color: var(--ui-warning-ink);
+    font-weight: 600;
+  }
+  & .lc-report {
+    color: var(--ui-primary-ink);
+  }
+  & [data-core-card='acceptance'] button[aria-label^='查看验收报告'] {
+    justify-self: start;
+    align-self: start;
+    background: var(--ui-surface-3);
+    padding: 6px 10px;
+    font-size: 13px;
+    min-height: 32px;
+  }
+  & [data-core-card='acceptance'] button[aria-label^='查看验收报告']::after {
+    content: '›';
+    font-size: 17px;
+  }
+  & [data-core-card='anomaly'] summary {
+    border-radius: 8px;
+    background: var(--lc-quiet);
+  }
+  & [data-core-card='anomaly'] [role='status'] {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  & [data-development='stopped'] pre {
+    max-height: 180px;
+    overflow: auto;
+  }
+}
+@media (max-width: 768px), (pointer: coarse) {
+  html [data-chat-layout] .quote-log {
+    &
+      [data-pattern-card]:not([data-surface='open']):is(
+        [data-dispatch],
+        [data-development='stopped'],
+        [data-decision-card],
+        [data-merge-confirmation],
+        [data-design-card],
+        [data-core-card],
+        [data-quota],
+        .lc-prototype,
+        :has([data-plan-state])
+      ) {
+      padding: 13px 14px;
+      gap: 9px;
+    }
+    &
+      [data-pattern-card]
+      :is([data-pattern-action-group], [data-card-actions], [data-plan-actions], [data-plan-answer])
+      [data-slot='button'],
+    & .iris-answer-option,
+    & .lc-assignment {
+      min-block-size: 44px;
+    }
+    & .iris-answer-done {
+      min-height: 36px;
+    }
+    & .lc-assignment {
+      gap: 6px;
+    }
+    & .lc-shots {
+      grid-template-columns: 54px minmax(0, 1fr);
+    }
+    & .lc-shots button[aria-expanded] {
+      grid-column: 1/-1;
+      align-items: center;
+      flex-direction: row;
+      justify-content: center;
+      gap: 6px;
+      min-height: 44px;
+    }
+    & .lc-shots button[aria-expanded] > span:first-child {
+      font-size: 13px;
+    }
+    & .lc-shots button[aria-expanded] svg {
+      display: inline;
+    }
+    & [data-pattern-card].lc-quick:not([data-surface='open']) {
+      padding: 0;
+    }
+  }
+}
+/* Follow control stays outside the column of actions. Leave the "new messages"
+   label untouched when unread messages arrive. */
+[data-chat-layout] .quote-log + .sticky:has(.lc-return) {
+  justify-content: flex-end;
+  padding-inline: 16px;
+}
+[data-chat-layout] .sticky:has(.lc-return) > div {
+  border-radius: 50%;
+  box-shadow: var(--ui-shadow-pop);
+}
+[data-chat-layout] .sticky .lc-return {
+  border-radius: 50%;
+  padding: 0;
+  gap: 0;
+  width: 36px;
+  height: 36px;
+  font-size: 0;
+}
+[data-chat-layout] .sticky .lc-return svg {
+  width: 18px;
+  height: 18px;
+}
+@media (max-width: 1023px) {
+  [data-chat-layout] .quote-log + .sticky:has(.lc-return) {
+    justify-content: flex-start;
+    padding-inline: 14px;
+    bottom: 12px;
+  }
+}
+
+html [data-chat-layout] .quote-log {
+  & [data-pattern-card].lc-quick[data-decision-card]:not([data-surface='open']) {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 0;
+    background: none;
+  }
+  & .lc-quick [data-pattern-text='body'] [data-pattern-text='title'] {
+    background: var(--ui-surface-2);
+    border: 1px solid var(--ui-seam);
+    width: fit-content;
+    padding: 9px 13px;
+    border-radius: 5px 15px 15px 15px;
+    color: var(--ui-ink-1);
+    font-weight: 400;
+    font-size: var(--ui-text-chat);
+  }
+  & .lc-quick .iris-card-eyebrow {
+    display: none;
+  }
+  & .lc-quick [data-card-actions] {
+    margin-top: 0;
+    gap: 6px;
+  }
+  & .lc-quick [data-card-actions] [data-slot='button'] {
+    padding-inline: 13px;
+  }
+  & .lc-quick [data-card-actions] [data-button-variant='primary'] {
+    background: var(--lc-sel);
+    border-color: transparent;
+  }
+  & .lc-prototype [data-pattern-text='body'] > div:first-child:has(.iris-card-eyebrow) {
+    flex-wrap: wrap;
+    row-gap: 5px;
+  }
+  & .lc-prototype .iris-card-eyebrow {
+    flex: none;
+    max-width: 100%;
+  }
+  & .lc-prototype .iris-card-eyebrow > span {
+    white-space: normal;
+    overflow: visible;
+  }
+  & .lc-merge span:empty {
+    display: none;
+  }
+  & [data-core-card='acceptance'] div:has(> figure) {
+    max-inline-size: 100%;
+    gap: 10px;
+  }
+  & [data-core-card='acceptance'] figure button {
+    border: 1px solid var(--ui-seam);
+    border-radius: 9px;
+  }
+  & [data-core-card='acceptance'] figure button img {
+    width: 100%;
+  }
+  & [data-core-card='acceptance'] figure > span {
+    font-size: 12px;
+    color: var(--ui-ink-3);
+  }
+}
+
+/* Chat content also needs to fit when no timeline anchors exist yet. */
+@media (max-width: 768px) {
+  html [data-chat-layout] .group-chat-scroll {
+    scrollbar-gutter: auto;
+  }
+  html [data-chat-layout] .quote-log .iris-handoff {
+    min-width: 0;
+    flex-wrap: wrap;
+    padding-block: 5px;
+  }
+  html [data-chat-layout] .quote-log .iris-answer-done {
+    max-inline-size: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  html [data-chat-layout] .quote-log [data-slot='message-head'] {
+    column-gap: 5px;
+  }
+  html [data-chat-layout='group'] .quote-log [data-slot='message-head'] > span:first-child {
+    flex: 0 0 auto;
+    max-inline-size: 30%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  html [data-chat-layout] .quote-log [data-dispatch] .iris-handoff > span.truncate {
+    flex: 1 1 44px;
+  }
+}
+
+/* Retain the last commit action's vertical touch target inside the reading lane. */
+html [data-chat-layout] .quote-log .iris-commit-stats > :is(button, a):last-child::after {
+  inset-inline-end: 0;
+}

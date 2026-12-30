@@ -1,3 +1,4 @@
+import { compactCards } from '@/components/chat/presentation'
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
 import { Action } from '@/components/patterns'
 import { useId, useState } from 'react'
@@ -54,12 +55,14 @@ export function DevelopmentCard({ m, data, onTaskClick }: ReplyProps & { data: N
   // Cadora Iris 中止 · 错误展开 (02): the first error lines in the inset, then 看日志 / 重试.
   const lines = (m.detail ?? '').split('\n').map(line => line.trim()).filter(Boolean)
   const settled = data.resolved || act.isSuccess
+  const foldDiagnostic = compactCards && lines.length > 0 && /(?:TS[0-9]{3,}|报错[：:]|error:|failed:|exit code)/i.test(m.headline)
+  if (foldDiagnostic && !lines.includes(m.headline)) lines.unshift(m.headline)
   return (
-    <ChatCard busy={act.isPending} data-development="stopped">
+    <ChatCard busy={act.isPending} data-development="stopped" data-chat-pending={!settled || undefined}>
       <ChatCardEyebrow icon={TriangleAlert} tone="danger"><TaskRef id={m.taskId} title={data.reason} onClick={onTaskClick} /> · 未完成</ChatCardEyebrow>
       <ChatCardTitle>{data.reason}</ChatCardTitle>
-      <ChatCardBody>{settled ? act.isSuccess ? act.variables.action === 'retry' ? '已重新排队。' : '已交验。' : '任务状态已更新。' : m.headline}</ChatCardBody>
-      {lines.length > 0 && (
+      <ChatCardBody>{settled ? act.isSuccess ? act.variables.action === 'retry' ? '已重新排队。' : '已交验。' : '任务状态已更新。' : foldDiagnostic ? '可查看日志排查原因，或重试本次检查。' : m.headline}</ChatCardBody>
+      {lines.length > 0 && (!compactCards || logs) && (
         <ChatCardInset>
           <pre className="text-(length:--ui-text-3) whitespace-pre-wrap text-(--ui-ink-2) [overflow-wrap:anywhere]">{(logs ? lines : lines.slice(0, 2)).join('\n')}</pre>
         </ChatCardInset>
@@ -73,7 +76,7 @@ export function DevelopmentCard({ m, data, onTaskClick }: ReplyProps & { data: N
       )}
       {act.isError && <p role="alert" className="text-sm text-destructive [overflow-wrap:anywhere]">{act.error.message}</p>}
       <ChatCardActions
-        others={lines.length > 2 ? [{ variant: 'ghost' as const, 'aria-expanded': logs, onClick: () => setLogs(!logs), children: logs ? '收起日志' : '看日志' }] : []}
+        others={lines.length > (compactCards ? 0 : 2) ? [{ variant: 'ghost' as const, 'aria-expanded': logs, onClick: () => setLogs(!logs), children: logs ? '收起日志' : '看日志' }] : []}
         primary={!settled && !confirm ? { busy: act.isPending, onClick: () => act.mutate({ taskId: m.taskId, action: 'retry' }), children: '重试' } : undefined}
         danger={!settled && confirm ? { busy: act.isPending, onClick: () => act.mutate({ taskId: m.taskId, action: 'skip' }), children: '确认交验' } : undefined}
       />
