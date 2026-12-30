@@ -17,7 +17,6 @@ import { cn } from '@/lib/utils'
 const kindLabels: Partial<Record<string, string>> = { bug: '缺陷', improvement: '优化' }
 const cadoraFeedbackRepo = 'adougebabi/cadora'
 const cadoraManualIssueUrl = `https://github.com/${cadoraFeedbackRepo}/issues/new`
-const githubDeviceAuthUrl = 'https://github.com/login/device'
 
 interface IssueStatus { label: string; tone: Tone; icon: LucideIcon; note?: string }
 
@@ -140,7 +139,7 @@ function GitHubConnectNotice({ projectId, authState }: {
     </Action>
   )
   const connectDeviceAction = (
-    <Action variant="secondary" size="compact" nativeButton={false} render={<a href={githubDeviceAuthUrl} target="_blank" rel="noreferrer" />}>
+    <Action variant="secondary" size="compact" nativeButton={false} render={<a href="https://github.com/login/device" target="_blank" rel="noreferrer" />}>
       去连接 GitHub
       <ExternalLink aria-hidden data-icon="inline-end" />
     </Action>
