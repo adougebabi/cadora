@@ -313,16 +313,71 @@ func definitelyNotSent(err error) bool {
 }
 
 const (
-	manualURLMax    = 8000
-	truncatedNotice = "（内容过长已截断，请从 Cadora 复制全文粘贴）"
+	manualURLMax      = 8000
+	truncatedNotice   = "（内容过长已截断，请从 Cadora 复制全文粘贴）"
+	defaultManualRepo = "adougebabi/cadora"
 )
+
+// ParseGitHubRepo extracts an owner/repo slug from a GitHub repository slug or
+// SSH/HTTPS git remote URL, stripping any trailing .git suffix.
+func ParseGitHubRepo(raw string) (string, bool) {
+	s := strings.TrimSpace(raw)
+	s = strings.TrimRight(s, "/")
+	if len(s) >= 4 && strings.EqualFold(s[len(s)-4:], ".git") {
+		s = s[:len(s)-4]
+	}
+	s = strings.TrimRight(s, "/")
+	if s == "" {
+		return "", false
+	}
+	isSlug := func(v string) (string, bool) {
+		parts := strings.Split(v, "/")
+		if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+			return "", false
+		}
+		for _, part := range parts {
+			if strings.ContainsAny(part, " \t\r\n:@\\") {
+				return "", false
+			}
+		}
+		return parts[0] + "/" + parts[1], true
+	}
+	if slug, ok := isSlug(s); ok {
+		return slug, true
+	}
+	if strings.Contains(s, "://") {
+		u, err := url.Parse(s)
+		if err != nil || !strings.EqualFold(u.Hostname(), "github.com") {
+			return "", false
+		}
+		return isSlug(strings.Trim(u.Path, "/"))
+	}
+	if at := strings.Index(s, "@"); at >= 0 {
+		rest := s[at+1:]
+		if colon := strings.Index(rest, ":"); colon >= 0 {
+			host, path := rest[:colon], rest[colon+1:]
+			if !strings.EqualFold(host, "github.com") {
+				return "", false
+			}
+			return isSlug(strings.Trim(path, "/"))
+		}
+	}
+	if len(s) > len("github.com/") && strings.EqualFold(s[:len("github.com/")], "github.com/") {
+		return isSlug(s[len("github.com/"):])
+	}
+	return "", false
+}
 
 // ManualURL builds GitHub's prefilled issue form and reports whether the body
 // was cut to keep the URL within 8000 bytes. A cut falls on a character
 // boundary, is announced by a notice line, and preserves the body's trailing
 // HTML comment marker (the marker used for duplicate detection).
 func ManualURL(repo, title, body string, labels []string) (string, bool) {
-	base := "https://github.com/" + strings.Trim(repo, "/") + "/issues/new"
+	slug, ok := ParseGitHubRepo(repo)
+	if !ok {
+		slug = defaultManualRepo
+	}
+	base := "https://github.com/" + slug + "/issues/new"
 	makeURL := func(title, body string) string {
 		q := url.Values{"title": {title}, "body": {body}}
 		if len(labels) > 0 {
