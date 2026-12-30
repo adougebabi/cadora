@@ -52,6 +52,8 @@ type DeviceTokens struct {
 type DeviceError struct {
 	Code    string
 	Message string
+	// Raw is a bounded, non-secret summary of the upstream failure.
+	Raw string
 	// Interval is the new polling interval for SLOW_DOWN. If zero, callers
 	// should add five seconds to the current interval.
 	Interval time.Duration
@@ -176,7 +178,7 @@ func (c *DeviceClient) postDeviceForm(ctx context.Context, path string, form url
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := client.Do(req)
 	if err != nil {
-		return &DeviceError{Code: DeviceUnreachable, Message: "无法连接 GitHub，请检查网络后重试"}
+		return &DeviceError{Code: DeviceUnreachable, Message: "无法连接 GitHub，请检查网络后重试", Raw: "network request failed"}
 	}
 	defer resp.Body.Close()
 
@@ -198,7 +200,9 @@ func (c *DeviceClient) postDeviceForm(ctx context.Context, path string, form url
 		if len(failure.Interval) != 0 {
 			_ = json.Unmarshal(failure.Interval, &seconds)
 		}
-		return classifyDeviceError(failure.Error, deviceDuration(seconds))
+		de := classifyDeviceError(failure.Error, deviceDuration(seconds))
+		de.Raw = deviceErrorSummary(failure.Error)
+		return de
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 || json.Unmarshal(body, out) != nil {
 		return invalidDeviceResponse()
@@ -207,7 +211,16 @@ func (c *DeviceClient) postDeviceForm(ctx context.Context, path string, form url
 }
 
 func invalidDeviceResponse() *DeviceError {
-	return &DeviceError{Code: DeviceUnreachable, Message: "未收到有效的 GitHub 授权响应，请稍后重试"}
+	return &DeviceError{Code: DeviceUnreachable, Message: "未收到有效的 GitHub 授权响应，请稍后重试", Raw: "invalid GitHub response"}
+}
+
+func deviceErrorSummary(code string) string {
+	switch code {
+	case "authorization_pending", "slow_down", "expired_token", "incorrect_device_code", "bad_verification_code", "access_denied", "device_flow_disabled", "bad_refresh_token", "expired_refresh_token", "incorrect_client_credentials", "invalid_client":
+		return code
+	default:
+		return "GitHub returned an OAuth error"
+	}
 }
 
 func classifyDeviceError(code string, interval time.Duration) *DeviceError {
