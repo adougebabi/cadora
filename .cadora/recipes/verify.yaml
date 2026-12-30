@@ -18,18 +18,23 @@
 # 页面就绪：等入口 JS 返回 200，再等页面主体出现（群聊、私聊等 [data-message-id]），每个宽度都一样。
 # 左侧栏的 .rail-pm、.rail-team 只在宽度 ≥769px 时存在，五档截图里的 390、500、768 没有侧栏，不要拿它当就绪条件。
 setup:
-  # 依赖从持久 store 装：优先用空间按仓库分配的那个（npm_config_store_dir），没有或不可写就用家目录下的。
+  # 依赖从持久 store 装：优先用空间按仓库分配的那个（npm_config_store_dir），没有、不可写
+  # 或落在当轮工作目录里，就用家目录下的。
   # 只有 XDG_RUNTIME_DIR 每轮新建；store 跨轮保留，第二轮起不再下载。
+  # 「cadora-time:」行是各步的耗时，成功、失败、被停止都会打印。
   - |
+    since=$(date +%s)
     runtime=$(mktemp -d "$PWD/.cadora-pnpm.XXXXXX") || exit
-    trap 'rm -rf "$runtime"' EXIT
+    trap 'rm -rf "$runtime"; echo "cadora-time: 依赖准备 $(($(date +%s) - since))s"' EXIT
     trap 'exit 1' HUP INT TERM
     export XDG_RUNTIME_DIR="$runtime"
     for store in "${npm_config_store_dir:-}" "$HOME/.cache/cadora-verify/pnpm-store"; do
+      case "$store" in "$PWD"/*) continue ;; esac
       if [ -n "$store" ] && mkdir -p "$store" 2>/dev/null && [ -w "$store" ]; then break; fi
       store=
     done
     [ -n "$store" ] || { echo "没有可写的持久 pnpm store 目录" >&2; exit 1; }
+    echo "pnpm store：$store"
     export PNPM_STORE_DIR="$store" npm_config_store_dir="$store"
     cd web && pnpm install --frozen-lockfile --prefer-offline --store-dir "$PNPM_STORE_DIR"
 
@@ -39,11 +44,17 @@ services:
     # 不再各构建一遍。工作区有未提交的改动时不存也不取。
     # 「cadora-phase:」行告诉空间现在到了哪一步，失败时按步骤报耗时（internal/space/prep.go）。
     start: |
+      now=
+      step() {
+        [ -z "$now" ] || echo "cadora-time: $now $(($(date +%s) - since))s"
+        now=$1 since=$(date +%s)
+        [ -z "$now" ] || echo "cadora-phase: $now"
+      }
       runtime=$(mktemp -d "$PWD/.cadora-pnpm.XXXXXX") || exit
-      trap 'rm -rf "$runtime"' EXIT
+      trap 'step ""; rm -rf "$runtime"' EXIT
       trap 'exit 1' HUP INT TERM
       export XDG_RUNTIME_DIR="$runtime"
-      echo "cadora-phase: 前端构建"
+      step 前端构建
       sites="$HOME/.cache/cadora-verify/sites"
       built=
       tree=$(git ls-tree HEAD:web | awk '$4 != "e2e"')
@@ -64,8 +75,15 @@ services:
           ls -t "$sites" | tail -n +9 | while read -r old; do rm -rf "${sites:?}/${old:?}"; done
         fi
       fi
-      echo "cadora-phase: 服务就绪"
-      pnpm exec vite preview --host 127.0.0.1 --port {{port}} --strictPort
+      step 服务就绪
+      pnpm exec vite preview --host 127.0.0.1 --port {{port}} --strictPort &
+      server=$!
+      until curl -fs -o /dev/null "http://127.0.0.1:{{port}}/"; do
+        kill -0 "$server" 2>/dev/null || { wait "$server"; exit; }
+        sleep 0.3
+      done
+      step ""
+      wait "$server"
     health: /
     # 构建 3000+ 个模块要一分多钟，机器忙时更久。
     timeout: 600

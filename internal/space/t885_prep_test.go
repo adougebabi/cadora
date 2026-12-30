@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"cadora/internal/flow"
 	"cadora/internal/model"
@@ -16,10 +17,12 @@ import (
 const fakePnpm = `#!/bin/sh
 case "$1" in
 install)
+  [ -z "$T885_INSTALL_FAILS" ] || exit 1
   while [ $# -gt 0 ]; do [ "$1" = --store-dir ] && dir=$2; shift; done
   echo "$dir" >> "$T885/stores"
   [ -e "$dir/pkg" ] || { echo x >> "$T885/downloads"; touch "$dir/pkg"; } ;;
 build)
+  [ -z "$T885_BUILD_FAILS" ] || exit 1
   echo x >> "$T885/builds"
   mkdir -p dist && cp src/page dist/index.html ;;
 exec)
@@ -56,23 +59,32 @@ func t885Lines(dir, name string) []string {
 }
 
 // Two rounds in fresh worktrees install from one store that outlives them; one that cannot be written to
-// is not used.
+// or lies in the round's own worktree is not used.
 // cadora: T-885 C1
 func TestT885SetupReusesPersistentStore(t *testing.T) {
 	r, dir := t885Env(t)
 	readOnly := filepath.Join(dir, "file")
 	os.WriteFile(readOnly, nil, 0o444)
-	for i, given := range []string{filepath.Join(dir, "deps", "pnpm"), filepath.Join(readOnly, "pnpm")} {
+	const inWork = "in the worktree"
+	for i, given := range []string{filepath.Join(dir, "deps", "pnpm"), filepath.Join(readOnly, "pnpm"), inWork} {
 		t.Setenv("npm_config_store_dir", given)
+		t.Setenv("HOME", t.TempDir())
 		os.Remove(filepath.Join(dir, "downloads"))
 		os.Remove(filepath.Join(dir, "stores"))
 		for range 2 {
 			work := t.TempDir()
 			os.Mkdir(filepath.Join(work, "web"), 0o755)
+			if given == inWork {
+				t.Setenv("npm_config_store_dir", filepath.Join(work, ".cadora-pnpm.x", "store"))
+			}
 			env, broken := startEnv(context.Background(), work, &Recipe{Setup: r.Setup}, &reporter{})
 			env.stop()
 			if broken != nil {
 				t.Fatalf("setup: %+v", broken)
+			}
+			used := t885Lines(dir, "stores")
+			if store := used[len(used)-1]; !filepath.IsAbs(store) || strings.HasPrefix(store, work+"/") {
+				t.Fatalf("store %s is in this round's worktree %s", store, work)
 			}
 			if left, _ := filepath.Glob(filepath.Join(work, ".cadora-pnpm.*")); len(left) != 0 {
 				t.Fatalf("runtime directory left behind: %v", left)
@@ -93,7 +105,7 @@ func TestT885SetupReusesPersistentStore(t *testing.T) {
 func TestT885PreviewBuildsSameFrontEndOnce(t *testing.T) {
 	r, dir := t885Env(t)
 	sv, _ := previewService(r)
-	if sv.Timeout < 300 {
+	if sv.Timeout < 600 {
 		t.Errorf("preview timeout %ds does not leave room for the build", sv.Timeout)
 	}
 	repo := filepath.Join(dir, "repo")
@@ -164,6 +176,51 @@ func TestT885FailureNamesStepAndTimes(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The recipe itself prints what each step took, also for the step that fails.
+// cadora: T-885 C3
+func TestT885RecipePrintsStepTimes(t *testing.T) {
+	r, dir := t885Env(t)
+	t.Setenv("npm_config_store_dir", filepath.Join(dir, "deps"))
+	sv, _ := previewService(r)
+	repo := filepath.Join(dir, "repo")
+	os.MkdirAll(filepath.Join(repo, "web", "src"), 0o755)
+	os.WriteFile(filepath.Join(repo, "web", "src", "page"), []byte("one"), 0o644)
+	bpGit(t, dir, "init", "-q", "-b", "main", repo)
+	round := func(want ...string) {
+		t.Helper()
+		out := filepath.Join(dir, "out")
+		os.Remove(out)
+		logged := func(cmd string) string { return "exec >>\"$T885/out\" 2>&1\n" + cmd }
+		service := sv
+		service.Start, service.Timeout = logged(sv.Start), 20
+		env, _ := startEnv(context.Background(), repo, &Recipe{Setup: []string{logged(r.Setup[0])}, Services: []Service{service}}, &reporter{})
+		// The page answers a moment before the recipe notices and prints the last step.
+		var got []string
+		for range 50 {
+			raw, _ := os.ReadFile(out)
+			got = nil
+			for _, l := range strings.Split(string(raw), "\n") {
+				if v, ok := strings.CutPrefix(l, "cadora-time: "); ok {
+					got = append(got, strings.Fields(v)[0])
+				}
+			}
+			if len(got) >= len(want) {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		env.stop()
+		if strings.Join(got, " ") != strings.Join(want, " ") {
+			t.Fatalf("printed times for %v, want %v", got, want)
+		}
+	}
+	round("依赖准备", "前端构建", "服务就绪")
+	t.Setenv("T885_BUILD_FAILS", "1")
+	round("依赖准备", "前端构建")
+	t.Setenv("T885_INSTALL_FAILS", "1")
+	round("依赖准备")
 }
 
 // A change and checks that do not involve the front end are judged without the preview; anything that does
