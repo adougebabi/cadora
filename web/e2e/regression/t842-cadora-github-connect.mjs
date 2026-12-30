@@ -30,7 +30,7 @@ async function open(scenario = '') {
       value: { writeText: async code => { window.__copiedDeviceCode = code } },
     })
   })
-  await page.goto(`${base}/#/settings${scenario ? `?mock-scenario=${scenario}` : ''}`)
+  await page.goto(`${base}/#/settings/feedback/github${scenario ? `?mock-scenario=${scenario}` : ''}`)
   await expect(section(), `${scenario || '默认场景'}应打开反馈设置`).toBeVisible()
   await expect.poll(countSettingsRequests, '预览应实际查询反馈设置').toBeGreaterThan(0)
 }
@@ -82,9 +82,13 @@ try {
     await expect(section()).toContainText(text)
   }
   await assertLayout('未连接')
+  await page.goto(`${base}/#/settings?section=feedback`)
+  const feedbackConnect = page.locator('main a').filter({ hasText: '去连接 GitHub' })
+  await expect(feedbackConnect).toHaveAttribute('href', /#\/settings\/feedback\/github\?connect=true$/)
   await clearRequests()
-  await button('连接 GitHub 账号').click()
-  assert.ok((await requests()).includes('POST /settings/cadora-issues/github/connect'), 'C1 应发起设备码授权')
+  await feedbackConnect.click()
+  await expect(page).toHaveURL(/#\/settings\/feedback\/github\?connect=true$/)
+  await expect.poll(async () => (await requests()).includes('POST /settings/cadora-issues/github/connect')).toBe(true)
   const device = section().locator('code')
   await expect(device, 'C1 应显示 8 位设备码').toHaveText(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/)
   const code = await device.textContent()
@@ -119,7 +123,7 @@ try {
   await expect(button('连接 GitHub 账号')).toBeEnabled()
   assert.ok((await requests()).includes('DELETE /settings/cadora-issues/github'), 'C3 应断开已保存的连接')
   await page.evaluate(() => { location.hash = '#/p/mist-tide/settings?tab=feedback' })
-  await expect(page.getByRole('main'), 'C3 项目反馈也应回到手动模式').toContainText('还没有连接 GitHub')
+  await expect(page.getByRole('main'), 'C3 旧入口跳转到全局反馈，回到手动模式').toContainText('还没有连接 GitHub')
 
   await open('auth-pending')
   await expect(section()).toContainText('等待 GitHub 授权')

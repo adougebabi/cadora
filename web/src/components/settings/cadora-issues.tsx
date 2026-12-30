@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CircleAlert, CircleCheck, CircleHelp, Clock, ExternalLink, Unplug } from 'lucide-react'
 import { TimeAgo } from '@/components/common'
 import { Action, Card, ConfirmDialog, PanelSection } from '@/components/patterns'
@@ -75,7 +75,7 @@ function DevicePrompt({ device, busy, onCancel }: {
   )
 }
 
-export function CadoraIssuesSettings() {
+export function CadoraIssuesSettings({ startConnection }: { startConnection?: boolean }) {
   const settings = useCadoraIssueSettings()
   const changeAuth = useCadoraGitHubAuth()
   const test = useTestCadoraIssueSettings()
@@ -83,7 +83,15 @@ export function CadoraIssuesSettings() {
   const auth = settings.data?.auth
   const device = auth?.device
 
-  const connect = () => changeAuth.mutate('connect')
+  const attempted = useRef(false)
+  const { mutate: changeConnection } = changeAuth
+  useEffect(() => {
+    if (!startConnection || attempted.current || settings.isFetching || settings.isError || !auth?.available) return
+    attempted.current = true
+    if (auth.state === 'none' || auth.state === 'reauth') changeConnection('connect')
+  }, [startConnection, settings.isFetching, settings.isError, auth, changeConnection])
+
+  const connect = () => changeConnection('connect')
   const disconnect = () => changeAuth.mutate('disconnect', {
     onSuccess: () => {
       test.reset()

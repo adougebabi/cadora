@@ -63,7 +63,7 @@ try {
   await kept.getByRole('button', { name: '删除', exact: true }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: '删除记录', exact: true }).click()
   await expect(kept, 'C3: 删除后记录应消失').toHaveCount(0)
-  await expect(page.locator('main')).toContainText('还没有提交过问题反馈')
+  await expect(page.locator('main')).toContainText('看板希望能按标签筛选')
   console.log('C3 通过')
 } catch (error) {
   const main = await page?.locator('main').innerText({ timeout: 1000 }).catch(() => '（没有 main）')

@@ -15,6 +15,8 @@ const ROUTES = [
   { path: '/', ready: 'main header h1' },
   { path: '/#/inbox', ready: '.inbox-filters' },
   { path: '/#/settings', ready: '[role="tabpanel"]' },
+  { path: '/#/settings?section=feedback', ready: '[data-issue-status]' },
+  { path: '/#/settings/feedback/github', ready: '[data-panel-section] a[href*="github.com"]' },
   { path: '/#/spaces', ready: '[aria-label="空间概况"]' },
   { path: '/#/p/cadora/group', ready: '[data-message-id]' },
   { path: '/#/p/cadora/automations', ready: '[aria-label="项目自动化"]' },
@@ -25,7 +27,7 @@ const ROUTES = [
 ]
 
 // Spaces and a project's settings are scopes of 设置, so they keep the bottom bar.
-const PRIMARY_ROUTES = ['/', '/#/inbox', '/#/settings', '/#/spaces', '/#/p/cadora/settings']
+const PRIMARY_ROUTES = ['/', '/#/inbox', '/#/settings', '/#/settings?section=feedback', '/#/settings/feedback/github', '/#/spaces', '/#/p/cadora/settings']
 const SECONDARY_ROUTES = [
   '/#/p/cadora/pm',
   '/#/p/cadora/group',

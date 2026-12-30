@@ -95,7 +95,7 @@ function ShellLayout({ children }: { children: ReactNode }) {
   // Keep project shortcuts stable across reloads of global pages in this tab.
   const [recent, setRecent] = useState(() => pid ?? readRecentProject())
   if (pid && pid !== recent) setRecent(pid)
-  const inAdmin = path === '/settings' || path === '/spaces' || (!!pid && path === `/p/${pid}/settings`)
+  const inAdmin = path === '/settings' || path === '/settings/feedback/github' || path === '/spaces' || (!!pid && path === `/p/${pid}/settings`)
   const projectColumnPid = pid ?? (inAdmin ? (recent ?? projects[0]?.id) : undefined)
   useEffect(() => {
     if (!pid) return

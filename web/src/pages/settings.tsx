@@ -1,7 +1,10 @@
-import { useContext } from 'react'
-import { useNavigate, useSearch } from '@tanstack/react-router'
+import { useContext, type ReactNode } from 'react'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { AdminLayout } from '@/components/layout/admin-shell'
 import { TabsRoot, TabsContent } from '@/components/ui/tabs'
+import { Action } from '@/components/patterns'
+import { CadoraIssues } from '@/components/settings/feedback'
+import { CadoraIssuesSettings } from '@/components/settings/cadora-issues'
 import { EnginesSettings } from '@/components/settings/engines'
 import { GeneralSettings } from '@/components/settings/general'
 import { ModelTiersSettings } from '@/components/settings/model-tiers'
@@ -28,21 +31,39 @@ const tabs = [
   { value: 'engines', label: '引擎', Content: () => <EnginesSettings examples={examples} /> },
   { value: 'model-tiers', label: '模型档位', Content: ModelTiersSettings },
   { value: 'projects', label: '项目', Content: ProjectsSettings },
+  { value: 'feedback', label: '问题反馈', Content: CadoraIssues },
 ] as const
 
 export default function SettingsPage() {
+  const { section = 'general' } = useSearch({ from: '/settings' })
+  const { Content } = tabs.find(tab => tab.value === section) ?? tabs[0]
+  return <SettingsLayout section={section}><Content /></SettingsLayout>
+}
+
+export function FeedbackGitHubPage() {
+  const { connect } = useSearch({ from: '/settings/feedback/github' })
+  return (
+    <SettingsLayout section="feedback">
+      <Action variant="ghost" size="responsive" nativeButton={false}
+        render={<Link to="/settings" search={{ section: 'feedback' }} />}>
+        返回问题反馈
+      </Action>
+      <CadoraIssuesSettings startConnection={connect} />
+    </SettingsLayout>
+  )
+}
+
+function SettingsLayout({ section, children }: { section: typeof tabs[number]['value']; children: ReactNode }) {
   const desktop = useIsFrameDesktop()
   const currentProject = useContext(CurrentProject)
   const { data: projects } = useProjects(desktop)
   const projectName = projects?.find(project => project.id === currentProject)?.name ?? projects?.[0]?.name ?? 'cadora'
-  const { section = 'general' } = useSearch({ from: '/settings' })
-  const navigate = useNavigate({ from: '/settings' })
-  const { Content } = tabs.find(tab => tab.value === section) ?? tabs[0]
+  const navigate = useNavigate()
 
   return (
     <TabsRoot className="settings-page min-h-full min-w-0 gap-0 bg-background" value={section} onValueChange={value => {
       const next = tabs.find(tab => tab.value === value)?.value
-      void navigate({ search: { section: next === 'general' ? undefined : next }, replace: true })
+      void navigate({ to: '/settings', search: { section: next === 'general' ? undefined : next }, replace: true })
     }}>
       <AdminLayout
         place={{ scope: 'global', item: section }}
@@ -55,7 +76,7 @@ export default function SettingsPage() {
         activeTab={section}
       >
         <TabsContent key={section} value={section}>
-          <Content />
+          {children}
         </TabsContent>
       </AdminLayout>
     </TabsRoot>

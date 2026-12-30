@@ -77,10 +77,10 @@ const manualRows = (patch: Partial<CadoraIssue> = {}) => [
 ]
 
 function fixtures(projectId: string): CadoraIssue[] {
-  if (projectId === 'cadora') return []
-  if (projectId !== 'mist-tide') return [issue('CI-5b20e1', '[优化] 看板希望能按标签筛选', { kind: 'improvement', issueNumber: 61, body: '现在的情况\n只能逐张查看卡片\n\n希望怎样\n按标签筛选\n\n为什么需要\n卡片多时不好找\n\nCadora 版本\n未知' })]
+  if (projectId === 'cadora' || scenario() === 'issue-empty') return []
+  if (projectId === 'sand-bell') return [issue('CI-5b20e1', '[优化] 看板希望能按标签筛选', { kind: 'improvement', issueNumber: 61, body: '现在的情况\n只能逐张查看卡片\n\n希望怎样\n按标签筛选\n\n为什么需要\n卡片多时不好找\n\nCadora 版本\n未知' })]
+  if (projectId !== 'mist-tide') return []
   switch (scenario()) {
-    case 'issue-empty': return []
     case 'issue-unknown': return [issue('CI-0e44d2', '[缺陷] 通知点开后停在空白页', { issueNumber: 57, issueState: '', syncedAt: 0 })]
     case 'issue-failed': return [failed('CI-9c1f07', '[缺陷] 反馈表单无法保存')]
     case 'issue-unconfigured': return manualRows()

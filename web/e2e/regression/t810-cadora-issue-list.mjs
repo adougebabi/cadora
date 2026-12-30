@@ -1,5 +1,4 @@
 // cadora: T-810 C1, C2, C4
-import assert from 'node:assert/strict'
 import { expect as baseExpect } from '@playwright/test'
 import { launchBrowser, previewUrl } from './support/preview-url.mjs'
 
@@ -51,10 +50,12 @@ try {
   await expect(first().locator('[data-issue-body]'), 'C1: 展开后应看到公开的全文').toBeVisible()
   await expect(first().locator('[data-issue-body]')).toContainText('运行环境')
 
-  // C2: switching projects inside the app shows only that project's issues.
+  // Old links converge on one list with feedback from every project.
   await page.evaluate(() => { location.hash = '#/p/sand-bell/settings?tab=feedback' })
   await expect(row('看板希望能按标签筛选'), 'C2: 应显示另一个项目的反馈').toBeVisible()
-  await expect(page.locator('main li[data-issue-id]'), 'C2: 不应混入其他项目的反馈').toHaveCount(1)
+  await expect(page).toHaveURL(/#\/settings\?section=feedback$/)
+  await expect(first()).toBeVisible()
+  await expect(page.locator('main li[data-issue-id]')).toHaveCount(7)
 
   // C4: no status yet reads as 未知, for the state and for the time.
   await open('mist-tide', 'issue-unknown')
@@ -74,10 +75,19 @@ try {
   await expect(page.locator('main')).toContainText('反馈由 PM bot 提交')
   await expect(page.locator('main')).toContainText('这个提给 cadora')
   await open('mist-tide', 'issue-unconfigured')
-  await expect(page.getByRole('link', { name: '去连接 GitHub' }).or(page.getByRole('button', { name: '去连接 GitHub' }))).toHaveAttribute('href', /#\/settings/)
+  await expect(page.getByRole('link', { name: '去连接 GitHub' }).or(page.getByRole('button', { name: '去连接 GitHub' }))).toHaveAttribute('href', /#\/settings\/feedback\/github\?connect=true$/)
   await open('cadora')
-  await expect(page.locator('main')).toContainText('直接让 PM 建任务')
-  assert.equal(await page.getByRole('button', { name: '刷新状态' }).count(), 0, 'Cadora 自己的项目不需要刷新状态')
+  await expect(page).toHaveURL(/#\/settings\?section=feedback$/)
+  await expect(page.locator('main li[data-issue-id]')).toHaveCount(7)
+  // Existing links in group chat also use the new destination directly.
+  await page.goto(`${base}/#/p/mist-tide/group`)
+  const composer = page.getByTestId('composer-frame').locator('textarea')
+  await composer.fill('[查看问题反馈](#/p/mist-tide/settings?tab=feedback)')
+  await composer.press('Enter')
+  const chatLink = page.getByRole('link', { name: '查看问题反馈' }).first()
+  await expect(chatLink).toHaveAttribute('href', /#\/settings\?section=feedback$/)
+  await chatLink.click()
+  await expect(page).toHaveURL(/#\/settings\?section=feedback$/)
   console.log('C1、C2、C4 通过')
 } catch (error) {
   const main = await page?.locator('main').innerText({ timeout: 1000 }).catch(() => '（没有 main）')

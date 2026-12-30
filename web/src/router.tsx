@@ -43,9 +43,17 @@ const legacyInboxRoute = createRoute({
   beforeLoad: () => { throw redirect({ to: '/inbox', replace: true }) },
 })
 const spacesRoute = createRoute({ getParentRoute: () => rootRoute, path: '/spaces', validateSearch: (s): { join?: true } => ({ join: s.join === true || s.join === 'true' ? true : undefined }), component: lazyRouteComponent(pageChunks.space) })
-const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings', validateSearch: (s): { section?: 'engines' | 'model-tiers' | 'projects' } => ({
-  section: s.section === 'engines' || s.section === 'model-tiers' || s.section === 'projects' ? s.section : undefined,
+export type SettingsSection = 'engines' | 'model-tiers' | 'projects' | 'feedback'
+
+const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings', validateSearch: (s): { section?: SettingsSection } => ({
+  section: s.section === 'engines' || s.section === 'model-tiers' || s.section === 'projects' || s.section === 'feedback' ? s.section : undefined,
 }), component: lazyRouteComponent(pageChunks.settings) })
+const feedbackGitHubRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/settings/feedback/github',
+  validateSearch: (s): { connect?: true } => ({ connect: s.connect === true ? true : undefined }),
+  component: lazyRouteComponent(pageChunks.settings, 'FeedbackGitHubPage'),
+})
 const pmRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/pm', component: lazyRouteComponent(pageChunks.pm) })
 const groupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/group', validateSearch: (s): { tab?: 'board' } & BoardFilters & GroupChatFilters => ({
   tab: s.tab === 'board' || s.tab === 'queue' ? 'board' : undefined,
@@ -56,14 +64,18 @@ const groupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid
   message: searchText(s.message),
 }), component: lazyRouteComponent(pageChunks.group) })
 const taskRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/task/$tid', component: lazyRouteComponent(pageChunks.task) })
-export type ProjectSettingsTab = 'members' | 'workflow' | 'repository' | 'quota' | 'feedback'
+export type ProjectSettingsTab = 'members' | 'workflow' | 'repository' | 'quota'
 
-const projectSettingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/settings', validateSearch: (s): { avatar?: string; bot?: string; botTab?: 'quota'; tab?: ProjectSettingsTab } => ({
-  tab: s.tab === 'workflow' || s.tab === 'repository' || s.tab === 'quota' || s.tab === 'feedback' || s.tab === 'members' ? s.tab : undefined,
+const projectSettingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/settings', validateSearch: (s): { avatar?: string; bot?: string; botTab?: 'quota'; tab?: ProjectSettingsTab | 'feedback' } => ({
+  tab: s.tab === 'workflow' || s.tab === 'repository' || s.tab === 'quota' || s.tab === 'members' || s.tab === 'feedback' ? s.tab : undefined,
   avatar: typeof s.avatar === 'string' ? s.avatar : undefined,
   bot: typeof s.bot === 'string' ? s.bot : undefined,
   botTab: typeof s.bot === 'string' && s.botTab === 'quota' ? 'quota' : undefined,
-}), component: lazyRouteComponent(pageChunks.projectSettings) })
+}), beforeLoad: ({ search }) => {
+  if (search.tab === 'feedback') {
+    throw redirect({ to: '/settings', search: { section: 'feedback' }, replace: true })
+  }
+}, component: lazyRouteComponent(pageChunks.projectSettings) })
 const knowledgeRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/knowledge',
   validateSearch: (s): { tab?: 'library'; doc?: string; filter?: Exclude<KnowledgeFilter, 'all'>; q?: string } => ({
     tab: s.tab === 'library' ? 'library' : undefined,
@@ -79,7 +91,7 @@ const newProjectRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p
 const setupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/setup', component: lazyRouteComponent(pageChunks.setup) })
 const protoRoute = createRoute({ getParentRoute: () => rootRoute, path: '/proto/$protoId', validateSearch: (s: Record<string, unknown>): { task?: string } => (typeof s.task === 'string' ? { task: s.task } : {}), component: lazyRouteComponent(pageChunks.proto) })
 
-const routeTree = rootRoute.addChildren([homeRoute, inboxRoute, legacyInboxRoute, spacesRoute, settingsRoute, pmRoute, groupRoute, taskRoute, projectSettingsRoute, knowledgeRoute, automationsRoute, historyRoute, newProjectRoute, setupRoute, protoRoute])
+const routeTree = rootRoute.addChildren([homeRoute, inboxRoute, legacyInboxRoute, spacesRoute, settingsRoute, feedbackGitHubRoute, pmRoute, groupRoute, taskRoute, projectSettingsRoute, knowledgeRoute, automationsRoute, historyRoute, newProjectRoute, setupRoute, protoRoute])
 
 function createAppHistory() {
   try {

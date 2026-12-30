@@ -11,7 +11,7 @@ const tabs = [
   { to: '/settings', label: '设置', icon: Settings },
 ] as const
 
-const settingsScope = /^\/(?:spaces|p\/[^/]+\/settings)$/
+const settingsScope = /^\/(?:spaces|settings\/feedback\/github|p\/[^/]+\/settings)$/
 
 function tabFor(path: string) {
   return settingsScope.test(path) ? '/settings' : tabs.find(tab => tab.to === path)?.to

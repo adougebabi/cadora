@@ -208,9 +208,15 @@ const PUNCT = /[!-/:-@[-`{-~]/
 const URL_RE = /^(?:https?:\/\/|www\.)[^\s<>"'`\u0080-\uffff]*[^\s<>"'`.,:;!?)\]}\u0080-\uffff]/i
 const WORD = /[\p{L}\p{N}]/u
 
-/** Only web and mail links are clickable; anything else (javascript:, data:, relative paths) renders as plain text. */
+export function isLegacyFeedbackLink(hash: string) {
+  const [path, query] = hash.split('?')
+  return /^#?\/p\/[^/]+\/settings\/?$/.test(path) && new URLSearchParams(query).get('tab') === 'feedback'
+}
+
+/** Web, mail and legacy feedback links are clickable. Other schemes and relative paths render as text. */
 export function safeHref(raw: string): string | null {
   const url = raw.trim()
+  if (url.startsWith('#/') && isLegacyFeedbackLink(url)) return url
   if (/^www\./i.test(url)) return `https://${url}`
   return /^(?:https?:\/\/|mailto:)/i.test(url) ? url : null
 }

@@ -1,14 +1,15 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Ban, Bug, CheckCircle2, ChevronDown, CircleDot, CircleHelp, Copy, ExternalLink, LoaderCircle, MessageSquareWarning, RotateCw, SquarePen, TriangleAlert, Unplug, XCircle, type LucideIcon } from 'lucide-react'
+import { Ban, CheckCircle2, ChevronDown, CircleDot, CircleHelp, Clock, Copy, ExternalLink, LoaderCircle, MessageSquareWarning, RotateCw, SquarePen, TriangleAlert, Unplug, XCircle, type LucideIcon } from 'lucide-react'
 import { Action, ConfirmDialog, EmptyState, PanelSection } from '@/components/patterns'
-import { ErrorState, ListSkeleton, Pill, QueryView, TimeAgo } from '@/components/common'
+import { ErrorState, ListSkeleton, Pill, TimeAgo } from '@/components/common'
 import { MotionFold } from '@/components/common/motion-fold'
-import { useCadoraIssues, useDeleteCadoraIssue, useRetryCadoraIssue, useSyncCadoraIssues } from '@/lib/queries'
+import { useCadoraIssues, useCadoraIssueSettings, useDeleteCadoraIssue, useProjects, useRetryCadoraIssue, useSyncCadoraIssues } from '@/lib/queries'
 import { writeClipboard } from '@/lib/clipboard'
 import type { Tone } from '@/lib/status'
-import type { CadoraIssue, CadoraIssuesResponse } from '@/lib/types'
+import { useSettingsProject } from '@/components/layout/settings-scope'
+import type { CadoraIssue } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 const kindLabels: Partial<Record<string, string>> = { bug: '缺陷', improvement: '优化' }
@@ -30,78 +31,122 @@ function issueStatus(issue: CadoraIssue): IssueStatus {
   return { ...unknown, note: issue.syncError ? undefined : '还没有从 GitHub 取到状态' }
 }
 
-/** Whether feedback can be submitted automatically right now. */
-function isConnected({ authState, configured }: CadoraIssuesResponse) {
-  return authState ? authState === 'connected' : configured
-}
-
-/** 问题反馈：本项目由 PM bot 提给 Cadora 的 issue，只读。 */
-export function CadoraIssues({ projectId }: { projectId: string }) {
-  const issues = useCadoraIssues(projectId)
-  const sync = useSyncCadoraIssues(projectId)
+export function CadoraIssues() {
+  const projects = useProjects()
+  const settings = useCadoraIssueSettings()
+  const preferredProject = useSettingsProject()
+  const projectIds = useMemo(() => projects.data?.map(project => project.id) ?? [], [projects.data])
+  const lists = useCadoraIssues(projectIds)
+  const auth = settings.data?.auth
+  const connected = auth?.state === 'connected'
+  const sync = useSyncCadoraIssues()
   const { mutate: syncNow } = sync
-  const data = issues.data
-  const connected = !!data && isConnected(data)
-  const canSync = connected && !data.isCadora && data.items.length > 0
-
-  const synced = useRef(false)
+  const syncable = useMemo(() => connected ? projectIds.filter((_, index) => {
+    const data = lists[index]?.data
+    return data && !data.isCadora && data.items.length > 0
+  }) : [], [connected, lists, projectIds])
+  const synced = useRef(new Set<string>())
   useEffect(() => {
-    if (!canSync || synced.current) return
-    synced.current = true
-    syncNow()
-  }, [canSync, syncNow])
+    const next = syncable.filter(projectId => !synced.current.has(projectId))
+    if (next.length === 0 || sync.isPending) return
+    next.forEach(projectId => synced.current.add(projectId))
+    syncNow(next)
+  }, [syncable, sync.isPending, syncNow])
 
-  const refresh = () => syncNow(undefined, {
-    onSuccess: next => { if (!next.items.some(issue => issue.syncError)) toast.success('状态已刷新') },
-  })
+  const items = lists.flatMap((list, index) =>
+    list.data?.items.map(issue => ({ issue, projectId: projectIds[index] })) ?? [],
+  ).sort((a, b) => b.issue.createdAt - a.issue.createdAt)
+  const pending = projects.isPending || lists.some(list => list.isPending)
+  const failed = lists.filter(list => list.isError)
+  const pmProject = projectIds.find((id, index) => id === preferredProject && lists[index]?.data?.isCadora === false)
+    ?? projectIds.find((_, index) => lists[index]?.data?.isCadora === false)
 
   return (
     <PanelSection title="问题反馈" aria-busy={sync.isPending || undefined}
-      end={canSync && (
-        <Action variant="secondary" size="compact" busy={sync.isPending} onClick={refresh}>
+      end={syncable.length > 0 && (
+        <Action variant="secondary" size="responsive" busy={sync.isPending} onClick={() => syncNow(syncable, {
+          onSuccess: next => { if (!next.some(issue => issue.syncError)) toast.success('状态已刷新') },
+        })}>
           <RotateCw aria-hidden />刷新状态
         </Action>
       )}>
-      <QueryView
-        query={issues}
-        loading={<ListSkeleton rows={3} avatar={false} />}
-        error={retry => <ErrorState onRetry={retry} title="暂时读不到问题反馈" detail={issues.error?.message} />}
-        empty={null}
-      >
-        {({ items, authState, isCadora }) => (
-          <div className="grid min-w-0 gap-(--ui-space-16)">
-            {!isCadora && (
-              <p className="text-(length:--ui-text-detail) leading-5 text-(--iris-muted)">PM bot 提给 Cadora 的缺陷和优化。目标仓库是公开的，展开可以看到公开的全文。</p>
-            )}
-            {!isCadora && !connected && (
-              <Notice icon={Unplug} title={authState === 'reauth' ? 'GitHub 授权已失效' : '还没有连接 GitHub'}
-                action={<Action variant="secondary" size="compact" nativeButton={false} render={<Link to="/settings" search={{}} />}>{authState === 'reauth' ? '去重新连接' : '去连接 GitHub'}</Action>}>
-                {authState === 'reauth' ? '重新连接之前，反馈会先整理好，由你在 GitHub 上手动提交。' : '反馈会先整理好，由你在 GitHub 上手动提交。连接后可以自动提交。'}
-              </Notice>
-            )}
-            {sync.isError && (
-              <Notice icon={TriangleAlert} title="状态没有刷新成功" role="status">
-                下面是上次的状态。原因：{sync.error.message || '未知'}
-              </Notice>
-            )}
-            {items.length > 0
-              ? <ul aria-label="已提交的问题反馈" className="grid min-w-0 gap-(--ui-space-32) pt-(--ui-space-8)">{items.map(issue => <IssueRow key={issue.id} projectId={projectId} issue={issue} connected={connected} />)}</ul>
-              : <Empty projectId={projectId} isCadora={isCadora} />}
-          </div>
+      <div className="grid min-w-0 gap-(--ui-space-16)">
+        <p className="text-(length:--ui-text-detail) leading-5 text-(--iris-muted)">PM bot 提给 Cadora 的缺陷和优化。目标仓库是公开的，展开可以看到公开的全文。</p>
+        <GitHubStatus settings={settings} />
+        {sync.isError && (
+          <Notice icon={TriangleAlert} title="部分状态没有刷新成功" role="status">
+            未能刷新的反馈显示上次的状态。原因：{sync.error.message || '未知'}
+          </Notice>
         )}
-      </QueryView>
+        {(projects.isError || failed.length > 0) && (
+          <ErrorState title="暂时读不到部分问题反馈" detail={projects.error?.message ?? failed[0]?.error?.message}
+            onRetry={() => {
+              if (projects.isError) void projects.refetch()
+              failed.forEach(list => void list.refetch())
+            }} />
+        )}
+        {pending && <ListSkeleton rows={3} avatar={false} />}
+        {items.length > 0 ? (
+          <ul aria-label="已提交的问题反馈" className="grid min-w-0 gap-(--ui-space-32) pt-(--ui-space-8)">
+            {items.map(({ projectId, issue }) => <IssueRow key={`${projectId}:${issue.id}`} projectId={projectId} issue={issue} connected={connected} />)}
+          </ul>
+        ) : !pending && !projects.isError && failed.length === 0 && <Empty projectId={pmProject} />}
+      </div>
     </PanelSection>
   )
 }
 
-function Empty({ projectId, isCadora }: { projectId: string; isCadora: boolean }) {
+function GitHubStatus({ settings }: { settings: ReturnType<typeof useCadoraIssueSettings> }) {
+  const auth = settings.data?.auth
+  if (settings.isPending) return <ListSkeleton rows={1} avatar={false} />
+  if (!auth?.state || auth.available == null) {
+    return (
+      <Notice icon={CircleHelp} title="GitHub 连接状态未知"
+        action={<Action size="responsive" busy={settings.isFetching} onClick={() => void settings.refetch()}>重试读取设置</Action>}>
+        {settings.error?.message || '设置没有返回授权状态。'}
+      </Notice>
+    )
+  }
+  if (!auth.available) {
+    return (
+      <Notice icon={CircleHelp} title="此版本未配置 GitHub App"
+        action={<Action size="responsive" nativeButton={false} render={<Link to="/settings/feedback/github" />}>查看反馈仓库</Action>}>
+        反馈会先整理好，由你在 GitHub 上手动提交。
+      </Notice>
+    )
+  }
+  if (auth.state === 'connected' || auth.state === 'pending') {
+    const connected = auth.state === 'connected'
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-(--ui-space-12)">
+        <p className="flex items-center gap-(--ui-space-8) font-medium">
+          {connected ? <CheckCircle2 aria-hidden className="size-(--ui-icon-md)" /> : <Clock aria-hidden className="size-(--ui-icon-md)" />}
+          {connected ? '已连接 GitHub' : '等待 GitHub 授权'}
+        </p>
+        <Action size="responsive" nativeButton={false} render={<Link to="/settings/feedback/github" />}>
+          {connected ? '管理 GitHub 连接' : '继续 GitHub 授权'}
+        </Action>
+      </div>
+    )
+  }
+  const reauth = auth.state === 'reauth'
   return (
-    <EmptyState scope="section" reason="new" icon={isCadora ? <Bug /> : <MessageSquareWarning />}
-      title={isCadora ? '这里就是 Cadora 项目' : '还没有提交过问题反馈'}
-      detail={isCadora
-        ? '发现缺陷或想要优化，直接让 PM 建任务，不需要提 issue。'
-        : '反馈由 PM bot 提交，不用填表。在 PM 私聊里描述遇到的问题，再说「这个提给 cadora」，它会整理好并提交。'}
-      actionContent={<Action variant="secondary" nativeButton={false} render={<Link to="/p/$pid/pm" params={{ pid: projectId }} />}>打开 PM 私聊</Action>}
+    <Notice icon={Unplug} title={reauth ? 'GitHub 授权已失效' : '还没有连接 GitHub'}
+      action={<Action variant="secondary" size="responsive" nativeButton={false}
+        render={<Link to="/settings/feedback/github" search={{ connect: true }} />}>
+        {reauth ? '去重新连接' : '去连接 GitHub'}
+      </Action>}>
+      {reauth ? '重新连接之前，反馈会先整理好，由你在 GitHub 上手动提交。' : '反馈会先整理好，由你在 GitHub 上手动提交。连接后可以自动提交。'}
+    </Notice>
+  )
+}
+
+function Empty({ projectId }: { projectId?: string }) {
+  return (
+    <EmptyState scope="section" reason="new" icon={<MessageSquareWarning />}
+      title="还没有提交过问题反馈"
+      detail={projectId ? '反馈由 PM bot 提交，不用填表。在 PM 私聊里描述遇到的问题，再说「这个提给 cadora」，它会整理好并提交。' : undefined}
+      actionContent={projectId && <Action variant="secondary" nativeButton={false} render={<Link to="/p/$pid/pm" params={{ pid: projectId }} />}>打开 PM 私聊</Action>}
     />
   )
 }
@@ -115,7 +160,7 @@ function Notice({ icon: Icon, title, children, action, role }: {
 }) {
   return (
     <div role={role} className="flex min-w-0 flex-wrap items-center gap-(--ui-space-12) rounded-(--ui-radius-bubble) bg-(--ui-pill-warning-bg) px-(--ui-space-16) py-(--ui-space-14)">
-      <div className="grid min-w-0 flex-1 basis-(--ui-card-w-compact) gap-(--ui-space-4)">
+      <div className="grid min-w-0 flex-1 basis-(--ui-card-w-compact) gap-(--ui-space-4) md:basis-0">
         <p className="flex items-center gap-(--ui-space-8) text-(length:--ui-text-2) leading-6 font-bold text-(--ui-warning-ink)"><Icon aria-hidden className="size-(--ui-icon-md) shrink-0" />{title}</p>
         <p className="text-(length:--ui-text-detail) leading-5 wrap-anywhere text-(--ui-ink-2)">{children}</p>
       </div>
@@ -212,16 +257,16 @@ function ManualSubmit({ projectId, issue, retry, connected, onSubmit }: PendingR
         {issue.manualTruncated && (
           <div data-issue-truncated className="flex min-w-0 flex-wrap items-center justify-between gap-(--ui-space-8)">
             <p className="min-w-0 text-(--ui-ink-1)">内容较长，链接里放不下。先复制全文，打开后替换正文再提交。</p>
-            {issue.manualBody && <Action variant="secondary" size="compact" onClick={() => void copyBody(issue.manualBody!)}><Copy aria-hidden />复制全文</Action>}
+            {issue.manualBody && <Action variant="secondary" size="responsive" onClick={() => void copyBody(issue.manualBody!)}><Copy aria-hidden />复制全文</Action>}
           </div>
         )}
         {retry.isError && <p role="status" className="text-(--ui-danger-ink)">自动提交的请求没有成功：{retry.error.message || '原因未知'}</p>}
       </div>
-      <div role="group" aria-label="待手动提交记录操作" className="flex min-w-0 items-center gap-(--ui-space-8)">
+      <div role="group" aria-label="待手动提交记录操作" className="flex min-w-0 flex-wrap items-center gap-(--ui-space-8)">
         {issue.manualUrl && (
-          <Action variant="primary" size="compact" nativeButton={false} disabled={retry.isPending} render={<a href={issue.manualUrl} target="_blank" rel="noreferrer" />}>去 GitHub 手动提交</Action>
+          <Action variant="primary" size="responsive" nativeButton={false} disabled={retry.isPending} render={<a href={issue.manualUrl} target="_blank" rel="noreferrer" />}>去 GitHub 手动提交</Action>
         )}
-        {connected && <Action variant="secondary" size="compact" busy={retry.isPending} disabled={retry.isPending} onClick={onSubmit}>自动提交</Action>}
+        {connected && <Action variant="secondary" size="responsive" busy={retry.isPending} disabled={retry.isPending} onClick={onSubmit}>自动提交</Action>}
         <DeleteRecord projectId={projectId} issue={issue} disabled={retry.isPending} title="删除这条待提交记录" />
       </div>
     </div>
@@ -235,10 +280,10 @@ function Failure({ projectId, issue, retry, onSubmit }: PendingRecordProps) {
         <p data-issue-error>原因：{issue.error || (issue.errorCode ? `未知（${issue.errorCode}）` : '未知')}</p>
         {retry.isError && <p>重试请求没有成功：{retry.error.message || '原因未知'}</p>}
       </div>
-      <div role="group" aria-label="失败记录操作" className="flex min-w-0 items-center gap-(--ui-space-8)">
-        <Action variant="secondary" size="compact" busy={retry.isPending} disabled={retry.isPending} onClick={onSubmit}>重试提交</Action>
+      <div role="group" aria-label="失败记录操作" className="flex min-w-0 flex-wrap items-center gap-(--ui-space-8)">
+        <Action variant="secondary" size="responsive" busy={retry.isPending} disabled={retry.isPending} onClick={onSubmit}>重试提交</Action>
         {issue.manualUrl && (
-          <Action variant="ghost" size="compact" nativeButton={false} disabled={retry.isPending} render={<a href={issue.manualUrl} target="_blank" rel="noreferrer" />}>去 GitHub 手动提交</Action>
+          <Action variant="ghost" size="responsive" nativeButton={false} disabled={retry.isPending} render={<a href={issue.manualUrl} target="_blank" rel="noreferrer" />}>去 GitHub 手动提交</Action>
         )}
         <DeleteRecord projectId={projectId} issue={issue} disabled={retry.isPending} title="删除这条失败记录" />
       </div>
@@ -251,7 +296,7 @@ function DeleteRecord({ projectId, issue, disabled, title }: { projectId: string
   const remove = useDeleteCadoraIssue(projectId)
   return (
     <>
-      <Action variant="destructive" size="compact" className="ms-auto" disabled={disabled || remove.isPending} onClick={() => { remove.reset(); setConfirming(true) }}>删除</Action>
+      <Action variant="destructive" size="responsive" className="ms-auto" disabled={disabled || remove.isPending} onClick={() => { remove.reset(); setConfirming(true) }}>删除</Action>
       <ConfirmDialog open={confirming} onOpenChange={setConfirming} title={title} confirmLabel="删除记录"
         description="只删除这里保存的内容，不会改动 GitHub。删除后不能恢复。"
         error={remove.isError ? remove.error.message || '删除失败' : null} busy={remove.isPending}

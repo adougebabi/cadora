@@ -32,16 +32,27 @@ function getSidebarScope(qc: QueryClient): SidebarCacheScope | null {
 }
 
 export const useProjects = (enabled = true) => useQuery({ queryKey: ['projects'], queryFn: api.projects, enabled })
-export const useCadoraIssues = (projectId: string) => useQuery({ queryKey: ['cadoraIssues', projectId], queryFn: () => api.cadoraIssues(projectId) })
+const cadoraIssuesQuery = (projectId: string) => ({
+  queryKey: ['cadoraIssues', projectId],
+  queryFn: () => api.cadoraIssues(projectId),
+})
+export const useCadoraIssues = (projectIds: string[]) => useQueries({ queries: projectIds.map(cadoraIssuesQuery) })
 type CadoraIssuesData = import('./types').CadoraIssuesResponse
 /** Refresh issue states from GitHub. A failure leaves the list as it was. */
-export function useSyncCadoraIssues(projectId: string) {
+export function useSyncCadoraIssues() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: () => api.syncCadoraIssues(projectId),
-    onSuccess: async data => {
-      await qc.cancelQueries({ queryKey: ['cadoraIssues', projectId] })
-      qc.setQueryData<CadoraIssuesData>(['cadoraIssues', projectId], data)
+    mutationFn: async (projectIds: string[]) => {
+      const results = await Promise.allSettled(projectIds.map(async projectId => {
+        const data = await api.syncCadoraIssues(projectId)
+        const { queryKey } = cadoraIssuesQuery(projectId)
+        await qc.cancelQueries({ queryKey })
+        qc.setQueryData<CadoraIssuesData>(queryKey, data)
+        return data
+      }))
+      const failure = results.find(result => result.status === 'rejected')
+      if (failure) throw failure.reason
+      return results.flatMap(result => result.status === 'fulfilled' ? result.value.items : [])
     },
   })
 }

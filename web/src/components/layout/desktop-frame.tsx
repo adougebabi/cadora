@@ -110,7 +110,7 @@ export function GlobalRail({ current, onSearch }: { current?: string; onSearch: 
       </div>
       <div className="frame-rail-bottom">
         <Link to="/spaces" className="frame-dock" {...hint('空间', '7')} data-selected={path === '/spaces' || undefined}><Server aria-hidden /></Link>
-        <Link to="/settings" className="frame-dock" {...hint('设置', '8')} data-selected={path === '/settings' || undefined}><Settings aria-hidden /></Link>
+        <Link to="/settings" className="frame-dock" {...hint('设置', '8')} data-selected={path === '/settings' || path === '/settings/feedback/github' || undefined}><Settings aria-hidden /></Link>
         <Link to="/settings" className="frame-dock frame-me" {...hint('个人设置', '9')}>
           <span>{user.slice(0, 2).toUpperCase() || 'ME'}</span>
         </Link>

@@ -10,11 +10,11 @@ let page
 
 const url = (project, scenario) => `${base}/#/p/${project}/settings?tab=feedback${scenario ? `&mock-scenario=${scenario}` : ''}`
 const tabs = {
-  phone: ['成员', '流程策略', '仓库接入', '额度用量', '反馈'],
-  desktop: [/^成员与 Bot/, '流程与策略', /^仓库与接入检查/, '额度与用量', '问题反馈'],
-  directory: ['成员与 Bot', '流程与策略', '仓库与接入', '额度与用量', '问题反馈'],
+  phone: ['成员', '流程策略', '仓库接入', '额度用量'],
+  desktop: [/^成员与 Bot/, '流程与策略', /^仓库与接入检查/, '额度与用量'],
+  directory: ['成员与 Bot', '流程与策略', '仓库与接入', '额度与用量'],
 }
-const values = ['members', 'workflow', 'repository', 'quota', 'feedback']
+const values = ['members', 'workflow', 'repository', 'quota']
 const heights = { 375: 812, 768: 1024, 1280: 900 }
 
 async function assertFits(page, width, where) {
@@ -42,8 +42,13 @@ async function check(width) {
     await page.goto(url('mist-tide', scenario))
     await expect(page.getByRole('heading', { name: '问题反馈', exact: true }), `C5: ${width}px 应打开问题反馈`).toBeVisible()
     const toggles = page.getByRole('button', { name: /的全文$/ })
-    for (let i = 0; i < await toggles.count(); i++) await toggles.nth(i).click()
-    if (scenario !== 'issue-empty') await expect(page.locator('[data-issue-body]').first()).toBeVisible()
+    if (scenario === 'issue-empty') {
+      await expect(page.getByText('还没有提交过问题反馈')).toBeVisible()
+    } else {
+      await expect(toggles.first()).toBeVisible()
+      for (const toggle of await toggles.all()) await toggle.click()
+      await expect(page.locator('[data-issue-body]').first()).toBeVisible()
+    }
     await assertFits(page, width, scenario || '列表')
     // Issues are told apart by space, not by a line under each one (UI spec U-02).
     const rows = await page.locator('main li[data-issue-id]').evaluateAll(list => list.map(el => {
@@ -64,13 +69,13 @@ async function check(width) {
   }
 
   await page.goto('about:blank')
-  await page.goto(url('mist-tide'))
+  await page.goto(`${base}/#/p/mist-tide/settings`)
   const wide = width >= 1280
   const items = wide
     ? page.getByRole('navigation', { name: '管理目录' }).locator('a[href*="/p/mist-tide/settings"]')
     : page.locator('main [role=tablist]').first().getByRole('tab')
-  await expect(items, `C5: ${width}px 应有五个页签，原有四个顺序不变`).toHaveText(wide ? tabs.directory : width < 769 ? tabs.phone : tabs.desktop)
-  for (const index of [4, 0, 1, 2, 3, 4]) {
+  await expect(items, `C5: ${width}px 应保留原有四个页签`).toHaveText(wide ? tabs.directory : width < 769 ? tabs.phone : tabs.desktop)
+  for (const index of [0, 1, 2, 3]) {
     const item = items.nth(index)
     const hit = await item.evaluate(el => {
       const rect = el.getBoundingClientRect()
