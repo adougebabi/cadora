@@ -1,6 +1,6 @@
 import { type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
-import { Boxes, GitBranch, GitMerge, MessageSquareWarning, Plus, Server, Settings, SlidersHorizontal, UsersRound, Zap, type LucideIcon } from 'lucide-react'
+import { Boxes, GitBranch, GitMerge, Plus, Server, Settings, SlidersHorizontal, UsersRound, Zap, type LucideIcon } from 'lucide-react'
 import type { SettingsSection } from '@/router'
 import { useProjects } from '@/lib/queries'
 import { useIsDesktop, useIsFrameDesktop } from '@/lib/use-desktop'
@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils'
 import { TabsList } from '@/components/ui/tabs'
 import { PageTopBar } from './page-top-bar'
 import { SettingsScopeSwitch, useSettingsProject } from './settings-scope'
+import { SubHeaderBar } from './sub-header-bar'
 
 export type AdminPlace =
   | { scope: 'global'; item: 'general' | SettingsSection }
@@ -36,12 +37,11 @@ export function AdminDirectory({ place }: { place: AdminPlace }) {
   const pid = place.scope === 'project' ? place.projectId : fallback
   const projectName = projects.data?.find(project => project.id === pid)?.name ?? pid
   const at = (scope: AdminPlace['scope'], item: string) => place.scope === scope && place.item === item ? 'page' as const : undefined
-  const global: { item: Extract<AdminPlace, { scope: 'global' }>['item']; label: string; icon: LucideIcon }[] = [
+  const global: { item: Exclude<'general' | SettingsSection, 'feedback'>; label: string; icon: LucideIcon }[] = [
     { item: 'general', label: '通用与外观', icon: Settings },
     { item: 'engines', label: '引擎', icon: Server },
     { item: 'model-tiers', label: '模型档位', icon: SlidersHorizontal },
     { item: 'projects', label: '项目', icon: Boxes },
-    { item: 'feedback', label: '问题反馈', icon: MessageSquareWarning },
   ]
   const project: { item: Extract<AdminPlace, { scope: 'project' }>['item']; label: string; icon: LucideIcon }[] = [
     { item: 'members', label: '成员与 Bot', icon: UsersRound },
@@ -121,11 +121,11 @@ export function AdminLayout({
 }) {
   const desktop = useIsFrameDesktop()
   const wide = useIsDesktop('(min-width: 1280px)')
-  const narrowTabsEl = !wide && tabs && activeTab !== undefined ? (
-    <div className={ADMIN_CONTENT_WIDTH}>
-      <TabsList label={tabsLabel} items={[...tabs]} value={activeTab} fill={!desktop} className="iris-admin-tabs" />
-    </div>
+  const tabsEl = tabs && activeTab !== undefined && (!wide || place.scope === 'global') ? (
+    <TabsList label={tabsLabel} items={tabs} value={activeTab} fill={!desktop}
+      className={cn('iris-admin-tabs', place.scope === 'global' && 'iris-global-settings-tabs')} />
   ) : null
+  const narrowTabsEl = !wide && tabsEl && <div className={ADMIN_CONTENT_WIDTH}>{tabsEl}</div>
 
   return (
     <div data-admin-layout className={cn('min-h-full min-w-0 bg-[var(--ui-surface-1)]', className)}>
@@ -144,7 +144,7 @@ export function AdminLayout({
         />
         {narrowTabsEl && (narrowTabsWrap ? narrowTabsWrap(narrowTabsEl) : narrowTabsEl)}
       </div>
-      <AdminShell wide={wide} place={place}>
+      <AdminShell wide={wide} place={place} tabs={wide ? tabsEl : null}>
         {children}
       </AdminShell>
     </div>
@@ -155,12 +155,13 @@ export function AdminLayout({
  * Wide screens: directory card + one content card. Cards the content brings along lie flat inside the panel
  * (one surface, no card in a card); below xl all admin pages share the same narrow body container.
  */
-export function AdminShell({ place, wide, children }: { place: AdminPlace; wide: boolean; children: ReactNode }) {
+function AdminShell({ place, wide, tabs, children }: { place: AdminPlace; wide: boolean; tabs: ReactNode; children: ReactNode }) {
   if (!wide) return <div data-admin-narrow className={ADMIN_NARROW_BODY}>{children}</div>
   return (
     <div className="grid w-full grid-cols-[var(--ui-admin-nav-w)_minmax(0,1fr)] items-start gap-(--ui-space-32) px-(--ui-space-24) pt-(--ui-space-24) pb-(--ui-space-48)">
       <AdminDirectory place={place} />
-      <div data-admin-panel className="admin-panel min-h-[calc(100dvh-158px)] min-w-0 rounded-(--ui-radius-card-lg) border border-(--iris-admin-border) bg-card px-(--ui-space-32) pt-(--ui-space-36) pb-8">
+      <div data-admin-panel className={cn('admin-panel min-h-[calc(100dvh-158px)] min-w-0 rounded-(--ui-radius-card-lg) border border-(--iris-admin-border) bg-card px-(--ui-space-32) pb-8', tabs ? 'pt-(--ui-space-12)' : 'pt-(--ui-space-36)')}>
+        {tabs && <SubHeaderBar pinned={false} className="mb-(--ui-space-24)">{tabs}</SubHeaderBar>}
         {children}
       </div>
     </div>

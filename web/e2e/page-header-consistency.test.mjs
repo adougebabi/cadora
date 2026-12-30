@@ -157,18 +157,19 @@ for (const width of [375, 390, 500, 768, 1024, 1280, 1440]) {
         has: page.getByRole('heading', { name: /^(界面主题|外观)$/ }),
       })
       await expect(firstCard).toBeVisible()
+      const tablist = page.getByRole('tablist', { name: '全局设置' })
+      await expect(tablist.getByRole('tab')).toHaveText(['通用与外观', '引擎', '模型档位', '项目', '问题反馈'])
       if (width >= 1280) {
-        // Cadora Iris: wide screens trade the tabs for the admin directory card beside the content panel.
+        // Global tabs sit in the right panel beside the wide-screen admin directory.
         const directory = page.getByRole('navigation', { name: '管理目录' })
         await expect(directory.getByRole('link', { name: '通用与外观' })).toHaveAttribute('aria-current', 'page')
-        await expect(page.getByRole('tablist', { name: '全局设置' })).toHaveCount(0)
+        const adminPanel = page.locator('[data-admin-panel]')
+        await expect(adminPanel.getByRole('tablist', { name: '全局设置' })).toBeVisible()
         const nav = await directory.boundingBox()
-        const panel = await page.locator('[data-admin-panel]').boundingBox()
+        const panel = await adminPanel.boundingBox()
         assert.ok(Math.abs(nav.y - panel.y) < 1, 'directory and panel share their top edge')
         assert.ok(panel.x > nav.x + nav.width, 'panel sits beside the directory')
-        return
       }
-      const tablist = page.getByRole('tablist', { name: '全局设置' })
       const tab = await tablist.boundingBox()
       const card = await firstCard.boundingBox()
       assert.ok(Math.abs(tab.x - card.x) < 1, 'tab and card left edges')

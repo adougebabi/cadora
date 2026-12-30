@@ -132,7 +132,7 @@ function GitHubStatus({ settings }: { settings: ReturnType<typeof useCadoraIssue
   const reauth = auth.state === 'reauth'
   return (
     <Notice icon={Unplug} title={reauth ? 'GitHub 授权已失效' : '还没有连接 GitHub'}
-      action={<Action variant="secondary" size="responsive" nativeButton={false}
+      action={<Action variant="secondary" size="responsive" nativeButton={false} role="link"
         render={<Link to="/settings/feedback/github" search={{ connect: true }} />}>
         {reauth ? '去重新连接' : '去连接 GitHub'}
       </Action>}>
