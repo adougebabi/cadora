@@ -43,6 +43,7 @@ import { HandoffBar, WorkText, shortBotName } from './work-line'
 import { ChatCard, ChatCardActions, ChatCardEyebrow, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskCardHead, TaskRef, TaskRefChip, cardRowClass, chatCardMaxWidth, GroupChatLayout } from './card'
 import { AttachNoticeBar, AttachTray, BubbleImages } from './images'
 import { MentionCapsule, MentionPanel, useMentionListId, useMentionPicker } from './mention-picker'
+import { JourneyBlock } from '@/components/common/journey'
 import { canQuote, ComposerQuote, excerptKey, firstCoreSentence, messagePlainText, QuoteSource, SentQuote, quotePreview, useQuoteDrafts, useQuoteNavigation } from './quote'
 import { openNewTask } from '@/components/task/new-task'
 import { addImageFiles, restoredImageCount, restoreImages } from '@/lib/attach'
@@ -494,6 +495,7 @@ export function MessageList({
                   lookup={lookup}
                   showHead={firstOfRun}
                   onTaskClick={onTaskClick}
+                  onQuote={canQuote(message) ? () => quoteMessage(message) : undefined}
                   onDecisionClick={jumpToDecision}
                   highlightedDecision={highlightedDecision}
                   onRetry={retrySend}
@@ -595,6 +597,7 @@ function MessageRow({
   lookup,
   showHead,
   onTaskClick,
+  onQuote,
   onDecisionClick,
   highlightedDecision,
   onRetry,
@@ -609,6 +612,7 @@ function MessageRow({
   lookup: (a: string) => Bot | undefined
   showHead: boolean
   onTaskClick?: (id: string) => void
+  onQuote?: () => void
   onDecisionClick?: (id: string) => void
   highlightedDecision?: string | null
   onRetry?: RetryFn
@@ -808,7 +812,7 @@ function MessageRow({
           : <ResultCard detailed={group || (compact && direct)} m={m} task={task} lookup={lookup} onTaskClick={onTaskClick} />)}
         {m.kind === 'decision' && <DecisionCard m={m} onTaskClick={onTaskClick} highlighted={highlightedDecision === m.decisionId} />}
         {m.kind === 'prototype' && <PrototypeCard recipient={lookup(m.handoffBotId ?? task?.botId ?? '')} m={m} labels={task?.labels} onTaskClick={onTaskClick} supersededBy={newerDesign && newerDesign > m.version ? newerDesign : undefined} />}
-        {m.kind === 'investigation' && <InvestigationCard m={m} taskById={taskById} onTaskClick={onTaskClick} />}
+        {m.kind === 'investigation' && <InvestigationCard m={m} taskById={taskById} onTaskClick={onTaskClick} onReply={onQuote} />}
         </>}
         </>, !hasCard)}
       </div>
@@ -1499,6 +1503,7 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
         {/* Cadora Iris 草案 (16): eyebrow, question and situation first; the summary and tasks under them. */}
         {draft && <>
           <p className="text-sm leading-relaxed [overflow-wrap:anywhere]">{draft.summary}</p>
+          {draft.journey?.text && <ChatCardInset><JourneyBlock journey={draft.journey} /></ChatCardInset>}
           <ChatCardInset>
             <ol className="divide-y divide-border/60">
               {draft.tasks.map((task, index) => (

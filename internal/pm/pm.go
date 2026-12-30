@@ -307,6 +307,25 @@ func (a *Agent) recordUsage(projectID string, p provider.Provider, res provider.
 	}
 }
 
+// discuss passes a reply that quotes a discussion's answer straight to that discussion: the words are for the
+// plan bot, and PM's model would only relay them. False: not such a reply, or it could not be handed on now
+// (still answering the last one), so PM answers.
+func (a *Agent) discuss(projectID string, j job, text string) bool {
+	quoted, _ := j.message.Body["replyToMessageId"].(string)
+	if quoted == "" || strings.TrimSpace(text) == "" {
+		return false
+	}
+	id := a.Store.DiscussionOf(quoted)
+	if id == "" {
+		return false
+	}
+	_, err := a.Store.StartInvestigation(projectID, store.NewInvestigation{Question: text, FollowUp: id, Conversation: j.conversation, Message: j.message.ID})
+	if err != nil {
+		a.Log.Printf("pm: continue discussion %s: %v", id, err)
+	}
+	return err == nil
+}
+
 func (a *Agent) postDraftRetry(j job, detail string) error {
 	_, err := a.Store.PostMessage(j.conversation, "pm", "text", map[string]any{
 		"text": "我这次没能处理完草案，可以重试。", "detail": detail, "retryOf": j.message.ID, "replyStatus": "error",
@@ -364,6 +383,9 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		}
 		_, err = a.Store.PostMessage(j.conversation, "pm", "text", body)
 		return err
+	}
+	if len(j.batch) <= 1 && a.discuss(projectID, j, text) {
+		return nil
 	}
 	pmBot := a.pmBot(projectID)
 	a.setPM(pmBot, "working", "理一下需求")
@@ -436,7 +458,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 			}
 		}
 		w.round()
-		req := provider.Request{Messages: msgs, Tools: tools.defs(), MaxTokens: pmMaxOutputTokens, DisableThinking: true, OnDelta: w.write}
+		req := provider.Request{Messages: msgs, Tools: tools.defs(), MaxTokens: pmMaxOutputTokens, DisableThinking: true, Effort: effortTalk, OnDelta: w.write}
 		if i == MaxSteps-1 || spent >= MaxTurnTokens {
 			// Out of steps or budget: answer now from what was found, saying what is still open. The tools stay
 			// in the request (only calling them is off) so the prompt prefix, and its cache, stay the same.
@@ -749,7 +771,7 @@ func stepFor(tool string) int {
 	switch tool {
 	case "list_cadora_issues", "report_cadora_issue", "list_tasks", "get_task", "list_constraints", "view_prototype", "review_prototype", "view_images", "project_status", "task_runs", "recall", "diagnose", "engine_quota", "task_log", "diagnose_dispatch", "list_automations":
 		return 1
-	case "create_tasks", "update_task_criteria", "confirm_draft", "move_task", "task_action", "send_back", "set_deps", "reassign_task", "start_investigation", "heal_dispatch", "request_plan":
+	case "create_tasks", "update_task_criteria", "confirm_draft", "move_task", "task_action", "send_back", "set_deps", "reassign_task", "start_investigation", "start_discussion", "heal_dispatch", "request_plan":
 		return 3
 	case "record_constraint", "ask_decision", "remember", "propose_tasks", "create_automation", "update_automation":
 		return 2

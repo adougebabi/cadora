@@ -32,6 +32,8 @@ type NewInvestigation struct {
 	Space    string   // where to look: a space id, name or label ("" = any space of the project)
 	// FollowUp continues an earlier investigation (a task ID) with what the person added (Question).
 	FollowUp string
+	// Discuss makes it a discussion with the plan bot (discuss.go) instead of an investigation.
+	Discuss bool
 	// Conversation and Message are where the request came from; the report goes back there.
 	Conversation, Message string
 }
@@ -69,9 +71,18 @@ func (s *Store) StartInvestigation(projectID string, in NewInvestigation) (*mode
 				return fail(409, "BUSY", "%s 还在调查中，等它交回报告再补充", t.ID)
 			}
 			id = t.ID
+			if taskFlagged(tx, id, flagJourney) {
+				return fail(400, "INVALID", "%s 是整个功能的走通验收，不能补充提问，要重走用重试", id)
+			}
+			discuss := taskFlagged(tx, id, flagDiscuss)
+			if discuss {
+				if err := appendTranscript(tx, id, "他接着说", in.Question); err != nil {
+					return err
+				}
+			}
 			// The addition is the follow-up's prompt; the session (if the engine can resume) knows the rest.
 			if _, err := tx.Exec("UPDATE tasks SET state='ready', parked_reason='', last_report=?, reported='', updated=? WHERE id=?",
-				"## 他补充的内容\n"+in.Question, now, id); err != nil {
+				followUpHeading+in.Question, now, id); err != nil {
 				return err
 			}
 			if len(in.Images) > 0 {
@@ -83,14 +94,22 @@ func (s *Store) StartInvestigation(projectID string, in NewInvestigation) (*mode
 			if err := queueRun(tx, now, id, "investigate", t.BotID, attempt+1); err != nil {
 				return err
 			}
-			_, err = insertMessage(tx, now, "group:"+projectID, "pm", "dispatch", map[string]any{"to": t.BotID, "taskId": id, "title": t.Title, "note": "接着查：" + truncate(in.Question, 120)})
+			_, err = insertMessage(tx, now, "group:"+projectID, "pm", "dispatch", map[string]any{"to": t.BotID, "taskId": id, "title": t.Title, "note": map[bool]string{true: "接着讨论：", false: "接着查："}[discuss] + truncate(in.Question, 120)})
 			return err
 		}
 		var err error
+		// A discussion is the plan bot's, on its strongest rung (RunTier follows the size).
+		bot, label, size := "", "调查", "medium"
+		if in.Discuss {
+			if bot, _ = planBot(tx, projectID); bot == "" {
+				return fail(409, "NO_PLAN_BOT", "讨论要由方案 bot 来答，这个项目还没有：到团队里加一个「方案」bot")
+			}
+			label, size = "讨论", "large"
+		}
 		if id, err = nextFreeID(tx, "task", "T-", "tasks"); err != nil {
 			return err
 		}
-		title := "调查：" + truncate(strings.ReplaceAll(in.Question, "\n", " "), 40)
+		title := label + "：" + truncate(strings.ReplaceAll(in.Question, "\n", " "), 40)
 		var b strings.Builder
 		b.WriteString("## 他的原话\n" + in.Question + "\n")
 		if len(in.Hints) > 0 {
@@ -106,24 +125,32 @@ func (s *Store) StartInvestigation(projectID string, in NewInvestigation) (*mode
 			return err
 		}
 		tx.Exec("UPDATE tasks SET want_space=?, origin_conv=?, origin_msg=? WHERE id=?", strings.TrimSpace(in.Space), conv, in.Message, id)
+		if in.Discuss {
+			if _, err := tx.Exec("UPDATE tasks SET bot_id=?, bot_pinned=1 WHERE id=?", bot, id); err != nil {
+				return err
+			}
+			if err := addFlags(tx, id, flagDiscuss); err != nil {
+				return err
+			}
+		}
 		if len(in.Images) > 0 {
 			tx.Exec("UPDATE tasks SET ref_images=? WHERE id=?", encodeJSON(in.Images), id)
 		}
 		// He is waiting for the answer: investigations go to the front of the queue.
-		if err := enqueue(tx, id, "high", "medium"); err != nil {
+		if err := enqueue(tx, id, "high", size); err != nil {
 			return err
 		}
-		if err := setLabels(tx, id, []string{"调查"}); err != nil {
+		if err := setLabels(tx, id, []string{label}); err != nil {
 			return err
 		}
-		if err := queueRun(tx, now, id, "investigate", "", 1); err != nil {
+		if err := queueRun(tx, now, id, "investigate", bot, 1); err != nil {
 			return err
 		}
 		where := ""
 		if in.Space != "" {
 			where = "，在 " + in.Space + " 上查"
 		}
-		_, err = insertMessage(tx, now, "group:"+projectID, "pm", "dispatch", map[string]any{"to": "", "taskId": id, "title": title, "note": "我发起了调查" + where + "：" + truncate(in.Question, 120)})
+		_, err = insertMessage(tx, now, "group:"+projectID, "pm", "dispatch", map[string]any{"to": bot, "taskId": id, "title": title, "note": "我发起了" + label + where + "：" + truncate(in.Question, 120)})
 		return err
 	})
 	if err != nil {
@@ -174,6 +201,9 @@ func containsFold(list []string, v string) bool {
 	}
 	return false
 }
+
+// followUpHeading starts what he added to a finished investigation or discussion.
+const followUpHeading = "## 他补充的内容\n"
 
 // OutPlaceholder is replaced by the space with the run's output directory.
 const OutPlaceholder = "{{out}}"
@@ -253,7 +283,7 @@ func (f *flowTx) finishInvestigation(runID, outcome string, r RunResult, botID, 
 			return err
 		}
 		report := "调查没做完：" + why
-		if added, _, ok := strings.Cut(t.LastReport, "\n\n上一次调查没做完："); strings.HasPrefix(t.LastReport, "## 他补充的内容") {
+		if added, _, ok := strings.Cut(t.LastReport, "\n\n上一次调查没做完："); strings.HasPrefix(t.LastReport, followUpHeading) {
 			// Keep what he added for the retry.
 			_ = ok
 			report = added + "\n\n上一次调查没做完：" + why
@@ -265,11 +295,26 @@ func (f *flowTx) finishInvestigation(runID, outcome string, r RunResult, botID, 
 	var conv, origin string
 	f.tx.QueryRow("SELECT origin_conv, origin_msg FROM tasks WHERE id=?", t.ID).Scan(&conv, &origin)
 	conv = firstNonEmpty(conv, "pm:"+t.ProjectID)
-	card, err := insertMessage(f.tx, f.now, conv, "bot:"+botID, "investigation", map[string]any{"taskId": t.ID, "title": t.Title, "report": rep})
+	if taskFlagged(f.tx, t.ID, flagJourney) {
+		return f.finishJourney(rep, botID, conv)
+	}
+	discuss := taskFlagged(f.tx, t.ID, flagDiscuss)
+	if discuss {
+		// Nothing comes of a discussion by itself.
+		rep.Proposals, rep.Questions, rep.Memories, rep.NeedEvidence, rep.CadoraIssue = nil, nil, nil, nil, nil
+		if err := appendTranscript(f.tx, t.ID, "你的回答", rep.Conclusion); err != nil {
+			return err
+		}
+	}
+	body := map[string]any{"taskId": t.ID, "title": t.Title, "report": rep}
+	if discuss {
+		body["discuss"] = true
+	}
+	card, err := insertMessage(f.tx, f.now, conv, "bot:"+botID, "investigation", body)
 	if err != nil {
 		return err
 	}
-	if conv != "group:"+t.ProjectID {
+	if conv != "group:"+t.ProjectID && !discuss {
 		msg := "我调查完 " + t.ID + " 了，结论在详情里"
 		if lead := truncate(firstLineOf(rep.Conclusion), 60); lead != "" {
 			msg = t.ID + " 查明白了：" + lead

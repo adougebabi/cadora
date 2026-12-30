@@ -110,7 +110,7 @@ func (d *dispatchChecks) check(tx *sql.Tx, c dispatchCandidate) (dispatchCheck, 
 		check.reason = "项目没把这类活分给这个空间"
 		return check, nil
 	}
-	if why, err := spaceCapable(tx, d.spaceID, c.kind, c.kind == "design" && designRunsInCode(tx, c.prototypeID, c.branch, st)); err != nil {
+	if why, err := spaceCapable(tx, d.spaceID, c.taskID, c.kind, c.kind == "design" && designRunsInCode(tx, c.prototypeID, c.branch, st)); err != nil {
 		return check, dispatchReadFail("读取空间能力", err)
 	} else if why != "" {
 		check.reason, check.unsupported = why, true

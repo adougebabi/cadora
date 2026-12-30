@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"slices"
 	"strings"
 
 	"cadora/internal/pricing"
@@ -16,8 +17,21 @@ const (
 	EffortAuto = pricing.EffortAuto
 )
 
+// effortFor is the effort a request runs at: the instance's, or the request's own when the instance leaves
+// thinking off and the model takes that level.
+func effortFor(model, instance string, req Request) string {
+	if req.Effort == "" || (instance != "" && instance != EffortOff) {
+		return instance
+	}
+	if t := pricing.ThinkingOf(model); t != nil && slices.Contains(t.Efforts, req.Effort) {
+		return req.Effort
+	}
+	return instance
+}
+
 // anthropicThinking is the request shape for an Anthropic Messages model at effort.
 func anthropicThinking(model, effort string, req Request) requestOptions {
+	effort = effortFor(model, effort, req)
 	switch effort {
 	case EffortAuto:
 		return requestOptions{}
@@ -49,6 +63,7 @@ func anthropicEffort(level string) optionalParam {
 
 // openaiThinking is the request shape for an OpenAI-compatible model at effort.
 func openaiThinking(url, model, effort string, req Request) requestOptions {
+	effort = effortFor(model, effort, req)
 	switch effort {
 	case EffortAuto:
 		return requestOptions{}

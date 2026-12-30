@@ -10,7 +10,7 @@ import (
 )
 
 // A verify bot on an agent engine gets the criteria no check covers, read-only, with a verdict brief.
-func TestVerifyRunCarriesUncheckedCriteriaForAIVerifyBot(t *testing.T) {
+func TestVerifyRunCarriesEveryCriterionForAIVerifyBot(t *testing.T) {
 	s, _, sp, _ := spaceSetup(t)
 	s.AssignSpace("demo", sp)
 	claude := "claude"
@@ -34,13 +34,13 @@ func TestVerifyRunCarriesUncheckedCriteriaForAIVerifyBot(t *testing.T) {
 	if err := s.DeleteBot(detail.ID); code(err) != "BOT_BUSY" {
 		t.Fatalf("deleting the verifier during its run: %v", err)
 	}
-	if len(ver.Criteria) != 1 || ver.Criteria[0].ID != "C2" {
-		t.Fatalf("only the unchecked criterion goes to the AI verify bot: %+v", ver.Criteria)
+	if len(ver.Criteria) != 2 {
+		t.Fatalf("every criterion, checked or not, goes to the AI verify bot: %+v", ver.Criteria)
 	}
 	if !ver.Engine.ReadOnly || ver.Engine.Key != "claude" || ver.Engine.MaxMinutes < store.VerifyAIMinutes {
 		t.Fatalf("engine = %+v", ver.Engine)
 	}
-	if !strings.Contains(ver.Brief, store.VerdictFile) || !strings.Contains(ver.Brief, "C2：当打开首页时，应看到问候语") || strings.Contains(ver.Brief, "C1：") {
+	if !strings.Contains(ver.Brief, store.VerdictFile) || !strings.Contains(ver.Brief, "C2：当打开首页时，应看到问候语") || !strings.Contains(ver.Brief, "C1：") {
 		t.Fatalf("brief:\n%s", ver.Brief)
 	}
 	// Both proved: a full pass.

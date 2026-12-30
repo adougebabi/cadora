@@ -1,3 +1,4 @@
+import { JourneyBlock } from '@/components/common/journey'
 import { useEffect, useState } from 'react'
 import { useLocation } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
@@ -81,6 +82,7 @@ export function PlanSection({ task }: { task: Task }) {
           {!!p.non_goals?.length && <ul className="list-disc ps-5 text-muted-foreground">{p.non_goals.map(x => <li key={x}>不做：<InlineMarkdown text={x} /></li>)}</ul>}
         </Block>
       )}
+      {p.journey?.text && <Block title="整个功能怎么算做完"><JourneyBlock journey={p.journey} /></Block>}
       <Block title="方案"><Markdown text={p.approach} /></Block>
       {!!p.resolved_questions?.length && (
         <Block title="已确认的决定">

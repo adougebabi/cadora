@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"cadora/internal/engine"
@@ -176,11 +177,12 @@ func (n *Node) judgeCriteria(ctx context.Context, spec store.RunSpec, work strin
 		var v *aiCriterion
 		if i, ok := byID[c.ID]; ok {
 			v = &verdict.Criteria[i]
-			if !visual {
-				out.shots = append(out.shots, n.uploadVerdictEvidence(ctx, spec.RunID, dir, c.ID, v.Evidence, rep)...)
-			}
+			out.shots = append(out.shots, n.uploadVerdictEvidence(ctx, spec.RunID, dir, c.ID, v.Evidence, !visual, rep)...)
 		}
 		r := aiCheck(c.ID, v)
+		if v != nil && r.Status == "pass" && !proven(dir, *v) {
+			r.Status, r.Summary = "unverified", "判断为通过但没有留下证据："+r.Summary
+		}
 		rep.log(fmt.Sprintf("验收标准 %s：%s — %s", c.ID, r.Status, r.Summary))
 		out.checks = append(out.checks, r)
 	}
@@ -206,20 +208,51 @@ func readVerdict(dir string) (*aiVerdict, error) {
 	return &v, nil
 }
 
-// uploadVerdictEvidence uploads a criterion's image evidence (inside the output directory only) as
-// screenshots of the verify run; other files stay on the space and are only named in the log.
-func (n *Node) uploadVerdictEvidence(ctx context.Context, runID, dir, criterion string, files []string, rep *reporter) []model.Screenshot {
+// codeRef is a "file:line" a reason may rest on when only reading the code can settle a criterion.
+var codeRef = regexp.MustCompile(`[\w./-]+\.\w+[:：]\s*(L|第)?\d+`)
+
+// proven: the verdict leaves something to check it by — a non-empty evidence file, or the code it read.
+func proven(dir string, v aiCriterion) bool {
+	if codeRef.MatchString(v.Reason) {
+		return true
+	}
+	for _, f := range v.Evidence {
+		if rel, ok := evidencePath(dir, f); ok {
+			if st, err := os.Stat(filepath.Join(dir, rel)); err == nil && st.Mode().IsRegular() && st.Size() > 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// evidencePath is f relative to the output directory; false when it points outside.
+func evidencePath(dir, f string) (string, bool) {
+	rel := filepath.Clean(strings.TrimPrefix(f, dir+"/"))
+	return rel, rel != "." && !filepath.IsAbs(rel) && !strings.HasPrefix(rel, "..")
+}
+
+// textExt are the evidence files PM reads as text (requests, command output); maxTextEvidence bounds one.
+var textExt = map[string]bool{".txt": true, ".log": true, ".json": true, ".md": true}
+
+const maxTextEvidence = 64 << 10
+
+// uploadVerdictEvidence uploads a criterion's evidence (inside the output directory only) as evidence of the
+// verify run: text files always, pictures when images is set (a visual run uploads its own screenshots).
+func (n *Node) uploadVerdictEvidence(ctx context.Context, runID, dir, criterion string, files []string, images bool, rep *reporter) []model.Screenshot {
 	var shots []model.Screenshot
 	for i, f := range files {
 		if i >= 5 {
 			break
 		}
-		rel := filepath.Clean(strings.TrimPrefix(f, dir+"/"))
-		if filepath.IsAbs(rel) || strings.HasPrefix(rel, "..") || !imageExt[strings.ToLower(filepath.Ext(rel))] {
+		rel, ok := evidencePath(dir, f)
+		ext := strings.ToLower(filepath.Ext(rel))
+		text := textExt[ext]
+		if !ok || (!text && !(images && imageExt[ext])) {
 			continue
 		}
 		data, err := os.ReadFile(filepath.Join(dir, rel))
-		if err != nil || len(data) == 0 || len(data) > store.MaxArtifactBytes {
+		if err != nil || len(data) == 0 || len(data) > store.MaxArtifactBytes || (text && len(data) > maxTextEvidence) {
 			rep.log("证据文件读不到或太大，跳过：" + rel)
 			continue
 		}
@@ -227,11 +260,16 @@ func (n *Node) uploadVerdictEvidence(ctx context.Context, runID, dir, criterion 
 			ID string `json:"id"`
 		}
 		name := fmt.Sprintf("verdict-%s-%02d-%s", safeName(criterion), i+1, path.Base(filepath.ToSlash(rel)))
+		if ext == ".json" {
+			name += ".txt" // the control plane takes text as .txt, .log or .md
+		}
 		if _, err := n.upload(ctx, runID, name, data, &up); err != nil {
 			rep.log("上传证据失败：" + rel + "：" + err.Error())
 			continue
 		}
-		shots = append(shots, model.Screenshot{Name: criterion + " 证据", ArtifactID: up.ID})
+		if !text { // text stays with the run: PM reads it before signing (store.TaskEvidenceText)
+			shots = append(shots, model.Screenshot{Name: criterion + " 证据", ArtifactID: up.ID})
+		}
 	}
 	return shots
 }

@@ -161,9 +161,13 @@ func renderPlanBrief(taskID, title, brief string, criteria []model.Criterion, ta
   "areas": ["会改到的目录或文件"],
   "risks": [{"risk": "风险", "level": "high | medium | low", "mitigation": "怎么应对"}],
   "tasks": [{"title": "20 字以内", "brief": "给开发 bot 的说明", "size": "small | medium", "deps": ["前面某个任务的标题"], "areas": [], "criteria": ["当……时，应……"], "checks": [{"criterion": 1, "run": "go test ./internal/xxx -run TestYyy"}]}],
+  "journey": {"text": "整个功能的一条真实用法：谁、从哪里开始、一步步做什么、最后在哪里看到什么。纯后端就写谁调用、最后能查到什么变化", "needs": ["走通要用、只有他能给的：账号、密钥、授权、配置，写清在哪里填"]},
   "questions": [{"question": "要他拍板的", "options": [{"label": "", "detail": "", "recommended": true}]}]
 }
 没有内容的可选数组给空数组。
+journey 在任务多于一个时必填。它在全部任务合并后、在真实服务上（不是 mock）走一遍，走不通功能就不算完成。用他能看懂的话写，不写实现细节。
+每个任务的 brief 要让一个便宜、少思考的模型照着就能做对：写清行为、接口字段、边界和出错时怎么办、要改哪些文件，不留「自行决定」。但不要写死函数内部的代码；和现有代码对不上时，让它用「标准异议」报出来。
+每个任务的验收标准除了正常用法，还要覆盖这个任务会遇到的空数据、错误输入、重复操作和重启之后。
 tasks 只放能派给开发 bot 的任务，整个数组共 %[4]d 到 %[5]d 项，每个元素都计入总数。把纯联调写入相应开发项的 criteria/checks。确实需要独立派发的设计、调研留在方案正文，说明它们与开发项的依赖关系，由现有设计或调查入口处理。
 开发项只能填写上面列出的字段，禁止填写 kind、bot。拆分调整后同步更新 deps，保留实际依赖。
 交稿时空间会把原始文件交给系统校验，系统按本轮答复校验通过后才发布版本。
@@ -253,6 +257,9 @@ func validatePlan(p *model.TechPlan) error {
 				return fmt.Errorf("第 %d 个任务的第 %d 条验收标准缺少机器检查或人工判断说明", i+1, j+1)
 			}
 		}
+	}
+	if n > 1 && (p.Journey == nil || strings.TrimSpace(p.Journey.Text) == "") {
+		return errors.New("缺少 journey：拆成多个任务的功能，要写一条真实用法，全部合并后按它走一遍才算完成")
 	}
 	return nil
 }
@@ -467,6 +474,9 @@ func planTaskInputs(planTask *model.Task, p *model.TechPlan, bot string) []NewTa
 		out = append(out, NewTask{Title: t.Title, Brief: brief, Bot: bot, Pool: true,
 			Criteria: criteria, Checks: checks, Areas: t.Areas, Deps: t.Deps, Size: size, Parent: planTask.ParentID, By: "pm",
 			DesignReason: "按已确认的技术方案 " + planTask.ID + " 拆出，后端改动，不需要界面设计"})
+	}
+	if len(out) > 0 {
+		out[0].Journey = p.Journey
 	}
 	return out
 }

@@ -11,7 +11,7 @@ import (
 func TestDirectDraftCards(t *testing.T) {
 	st, _ := opsSetup(t)
 	tl := toolset(st, "demo", "")
-	out, _ := tl.run("propose_tasks", `{"summary":"拆成两项","tasks":[{"title":"提供接口","side":"后端","criteria":["甲"," "]},{"title":"展示列表","side":"前端","criteria":["乙","丙"]}]}`)
+	out, _ := tl.run("propose_tasks", `{"summary":"拆成两项","no_journey_reason":"两项互不相关","tasks":[{"title":"提供接口","side":"后端","criteria":["甲"," "]},{"title":"展示列表","side":"前端","criteria":["乙","丙"]}]}`)
 	ms, err := st.Messages("pm:demo")
 	if err != nil || len(ms) != 2 {
 		t.Fatalf("%v: %s %+v", err, out, ms)

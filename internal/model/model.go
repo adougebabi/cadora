@@ -864,6 +864,29 @@ type Investigation struct {
 	Memories      []string                `json:"memories"`
 	// CadoraIssue is set when the cause is the cadora platform itself, not the project.
 	CadoraIssue *InvestigationCadoraIssue `json:"cadora_issue,omitempty"`
+	// Journey is set by a run that walked a feature's journey.
+	Journey *JourneyResult `json:"journey,omitempty"`
+}
+
+// Journey is one real use of a whole feature, agreed before the work starts: when every task of the feature
+// is merged it is walked on the real services, and only then is the feature done (store/journey.go).
+type Journey struct {
+	Text string `json:"text"` // the steps and what is seen at the end, in the person's words
+	// Needs are what only the person can provide (accounts, keys, settings), asked for before the work starts.
+	Needs []string `json:"needs,omitempty"`
+}
+
+// JourneyResult is how walking a journey went.
+type JourneyResult struct {
+	Status  string        `json:"status"` // pass | fail | blocked
+	Steps   []JourneyStep `json:"steps"`
+	Missing []string      `json:"missing,omitempty"`
+}
+
+type JourneyStep struct {
+	Step   string `json:"step"`
+	Status string `json:"status"`
+	Note   string `json:"note,omitempty"`
 }
 
 type InvestigationCadoraIssue struct {
@@ -906,6 +929,7 @@ type TechPlan struct {
 	Areas          []string            `json:"areas,omitempty"`
 	Risks          []PlanRisk          `json:"risks,omitempty"`
 	Tasks          []PlanTask          `json:"tasks"`
+	Journey        *Journey            `json:"journey,omitempty"`
 	Questions      []PlanQuestion      `json:"questions"`
 	AnswerOutcomes []PlanAnswerOutcome `json:"answer_outcomes,omitempty"`
 	// ResolvedQuestions are the questions answered in earlier versions whose trade-off still holds,

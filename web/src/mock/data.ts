@@ -240,7 +240,8 @@ export const tasks: Task[] = [
       version: 2, runId: 'R-60-2', model: 'opus', effort: 'high', costUSD: 1.55, created: min(4),
       plan: {
         summary: cueClipsPlanSummary,
-        goal: '消息可以摘录、撤下摘录，摘录册按时间倒序列出', non_goals: ['不做摘录分组', '不做跨项目摘录'],
+        goal: '消息可以摘录、撤下摘录，摘录册按时间倒序列出',
+        journey: { text: '在会话里长按一条消息，点「摘录」→ 打开摘录册，最上面就是这条 → 点它回到原消息 → 撤下摘录，刷新后摘录册里不再有它。' }, non_goals: ['不做摘录分组', '不做跨项目摘录'],
         approach: '新表 cue_clips(user, message_id, created)，(user, message_id) 唯一索引保证幂等。\n接口放在 demo/notes/cue_clips.go，复用现有会话鉴权。',
         alternatives: [{ title: '在 messages 表加 starred 字段', why_not: '多用户时无法区分是谁已摘录的' }],
         api: [
@@ -883,6 +884,7 @@ export const messages: Message[] = [
     question: '按这个草案建 2 个任务吗？',
     draft: {
       summary: '按工作区拆出两项改动：补充交付批次索引，以及支持草稿直接送审。',
+      journey: { text: '打开一份草稿 → 点「直接送审」→ 在审核队列里看到它，批次显示正确。', needs: ['审核队列的测试账号，在「设置 → 集成」里填'] },
       tasks: [
         { title: '为待交付任务建立批次索引', assignee: '折纸 Bot',
           criteria: ['旧任务没有批次时归入未分组。', '按批次查询时保持原有排序。', '清空选择时恢复全部任务。'] },

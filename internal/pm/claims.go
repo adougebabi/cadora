@@ -32,7 +32,7 @@ var claimKinds = []claimKind{
 		by: []string{"task_action:retry", "task_action:resume", "task_action:back_to_dev", "update_task_criteria"}, tools: "task_action retry"},
 	{name: "取消", words: regexp.MustCompile(`取消`), by: []string{"task_action:cancel"}, tools: "task_action cancel"},
 	{name: "建任务", words: regexp.MustCompile(`(新建|建了|建好|已建|创建|开了|排了)[^，。]{0,24}任务|派了?[^，。]{0,6}调查`),
-		by: []string{"create_tasks", "confirm_draft", "start_investigation", "request_plan"}, tools: "create_tasks"},
+		by: []string{"create_tasks", "confirm_draft", "start_investigation", "start_discussion", "request_plan"}, tools: "create_tasks"},
 }
 
 // notDone marks a clause that talks about an action without reporting it as done: a question, a proposal, a

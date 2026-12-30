@@ -53,7 +53,7 @@ func TestCreateTasksRefusesDuplicates(t *testing.T) {
 	if n := len(first["created"].([]any)); n != 1 {
 		t.Fatalf("first: %v", first)
 	}
-	again := call(t, tl, "create_tasks", map[string]any{"tasks": []map[string]any{
+	again := call(t, tl, "create_tasks", map[string]any{"no_journey_reason": "互不相关", "tasks": []map[string]any{
 		{"title": "设置页 加暗色模式。", "criteria": []string{"当切换时，应变暗"}},
 		{"title": "首页加载慢", "criteria": []string{"当打开时，应在 1 秒内显示"}},
 	}})
@@ -160,7 +160,7 @@ func TestCreateTasksDispatchParent(t *testing.T) {
 	st, _ := opsSetup(t)
 	tl := toolset(st, "demo", "")
 	for _, titles := range [][2]string{{"拖动排序", "输入框粘贴"}, {"首页快捷入口", "弹窗关闭按钮"}} {
-		res := call(t, tl, "create_tasks", map[string]any{"title": "交互优化批次", "tasks": []map[string]any{{"title": titles[0], "no_design_reason": "他说不用出设计"}, {"title": titles[1], "no_design_reason": "他说不用出设计"}}})
+		res := call(t, tl, "create_tasks", map[string]any{"no_journey_reason": "互不相关", "title": "交互优化批次", "tasks": []map[string]any{{"title": titles[0], "no_design_reason": "他说不用出设计"}, {"title": titles[1], "no_design_reason": "他说不用出设计"}}})
 		if res["error"] != nil || len(res["created"].([]any)) != 2 {
 			t.Fatalf("dispatch: %v", res)
 		}
@@ -222,7 +222,7 @@ func TestSetDepsTool(t *testing.T) {
 	st, _ := opsSetup(t)
 	tl := toolset(st, "demo", "")
 	tl.confirmed = true
-	made := call(t, tl, "create_tasks", map[string]any{"title": "两步", "tasks": []map[string]any{
+	made := call(t, tl, "create_tasks", map[string]any{"no_journey_reason": "互不相关", "title": "两步", "tasks": []map[string]any{
 		{"title": "存储层", "criteria": []string{"当保存时，应写入"}},
 		{"title": "接口层", "module": "订单", "criteria": []string{"当调用时，应返回"}, "deps": []string{"存储层"}},
 	}})
@@ -262,7 +262,7 @@ func TestCreateTasksWithPlatform(t *testing.T) {
 func TestCreateTasksFiltersBatchParent(t *testing.T) {
 	st, _ := opsSetup(t)
 	tl := toolset(st, "demo", "")
-	res := call(t, tl, "create_tasks", map[string]any{"title": "订单改造", "tasks": []map[string]any{
+	res := call(t, tl, "create_tasks", map[string]any{"no_journey_reason": "互不相关", "title": "订单改造", "tasks": []map[string]any{
 		{"title": "导入历史记录", "criteria": []string{"当导入时，应保存数据"}},
 		{"title": "展示订单列表", "criteria": []string{"当打开时，应显示订单"}, "deps": []string{"订单改造", "导入历史记录"}},
 	}})
@@ -281,7 +281,7 @@ func TestCreateTasksFiltersBatchParent(t *testing.T) {
 func TestGetTaskSeveralAtOnce(t *testing.T) {
 	st, _ := opsSetup(t)
 	tl := toolset(st, "demo", "")
-	res := call(t, tl, "create_tasks", map[string]any{"tasks": []map[string]any{
+	res := call(t, tl, "create_tasks", map[string]any{"no_journey_reason": "互不相关", "tasks": []map[string]any{
 		{"title": "登录页报错", "criteria": []string{"当登录时，应成功"}},
 		{"title": "注册页报错", "criteria": []string{"当注册时，应成功"}},
 	}})

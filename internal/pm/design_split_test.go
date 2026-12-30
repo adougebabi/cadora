@@ -23,7 +23,7 @@ func TestDesignedTaskWithBackendIsSplit(t *testing.T) {
 		{"title": "收藏页", "size": "small", "module": "收藏", "deps": []string{"收藏接口"}, "side": "前端", "design": true,
 			"areas": []string{"web/src/pages/favorites.tsx"}, "criteria": []string{"当点收藏时，应出现在收藏页"}},
 	}
-	if res := call(t, tl, "propose_tasks", map[string]any{"summary": "接口先做，界面等原型", "tasks": split}); res["error"] != nil {
+	if res := call(t, tl, "propose_tasks", map[string]any{"summary": "接口先做，界面等原型", "journey": map[string]any{"text": "点收藏 → 打开收藏页 → 看到它"}, "tasks": split}); res["error"] != nil {
 		t.Fatalf("split refused: %v", res)
 	}
 	if res := call(t, tl, "propose_tasks", map[string]any{"summary": "做收藏", "design_split_ok": "后端只加一个字段", "tasks": []map[string]any{mixed}}); res["error"] != nil {

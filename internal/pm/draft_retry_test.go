@@ -132,7 +132,7 @@ func TestConcurrentDraftBuildsAcrossStores(t *testing.T) {
 	}
 	// A separate draft can match an existing task and independently build
 	// another task with the same title when the user explicitly requests it.
-	d = call(t, tl, "propose_tasks", json.RawMessage(`{"summary":"核对并另建账单导出","tasks":[
+	d = call(t, tl, "propose_tasks", json.RawMessage(`{"summary":"核对并另建账单导出","no_journey_reason":"互不相关","tasks":[
 		{"title":"导出账单","criteria":["当导出时，应包含全部账单"]},
 		{"title":"导出账单","duplicate_ok":true,"criteria":["当导出时，应包含全部账单"]}
 	]}`))

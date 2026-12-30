@@ -8,7 +8,7 @@ import (
 )
 
 // The dev brief asks for a tagged regression test per kept criterion and says how it is judged; the AI
-// verify bot does not judge a kept criterion again, except a guard one.
+// verify bot judges every criterion, kept ones too: the dev bot wrote their tests.
 func TestRegressionBriefAndAIScope(t *testing.T) {
 	criteria := []model.Criterion{{ID: "C1", Text: "甲", Keep: true}, {ID: "C2", Text: "乙"}, {ID: "C3", Text: "丙", Keep: true, Guard: true}}
 	b := renderBrief("T-9", "标题", "", criteria, "cadora/T-9", "")
@@ -26,7 +26,7 @@ func TestRegressionBriefAndAIScope(t *testing.T) {
 	for _, c := range sp.Criteria {
 		ids = append(ids, c.ID)
 	}
-	if strings.Join(ids, ",") != "C2,C3" {
-		t.Fatalf("AI judges %v, want C2,C3", ids)
+	if strings.Join(ids, ",") != "C1,C2,C3" {
+		t.Fatalf("AI judges %v, want C1,C2,C3", ids)
 	}
 }

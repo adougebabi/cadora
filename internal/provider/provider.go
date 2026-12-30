@@ -120,6 +120,9 @@ type Request struct {
 	// DisableThinking asks providers that default to extended thinking/reasoning to turn it off (or use
 	// the lowest effort), falling back automatically if a provider rejects the parameter.
 	DisableThinking bool
+	// Effort is the thinking this request deserves ("medium", "high"; "": none). It counts only when the
+	// instance leaves thinking off and the model has that level; a level chosen on the instance wins.
+	Effort string
 	// OnDelta, when set, asks for the answer as it is written: it receives each new piece of the reply text
 	// in order. A round that ends in tool calls may have sent some text first; the caller decides what to keep.
 	// The returned Response is the same complete message either way.
