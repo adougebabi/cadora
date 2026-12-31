@@ -669,9 +669,6 @@ func apiLogExcerptFrom(path string, offset int64) string {
 			lines = append(lines, line)
 		}
 	}
-	if len(lines) > 40 {
-		lines = lines[len(lines)-40:]
-	}
 	return strings.Join(lines, "\n")
 }
 

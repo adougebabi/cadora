@@ -122,8 +122,9 @@ func TestT919APILogPersistenceAndRepeatedReports(t *testing.T) {
 		t.Fatalf("C2 failed: leftover record from previous run was excerpted when current run produced no logs: summary=%q output=%q", noNewLog.Summary, noNewLog.Output)
 	}
 
-	// C2 (repeated capability error in current run): all 3 occurrences must appear in excerpt.
-	for range 3 {
+	// C2 (repeated capability error in current run): all occurrences (>40) must appear in excerpt.
+	const repeatCount = 45
+	for range repeatCount {
 		reportInvalidCapabilities(port, "space-run2")
 	}
 	want2 := "space space-run2 reported invalid capabilities:"
@@ -131,11 +132,11 @@ func TestT919APILogPersistenceAndRepeatedReports(t *testing.T) {
 	if repeated.Status != "fail" {
 		t.Fatalf("expected fail status, got %q", repeated.Status)
 	}
-	if gotCount := strings.Count(repeated.Summary, want2); gotCount != 3 {
-		t.Fatalf("C2 failed: expected 3 occurrences of %q in Summary, got %d; summary=%q", want2, gotCount, repeated.Summary)
+	if gotCount := strings.Count(repeated.Summary, want2); gotCount != repeatCount {
+		t.Fatalf("C2 failed: expected %d occurrences of %q in Summary, got %d; summary=%q", repeatCount, want2, gotCount, repeated.Summary)
 	}
-	if gotCount := strings.Count(repeated.Output, want2); gotCount != 3 {
-		t.Fatalf("C2 failed: expected 3 occurrences of %q in Output, got %d; output=%q", want2, gotCount, repeated.Output)
+	if gotCount := strings.Count(repeated.Output, want2); gotCount != repeatCount {
+		t.Fatalf("C2 failed: expected %d occurrences of %q in Output, got %d; output=%q", repeatCount, want2, gotCount, repeated.Output)
 	}
 	if strings.Contains(repeated.Summary, want1) {
 		t.Fatalf("C2 failed: old run1 record %q leaked into run2 excerpt: %q", want1, repeated.Summary)
