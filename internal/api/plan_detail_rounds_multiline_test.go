@@ -13,10 +13,11 @@ import (
 	"cadora/internal/store"
 )
 
-func TestPlanDetailRoundsPreservesMultilineText(t *testing.T) {
+// cadora: T-924 C1
+func TestPlanDetailRoundsMultilineWhitespacePreserved(t *testing.T) {
 	c := setup(t)
 	approach := "  首行保留前导空格  \n第二行包含内容\n  第三行保留尾随空格  \n" + strings.Repeat("长文本段落：保持每个字符原样返回。", 70)
-	note := "补充说明第一行\n补充说明第二行\n补充说明第三行"
+	note := "  补充说明首行前有空格\n补充说明第二行后有空格  \n\n  补充说明第四行前有空格  \n"
 	first := &model.TechPlan{
 		Summary: "逐字节回归", Approach: approach,
 		Questions: []model.PlanQuestion{{Question: "确认文本？", Options: []model.PlanOption{{Label: "确认"}}}},
