@@ -1,4 +1,26 @@
-import type { Message, Task } from '@/lib/types'
+import type { Message, PlanVersion, Task } from '@/lib/types'
+
+export function interleavePlanRounds(tasks: Task[], now: number) {
+  const clips = tasks.find(task => task.id === 'T-60')
+  const archive = tasks.find(task => task.id === 'T-61')
+  if (!clips?.plan?.history?.[0] || !archive?.plan) throw new Error('Missing mock plans T-60 or T-61')
+
+  const second = clips.plan
+  function write(task: Task, source: PlanVersion, created: number, approach: string) {
+    const previous = source.version > 1 ? task.plan : undefined
+    task.updatedAt = created
+    task.plan = {
+      ...source,
+      created,
+      plan: { ...source.plan, approach },
+      history: previous ? [...(previous.history ?? []), previous] : [],
+    }
+  }
+
+  write(clips, clips.plan.history[0], now - 120_000, '摘录初稿按消息编号记录来源，存储位置待确认。')
+  write(archive, archive.plan, now - 60_000, '归档查询按归档时间和记录编号生成分页游标。')
+  write(clips, second, now, '摘录修订稿使用独立的 cue_clips 表，按用户和消息编号去重。')
+}
 
 export function addThirdPlanRound(tasks: Task[], now: number) {
   const task = tasks.find(task => task.id === 'T-60')

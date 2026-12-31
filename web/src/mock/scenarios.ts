@@ -1,7 +1,7 @@
 import { coverageFixtures, type CoverageData } from './coverage-states.ts'
 import { chatCoverageScenarios } from './coverage-chat.ts'
 import { longDecisionInboxItem } from './inbox.ts'
-import { addThirdPlanRound } from './plan-fixture.ts'
+import { addThirdPlanRound, interleavePlanRounds } from './plan-fixture.ts'
 import type { Bot, InboxItem, Message, Project, Run, Space, Task } from '@/lib/types'
 
 export {
@@ -209,6 +209,9 @@ export function injectScenario(data: ScenarioData & CoverageData, now: number) {
       break
     case 'plan-detail-three-rounds':
       addThirdPlanRound(data.tasks, now)
+      break
+    case 'plan-detail-interleaved':
+      interleavePlanRounds(data.tasks, now)
       break
     case 'plan-card-rewrite': {
       addPlanCard(data.messages, now)
