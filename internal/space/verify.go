@@ -83,6 +83,7 @@ type AuditConfig struct {
 type Service struct {
 	Name    string `yaml:"name"`
 	Start   string `yaml:"start"`
+	Log     string `yaml:"log"`
 	Health  string `yaml:"health"`
 	Timeout int    `yaml:"timeout"`
 	// Site is the directory (relative to the repository) where the start command leaves a static build of
@@ -173,6 +174,7 @@ type verifyEnv struct {
 	// recipe can run, say, a mock-data preview and the real backend side by side.
 	ports    map[string]int
 	names    []string // service names in recipe order
+	logs     map[string]string
 	procs    []*serviceProc
 	extraEnv []string
 	// changed: the files the change touches, for checks that run only what it affects
@@ -226,8 +228,8 @@ func (e *verifyEnv) serviceVars() map[string]string {
 		p := strconv.Itoa(e.ports[name])
 		vars["PORT_"+envName(name)] = p
 		vars["BASE_URL_"+envName(name)] = "http://127.0.0.1:" + p
-		if name == "api" {
-			vars["CADORA_API_LOG"] = filepath.Join(os.Getenv("HOME"), ".cache", "cadora-verify", p, "api.log")
+		if name == "api" && e.logs[name] != "" {
+			vars["CADORA_API_LOG"] = e.logs[name]
 		}
 	}
 	return vars
@@ -275,7 +277,7 @@ const ChangedFilesEnv = "CADORA_CHANGED_FILES"
 
 // start runs setup commands and starts services. A failure comes back as a check result.
 func startEnv(ctx context.Context, work string, r *Recipe, rep *reporter, extraEnv ...string) (*verifyEnv, *flow.CheckResult) {
-	e := &verifyEnv{work: work, port: freePort(), ports: map[string]int{}, extraEnv: extraEnv}
+	e := &verifyEnv{work: work, port: freePort(), ports: map[string]int{}, logs: map[string]string{}, extraEnv: extraEnv}
 	e.baseURL = "http://127.0.0.1:" + strconv.Itoa(e.port)
 	for i, sv := range r.Services {
 		p := e.port
@@ -284,6 +286,9 @@ func startEnv(ctx context.Context, work string, r *Recipe, rep *reporter, extraE
 		}
 		e.ports[sv.Name] = p
 		e.names = append(e.names, sv.Name)
+		if sv.Log != "" {
+			e.logs[sv.Name] = e.expand(sv.Log)
+		}
 	}
 	var pending []string // the steps after setup, for its failure message
 	for _, sv := range r.Services {
@@ -331,6 +336,17 @@ func (e *verifyEnv) startService(ctx context.Context, sv Service, rep *reporter)
 	e.times.start(sv.Name)
 	defer e.times.done()
 	start := e.expand(sv.Start)
+	logPath := e.logs[sv.Name]
+	if sv.Log != "" {
+		logPath = e.expand(sv.Log)
+		if e.logs == nil {
+			e.logs = map[string]string{}
+		}
+		e.logs[sv.Name] = logPath
+	}
+	if logPath != "" {
+		start = "mkdir -p " + strconv.Quote(filepath.Dir(logPath)) + " && (" + start + ") 2>&1 | tee " + strconv.Quote(logPath)
+	}
 	cmd := exec.Command("sh", "-c", start)
 	cmd.Dir = e.work
 	cmd.Env = e.environ(ctx)
