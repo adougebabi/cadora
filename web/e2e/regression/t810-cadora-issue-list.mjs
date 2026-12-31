@@ -74,7 +74,10 @@ try {
   await expect(page.locator('main')).toContainText('反馈由 PM bot 提交')
   await expect(page.locator('main')).toContainText('这个提给 cadora')
   await open('mist-tide', 'issue-unconfigured')
-  await expect(page.getByRole('link', { name: '去连接 GitHub' }).or(page.getByRole('button', { name: '去连接 GitHub' }))).toHaveAttribute('href', /#\/settings/)
+  // T-858: the button starts the GitHub authorization in place.
+  await page.getByRole('button', { name: '去连接 GitHub' }).click()
+  await expect(page.locator('main')).toContainText('等待 GitHub 授权')
+  await expect(page.getByRole('button', { name: '复制设备码' })).toBeVisible()
   await open('cadora')
   await expect(page.locator('main')).toContainText('直接让 PM 建任务')
   assert.equal(await page.getByRole('button', { name: '刷新状态' }).count(), 0, 'Cadora 自己的项目不需要刷新状态')

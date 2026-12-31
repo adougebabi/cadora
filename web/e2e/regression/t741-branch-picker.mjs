@@ -24,8 +24,8 @@ try {
     try {
       const url = new URL('/#/p/empty-repository/settings?tab=repository', base)
       await page.goto(url.href)
-      const summary = page.getByText('未设置', { exact: true })
-      const trigger = page.getByRole('button', { name: '选择分支', exact: true })
+      const trigger = page.getByRole('button', { name: /^目标分支/ })
+      const summary = trigger.getByText('未设置', { exact: true })
       const editor = page.getByRole('dialog', { name: '目标分支', exact: true })
       const field = editor.getByRole('combobox', { name: '目标分支' })
       const list = page.getByRole('listbox', { name: '仓库里的分支' })
@@ -36,8 +36,7 @@ try {
       const open = () => touch ? trigger.tap() : trigger.click()
 
       await expect(summary).toBeVisible()
-      await expect(trigger).toHaveAttribute('aria-expanded', 'false')
-      await expect(trigger.locator('svg')).toBeVisible()
+      await expect(trigger.locator('svg').last()).toBeVisible()
       await expect(editor).toBeHidden()
       await expect(list).toBeHidden()
       await checkControls(width, trigger)
@@ -79,6 +78,9 @@ try {
       } finally {
         await replaceUrl(settingsUrl)
       }
+      // The recheck toast sits over the sheet for a few seconds; move the pointer off it so it can time out.
+      await page.mouse.move(0, 0)
+      await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 15_000 })
       await field.fill('')
       await expect(options).toHaveText(['workbench/stable', 'workbench/preview', 'docs/initial'])
       await field.fill('BENCH/')
@@ -93,10 +95,10 @@ try {
 
       await save.click()
       await expect(editor).toBeHidden()
-      await page.getByRole('tab', { name: '流程与策略' }).click()
-      await page.getByRole('tab', { name: /仓库与接入检查/ }).click()
-      await expect(page.getByText('workbench/preview', { exact: true })).toBeVisible()
-      await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+      await page.evaluate(() => { location.hash = '#/p/empty-repository/settings?tab=workflow' })
+      await expect(trigger).toHaveCount(0)
+      await page.evaluate(() => { location.hash = '#/p/empty-repository/settings?tab=repository' })
+      await expect(trigger.getByText('workbench/preview', { exact: true })).toBeVisible()
       await expect(list).toBeHidden()
       await screenshot(page, width, 'saved')
     } finally {
