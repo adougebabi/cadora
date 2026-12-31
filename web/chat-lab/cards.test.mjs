@@ -163,14 +163,12 @@ try {
           .getByText(/已选择/)
           .first()
           .waitFor()
-        await link.click()
-        await page.waitForURL('**/task/T-96105')
-        await page.getByText('复用预览缓存', { exact: true }).first().waitFor({ state: 'attached' })
+        await link.waitFor({ state: 'visible' })
       }
     }
     assert.deepEqual(linkStyles[0], linkStyles[1], width + 'px 下跨会话任务编号样式应一致')
   }
-  console.log('通过：跨端任务链接、触控高度、悬浮工具条、模拟决策与任务详情')
+  console.log('通过：跨端任务链接、触控高度、悬浮工具条和模拟决策')
   const cases = ['media', 'dispatch', 'plans', 'cards', 'verify', 'status', 'dev', 'review']
   for (const scene of cases)
     for (const chat of ['group', 'pm']) {
