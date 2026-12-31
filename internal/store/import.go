@@ -99,6 +99,12 @@ func (s *Store) Import(d ImportData) error {
 						return err
 					}
 				}
+				// The plans' answer_outcomes name answers by id, so the ids are kept.
+				for _, a := range t.Plan.Answers {
+					if _, err := tx.Exec("INSERT INTO plan_answers(id,task_id,version,question,text) VALUES(?,?,?,?,?)", a.ID, t.ID, a.Version, a.Question, a.Text); err != nil {
+						return err
+					}
+				}
 			}
 		}
 		if err := reorderProjects(tx); err != nil {

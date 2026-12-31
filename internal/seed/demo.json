@@ -971,6 +971,418 @@
    }
   },
   {
+   "id": "T-91061",
+   "projectId": "cadora",
+   "kind": "plan",
+   "title": "摘录册导出与误撤恢复",
+   "brief": "让用户把摘录册导出成一个文件，并能找回误撤的摘录。保留时间和导出顺序由用户拍板。",
+   "state": "awaiting_approval",
+   "botId": "cad-plan",
+   "priority": "medium",
+   "size": "large",
+   "queuePos": 7,
+   "designReason": "要改摘录的删除方式，旧数据不好回头",
+   "criteria": [
+    {
+     "id": "C1",
+     "text": "当导出摘录册时，应得到包含全部未撤下摘录的文件"
+    }
+   ],
+   "deps": [],
+   "reworkCount": 0,
+   "updatedAt": -3600000,
+   "flags": [],
+   "plan": {
+    "version": 3,
+    "runId": "R-91061-3",
+    "model": "opus",
+    "effort": "high",
+    "costUSD": 0.74,
+    "created": -3600000,
+    "plan": {
+     "summary": "导出按原消息时间排列，撤下的摘录保留 30 天",
+     "goal": "用户能把摘录册导出成一个文件，误撤的摘录在期限内可以找回",
+     "journey": {
+      "text": "打开摘录册，撤下一条摘录后再恢复它，然后点导出，下载到的文件里能看到这条摘录。"
+     },
+     "non_goals": [
+      "不做跨项目导出"
+     ],
+     "approach": "导出接口放在 demo/notes/cue_export.go，逐条读出摘录并写成 Markdown 文件。\n撤下改为软删除：只写 removed_at，30 天内可以恢复，满 30 天由每日清理任务删除。\n导出按原消息时间从早到晚排列，同一时间的按消息编号排列，方便对照会话。",
+     "alternatives": [
+      {
+       "title": "由网页拼出导出文件",
+       "why_not": "摘录多时要翻完全部分页，容易漏"
+      }
+     ],
+     "api": [
+      {
+       "method": "GET",
+       "path": "/api/v1/cue_clips/export",
+       "change": "add",
+       "detail": "返回 Markdown 文件，按原消息时间从早到晚排列"
+      }
+     ],
+     "data": [
+      {
+       "entity": "cue_clips",
+       "change": "加 removed_at 字段",
+       "migration": "demo_clip_removed.sql 加可空字段，旧记录保持为空",
+       "rollback": "删除 removed_at 字段"
+      }
+     ],
+     "areas": [
+      "demo/notes/",
+      "demo/index/"
+     ],
+     "risks": [
+      {
+       "risk": "摘录很多时导出耗时过长",
+       "level": "medium",
+       "mitigation": "逐条写出，不在内存里拼完整文件"
+      }
+     ],
+     "tasks": [
+      {
+       "title": "撤下改为软删除",
+       "brief": "cue_clips 加 removed_at，撤下时写入时间，列表只读未撤下的记录。",
+       "size": "small",
+       "criteria": [
+        "当撤下摘录时，应从列表消失但记录仍在"
+       ],
+       "checks": [
+        {
+         "criterion": 1,
+         "run": "go test ./demo/index -run TestRemoveClip"
+        }
+       ]
+      },
+      {
+       "title": "清理过期摘录",
+       "brief": "每天删除 removed_at 早于 30 天的记录，重复执行结果相同。",
+       "size": "small",
+       "deps": [
+        "撤下改为软删除"
+       ],
+       "criteria": [
+        "当撤下满 30 天时，应彻底删除该摘录"
+       ],
+       "checks": [
+        {
+         "criterion": 1,
+         "run": "go test ./demo/index -run TestPurgeClips"
+        }
+       ]
+      },
+      {
+       "title": "导出接口",
+       "brief": "读出未撤下的摘录，按原消息时间排列后写成 Markdown。",
+       "size": "medium",
+       "criteria": [
+        "当请求导出时，应按原消息时间返回全部未撤下的摘录"
+       ],
+       "checks": [
+        {
+         "criterion": 1,
+         "run": "go test ./demo/notes -run TestExportClips"
+        }
+       ]
+      }
+     ],
+     "questions": [
+      {
+       "question": "导出要不要限制每天的次数",
+       "options": [
+        {
+         "label": "每人每天 20 次",
+         "recommended": true
+        },
+        {
+         "label": "不限制",
+         "recommended": false
+        }
+       ]
+      }
+     ],
+     "answer_outcomes": [
+      {
+       "answer_id": 1,
+       "answered_questions": [
+        "v1:q1"
+       ],
+       "adopted": true,
+       "applied": "方案正文第 2 段和任务「清理过期摘录」：撤下只写 removed_at，满 30 天再删除"
+      },
+      {
+       "answer_id": 2,
+       "answered_questions": [
+        "v2:q1"
+       ],
+       "adopted": true,
+       "applied": "方案正文第 3 段和任务「导出接口」：导出按原消息时间从早到晚排列"
+      }
+     ],
+     "resolved_questions": [
+      {
+       "refs": [
+        "v1:q1"
+       ],
+       "question": "撤下的摘录保留多久",
+       "answer_ids": [
+        1
+       ],
+       "answer": "保留 30 天",
+       "adopted": true,
+       "applied": "方案正文第 2 段和任务「清理过期摘录」：撤下只写 removed_at，满 30 天再删除"
+      },
+      {
+       "refs": [
+        "v2:q1"
+       ],
+       "question": "导出文件按什么排序",
+       "answer_ids": [
+        2
+       ],
+       "answer": "按原消息时间，方便对照会话",
+       "adopted": true,
+       "applied": "方案正文第 3 段和任务「导出接口」：导出按原消息时间从早到晚排列"
+      }
+     ]
+    },
+    "answers": [
+     {
+      "id": 1,
+      "version": 1,
+      "question": 1,
+      "text": "保留 30 天"
+     },
+     {
+      "id": 2,
+      "version": 2,
+      "question": 1,
+      "text": "按原消息时间，方便对照会话"
+     }
+    ],
+    "history": [
+     {
+      "version": 1,
+      "runId": "R-91061-1",
+      "model": "opus",
+      "effort": "high",
+      "costUSD": 0.62,
+      "created": -10800000,
+      "plan": {
+       "summary": "新增摘录册导出接口，撤下的保留时间待定",
+       "goal": "用户能把摘录册导出成一个文件，误撤的摘录在期限内可以找回",
+       "journey": {
+        "text": "打开摘录册，撤下一条摘录后再恢复它，然后点导出，下载到的文件里能看到这条摘录。"
+       },
+       "non_goals": [
+        "不做跨项目导出"
+       ],
+       "approach": "导出接口放在 demo/notes/cue_export.go，逐条读出摘录并写成 Markdown 文件。",
+       "alternatives": [
+        {
+         "title": "由网页拼出导出文件",
+         "why_not": "摘录多时要翻完全部分页，容易漏"
+        }
+       ],
+       "api": [
+        {
+         "method": "GET",
+         "path": "/api/v1/cue_clips/export",
+         "change": "add",
+         "detail": "返回 Markdown 文件，排序待确认"
+        }
+       ],
+       "data": [],
+       "areas": [
+        "demo/notes/",
+        "demo/index/"
+       ],
+       "risks": [
+        {
+         "risk": "摘录很多时导出耗时过长",
+         "level": "medium",
+         "mitigation": "逐条写出，不在内存里拼完整文件"
+        }
+       ],
+       "tasks": [
+        {
+         "title": "导出接口",
+         "brief": "读出未撤下的摘录，写成 Markdown。",
+         "size": "medium",
+         "criteria": [
+          "当请求导出时，应返回包含全部摘录的文件"
+         ],
+         "checks": [
+          {
+           "criterion": 1,
+           "run": "go test ./demo/notes -run TestExportClips"
+          }
+         ]
+        }
+       ],
+       "questions": [
+        {
+         "question": "撤下的摘录保留多久",
+         "options": [
+          {
+           "label": "保留 30 天",
+           "detail": "误撤后可以找回",
+           "recommended": true
+          },
+          {
+           "label": "立即删除",
+           "recommended": false
+          }
+         ]
+        }
+       ]
+      }
+     },
+     {
+      "version": 2,
+      "runId": "R-91061-2",
+      "model": "opus",
+      "effort": "high",
+      "costUSD": 0.81,
+      "created": -7200000,
+      "plan": {
+       "summary": "导出之外，撤下的摘录保留 30 天可恢复",
+       "goal": "用户能把摘录册导出成一个文件，误撤的摘录在期限内可以找回",
+       "journey": {
+        "text": "打开摘录册，撤下一条摘录后再恢复它，然后点导出，下载到的文件里能看到这条摘录。"
+       },
+       "non_goals": [
+        "不做跨项目导出"
+       ],
+       "approach": "导出接口放在 demo/notes/cue_export.go，逐条读出摘录并写成 Markdown 文件。\n撤下改为软删除：只写 removed_at，30 天内可以恢复，满 30 天由每日清理任务删除。",
+       "alternatives": [
+        {
+         "title": "由网页拼出导出文件",
+         "why_not": "摘录多时要翻完全部分页，容易漏"
+        }
+       ],
+       "api": [
+        {
+         "method": "GET",
+         "path": "/api/v1/cue_clips/export",
+         "change": "add",
+         "detail": "返回 Markdown 文件，不含已撤下的摘录"
+        }
+       ],
+       "data": [
+        {
+         "entity": "cue_clips",
+         "change": "加 removed_at 字段",
+         "migration": "demo_clip_removed.sql 加可空字段，旧记录保持为空",
+         "rollback": "删除 removed_at 字段"
+        }
+       ],
+       "areas": [
+        "demo/notes/",
+        "demo/index/"
+       ],
+       "risks": [
+        {
+         "risk": "摘录很多时导出耗时过长",
+         "level": "medium",
+         "mitigation": "逐条写出，不在内存里拼完整文件"
+        }
+       ],
+       "tasks": [
+        {
+         "title": "撤下改为软删除",
+         "brief": "cue_clips 加 removed_at，撤下时写入时间，列表只读未撤下的记录。",
+         "size": "small",
+         "criteria": [
+          "当撤下摘录时，应从列表消失但记录仍在"
+         ],
+         "checks": [
+          {
+           "criterion": 1,
+           "run": "go test ./demo/index -run TestRemoveClip"
+          }
+         ]
+        },
+        {
+         "title": "清理过期摘录",
+         "brief": "每天删除 removed_at 早于 30 天的记录，重复执行结果相同。",
+         "size": "small",
+         "deps": [
+          "撤下改为软删除"
+         ],
+         "criteria": [
+          "当撤下满 30 天时，应彻底删除该摘录"
+         ],
+         "checks": [
+          {
+           "criterion": 1,
+           "run": "go test ./demo/index -run TestPurgeClips"
+          }
+         ]
+        },
+        {
+         "title": "导出接口",
+         "brief": "读出未撤下的摘录，写成 Markdown。",
+         "size": "medium",
+         "criteria": [
+          "当请求导出时，应返回全部未撤下的摘录"
+         ],
+         "checks": [
+          {
+           "criterion": 1,
+           "run": "go test ./demo/notes -run TestExportClips"
+          }
+         ]
+        }
+       ],
+       "questions": [
+        {
+         "question": "导出文件按什么排序",
+         "options": [
+          {
+           "label": "按摘录时间倒序",
+           "recommended": true
+          },
+          {
+           "label": "按原消息时间",
+           "recommended": false
+          }
+         ]
+        }
+       ],
+       "answer_outcomes": [
+        {
+         "answer_id": 1,
+         "answered_questions": [
+          "v1:q1"
+         ],
+         "adopted": true,
+         "applied": "方案正文第 2 段和任务「清理过期摘录」：撤下只写 removed_at，满 30 天再删除"
+        }
+       ],
+       "resolved_questions": [
+        {
+         "refs": [
+          "v1:q1"
+         ],
+         "question": "撤下的摘录保留多久",
+         "answer_ids": [
+          1
+         ],
+         "answer": "保留 30 天",
+         "adopted": true,
+         "applied": "方案正文第 2 段和任务「清理过期摘录」：撤下只写 removed_at，满 30 天再删除"
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
    "id": "T-91049",
    "projectId": "cadora",
    "kind": "dev",
@@ -1768,6 +2180,48 @@
  ],
  "runs": [
   {
+   "id": "R-91061-1",
+   "taskId": "T-91061",
+   "kind": "plan",
+   "botId": "cad-plan",
+   "spaceId": "demo-node-amber",
+   "engine": "Claude Code",
+   "state": "succeeded",
+   "startedAt": -11100000,
+   "endedAt": -10800000,
+   "minutes": 5,
+   "cost": 0.62,
+   "summary": "新增摘录册导出接口，撤下的保留时间待定"
+  },
+  {
+   "id": "R-91061-2",
+   "taskId": "T-91061",
+   "kind": "plan",
+   "botId": "cad-plan",
+   "spaceId": "demo-node-amber",
+   "engine": "Claude Code",
+   "state": "succeeded",
+   "startedAt": -7500000,
+   "endedAt": -7200000,
+   "minutes": 5,
+   "cost": 0.81,
+   "summary": "导出之外，撤下的摘录保留 30 天可恢复"
+  },
+  {
+   "id": "R-91061-3",
+   "taskId": "T-91061",
+   "kind": "plan",
+   "botId": "cad-plan",
+   "spaceId": "demo-node-amber",
+   "engine": "Claude Code",
+   "state": "succeeded",
+   "startedAt": -3900000,
+   "endedAt": -3600000,
+   "minutes": 5,
+   "cost": 0.74,
+   "summary": "导出按原消息时间排列，撤下的摘录保留 30 天"
+  },
+  {
    "id": "R-91060-1",
    "taskId": "T-91060",
    "kind": "plan",
@@ -2200,6 +2654,36 @@
    "at": -420000,
    "body": {
     "text": "交付模板已经入库，我给它附上了一份填好的样例。"
+   }
+  },
+  {
+   "id": "cad-plan-rounds",
+   "conversationId": "group:cadora",
+   "author": "bot:cad-plan",
+   "kind": "result",
+   "at": -3600000,
+   "body": {
+    "taskId": "T-91061",
+    "phase": "result",
+    "outcome": "info",
+    "planVersion": 3,
+    "headline": "我按你的答复写好了方案 v3，还要你确认导出次数。",
+    "detail": "导出按原消息时间排列，撤下的摘录保留 30 天",
+    "questions": [
+     {
+      "question": "导出要不要限制每天的次数",
+      "options": [
+       {
+        "label": "每人每天 20 次",
+        "recommended": true
+       },
+       {
+        "label": "不限制",
+        "recommended": false
+       }
+      ]
+     }
+    ]
    }
   },
   {
