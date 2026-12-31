@@ -790,6 +790,10 @@ func (s *Store) prepareTask(projectID string, in NewTask) (*preparedTask, error)
 	}
 	if in.Usecase != nil {
 		in.Criteria = append(slices.Clone(in.Criteria), usecaseCriterion(in.Usecase, in.By))
+		// The use case script is what stays behind and is replayed: no second test for the same thing.
+		for i := range in.Criteria {
+			in.Criteria[i].Keep = in.Criteria[i].Keep && in.Criteria[i].Guard
+		}
 	}
 	readyChecks, criteria := flow.Ready(model.Task{Title: in.Title, Criteria: in.Criteria})
 	criteria = otherEndGuard(in.Labels, in.Areas, criteria)
