@@ -45,62 +45,19 @@ func TestVerifyRecipeSupportsVersionedServicesAndLogEvidence(t *testing.T) {
 	if len(services) != 1 {
 		t.Fatal("shared recipe must provide one real API service")
 	}
-	const serverVersion = "v42.0.0"
-	const spaceVersion = "v41.0.0"
-	dir := t.TempDir()
-	t.Setenv("CADORA_VERIFY_SERVER_VERSION", serverVersion)
-	t.Setenv("CADORA_SPACE_AUTO_UPDATE", "on")
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-	env, broken := startEnv(ctx, root, &Recipe{Services: services}, &reporter{}, EvidenceDirEnv+"="+dir)
-	t.Cleanup(func() {
-		os.RemoveAll(filepath.Join(os.Getenv("HOME"), ".cache", "cadora-verify", strconv.Itoa(env.ports["api"])))
-	})
-	defer env.stop()
-	if broken != nil {
-		t.Fatalf("shared recipe startup: %+v", broken)
-	}
-
+	// The recipe supplies its own defaults even if the host disabled updates.
+	t.Setenv("CADORA_VERIFY_SERVER_VERSION", "")
+	t.Setenv("CADORA_VERIFY_SPACE_AUTO_UPDATE", "")
+	t.Setenv("CADORA_SPACE_AUTO_UPDATE", "off")
+	env, dir, buildDir := startVerifyRecipeAPI(t, services[0])
 	vars := env.serviceVars()
-	jar, err := cookiejar.New(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	client := &http.Client{Jar: jar, Timeout: 15 * time.Second}
-	base := vars["BASE_URL_API"]
-	var session store.Session
-	verifyRecipePost(t, client, base+"/api/v1/login", nil, `{"user":"verify","password":"verify-password-123"}`, &session)
-	var invite struct{ Code string }
-	verifyRecipePost(t, client, base+"/api/v1/spaces/invites", map[string]string{"X-CSRF-Token": session.CSRF}, `{}`, &invite)
-	var space struct{ SpaceID, Token string }
-	verifyRecipePost(t, client, base+"/space/v1/join", nil, fmt.Sprintf(`{"invite":%q,"name":"verify-test","slots":1}`, invite.Code), &space)
-	if space.SpaceID == "" || space.Token == "" {
-		t.Fatal("live server did not create a space")
-	}
-
-	for _, tc := range []struct{ name, features string }{
-		{"empty", `[]`},
-		{"missing journey", `["auto-update","design-code","investigate","plan-draft","probe","resolve","site-audit","sync"]`},
-		{"invalid", `17`},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			body := fmt.Sprintf(`{"version":%q,"detected":{"os":%q,"arch":%q,"revision":%d,"features":%s}}`,
-				spaceVersion, runtime.GOOS, runtime.GOARCH, store.SpaceRevision, tc.features)
-			var reply store.HelloReply
-			verifyRecipePost(t, client, base+"/space/v1/hello", map[string]string{"Authorization": "Bearer " + space.Token}, body, &reply)
-			update := reply.Update
-			if update == nil || update.Version != serverVersion || update.Revision != store.SpaceRevision || update.URL == "" || update.Size <= 0 {
-				t.Fatalf("update offer = %+v, want downloadable %s at revision %d", update, serverVersion, store.SpaceRevision)
-			}
-			t.Logf("HTTP 200 offered %s (revision %d)", update.Version, update.Revision)
-		})
-	}
+	spaceID := verifyRecipeUpdateOffers(t, vars["BASE_URL_API"], buildDir, "v0.0.2")
 
 	logPath := vars["SERVICE_LOG_API"]
 	if filepath.Dir(logPath) != dir {
 		t.Fatalf("SERVICE_LOG_API = %q, want a live log in the evidence directory", logPath)
 	}
-	want := "space " + space.SpaceID + " reported invalid capabilities"
+	want := "space " + spaceID + " reported invalid capabilities"
 	for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		raw, err := os.ReadFile(logPath)
 		if err != nil {
@@ -116,6 +73,99 @@ func TestVerifyRecipeSupportsVersionedServicesAndLogEvidence(t *testing.T) {
 			t.Fatalf("service log is missing %q", want)
 		}
 	}
+}
+
+// A verifier reads service commands from the target branch. Its plain Go build
+// must be able to serve a demo release while the recipe change is under review.
+func TestVerifyRecipePlainDemoBuildOffersDownload(t *testing.T) {
+	t.Setenv("CADORA_SPACE_AUTO_UPDATE", "")
+	t.Setenv("CADORA_RELEASES", "")
+	svc := Service{
+		Name: "api", Health: "/healthz", Timeout: 300,
+		Start: `D="$HOME/.cache/cadora-verify/{{port:api}}" && mkdir -p "$D" &&
+			go build -o "$D/cadora" ./cmd/cadora &&
+			printf 'verify-password-123\n' | "$D/cadora" user set-password verify --data "$D/data" &&
+			exec "$D/cadora" server --seed demo --data "$D/data" --addr 127.0.0.1:{{port:api}}`,
+	}
+	env, _, buildDir := startVerifyRecipeAPI(t, svc)
+	verifyRecipeUpdateOffers(t, env.serviceVars()["BASE_URL_API"], buildDir, "")
+}
+
+func startVerifyRecipeAPI(t *testing.T, svc Service) (*verifyEnv, string, string) {
+	t.Helper()
+	dir := t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	t.Cleanup(cancel)
+	env, broken := startEnv(ctx, filepath.Join("..", ".."), &Recipe{Services: []Service{svc}}, &reporter{}, EvidenceDirEnv+"="+dir)
+	buildDir := filepath.Join(os.Getenv("HOME"), ".cache", "cadora-verify", strconv.Itoa(env.ports["api"]))
+	t.Cleanup(func() { os.RemoveAll(buildDir) })
+	t.Cleanup(env.stop)
+	if broken != nil {
+		t.Fatalf("shared recipe startup: %+v", broken)
+	}
+	return env, dir, buildDir
+}
+
+func verifyRecipeUpdateOffers(t *testing.T, base, buildDir, wantVersion string) string {
+	t.Helper()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Jar: jar, Timeout: 15 * time.Second}
+	var session store.Session
+	verifyRecipePost(t, client, base+"/api/v1/login", nil, `{"user":"verify","password":"verify-password-123"}`, &session)
+	var invite struct{ Code string }
+	verifyRecipePost(t, client, base+"/api/v1/spaces/invites", map[string]string{"X-CSRF-Token": session.CSRF}, `{}`, &invite)
+	var space struct{ SpaceID, Token string }
+	verifyRecipePost(t, client, base+"/space/v1/join", nil, fmt.Sprintf(`{"invite":%q,"name":"verify-test","slots":1}`, invite.Code), &space)
+	if space.SpaceID == "" || space.Token == "" {
+		t.Fatal("live server did not create a space")
+	}
+
+	const spaceVersion = "v0.0.1"
+	downloadURL := "/download/cadora-" + runtime.GOOS + "-" + runtime.GOARCH
+	var offer *store.SpaceUpdate
+	for _, tc := range []struct{ name, features string }{
+		{"empty", `[]`},
+		{"missing journey", `["auto-update","design-code","investigate","plan-draft","probe","resolve","site-audit","sync"]`},
+		{"invalid", `17`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := fmt.Sprintf(`{"version":%q,"detected":{"os":%q,"arch":%q,"revision":%d,"features":%s}}`,
+				spaceVersion, runtime.GOOS, runtime.GOARCH, store.SpaceRevision, tc.features)
+			var reply store.HelloReply
+			verifyRecipePost(t, client, base+"/space/v1/hello", map[string]string{"Authorization": "Bearer " + space.Token}, body, &reply)
+			update := reply.Update
+			if update == nil || update.Version == "" || update.Version == "dev" || update.Version == spaceVersion ||
+				update.Revision != store.SpaceRevision || update.URL != downloadURL || update.Size <= 0 || update.SHA256 == "" {
+				t.Fatalf("update offer = %+v, want downloadable release at revision %d", update, store.SpaceRevision)
+			}
+			if wantVersion != "" && update.Version != wantVersion {
+				t.Fatalf("update version = %q, want %q", update.Version, wantVersion)
+			}
+			if offer != nil && *offer != *update {
+				t.Fatalf("update offer = %+v, want same release as %+v", update, offer)
+			}
+			offer = update
+			t.Logf("HTTP 200 offered %s (revision %d) at %s", update.Version, update.Revision, update.URL)
+		})
+	}
+
+	t.Run("download", func(t *testing.T) {
+		if offer == nil {
+			t.Fatal("no update offer to download")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		target := filepath.Join(buildDir, "installed")
+		node := &Node{Cfg: &Config{Server: base}, Executable: target}
+		if err := node.install(ctx, offer); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("downloaded %d bytes, verified checksum and executable version %s", offer.Size, offer.Version)
+	})
+	return space.SpaceID
 }
 
 func TestVerifyRecipeAttachesLogsForAnyNamedService(t *testing.T) {

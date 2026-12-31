@@ -92,11 +92,13 @@ services:
   - name: api
     # Built outside the repository (and outside /tmp, which may be noexec), with a fresh demo database.
     # CADORA_VERIFY_SERVER_VERSION sets the demo build version (default v0.0.2).
-    # Clients can send an older release version such as v0.0.1 in their requests.
+    # Update probes can report v0.0.1 and the API build platform (go env GOOS GOARCH).
+    # CADORA_VERIFY_SPACE_AUTO_UPDATE sets the demo update policy (default on).
     start: >-
       D="$HOME/.cache/cadora-verify/{{port:api}}" && rm -rf "$D" && mkdir -p "$D" &&
       go build -ldflags "-X main.Version=${CADORA_VERIFY_SERVER_VERSION:-v0.0.2}" -o "$D/cadora" ./cmd/cadora &&
       printf 'verify-password-123\n' | "$D/cadora" user set-password verify --data "$D/data" &&
+      CADORA_SPACE_AUTO_UPDATE="${CADORA_VERIFY_SPACE_AUTO_UPDATE:-on}" CADORA_RELEASES=
       exec "$D/cadora" server --seed demo --data "$D/data" --addr 127.0.0.1:{{port:api}}
     health: /healthz
     timeout: 300

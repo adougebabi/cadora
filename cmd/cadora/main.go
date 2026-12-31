@@ -4,10 +4,12 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -71,7 +73,11 @@ func main() {
 	case "knowledge":
 		err = knowledgeCmd(os.Args[2:])
 	case "version", "--version":
-		fmt.Println(brand.Binary, Version)
+		var version string
+		version, err = executableVersion()
+		if err == nil {
+			fmt.Println(brand.Binary, version)
+		}
 	case "help", "-h", "--help":
 		usage()
 	default:
@@ -83,6 +89,28 @@ func main() {
 		fmt.Fprintf(os.Stderr, "%s: %v\n", brand.Binary, err)
 		os.Exit(1)
 	}
+}
+
+// A source build can serve as a demo release. Identify the actual executable so
+// the version advertised by the server also passes the space's download check.
+func executableVersion() (string, error) {
+	if Version != "dev" {
+		return Version, nil
+	}
+	path, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("v0.0.2-dev+%x", h.Sum(nil)[:8]), nil
 }
 
 func usage() {
@@ -134,6 +162,14 @@ func serve(args []string) error {
 	fs.Parse(args)
 	ensureDataTempDir(*dir)
 
+	version := Version
+	if *seedName == "demo" {
+		var err error
+		version, err = executableVersion()
+		if err != nil {
+			return fmt.Errorf("identify demo release: %w", err)
+		}
+	}
 	st, err := openStore(*dir)
 	if err != nil {
 		return err
@@ -184,7 +220,7 @@ func serve(args []string) error {
 	ci := &cadoraissue.Service{Store: st, Version: Version, BaseURL: issueAuth.APIBaseURL, Auth: issueAuth}
 	agent.Issues = ci
 	ci.Review = agent.Review
-	srv := &api.Server{Store: st, CadoraIssues: ci, Events: hub, DataDir: *dir, Version: Version, PublicURL: strings.TrimRight(*publicURL, "/"),
+	srv := &api.Server{Store: st, CadoraIssues: ci, Events: hub, DataDir: *dir, Version: version, PublicURL: strings.TrimRight(*publicURL, "/"),
 		OnUserMessage: agent.Handle, Models: models, DraftDoc: agent.DraftDoc}
 	// Read cache lifetime and request timing thresholds (T-92), e.g. CADORA_READ_CACHE_TTL=30s (0 turns
 	// the cache off), CADORA_SLOW_REQUEST=3s, CADORA_STALL_REQUEST=15s.
@@ -235,7 +271,7 @@ func serve(args []string) error {
 		defer cancel()
 		httpSrv.Shutdown(shut)
 	}()
-	log.Printf("%s %s listening on http://%s (data: %s)", brand.Name, Version, *addr, *dir)
+	log.Printf("%s %s listening on http://%s (data: %s)", brand.Name, version, *addr, *dir)
 	if err := httpSrv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
