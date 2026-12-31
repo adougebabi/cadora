@@ -208,6 +208,12 @@ const followUpHeading = "## 他补充的内容\n"
 // OutPlaceholder is replaced by the space with the run's output directory.
 const OutPlaceholder = "{{out}}"
 
+// evidenceShape and stepsShape go with every report.json template: what the parser expects (model.Investigation).
+const (
+	evidenceShape = "evidence 必须是数组，每一项都是对象（{\"file\": …, \"note\": …} 或 {\"task_id\": …, \"note\": …}），不要写成字符串；只有文字说明时写 {\"note\": \"说明\"}，没有就给空数组。\n"
+	stepsShape    = "journey.steps 必须是数组，每一项都是对象（{\"step\": …, \"status\": …, \"note\": …}），不要写成字符串；没有就给空数组。\n"
+)
+
 const investigateRules = `## 交付
 你在做一次调查，不是开发。
 
@@ -230,7 +236,7 @@ const investigateRules = `## 交付
   "memories": ["这次发现、以后用得上的事实，比如日志在哪、服务叫什么。不写密码和密钥"]
 }
 proposals 只写有证据支撑的改动；confidence=high 的会直接建成任务，拿不准的写 low，会先问他。没有就给空数组。
-`
+` + evidenceShape
 
 // renderInvestigateBrief is the investigation's instructions: the question, what is known (the task's
 // hints and the project's memory), and the report it must write.
@@ -268,7 +274,7 @@ func renderInvestigateBrief(tx *sql.Tx, taskID, projectID, title, brief, lastRep
 
 // investigateResumePrompt continues the investigation's own session with what the person added.
 func investigateResumePrompt(lastReport string) string {
-	return lastReport + "\n\n他补充了上面的内容。接着调查，按原来的要求重新写 " + OutPlaceholder + "/report.json（完整的一份，不是增量）。"
+	return lastReport + "\n\n他补充了上面的内容。接着调查，按原来的要求重新写 " + OutPlaceholder + "/report.json（完整的一份，不是增量）。" + evidenceShape
 }
 
 // finishInvestigation records an investigation's result: the card goes back to where it was asked, and the

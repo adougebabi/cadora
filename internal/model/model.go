@@ -854,14 +854,14 @@ type Screenshot struct {
 // Investigation is what an investigation run hands back (design §7.8): report.json written by the
 // engine, with its evidence files uploaded as artifacts.
 type Investigation struct {
-	Conclusion    string                  `json:"conclusion"`
-	Reproduction  string                  `json:"reproduction,omitempty"` // how the problem shows up, one line
-	EvidenceLevel string                  `json:"evidence_level"`         // user | machine | external | code
-	Evidence      []InvestigationEvidence `json:"evidence"`
-	Proposals     []InvestigationProposal `json:"proposals"`
-	Questions     []InvestigationQuestion `json:"questions"`
-	NeedEvidence  []string                `json:"need_evidence"`
-	Memories      []string                `json:"memories"`
+	Conclusion    string                    `json:"conclusion"`
+	Reproduction  string                    `json:"reproduction,omitempty"` // how the problem shows up, one line
+	EvidenceLevel string                    `json:"evidence_level"`         // user | machine | external | code
+	Evidence      InvestigationEvidenceList `json:"evidence"`
+	Proposals     []InvestigationProposal   `json:"proposals"`
+	Questions     []InvestigationQuestion   `json:"questions"`
+	NeedEvidence  []string                  `json:"need_evidence"`
+	Memories      []string                  `json:"memories"`
 	// CadoraIssue is set when the cause is the cadora platform itself, not the project.
 	CadoraIssue *InvestigationCadoraIssue `json:"cadora_issue,omitempty"`
 	// Journey is set by a run that walked a feature's journey.
@@ -878,9 +878,9 @@ type Journey struct {
 
 // JourneyResult is how walking a journey went.
 type JourneyResult struct {
-	Status  string        `json:"status"` // pass | fail | blocked
-	Steps   []JourneyStep `json:"steps"`
-	Missing []string      `json:"missing,omitempty"`
+	Status  string          `json:"status"` // pass | fail | blocked
+	Steps   JourneyStepList `json:"steps"`
+	Missing []string        `json:"missing,omitempty"`
 }
 
 type JourneyStep struct {
