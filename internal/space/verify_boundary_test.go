@@ -37,6 +37,7 @@ func TestVerifyCapabilityLogUnderHighVolume(t *testing.T) {
 	defer ts.Close()
 
 	logPath := filepath.Join(t.TempDir(), "api.log")
+	t.Setenv("CADORA_API_LOG", logPath)
 	logFile, err := os.Create(logPath)
 	if err != nil {
 		t.Fatal(err)
