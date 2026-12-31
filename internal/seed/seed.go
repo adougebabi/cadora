@@ -41,7 +41,8 @@ type demo struct {
 }
 
 // Demo imports the demo scenario into an empty store, with times rebased to now,
-// and writes its prototype into dataDir.
+// and writes its prototype into dataDir. Loading it again keeps every record as it is now, including
+// answers given since; a database holding other projects is refused.
 func Demo(s *store.Store, dataDir string) error {
 	var d demo
 	if err := json.Unmarshal(demoJSON, &d); err != nil {
@@ -89,8 +90,14 @@ func Demo(s *store.Store, dataDir string) error {
 	for _, m := range d.Messages {
 		in.Messages = append(in.Messages, model.Message{ID: m.ID, ConversationID: m.ConversationID, Author: m.Author, Kind: m.Kind, At: at(m.At), Body: m.Body})
 	}
-	if err := s.Import(in); err != nil {
+	loaded, err := hasProjects(s, d.Projects)
+	if err != nil {
 		return err
+	}
+	if !loaded {
+		if err := s.Import(in); err != nil {
+			return err
+		}
 	}
 	for _, project := range d.Projects {
 		if err := s.EnsureBuiltinAutomations(project.ID); err != nil {
@@ -102,4 +109,23 @@ func Demo(s *store.Store, dataDir string) error {
 		return err
 	}
 	return os.WriteFile(filepath.Join(dir, "index.html"), demoPrototype, 0o600)
+}
+
+// hasProjects reports whether every given project is stored. The import is one transaction, so the
+// scenario is either loaded completely or not at all.
+func hasProjects(s *store.Store, want []model.Project) (bool, error) {
+	stored, err := s.Projects()
+	if err != nil {
+		return false, err
+	}
+	ids := map[string]bool{}
+	for _, p := range stored {
+		ids[p.ID] = true
+	}
+	for _, p := range want {
+		if !ids[p.ID] {
+			return false, nil
+		}
+	}
+	return true, nil
 }
