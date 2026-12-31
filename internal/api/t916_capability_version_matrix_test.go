@@ -21,14 +21,17 @@ import (
 func TestCapabilityVersionMatrix(t *testing.T) {
 	t.Setenv("CADORA_SPACE_AUTO_UPDATE", "")
 
-	detected := fmt.Sprintf(`{"os":%q,"arch":%q,"revision":%d,"features":["auto-update","design-code","investigate","journey","plan-draft","probe","resolve","site-audit","sync"]}`, runtime.GOOS, runtime.GOARCH, store.SpaceRevision)
+	// Keep the feature inventory complete while reporting a stale protocol revision.
+	// This makes the test exercise the version comparison even on pre-fix code,
+	// where a current revision and feature set would suppress every offer.
+	detected := fmt.Sprintf(`{"os":%q,"arch":%q,"revision":%d,"features":["auto-update","design-code","investigate","journey","plan-draft","probe","resolve","site-audit","sync"]}`, runtime.GOOS, runtime.GOARCH, store.SpaceRevision-1)
 	versions := []struct {
 		name         string
 		spaceVersion string
 		wantUpdate   bool
 	}{
 		{name: "LowerVersion", spaceVersion: "v0.0.1", wantUpdate: true},
-		{name: "EqualVersion", spaceVersion: "v0.0.2", wantUpdate: false},
+		{name: "EqualVersion", spaceVersion: "v0.0.2+matrix", wantUpdate: false},
 		{name: "HigherVersion", spaceVersion: "v0.0.3", wantUpdate: false},
 	}
 
