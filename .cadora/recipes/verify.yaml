@@ -86,7 +86,7 @@ services:
       wait "$server"
     health: /
     # 构建 3000+ 个模块要一分多钟，机器忙时更久。
-    timeout: 180
+    timeout: 600
     # The mock build the preview serves: uploaded with a code-mode design so it can be clicked through.
     site: web/dist
   - name: api
