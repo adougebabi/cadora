@@ -173,6 +173,7 @@ function GitHubConnectNotice({ projectId, authState }: {
           <DevicePrompt
             key={device.expiresAt}
             device={device}
+            error={auth.error}
             busy={changeAuth.isPending}
             onCancel={() => changeAuth.mutate('cancel')}
           />

@@ -20,6 +20,8 @@ const (
 	// refreshAhead is how long before its expiration an access token is refreshed.
 	refreshAhead   = 10 * time.Minute
 	refreshTimeout = 15 * time.Second
+	// pollFailuresShown is how many polls in a row must fail before the page is told about it.
+	pollFailuresShown = 2
 
 	notConfiguredMessage = "还没有连接 GitHub"
 	reauthMessage        = "GitHub 授权已失效，请到设置里重新连接"
@@ -77,6 +79,10 @@ type deviceSession struct {
 	code    *ghissue.DeviceCode
 	expires time.Time
 	cancel  context.CancelFunc
+	// failures counts the latest polls in a row without a usable response, and pollErr is the message of
+	// the last one. Auth.mu guards both.
+	failures int
+	pollErr  string
 }
 
 // AuthStatus is the public state of the authorization. It never carries tokens or the device code.
@@ -88,7 +94,7 @@ type AuthStatus struct {
 	ConnectedAt      int64         `json:"connectedAt"`
 	AccessExpiresAt  int64         `json:"accessExpiresAt"`
 	RefreshExpiresAt int64         `json:"refreshExpiresAt"`
-	Error            string        `json:"error"`
+	Error            string        `json:"error"`            // while pending: why the latest polls failed; polling goes on
 	Device           *DevicePrompt `json:"device,omitempty"` // only while pending
 	CanSubmit        bool          `json:"-"`
 }
@@ -201,7 +207,9 @@ func (a *Auth) poll(ctx context.Context, sess *deviceSession) {
 		}
 		switch de.Code {
 		case ghissue.DevicePending:
+			a.pollAnswered(sess)
 		case ghissue.DeviceUnreachable:
+			a.pollFailed(sess, de.Message)
 			if de.InvalidResponse {
 				// Raw is built from bounded metadata and fixed field names in ghissue.
 				deviceFlowLog("device_flow_invalid_response", sess.code.DeviceCode, "error="+de.Raw)
@@ -209,6 +217,7 @@ func (a *Auth) poll(ctx context.Context, sess *deviceSession) {
 				deviceFlowLog("device_flow_network_error", sess.code.DeviceCode, "error="+deviceFlowSummary(de.Raw, sess.code.DeviceCode))
 			}
 		case ghissue.DeviceSlowDown:
+			a.pollAnswered(sess)
 			deviceFlowLog("device_flow_rate_limited", sess.code.DeviceCode, "error="+deviceFlowSummary(de.Raw, sess.code.DeviceCode))
 			interval = max(interval+5*time.Second, de.Interval)
 		default:
@@ -217,6 +226,21 @@ func (a *Auth) poll(ctx context.Context, sess *deviceSession) {
 			return
 		}
 	}
+}
+
+// pollFailed records a poll that got no usable response. The page reads it with its next status request.
+func (a *Auth) pollFailed(sess *deviceSession, message string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	sess.failures++
+	sess.pollErr = message
+}
+
+// pollAnswered records that GitHub answered and is still waiting for the person.
+func (a *Auth) pollAnswered(sess *deviceSession) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	sess.failures, sess.pollErr = 0, ""
 }
 
 func sleep(ctx context.Context, d time.Duration) error {
@@ -391,6 +415,9 @@ func (a *Auth) Status() (AuthStatus, error) {
 	}
 	if sess := a.pending(); sess != nil {
 		st.State, st.Error = "pending", ""
+		if sess.failures >= pollFailuresShown {
+			st.Error = sess.pollErr
+		}
 		st.Device = &DevicePrompt{UserCode: sess.code.UserCode, VerificationURI: sess.code.VerificationURI, ExpiresAt: sess.expires.UnixMilli()}
 	} else if a.session != nil {
 		st.Error = expiredMessage
