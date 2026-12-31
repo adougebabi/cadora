@@ -115,6 +115,22 @@ func verifyRecipeUpdateOffers(t *testing.T, base, buildDir, wantVersion string) 
 	client := &http.Client{Jar: jar, Timeout: 15 * time.Second}
 	var session store.Session
 	verifyRecipePost(t, client, base+"/api/v1/login", nil, `{"user":"verify","password":"verify-password-123"}`, &session)
+	res, err := client.Get(base + "/api/v1/me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var me struct{ Version string }
+	if err := json.NewDecoder(res.Body).Decode(&me); err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != http.StatusOK || me.Version == "" || me.Version == "dev" {
+		t.Errorf("GET /api/v1/me returned HTTP %d, version %q", res.StatusCode, me.Version)
+	}
+	if wantVersion != "" && me.Version != wantVersion {
+		t.Errorf("running server version = %q, want %q", me.Version, wantVersion)
+	}
+	t.Logf("running server %s on %s/%s", me.Version, runtime.GOOS, runtime.GOARCH)
 	var invite struct{ Code string }
 	verifyRecipePost(t, client, base+"/api/v1/spaces/invites", map[string]string{"X-CSRF-Token": session.CSRF}, `{}`, &invite)
 	var space struct{ SpaceID, Token string }
@@ -123,7 +139,6 @@ func verifyRecipeUpdateOffers(t *testing.T, base, buildDir, wantVersion string) 
 		t.Fatal("live server did not create a space")
 	}
 
-	const spaceVersion = "v0.0.1"
 	downloadURL := "/download/cadora-" + runtime.GOOS + "-" + runtime.GOARCH
 	var offer *store.SpaceUpdate
 	for _, tc := range []struct{ name, features string }{
@@ -131,25 +146,31 @@ func verifyRecipeUpdateOffers(t *testing.T, base, buildDir, wantVersion string) 
 		{"missing journey", `["auto-update","design-code","investigate","plan-draft","probe","resolve","site-audit","sync"]`},
 		{"invalid", `17`},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			body := fmt.Sprintf(`{"version":%q,"detected":{"os":%q,"arch":%q,"revision":%d,"features":%s}}`,
-				spaceVersion, runtime.GOOS, runtime.GOARCH, store.SpaceRevision, tc.features)
-			var reply store.HelloReply
-			verifyRecipePost(t, client, base+"/space/v1/hello", map[string]string{"Authorization": "Bearer " + space.Token}, body, &reply)
-			update := reply.Update
-			if update == nil || update.Version == "" || update.Version == "dev" || update.Version == spaceVersion ||
-				update.Revision != store.SpaceRevision || update.URL != downloadURL || update.Size <= 0 || update.SHA256 == "" {
-				t.Fatalf("update offer = %+v, want downloadable release at revision %d", update, store.SpaceRevision)
-			}
-			if wantVersion != "" && update.Version != wantVersion {
-				t.Fatalf("update version = %q, want %q", update.Version, wantVersion)
-			}
-			if offer != nil && *offer != *update {
-				t.Fatalf("update offer = %+v, want same release as %+v", update, offer)
-			}
-			offer = update
-			t.Logf("HTTP 200 offered %s (revision %d) at %s", update.Version, update.Revision, update.URL)
-		})
+		for _, spaceVersion := range []string{"v0.0.1", me.Version, "v0.0.3"} {
+			t.Run(tc.name+"/"+spaceVersion, func(t *testing.T) {
+				body := fmt.Sprintf(`{"version":%q,"detected":{"os":%q,"arch":%q,"revision":%d,"features":%s}}`,
+					spaceVersion, runtime.GOOS, runtime.GOARCH, store.SpaceRevision, tc.features)
+				var reply store.HelloReply
+				verifyRecipePost(t, client, base+"/space/v1/hello", map[string]string{"Authorization": "Bearer " + space.Token}, body, &reply)
+				update := reply.Update
+				if spaceVersion != "v0.0.1" {
+					if update != nil {
+						t.Fatalf("space %s must not receive server %s: %+v", spaceVersion, me.Version, update)
+					}
+					t.Logf("HTTP 200, no offer for %s", spaceVersion)
+					return
+				}
+				if update == nil || update.Version != me.Version ||
+					update.Revision != store.SpaceRevision || update.URL != downloadURL || update.Size <= 0 || update.SHA256 == "" {
+					t.Fatalf("update offer = %+v, want downloadable release at revision %d", update, store.SpaceRevision)
+				}
+				if offer != nil && *offer != *update {
+					t.Fatalf("update offer = %+v, want same release as %+v", update, offer)
+				}
+				offer = update
+				t.Logf("HTTP 200 offered %s (revision %d) at %s", update.Version, update.Revision, update.URL)
+			})
+		}
 	}
 
 	t.Run("download", func(t *testing.T) {

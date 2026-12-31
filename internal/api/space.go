@@ -22,6 +22,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"golang.org/x/mod/semver"
+
 	"cadora/internal/brand"
 	"cadora/internal/engine"
 	"cadora/internal/model"
@@ -650,6 +652,13 @@ func (s *Server) releasePath(name string) string {
 func (s *Server) spaceUpdate(version string, det store.Detected) *store.SpaceUpdate {
 	if s.Version == "" || s.Version == "dev" || version == "" || version == "dev" || version == s.Version ||
 		(det.Revision >= store.SpaceRevision && hasCurrentSpaceCapabilities(det.Features)) {
+		return nil
+	}
+	// Never downgrade a newer release. Older builds identified by a commit
+	// hash have no version ordering, so keep using their protocol report.
+	spaceRelease := "v" + strings.TrimPrefix(version, "v")
+	serverRelease := "v" + strings.TrimPrefix(s.Version, "v")
+	if semver.IsValid(spaceRelease) && semver.IsValid(serverRelease) && semver.Compare(spaceRelease, serverRelease) >= 0 {
 		return nil
 	}
 	if os.Getenv(brand.EnvPrefix+"SPACE_AUTO_UPDATE") == "off" {
