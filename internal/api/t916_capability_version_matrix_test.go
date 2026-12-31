@@ -29,8 +29,9 @@ func TestCapabilityVersionMatrix(t *testing.T) {
 		wantUpdate   bool
 	}{
 		{name: "LowerVersion", spaceVersion: "v0.0.1", revision: store.SpaceRevision - 1, wantUpdate: true},
-		{name: "EqualVersion", spaceVersion: serverVersion, revision: store.SpaceRevision, wantUpdate: false},
-		{name: "HigherVersionOnePatch", spaceVersion: "v0.0.3", revision: store.SpaceRevision + 1, wantUpdate: false},
+		{name: "EqualVersion", spaceVersion: "v0.0.2", revision: store.SpaceRevision, wantUpdate: false},
+		// v0.0.3 is exactly one patch above the v0.0.2 server version.
+		{name: "HigherVersion", spaceVersion: "v0.0.3", revision: store.SpaceRevision + 1, wantUpdate: false},
 	}
 
 	for _, version := range versions {
