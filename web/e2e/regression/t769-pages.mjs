@@ -1,7 +1,7 @@
 // cadora: T-769 C1 C2
 import { expect as playwrightExpect } from '@playwright/test'
 import { checkScenarios } from './mock-coverage-preview.mjs'
-import { extraPageCases, openBranchPicker } from './coverage-page-cases.mjs'
+import { extraPageCases, openBranchPicker, openRuns } from './coverage-page-cases.mjs'
 
 const expect = playwrightExpect.configure({ timeout: 15_000 })
 const automations = '/p/cadora/automations'
@@ -24,12 +24,7 @@ async function startAutomation(page) {
   return form
 }
 
-const timeline = page => page.locator('[data-pattern-card]').filter({ has: exact(page, '执行时间线') })
 const dailySwitch = page => page.getByRole('switch', { name: '每日进度汇报启停' })
-const amberCard = page => page.locator('[data-pattern-card]').filter({
-  has: page.locator('[data-pattern-card-heading]').getByText('琥珀演示节点', { exact: true }),
-})
-
 await checkScenarios([
   ['boardFiltersError', '/p/cadora/group?tab=board', async page => {
     await expect(main(page).locator('[data-lane]').first()).toBeVisible()
@@ -37,16 +32,13 @@ await checkScenarios([
   }],
   ['taskDetailError', '/p/cadora/task/T-91048', genericError],
   ['taskRunLoading', task, async page => {
-    const card = timeline(page)
-    await expect(card.locator(skeleton)).toBeVisible()
-    await expect(card.getByRole('button', { name: /验收.*Playwright/ })).toBeVisible()
+    const runs = await openRuns(page)
+    await expect(exact(runs, '正在读取运行记录…')).toBeVisible()
+    await expect(runs.getByRole('button', { name: /验收.*Playwright/ })).toBeVisible()
   }],
   ['taskRunNumericLimits', task, async page => {
-    const card = timeline(page)
-    const format = new Intl.NumberFormat('zh-CN')
-    for (const n of [0, 12_000_000]) {
-      await expect(card.getByTitle(`${format.format(n)} token`, { exact: true })).toBeVisible()
-    }
+    const runs = await openRuns(page)
+    for (const text of ['0 token', '1200万 token']) await expect(exact(runs, text)).toBeVisible()
   }],
   ['taskEvidenceError', task, page => expect(exact(main(page),
     '验收已保存检查日志，但截图归档失败：空间在上传改动后截图时断开。请重新运行截图检查。')).toBeVisible()],
@@ -143,25 +135,25 @@ await checkScenarios([
     await expect(exact(main(page), 'PM 起草好了，等你批准')).toBeVisible()
   }],
   ['workflowError', workflow, async page => {
-    await expect(page.getByRole('tab', { name: '流程与策略', selected: true })).toBeVisible()
-    const mode = page.getByRole('group', { name: '推进方式' })
-    await mode.getByRole('button', { name: /确认后合并|自动合并/, pressed: false }).click()
+    await page.getByRole('radio', { name: '自动合并' }).click()
     await toast(page, '保存失败，请检查网络后重试')
   }],
   ['workflowDisabled', workflow, async page => {
+    await page.getByRole('button', { name: /^打回上限/ }).click()
     const cap = page.getByRole('group', { name: '打回上限' })
     await expect(exact(cap, '10')).toBeVisible()
     await expect(cap.getByRole('button', { name: '增加打回上限' })).toBeDisabled()
   }],
   ['spacesEmpty', '/spaces', page => expect(exact(main(page), '还没有空间')).toBeVisible()],
   ['slotsError', '/spaces', async page => {
-    const card = amberCard(page)
-    await card.getByRole('button', { name: '修改', exact: true }).first().click()
-    const slots = card.getByRole('spinbutton', { name: '槽位', exact: true })
-    await slots.fill('2')
-    await card.getByRole('button', { name: '保存', exact: true }).click()
+    await main(page).getByRole('button', { name: /^并发设置/ }).click()
+    await page.getByRole('dialog', { name: '并发设置' }).getByRole('button', { name: '调整', exact: true }).first().click()
+    const form = page.getByRole('dialog', { name: '调整并发' })
+    const slots = form.getByRole('group', { name: 'Bot 槽位' })
+    await slots.getByRole('button', { name: '减少Bot 槽位' }).click()
+    await form.getByRole('button', { name: '保存设置' }).click()
     await toast(page, '空间节点未确认槽位更新，请稍后重试')
-    await expect(slots).toHaveValue('2')
+    await expect(slots.getByRole('status')).toHaveText('2')
   }],
   ...extraPageCases,
 ])

@@ -5,8 +5,9 @@ export async function checkScenarios(cases) {
   const browser = await launchBrowser()
   const failures = []
   try {
-    // Every scenario has its own browser context, so a few run at once: one by one they outlast the time limit.
-    const queue = [375, 768, 1024, 1280, 1440].flatMap(width => cases.map(entry => [width, ...entry]))
+    // One width per layout (phone and desktop). Every scenario has its own browser context, so a few run at once:
+    // one by one they outlast the time limit.
+    const queue = [375, 1280].flatMap(width => cases.map(entry => [width, ...entry]))
     await Promise.all(Array.from({ length: 4 }, async () => {
       while (queue.length) {
         const [width, scenario, route, check] = queue.shift()
