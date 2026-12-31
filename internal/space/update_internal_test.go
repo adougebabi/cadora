@@ -38,6 +38,32 @@ func TestSpaceRevisionMatchesFeatures(t *testing.T) {
 	}
 }
 
+// cadora: T-895 C1
+// cadora: T-895 C2
+func TestSpaceRevisionCapabilitiesNormalizeReportedList(t *testing.T) {
+	want := []string{
+		store.FeatureAutoUpdate, store.FeatureDesignCode, store.FeatureResolve,
+		store.FeatureInvestigate, store.FeatureJourney, store.FeatureSync,
+		store.FeatureProbe, store.FeaturePlan, store.FeatureSiteAudit,
+	}
+	for name, reported := range map[string][]string{
+		"empty":           {},
+		"malformed item":  {"{"},
+		"missing journey": {store.FeatureAutoUpdate, store.FeatureDesignCode, store.FeatureResolve},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := store.Detected{Features: reported, Revision: 12}
+			new(Node).updateStatus(&d)
+			if d.Revision != 13 {
+				t.Fatalf("reported revision = %d, want 13", d.Revision)
+			}
+			if !slices.Equal(slices.Sorted(slices.Values(d.Features)), slices.Sorted(slices.Values(want))) {
+				t.Fatalf("reported capabilities = %q, want current capabilities %q", d.Features, want)
+			}
+		})
+	}
+}
+
 func script(version string) []byte { return []byte("#!/bin/sh\necho cadora " + version + "\n") }
 
 func sum(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
