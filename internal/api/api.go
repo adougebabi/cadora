@@ -2,6 +2,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -636,8 +637,14 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 			PlanVersion int                    `json:"planVersion"`
 			Answers     []store.PlanCardAnswer `json:"answers"`
 		}
-		if err := decode(r, &in, 64<<10); err != nil {
+		if err := decodeAnswer(r, &in); err != nil {
 			return nil, err
+		}
+		if len(in.Answers) == 0 {
+			return nil, store.Fail(400, "EMPTY_ANSWER", "没有收到答复内容，请填写后再保存")
+		}
+		if in.PlanVersion < 1 {
+			return nil, errPlanVersion
 		}
 		return s.Store.SavePlanAnswers(r.PathValue("id"), in.PlanVersion, in.Answers)
 	})
@@ -650,10 +657,14 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 			// Refine: "按答复完善方案" — the answers are the point, so at least one is required.
 			Refine bool `json:"refine"`
 		}
-		if err := decode(r, &in, 64<<10); err != nil {
+		if err := decodeAnswer(r, &in); err != nil {
 			return nil, err
 		}
 		if t, err := s.Store.Task(r.PathValue("id")); err == nil && t.Kind == "plan" {
+			// Only free-form feedback may leave the version out: it applies to the one waiting.
+			if in.PlanVersion < 0 || in.PlanVersion == 0 && len(in.Answers) > 0 {
+				return nil, errPlanVersion
+			}
 			revise := s.Store.RevisePlanWithAnswers
 			if in.Refine {
 				revise = s.Store.RefinePlanWithAnswers
@@ -797,6 +808,34 @@ func decode(r *http.Request, v any, limit int64) error {
 		return &store.Error{Status: 400, Code: "INVALID_JSON", Message: err.Error()}
 	}
 	return nil
+}
+
+var errPlanVersion = store.Fail(400, "INVALID", "答复要写明对应的方案版本 planVersion（正整数）")
+
+// decodeAnswer reads an answer or feedback body strictly: one JSON object of the expected shape and
+// nothing after it, so a malformed or cut-off body is refused with the reason.
+func decodeAnswer(r *http.Request, v any) error {
+	raw, err := readBody(r, 64<<10)
+	if err != nil {
+		return err
+	}
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 {
+		return store.Fail(400, "EMPTY_ANSWER", "没有收到答复内容，请填写后再提交")
+	}
+	if raw[0] != '{' {
+		return store.Fail(400, "INVALID_JSON", "答复格式不正确：内容必须是一个 JSON 对象")
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	err = dec.Decode(v)
+	if err == nil {
+		if _, err = dec.Token(); errors.Is(err, io.EOF) {
+			return nil
+		}
+		err = errors.New("JSON 对象后面还有多余内容")
+	}
+	return store.Fail(400, "INVALID_JSON", "答复格式不正确：%v", err)
 }
 
 // taskInProject serves a /tasks/{id} route within ?project=<id>: a task of another project, or of unknown
