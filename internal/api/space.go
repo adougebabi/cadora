@@ -6,9 +6,11 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -112,7 +114,7 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /space/v1/hello", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
 		var in struct {
 			Version       string               `json:"version"`
-			Detected      store.Detected       `json:"detected"`
+			Detected      json.RawMessage      `json:"detected"`
 			Running       []string             `json:"running"`
 			Work          []string             `json:"work"`  // worktree directories the space keeps
 			Reuse         map[string]string    `json:"reuse"` // accepted from older spaces
@@ -123,7 +125,11 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 		if err := decode(r, &in, 256<<10); err != nil {
 			return nil, err
 		}
-		reply, err := s.Store.Hello(id, in.Version, in.Detected, in.Running)
+		detected, capabilityErr := decodeSpaceDetected(in.Detected)
+		if capabilityErr != nil {
+			log.Printf("space %s reported invalid capabilities: %v; treating it as outdated", id, capabilityErr)
+		}
+		reply, err := s.Store.Hello(id, in.Version, detected, in.Running)
 		if err != nil {
 			return reply, err
 		}
@@ -131,9 +137,9 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 		if err != nil {
 			return reply, err
 		}
-		reply.Update = s.spaceUpdate(in.Version, in.Detected)
+		reply.Update = s.spaceUpdate(in.Version, detected)
 		reply.Cleanup, err = s.Store.PendingCleanup(id, in.Work, in.BranchTasks)
-		if err == nil && in.Detected.Resources != nil && in.Work != nil {
+		if err == nil && detected.Resources != nil && in.Work != nil {
 			reply.CleanupID = s.cleanupHeartbeat(id, in.CleanupResult)
 		}
 		return reply, err
@@ -638,11 +644,12 @@ func (s *Server) releasePath(name string) string {
 	return path
 }
 
-// spaceUpdate offers a space this server's binary when the space side changed since the space's program
-// (its revision is lower than store.SpaceRevision) and this server has a binary for its platform. Builds
-// without a version ("dev", from source) are left alone, and $CADORA_SPACE_AUTO_UPDATE=off turns it off.
+// spaceUpdate offers this server's binary when the space revision or advertised capabilities are behind
+// the current space protocol and this server has a binary for its platform. Builds without a version
+// ("dev", from source) are left alone, and $CADORA_SPACE_AUTO_UPDATE=off turns it off.
 func (s *Server) spaceUpdate(version string, det store.Detected) *store.SpaceUpdate {
-	if s.Version == "" || s.Version == "dev" || version == "" || version == "dev" || version == s.Version || det.Revision >= store.SpaceRevision {
+	if s.Version == "" || s.Version == "dev" || version == "" || version == "dev" || version == s.Version ||
+		(det.Revision >= store.SpaceRevision && hasCurrentSpaceCapabilities(det.Features)) {
 		return nil
 	}
 	if os.Getenv(brand.EnvPrefix+"SPACE_AUTO_UPDATE") == "off" {
@@ -657,6 +664,54 @@ func (s *Server) spaceUpdate(version string, det store.Detected) *store.SpaceUpd
 		return nil
 	}
 	return &store.SpaceUpdate{Version: s.Version, Revision: store.SpaceRevision, URL: "/download/" + name, SHA256: sum, Size: size}
+}
+
+// decodeSpaceDetected keeps the rest of a hello report usable when its capabilities cannot be parsed.
+// An invalid capability value gets revision zero so spaceUpdate offers the current program.
+func decodeSpaceDetected(raw json.RawMessage) (store.Detected, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return store.Detected{}, fmt.Errorf("decode detected report: %w", err)
+	}
+	featureRaw := fields["features"]
+	delete(fields, "features")
+	base, err := json.Marshal(fields)
+	if err != nil {
+		return store.Detected{}, fmt.Errorf("decode detected report: %w", err)
+	}
+	var detected store.Detected
+	if err := json.Unmarshal(base, &detected); err != nil {
+		return store.Detected{}, fmt.Errorf("decode detected report: %w", err)
+	}
+	if len(featureRaw) == 0 || string(featureRaw) == "null" {
+		detected.Features = nil
+		return detected, nil
+	}
+	if err := json.Unmarshal(featureRaw, &detected.Features); err != nil {
+		detected.Revision = 0
+		detected.Features = nil
+		return detected, fmt.Errorf("decode features: %w", err)
+	}
+	return detected, nil
+}
+
+func hasCurrentSpaceCapabilities(features []string) bool {
+	for _, required := range []string{
+		store.FeatureAutoUpdate, store.FeatureDesignCode, store.FeatureInvestigate, store.FeatureJourney,
+		store.FeaturePlan, store.FeatureProbe, store.FeatureResolve, store.FeatureSiteAudit, store.FeatureSync,
+	} {
+		found := false
+		for _, feature := range features {
+			if feature == required {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
 }
 
 // sumCache remembers binaries' SHA-256 by path, size and modification time: spaces say hello every 30s.
