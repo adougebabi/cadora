@@ -369,6 +369,7 @@ func (e *verifyEnv) startService(ctx context.Context, sv Service, rep *reporter)
 		}
 		e.logs[sv.Name] = logPath
 	}
+	var logFile *os.File
 	if logPath != "" {
 		var offset int64
 		if info, statErr := os.Stat(logPath); statErr == nil {
@@ -378,21 +379,35 @@ func (e *verifyEnv) startService(ctx context.Context, sv Service, rep *reporter)
 			e.logOffsets = map[string]int64{}
 		}
 		e.logOffsets[sv.Name] = offset
-		start = "mkdir -p " + strconv.Quote(filepath.Dir(logPath)) + " && (" + start + ") 2>&1 | tee -a " + strconv.Quote(logPath)
+		if mkErr := os.MkdirAll(filepath.Dir(logPath), 0o755); mkErr == nil {
+			if f, openErr := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); openErr == nil {
+				logFile = f
+			}
+		}
 	}
 	cmd := exec.Command("sh", "-c", start)
 	cmd.Dir = e.work
 	cmd.Env = e.environ(ctx)
 	cmd.WaitDelay = 2 * time.Second
 	out := &lineTail{max: 40, rep: rep, line: func(l string) { e.times.line(sv.Name, l) }}
-	cmd.Stdout, cmd.Stderr = out, out
+	var sink io.Writer = out
+	if logFile != nil {
+		sink = io.MultiWriter(out, logFile)
+	}
+	cmd.Stdout, cmd.Stderr = sink, sink
 	process, err := processes.Start(ctx, cmd)
 	if err != nil {
+		if logFile != nil {
+			_ = logFile.Close()
+		}
 		return &flow.CheckResult{ID: "service-" + sv.Name, Status: "error", Summary: e.stuck("服务 " + sv.Name + " 启动失败"), Output: err.Error(), Command: start, FirstError: err.Error()}
 	}
 	proc := &serviceProc{process: process, done: make(chan struct{})}
 	go func() {
 		_ = process.Wait()
+		if logFile != nil {
+			_ = logFile.Close()
+		}
 		close(proc.done)
 	}()
 	e.procs = append(e.procs, proc)
