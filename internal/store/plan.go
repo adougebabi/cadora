@@ -302,17 +302,43 @@ func decodePlanDraft(raw []byte) (*model.TechPlan, error) {
 	return &p, nil
 }
 
-func latestPlan(q queryer, taskID string) *model.PlanVersion {
+const planVersionCols = "version, run_id, content, model, effort, cost, feedback, tasks, created"
+
+func scanPlanVersion(scan func(...any) error) (*model.PlanVersion, error) {
 	var v model.PlanVersion
 	var content, tasks string
-	err := q.QueryRow("SELECT version, run_id, content, model, effort, cost, feedback, tasks, created FROM plans WHERE task_id=? ORDER BY version DESC LIMIT 1", taskID).
-		Scan(&v.Version, &v.RunID, &content, &v.Model, &v.Effort, &v.CostUSD, &v.Feedback, &tasks, &v.Created)
-	if err != nil {
-		return nil
+	if err := scan(&v.Version, &v.RunID, &content, &v.Model, &v.Effort, &v.CostUSD, &v.Feedback, &tasks, &v.Created); err != nil {
+		return nil, err
 	}
 	decodeJSON(content, &v.Plan)
 	decodeJSON(tasks, &v.Tasks)
-	return &v
+	return &v, nil
+}
+
+func latestPlan(q queryer, taskID string) *model.PlanVersion {
+	v, err := scanPlanVersion(q.QueryRow("SELECT "+planVersionCols+" FROM plans WHERE task_id=? ORDER BY version DESC LIMIT 1", taskID).Scan)
+	if err != nil {
+		return nil
+	}
+	return v
+}
+
+// earlierPlans lists a task's plan versions before the given one, oldest first.
+func earlierPlans(tx *sql.Tx, taskID string, before int) ([]model.PlanVersion, error) {
+	rows, err := tx.Query("SELECT "+planVersionCols+" FROM plans WHERE task_id=? AND version<? ORDER BY version", taskID, before)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.PlanVersion
+	for rows.Next() {
+		v, err := scanPlanVersion(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *v)
+	}
+	return out, rows.Err()
 }
 
 // recordPlan stores a plan run's plan and asks him to look at it.

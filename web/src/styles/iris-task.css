@@ -89,7 +89,7 @@
 [data-task-layout=flat] [data-subtask-section] > li { border-block-end: 1px solid var(--ui-border-card); border-radius: 0; }
 [data-task-layout=flat] [data-subtask-section] > li > * { border-radius: 0; padding-inline: 0; }
 /* W02: the plan reads as one document; sections are headings, not boxes. */
-[data-task-layout=flat] #technical-plan { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+[data-task-layout=flat] #technical-plan { scroll-margin-block-start: calc(var(--ui-view-header-h) + var(--ui-space-24)); padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 [data-task-layout=flat] #technical-plan [data-plan-block] { gap: var(--ui-space-8); padding: 0; background: transparent; scroll-margin-block-start: var(--ui-space-24); }
 [data-task-layout=flat] #technical-plan [data-plan-block] > h3 { font-size: var(--ui-text-card); line-height: 26px; font-weight: 700; color: var(--ui-ink-1); }
 [data-task-layout=flat] #technical-plan [data-plan-block] { font-size: var(--ui-text-chat); line-height: 26px; color: var(--ui-ink-1); }
