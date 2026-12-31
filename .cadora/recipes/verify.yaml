@@ -113,7 +113,7 @@ services:
       find internal/webui/dist -mindepth 1 ! -name README.txt -delete
       printf 'verify-password-123\n' | timeout 30 "$D/cadora" user set-password verify --data "$D/data"
       exec "$D/cadora" server --seed demo --data "$D/data" --addr 127.0.0.1:{{port:api}}
-    log: /tmp/cadora-api-{{port:api}}.log
+    log: /tmp/cadora-api-{{port:api}}.log # api.log 由 startService 以 tee -a 追加写入，进程重启保留历史记录
     health: /healthz
     timeout: 480
 

@@ -196,11 +196,12 @@ type verifyEnv struct {
 	baseURL string
 	// ports: every service has a port of its own ({{port:<name>}}, $PORT_<NAME>, $BASE_URL_<NAME>), so a
 	// recipe can run, say, a mock-data preview and the real backend side by side.
-	ports    map[string]int
-	names    []string // service names in recipe order
-	logs     map[string]string
-	procs    []*serviceProc
-	extraEnv []string
+	ports      map[string]int
+	names      []string // service names in recipe order
+	logs       map[string]string
+	logOffsets map[string]int64
+	procs      []*serviceProc
+	extraEnv   []string
 	// changed: the files the change touches, for checks that run only what it affects
 	// (CADORA_CHANGED_FILES, one per line; web/e2e/run-regression.mjs --changed). nil: not known.
 	changed []string
@@ -301,7 +302,7 @@ const ChangedFilesEnv = "CADORA_CHANGED_FILES"
 
 // start runs setup commands and starts services. A failure comes back as a check result.
 func startEnv(ctx context.Context, work string, r *Recipe, rep *reporter, extraEnv ...string) (*verifyEnv, *flow.CheckResult) {
-	e := &verifyEnv{work: work, port: freePort(), ports: map[string]int{}, logs: map[string]string{}, extraEnv: extraEnv}
+	e := &verifyEnv{work: work, port: freePort(), ports: map[string]int{}, logs: map[string]string{}, logOffsets: map[string]int64{}, extraEnv: extraEnv}
 	e.baseURL = "http://127.0.0.1:" + strconv.Itoa(e.port)
 	for i, sv := range r.Services {
 		p := e.port
@@ -369,7 +370,15 @@ func (e *verifyEnv) startService(ctx context.Context, sv Service, rep *reporter)
 		e.logs[sv.Name] = logPath
 	}
 	if logPath != "" {
-		start = "mkdir -p " + strconv.Quote(filepath.Dir(logPath)) + " && (" + start + ") 2>&1 | tee " + strconv.Quote(logPath)
+		var offset int64
+		if info, statErr := os.Stat(logPath); statErr == nil {
+			offset = info.Size()
+		}
+		if e.logOffsets == nil {
+			e.logOffsets = map[string]int64{}
+		}
+		e.logOffsets[sv.Name] = offset
+		start = "mkdir -p " + strconv.Quote(filepath.Dir(logPath)) + " && (" + start + ") 2>&1 | tee -a " + strconv.Quote(logPath)
 	}
 	cmd := exec.Command("sh", "-c", start)
 	cmd.Dir = e.work
@@ -588,7 +597,12 @@ func (e *verifyEnv) checkOnce(ctx context.Context, c model.Check, rep *reporter)
 		}
 	}
 	if res.Status == "fail" || res.Status == "error" {
-		if excerpt := apiLogExcerpt(envValue(e.environ(ctx), "CADORA_API_LOG")); excerpt != "" {
+		logPath := envValue(e.environ(ctx), "CADORA_API_LOG")
+		var offset int64
+		if logPath != "" && logPath == e.logs["api"] {
+			offset = e.logOffsets["api"]
+		}
+		if excerpt := apiLogExcerptFrom(logPath, offset); excerpt != "" {
 			const heading = "API 服务进程日志关键行：\n"
 			res.Summary += "\n" + heading + excerpt
 			res.Output += "\n" + heading + excerpt
@@ -610,10 +624,26 @@ func envValue(env []string, key string) string {
 
 // apiLogExcerpt returns relevant lines from the API process log for failed checks.
 func apiLogExcerpt(path string) string {
+	return apiLogExcerptFrom(path, 0)
+}
+
+func apiLogExcerptFrom(path string, offset int64) string {
 	if path == "" {
 		return ""
 	}
-	raw, err := os.ReadFile(path)
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	if offset > 0 {
+		if info, statErr := f.Stat(); statErr == nil && info.Size() >= offset {
+			if _, seekErr := f.Seek(offset, io.SeekStart); seekErr != nil {
+				return ""
+			}
+		}
+	}
+	raw, err := io.ReadAll(f)
 	if err != nil {
 		return ""
 	}
