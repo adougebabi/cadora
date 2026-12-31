@@ -167,6 +167,15 @@ func TestT866DeviceFlowAuthLogsRedactSecrets(t *testing.T) {
 		wantBodySecrets []string
 	}{
 		{
+			name:            "200 successful token exchange with plaintext token and device_code",
+			status:          http.StatusOK,
+			mediaType:       "application/json",
+			body:            fmt.Sprintf(`{"access_token":%q,"device_code":%q,"token_type":"bearer","expires_in":3600}`, leakedAccessToken, leakedBodyCode),
+			wantStage:       "device_flow_token_exchanged",
+			wantLogSubstr:   "status=ok",
+			wantBodySecrets: []string{leakedAccessToken, leakedBodyCode},
+		},
+		{
 			name:            "403 access_denied with tokens in response body",
 			status:          http.StatusForbidden,
 			mediaType:       "application/json",
@@ -234,6 +243,11 @@ func TestT866DeviceFlowAuthLogsRedactSecrets(t *testing.T) {
 
 			var gotMethod, gotPath string
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodGet && r.URL.Path == "/user" {
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = io.WriteString(w, `{"login":"octocat"}`)
+					return
+				}
 				gotMethod = r.Method
 				gotPath = r.URL.Path
 				if r.URL.Path != "/login/oauth/access_token" {
@@ -253,7 +267,9 @@ func TestT866DeviceFlowAuthLogsRedactSecrets(t *testing.T) {
 			client := &ghissue.DeviceClient{BaseURL: server.URL, ClientID: "app-id", HTTP: server.Client()}
 			waits := 0
 			a := &Auth{
-				Device: client,
+				Store:      &store.Store{},
+				APIBaseURL: server.URL,
+				Device:     client,
 				wait: func(context.Context, time.Duration) error {
 					waits++
 					if waits == 1 {
@@ -286,7 +302,21 @@ func TestT866DeviceFlowAuthLogsRedactSecrets(t *testing.T) {
 				t.Fatalf("expected log substring %q, got logs: %s", tc.wantLogSubstr, logText)
 			}
 
-			_, err := client.Poll(context.Background(), submittedDeviceCode, 0)
+			tokens, err := client.Poll(context.Background(), submittedDeviceCode, 0)
+			if tc.wantCode == "" {
+				if err != nil {
+					t.Fatalf("expected nil error on token exchange success, got %v", err)
+				}
+				if tokens == nil || tokens.AccessToken != leakedAccessToken {
+					t.Fatalf("expected access token %q, got %#v", leakedAccessToken, tokens)
+				}
+				for _, secret := range []string{submittedDeviceCode, leakedAccessToken, leakedBodyCode} {
+					if strings.Contains(logText, secret) {
+						t.Errorf("log output exposed plaintext secret %q: %s", secret, logText)
+					}
+				}
+				return
+			}
 			var de *ghissue.DeviceError
 			if !errors.As(err, &de) || de.Code != tc.wantCode {
 				t.Fatalf("expected *DeviceError with code %s, got %#v", tc.wantCode, err)

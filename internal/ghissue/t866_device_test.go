@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -183,12 +184,19 @@ func TestDeviceTruncatedJSONInvalidT866(t *testing.T) {
 	}
 }
 
-func newT866DeviceServer(t *testing.T, contentType string, status int, body string) (*httptest.Server, *string, *string) {
+type t866DeviceRequest struct {
+	method   string
+	path     string
+	form     url.Values
+	parseErr error
+}
+
+func newT866DeviceServer(t *testing.T, contentType string, status int, body string) (*httptest.Server, *t866DeviceRequest) {
 	t.Helper()
-	var gotMethod, gotPath string
+	var got t866DeviceRequest
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotMethod = r.Method
-		gotPath = r.URL.Path
+		got.method = r.Method
+		got.path = r.URL.Path
 		if r.URL.Path != "/login/oauth/access_token" {
 			http.NotFound(w, r)
 			return
@@ -197,11 +205,32 @@ func newT866DeviceServer(t *testing.T, contentType string, status int, body stri
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
+		got.parseErr = r.ParseForm()
+		got.form = r.PostForm
 		w.Header().Set("Content-Type", contentType)
 		w.WriteHeader(status)
 		_, _ = io.WriteString(w, body)
 	}))
-	return server, &gotMethod, &gotPath
+	return server, &got
+}
+
+func assertT866DeviceRequest(t *testing.T, got *t866DeviceRequest, wantDeviceCode string) {
+	t.Helper()
+	if got.method != http.MethodPost || got.path != "/login/oauth/access_token" {
+		t.Fatalf("expected POST /login/oauth/access_token, got %s %s", got.method, got.path)
+	}
+	if got.parseErr != nil {
+		t.Fatalf("failed to parse request form: %v", got.parseErr)
+	}
+	if got.form.Get("grant_type") != "urn:ietf:params:oauth:grant-type:device_code" {
+		t.Fatalf("expected grant_type device_code, got %q", got.form.Get("grant_type"))
+	}
+	if got.form.Get("client_id") != "app-id" {
+		t.Fatalf("expected client_id app-id, got %q", got.form.Get("client_id"))
+	}
+	if got.form.Get("device_code") != wantDeviceCode {
+		t.Fatalf("expected device_code %q, got %q", wantDeviceCode, got.form.Get("device_code"))
+	}
 }
 
 // cadora: T-866 C1
@@ -238,15 +267,13 @@ func TestDeviceNon2xxOAuthErrorT866(t *testing.T) {
 			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				server, gotMethod, gotPath := newT866DeviceServer(t, "application/json", tc.status, tc.body)
+				server, got := newT866DeviceServer(t, "application/json", tc.status, tc.body)
 				defer server.Close()
 
 				client := DeviceClient{BaseURL: server.URL, ClientID: "app-id", HTTP: server.Client()}
 				_, err := client.Poll(context.Background(), submittedDeviceCode, 0)
 
-				if *gotMethod != http.MethodPost || *gotPath != "/login/oauth/access_token" {
-					t.Fatalf("expected POST /login/oauth/access_token, got %s %s", *gotMethod, *gotPath)
-				}
+				assertT866DeviceRequest(t, got, submittedDeviceCode)
 				var de *DeviceError
 				if !errors.As(err, &de) {
 					t.Fatalf("expected *DeviceError, got %T (%v)", err, err)
@@ -313,15 +340,13 @@ func TestDeviceNon2xxOAuthErrorT866(t *testing.T) {
 			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				server, gotMethod, gotPath := newT866DeviceServer(t, tc.contentType, tc.status, tc.body)
+				server, got := newT866DeviceServer(t, tc.contentType, tc.status, tc.body)
 				defer server.Close()
 
 				client := DeviceClient{BaseURL: server.URL, ClientID: "app-id", HTTP: server.Client()}
 				_, err := client.Poll(context.Background(), submittedDeviceCode, 0)
 
-				if *gotMethod != http.MethodPost || *gotPath != "/login/oauth/access_token" {
-					t.Fatalf("expected POST /login/oauth/access_token, got %s %s", *gotMethod, *gotPath)
-				}
+				assertT866DeviceRequest(t, got, submittedDeviceCode)
 				var de *DeviceError
 				if !errors.As(err, &de) {
 					t.Fatalf("expected *DeviceError, got %T (%v)", err, err)
@@ -376,15 +401,13 @@ func TestDeviceTokenResponseLogAndErrorRedactionT866(t *testing.T) {
 			log.SetOutput(&logs)
 			t.Cleanup(func() { log.SetOutput(original) })
 
-			server, gotMethod, gotPath := newT866DeviceServer(t, "application/json", tc.status, tc.body)
+			server, got := newT866DeviceServer(t, "application/json", tc.status, tc.body)
 			defer server.Close()
 
 			client := DeviceClient{BaseURL: server.URL, ClientID: "app-id", HTTP: server.Client()}
 			_, err := client.Poll(context.Background(), submittedDeviceCode, 0)
 
-			if *gotMethod != http.MethodPost || *gotPath != "/login/oauth/access_token" {
-				t.Fatalf("expected POST /login/oauth/access_token, got %s %s", *gotMethod, *gotPath)
-			}
+			assertT866DeviceRequest(t, got, submittedDeviceCode)
 			var de *DeviceError
 			if !errors.As(err, &de) || de.Code != tc.wantCode {
 				t.Fatalf("expected *DeviceError with code %s, got %#v", tc.wantCode, err)
