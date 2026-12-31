@@ -247,6 +247,15 @@ func (e *verifyEnv) url(pathOrURL string) string {
 
 func (e *verifyEnv) environ(ctx context.Context) []string {
 	env := append(dependencyEnviron(ctx), "CI=1")
+	// This value describes the current verification run, so never inherit a stale
+	// list from the process that launched the server or test suite.
+	withoutChanged := env[:0]
+	for _, value := range env {
+		if !strings.HasPrefix(value, ChangedFilesEnv+"=") {
+			withoutChanged = append(withoutChanged, value)
+		}
+	}
+	env = withoutChanged
 	env = append(env, e.extraEnv...)
 	for k, v := range e.serviceVars() {
 		env = append(env, k+"="+v)

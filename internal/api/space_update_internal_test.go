@@ -26,6 +26,10 @@ func TestSpaceUpdateOffer(t *testing.T) {
 	}
 	current := behind
 	current.Revision = store.SpaceRevision
+	current.Features = []string{
+		store.FeatureAutoUpdate, store.FeatureDesignCode, store.FeatureInvestigate, store.FeatureJourney,
+		store.FeaturePlan, store.FeatureProbe, store.FeatureResolve, store.FeatureSiteAudit, store.FeatureSync,
+	}
 	for name, got := range map[string]*store.SpaceUpdate{
 		"same space revision (server-only change)": s.spaceUpdate("v1", current),
 		"same version":               s.spaceUpdate("v2", behind),
