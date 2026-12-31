@@ -1,0 +1,153 @@
+package space
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"cadora/internal/model"
+)
+
+// t938Check is the go-test check of the project's own recipe, with replacements (old, new, ...) applied to its script.
+func t938Check(t *testing.T, replace ...string) model.Check {
+	t.Helper()
+	raw, err := os.ReadFile("../../.cadora/recipes/verify.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := parseRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range r.Checks {
+		if c.ID != "go-test" {
+			continue
+		}
+		for i := 0; i < len(replace); i += 2 {
+			if !strings.Contains(c.Run, replace[i]) {
+				t.Fatalf("the go-test check no longer contains %q", replace[i])
+			}
+			c.Run = strings.ReplaceAll(c.Run, replace[i], replace[i+1])
+		}
+		return c
+	}
+	t.Fatal("the recipe has no go-test check")
+	return model.Check{}
+}
+
+// t938Module writes a module: a and b pass, and files adds to or replaces that.
+func t938Module(t *testing.T, files map[string]string) *verifyEnv {
+	t.Helper()
+	dir := t.TempDir()
+	all := map[string]string{
+		"go.mod":      "module demo\n\ngo 1.24\n",
+		"a/a_test.go": "package a\n\nimport \"testing\"\n\nfunc TestA1(t *testing.T) {}\nfunc TestA2(t *testing.T) {}\nfunc TestA3(t *testing.T) {}\n",
+		"b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n",
+	}
+	for name, body := range files {
+		all[name] = body
+	}
+	for name, body := range all {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return &verifyEnv{work: dir}
+}
+
+// Every test runs exactly once although a package is split, and a failure names the package once.
+func TestT938GoTestCheckGivesEveryPackageAVerdict(t *testing.T) {
+	// One test per group, at most four groups: the package with five tests puts the rest in the last one.
+	split := []string{"(count + 39) / 40", "count"}
+	ran := filepath.Join(t.TempDir(), "ran")
+	t.Setenv("T938_RAN", ran)
+	many := "package many\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc note(s string) {\n\tf, _ := os.OpenFile(os.Getenv(\"T938_RAN\"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)\n\tf.WriteString(s + \" \")\n\tf.Close()\n}\n"
+	for _, n := range []string{"1", "2", "3", "4", "5"} {
+		many += "\nfunc TestM" + n + "(t *testing.T) { note(\"M" + n + "\") }\n"
+	}
+	env := t938Module(t, map[string]string{"many/many_test.go": many})
+	res := env.check(context.Background(), t938Check(t, split...), &reporter{})
+	if res.Status != "pass" {
+		t.Fatalf("expected a pass: %+v", res)
+	}
+	raw, _ := os.ReadFile(ran)
+	got := strings.Fields(string(raw))
+	count := map[string]int{}
+	for _, m := range got {
+		count[m]++
+	}
+	if want := map[string]int{"M1": 1, "M2": 1, "M3": 1, "M4": 1, "M5": 1}; !reflect.DeepEqual(count, want) {
+		t.Fatalf("expected every test to run once, got %v", got)
+	}
+
+	// Two groups of one package fail, and another package does not compile.
+	env = t938Module(t, map[string]string{
+		"a/a_test.go": "package a\n\nimport \"testing\"\n\nfunc TestA1(t *testing.T) { t.Fatal(\"no\") }\nfunc TestA2(t *testing.T) { t.Fatal(\"no\") }\nfunc TestA3(t *testing.T) {}\n",
+		"b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestB1(t *testing.T) { missing() }\nfunc TestB2(t *testing.T) {}\n",
+	})
+	res = env.check(context.Background(), t938Check(t, split...), &reporter{})
+	if res.Status != "fail" || res.TimedOut {
+		t.Fatalf("expected a failure that finished: %+v", res)
+	}
+	items := map[string]int{}
+	for _, it := range res.Items {
+		items[it]++
+	}
+	want := map[string]int{"demo/a TestA1": 1, "demo/a TestA2": 1, "demo/a": 1, "b/b_test.go: undefined: missing": 1, "demo/b [build failed]": 1}
+	if !reflect.DeepEqual(items, want) {
+		t.Fatalf("failed items = %v, want %v\n%s", items, want, res.Output)
+	}
+	if !strings.Contains(res.Summary, "测试失败的包：demo/a ") || !strings.Contains(res.Summary, "demo/b ") || strings.Contains(res.Summary, "超时") {
+		t.Fatalf("summary = %q", res.Summary)
+	}
+}
+
+// A package that hangs is named with its time and the running test; the others still get their verdict, the
+// check ends by itself, and the same timeout on the target branch is not held against the change.
+func TestT938GoTestCheckNamesTheGroupsThatTimeOut(t *testing.T) {
+	env := t938Module(t, map[string]string{
+		"b/b_test.go": "package b\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestFine(t *testing.T) {}\nfunc TestHangs(t *testing.T) { time.Sleep(time.Hour) }\n",
+		"c/c_test.go": "package c\n\nimport \"testing\"\n\nfunc TestC(t *testing.T) { t.Fatal(\"no\") }\n",
+	})
+	c := t938Check(t, `[ "$limit" -le 175 ] || limit=175`, `[ "$limit" -le 20 ] || limit=20`)
+	start := time.Now()
+	res := env.check(context.Background(), c, &reporter{})
+	if res.Status != "fail" || res.TimedOut || time.Since(start) > 2*time.Minute {
+		t.Fatalf("expected the check to end by itself with a failure: %+v", res)
+	}
+	first, _, _ := strings.Cut(res.Summary, "\n")
+	for _, want := range []string{"超时的包组：demo/b ", "s（正在跑 TestHangs）", "测试失败的包：demo/c "} {
+		if !strings.Contains(first, want) {
+			t.Fatalf("summary %q lacks %q\n%s", first, want, res.Output)
+		}
+	}
+	if strings.Contains(first, "demo/a") || strings.Contains(res.Output, "goroutine ") {
+		t.Fatalf("only the groups that failed belong in the report: %s", res.Output)
+	}
+	if waived, note := compareBaseline(res.Items, res.TimedOut, baselineRun{Items: res.Items}); !waived {
+		t.Fatalf("the same result on the target branch was held against the change: %s", note)
+	}
+	if waived, _ := compareBaseline(res.Items, res.TimedOut, baselineRun{Items: []string{"demo/c TestC", "demo/c"}}); waived {
+		t.Fatal("a package that times out only after the change was waived")
+	}
+}
+
+// Out of time before a group starts: the check still ends, and says which groups did not run.
+func TestT938GoTestCheckEndsWithinItsBudget(t *testing.T) {
+	env := t938Module(t, nil)
+	res := env.check(context.Background(), t938Check(t, "end=$((began + 345))", "end=$began"), &reporter{})
+	if res.Status != "fail" || res.TimedOut || !strings.Contains(res.Summary, "demo/a 没轮到") || !strings.Contains(res.Summary, "demo/b 没轮到") {
+		t.Fatalf("expected the groups that did not run to be named: %+v", res)
+	}
+	if c := t938Check(t); c.Timeout != 360 {
+		t.Fatalf("the check must end within six minutes, its timeout is %ds", c.Timeout)
+	}
+}
