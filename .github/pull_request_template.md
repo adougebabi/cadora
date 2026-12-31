@@ -10,5 +10,4 @@
 
 - [ ] Targets `dev` (hotfixes: `main`, see CONTRIBUTING.md)
 - [ ] No edits to published migrations; new migrations are appended
-- [ ] `SpaceRevision` bumped if what a space does changed
 - [ ] Docs updated if behavior or configuration changed

@@ -37,6 +37,7 @@ type Server struct {
 	Events       *events.Hub
 	DataDir      string
 	Version      string
+	SpaceBuild   string // spacebuild.ID of this program: spaces with another one are offered it
 
 	releaseSums sumCache // SHA-256 of the binaries offered to spaces as updates
 	// PublicURL is how spaces reach this server (used in join commands); empty means "the address the browser used".

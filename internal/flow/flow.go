@@ -101,6 +101,10 @@ type CheckResult struct {
 	// output that says why. Set by the space's environment only; not part of the report.
 	Command    string `json:"-"`
 	FirstError string `json:"-"`
+	// Items and TimedOut: what failed, as the check's output names it, and whether the check was stopped at
+	// its time limit. For the space's comparison with the target branch; not part of the report.
+	Items    []string `json:"-"`
+	TimedOut bool     `json:"-"`
 }
 
 // Why a check did not pass, which decides who deals with it (spec: verification failures by cause).

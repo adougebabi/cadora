@@ -31,7 +31,7 @@ including explicit recipe overrides, are unmanaged.
 
 ## Space auto-update
 
-Spaces follow the server: when the space-facing code changes (`store.SpaceRevision` goes up), a space finishes its
+Spaces follow the server: when the space-facing code changes (its build id, `internal/spacebuild`, follows the source), a space finishes its
 current work, downloads the matching binary from the server, verifies it, replaces itself and restarts. A release
 that only changes the server does not restart spaces. To opt out, set `CADORA_SPACE_AUTO_UPDATE=off` on the server,
 or run a single space with `cadora space run --no-auto-update` (or `"noAutoUpdate": true` in its `config.json`).
