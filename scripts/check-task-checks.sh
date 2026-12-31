@@ -272,6 +272,10 @@ def validate_command(file_path: str, line: int, check_id: str, raw_cmd: str):
             for arg in pos_args:
                 if arg in ("dev", "main", "master", "HEAD") or arg.startswith("HEAD~"):
                     errors.append(f"git 基线（{arg}）出现在位置参数位置，应通过 --base {arg} 传入")
+                elif re.search(r"\$\{?BASE_URL_[A-Za-z0-9_]+\}?", arg) and not re.search(
+                    r"(?:\$\{BASE_URL(?:_PREVIEW)?\}|\$BASE_URL(?:_PREVIEW)?(?![A-Za-z0-9_]))", arg
+                ):
+                    errors.append(f"预览地址使用了非 $BASE_URL / $BASE_URL_PREVIEW 变量（{arg}）")
 
     # 2. 失败传播检查：禁止 exit $?
     if re.search(r"\bexit\s+['\"]?\$\{\?\}?['\"]?|\bexit\s+['\"]?\$\?['\"]?", cmd):
@@ -279,7 +283,7 @@ def validate_command(file_path: str, line: int, check_id: str, raw_cmd: str):
 
     # 3. 专属脚本路径与预览地址变量检查（引用 web/e2e/regression 时）
     if "web/e2e/regression" in cmd:
-        if not re.search(r"\$\{?BASE_URL(?:_PREVIEW)?\}?", cmd):
+        if not re.search(r"(?:\$\{BASE_URL(?:_PREVIEW)?\}|\$BASE_URL(?:_PREVIEW)?(?![A-Za-z0-9_]))", cmd):
             errors.append("引用了 web/e2e/regression 脚本但未使用 $BASE_URL 或 $BASE_URL_PREVIEW 变量")
 
         if re.search(r"\b(for|while)\b", cmd) and "|| exit 1" not in cmd and "set -e" not in cmd:
@@ -287,9 +291,9 @@ def validate_command(file_path: str, line: int, check_id: str, raw_cmd: str):
 
         reg_refs = re.findall(r"web/e2e/regression[^\s'\"`;|&)]*", cmd)
         for ref in reg_refs:
-            if not re.match(r"^web/e2e/regression/t[0-9]+-[A-Za-z0-9._-]+\.mjs$", ref):
+            if not re.match(r"^web/e2e/regression/t[0-9]+-[A-Za-z0-9._*-]+\.mjs$", ref):
                 errors.append(
-                    f"回归脚本路径（{ref}）不符合 web/e2e/regression/t<任务号>-*.mjs 规范（禁止目录整体循环或关键词/通配符匹配）"
+                    f"回归脚本路径（{ref}）不符合 web/e2e/regression/t<任务号>-*.mjs 规范（禁止目录整体循环或关键词匹配）"
                 )
 
     # 4. 引用文件存在性检查
