@@ -1034,6 +1034,9 @@ type PlanVersion struct {
 	// Answers are every answer stored for this plan task, all versions, oldest first (task detail only).
 	Answers  []PlanAnswer  `json:"answers,omitempty"`
 	Approval *PlanApproval `json:"approval,omitempty"` // present on the version waiting for approval
+	// History is every earlier version, oldest first: what the bot asked, how it handled the answers it had
+	// received and the plan it wrote then (task detail only, on the latest version).
+	History []PlanVersion `json:"history,omitempty"`
 }
 
 // PlanApproval reports what must be addressed before the version can be approved.

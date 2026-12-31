@@ -10,7 +10,7 @@ import { PageTopBar } from '@/components/layout/page-top-bar'
 import { PageContainer } from '@/components/layout/page-container'
 import { InlineMarkdown, Markdown } from '@/components/chat/markdown'
 import { EngineLimit, QuotaActions } from '@/components/engine-limit'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from '@tanstack/react-router'
 import { toast } from 'sonner'
@@ -49,8 +49,14 @@ export default function TaskPage() {
   const { pid, tid } = useParams({ from: '/p/$pid/task/$tid' })
   const task = useTask(tid)
   const desktop = useIsFrameDesktop()
+  const page = useRef<HTMLDivElement>(null)
+  // Every route scrolls in the shell's one <main>, and the router only resets the window. Without this the task
+  // opens at the previous page's position: coming from a chat (kept at its bottom) that is the end of this page.
+  useLayoutEffect(() => {
+    page.current?.closest('main')?.scrollTo({ top: 0, behavior: 'instant' })
+  }, [pid, tid])
   return (
-    <div className={cn('@container min-h-svh', 'bg-(--bg-canvas)', 'text-sm [overflow-wrap:anywhere]')}>
+    <div ref={page} className={cn('@container min-h-svh', 'bg-(--bg-canvas)', 'text-sm [overflow-wrap:anywhere]')}>
       {!desktop && !task.data && (
         <PageTopBar
           desktop={false}

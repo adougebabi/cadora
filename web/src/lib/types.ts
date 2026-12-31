@@ -1404,6 +1404,8 @@ export interface PlanVersion {
   tasks?: string[]
   /** Every stored answer of this plan task, all versions, oldest first (task detail only). */
   answers?: PlanAnswer[]
+  /** Every earlier version, oldest first (task detail only, on the latest version). */
+  history?: PlanVersion[]
 }
 
 /** One stored answer: typed under a question (question ≥ 1) or a chat reply / free note (question 0). */
