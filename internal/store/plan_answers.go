@@ -184,6 +184,7 @@ func savePlanCardAnswers(tx *sql.Tx, taskID string, v *model.PlanVersion, answer
 		case strings.TrimSpace(a.Text) == "" && id != 0:
 			_, err = tx.Exec("DELETE FROM plan_answers WHERE id=?", id)
 		case strings.TrimSpace(a.Text) == "":
+			err = nil // left blank and never answered: nothing to clear
 		case id != 0:
 			_, err = tx.Exec("UPDATE plan_answers SET text=? WHERE id=?", a.Text, id)
 		default:
@@ -194,6 +195,50 @@ func savePlanCardAnswers(tx *sql.Tx, taskID string, v *model.PlanVersion, answer
 		}
 	}
 	return nil
+}
+
+// planSubmissionRepeated reports whether a submission says nothing new about the version already handed
+// to the plan bot: the same change request, and every card answer as it is stored.
+func planSubmissionRepeated(tx *sql.Tx, id string, version int, feedback string, answers []PlanCardAnswer) (bool, error) {
+	var state string
+	if err := tx.QueryRow("SELECT state FROM tasks WHERE id=? AND kind='plan'", id).Scan(&state); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	v := latestPlan(tx, id)
+	if v == nil || v.Version != version || state != "ready" && state != "designing" {
+		return false, nil
+	}
+	if strings.TrimSpace(feedback) == "" {
+		feedback = ""
+	}
+	if feedback != v.Feedback {
+		return false, nil
+	}
+	stored, err := planAnswers(tx, id)
+	if err != nil {
+		return false, err
+	}
+	saved := map[int]string{}
+	for _, a := range stored {
+		if a.Version == version && a.Question > 0 && a.MessageID == "" {
+			saved[a.Question] = a.Text
+		}
+	}
+	said := feedback != ""
+	for _, a := range answers {
+		text := a.Text
+		if strings.TrimSpace(text) == "" {
+			text = ""
+		}
+		if a.Question < 1 || a.Question > len(v.Plan.Questions) || text != saved[a.Question] {
+			return false, nil
+		}
+		said = said || text != ""
+	}
+	return said, nil
 }
 
 // SavePlanAnswers stores card answers for the plan version waiting for approval without asking for a rewrite.

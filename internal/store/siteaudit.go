@@ -49,7 +49,20 @@ type SiteAuditRegression struct {
 	Total  int                 `json:"total"`
 	Ms     int64               `json:"ms"`
 	Failed []RegressionFailure `json:"failed,omitempty"`
-	Error  string              `json:"error,omitempty"`
+	// Flaky: failed, then passed when run once more on the same build. Kept for the record, no finding.
+	Flaky []RegressionFailure `json:"flaky,omitempty"`
+	// NotRun: the suite's time ran out before these finished.
+	NotRun []string `json:"notRun,omitempty"`
+	// Tests: how each test went (pass, fail, timeout, flaky, not_run) and how long it took.
+	Tests []RegressionTest `json:"tests,omitempty"`
+	Error string           `json:"error,omitempty"`
+}
+
+// RegressionTest is one test's result in a run of the whole suite.
+type RegressionTest struct {
+	File   string `json:"file"`
+	Status string `json:"status"`
+	Ms     int64  `json:"ms"`
 }
 
 // RegressionFailure is one regression test that failed, with the end of its output.
@@ -61,6 +74,13 @@ type RegressionFailure struct {
 
 // regressionFinding is how a failed regression test is listed among the findings.
 const regressionFinding = "回归测试没过："
+
+// The suite not running, or not to its end, is a finding too: nothing else runs every test, so without
+// it a broken page would go unnoticed for as long as the suite does not finish.
+const (
+	regressionBroken     = "全量回归没有跑成"
+	regressionUnfinished = "全量回归没在时限内跑完，有测试没跑到"
+)
 
 // SiteAuditPage is one page at one width. Styles: part name → computed style (nil when not found).
 type SiteAuditPage struct {
@@ -172,6 +192,27 @@ func siteAuditFindings(r SiteAuditReport) []string {
 		for _, f := range r.Regression.Failed {
 			out = append(out, regressionFinding+f.File)
 		}
+		switch {
+		case r.Regression.Error != "":
+			out = append(out, regressionBroken)
+		case len(r.Regression.NotRun) > 0:
+			out = append(out, regressionUnfinished)
+		}
+	}
+	return out
+}
+
+// stillFailing are last time's failed tests this run says nothing about, because they did not run: they
+// stay findings, so that they are not announced as new once they run again.
+func stillFailing(prev []string, r *SiteAuditRegression) []string {
+	if r == nil {
+		return nil
+	}
+	var out []string
+	for _, f := range prev {
+		if file, ok := strings.CutPrefix(f, regressionFinding); ok && (r.Error != "" || contains(r.NotRun, file)) {
+			out = append(out, f)
+		}
 	}
 	return out
 }
@@ -203,7 +244,7 @@ func (s *Store) SaveSiteAudit(spaceID, projectID string, r SiteAuditReport) erro
 		findings := prev
 		var fresh []string
 		if r.Error == "" && r.Skipped == "" {
-			findings = siteAuditFindings(r)
+			findings = append(siteAuditFindings(r), stillFailing(prev, r.Regression)...)
 			for _, f := range findings {
 				if !contains(prev, f) {
 					fresh = append(fresh, f)
@@ -220,7 +261,7 @@ func (s *Store) SaveSiteAudit(spaceID, projectID string, r SiteAuditReport) erro
 			return nil
 		}
 		pages := map[string]bool{}
-		var scroll, overflow, style, regress int
+		var scroll, overflow, style, regress, unfinished int
 		for _, p := range r.Pages {
 			pages[p.Name] = true
 		}
@@ -228,6 +269,8 @@ func (s *Store) SaveSiteAudit(spaceID, projectID string, r SiteAuditReport) erro
 			switch {
 			case strings.HasPrefix(f, regressionFinding):
 				regress++
+			case f == regressionBroken || f == regressionUnfinished:
+				unfinished++
 			case strings.Contains(f, "双滚动条"):
 				scroll++
 			case strings.Contains(f, "横向溢出"):
@@ -240,7 +283,7 @@ func (s *Store) SaveSiteAudit(spaceID, projectID string, r SiteAuditReport) erro
 		for _, k := range []struct {
 			n    int
 			name string
-		}{{regress, "回归测试没过"}, {scroll, "双滚动条"}, {overflow, "横向溢出"}, {style, "页面之间样式不一致"}} {
+		}{{regress, "回归测试没过"}, {unfinished, "全量回归没跑完"}, {scroll, "双滚动条"}, {overflow, "横向溢出"}, {style, "页面之间样式不一致"}} {
 			if k.n > 0 {
 				kinds = append(kinds, fmt.Sprintf("%s %d 处", k.name, k.n))
 			}
@@ -250,7 +293,7 @@ func (s *Store) SaveSiteAudit(spaceID, projectID string, r SiteAuditReport) erro
 			listed = append(append([]string{}, listed[:siteAuditMax]...), fmt.Sprintf("……还有 %d 处", len(fresh)-siteAuditMax))
 		}
 		what := fmt.Sprintf("%d 个页面", len(pages))
-		if r.Regression != nil && r.Regression.Error == "" {
+		if r.Regression != nil && r.Regression.Error == "" && len(r.Regression.NotRun) == 0 {
 			what += fmt.Sprintf("，跑了全部 %d 个回归测试", r.Regression.Total)
 		}
 		if err := mirrorPM(tx, now, projectID, chatLine{
@@ -289,9 +332,12 @@ func (s *Store) applySiteAudit(d model.Decision) error {
 		return nil
 	}
 	var ui, regress []string
+	unfinished := false
 	for _, f := range fresh {
 		if file, ok := strings.CutPrefix(f, regressionFinding); ok {
 			regress = append(regress, file)
+		} else if f == regressionBroken || f == regressionUnfinished {
+			unfinished = true
 		} else {
 			ui = append(ui, f)
 		}
@@ -306,6 +352,15 @@ func (s *Store) applySiteAudit(d model.Decision) error {
 		brief += regressionBrief(fresh, report.Regression)
 		criteria = append(criteria, model.Criterion{Text: "当在 mock 预览上运行 " + strings.Join(regress, "、") + " 时，应全部通过"})
 	}
+	if unfinished && report.Regression != nil {
+		if e := report.Regression.Error; e != "" {
+			brief += "\n\n全量回归没有跑成：\n```\n" + truncate(e, 1500) + "\n```"
+		} else {
+			brief += fmt.Sprintf("\n\n全量回归跑了 %d 分钟还没跑完，%d 个测试没跑到：%s。先看哪些测试慢、为什么慢，不要只加时限。",
+				minutes(report.Regression.Ms), len(report.Regression.NotRun), strings.Join(report.Regression.NotRun, "、"))
+		}
+		criteria = append(criteria, model.Criterion{Text: "当按验收配方 audit.regression 的命令运行全量回归时，应在时限内跑完全部测试并写出结果"})
+	}
 	title := "修复巡检发现的界面问题"
 	if len(ui) == 0 {
 		title = "修复每日全量回归没过的测试"
@@ -313,6 +368,9 @@ func (s *Store) applySiteAudit(d model.Decision) error {
 	_, err := s.CreateTask(d.ProjectID, NewTask{Title: title, Brief: brief, Bot: bot, Pool: true, By: "pm", Criteria: criteria})
 	return err
 }
+
+// minutes is milliseconds as whole minutes.
+func minutes(ms int64) int64 { return ms / 60000 }
 
 // regressionBrief is the part of the fix task about the regression tests the daily audit found failing on the
 // target branch: which, with the end of their output, and how to decide between the code and the test.

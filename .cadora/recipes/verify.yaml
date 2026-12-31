@@ -36,7 +36,7 @@ setup:
     [ -n "$store" ] || { echo "没有可写的持久 pnpm store 目录" >&2; exit 1; }
     echo "pnpm store：$store"
     export PNPM_STORE_DIR="$store" npm_config_store_dir="$store"
-    cd web && pnpm install --frozen-lockfile --prefer-offline --store-dir "$PNPM_STORE_DIR"
+    cd web && timeout 150 pnpm install --frozen-lockfile --prefer-offline --store-dir "$PNPM_STORE_DIR"
 
 services:
   - name: preview
@@ -68,7 +68,7 @@ services:
         touch "$built"
       else
         rm -rf dist
-        VITE_DATA=mock pnpm build || exit
+        VITE_DATA=mock timeout 150 pnpm build || exit
         if [ -n "$built" ] && [ ! -e "$built" ]; then
           # 先拷到临时名再改名，别的轮次不会读到半份；存不下只是下次重新构建。只留最近 8 份。
           mkdir -p "$sites" && cp -R dist "$built.$$" && mv "$built.$$" "$built" || rm -rf "${built:?}.$$"
@@ -93,68 +93,67 @@ services:
     # Built outside the repository (and outside /tmp, which may be noexec), with a fresh demo database.
     start: >-
       D="$HOME/.cache/cadora-verify/{{port:api}}" && rm -rf "$D" && mkdir -p "$D" &&
-      go build -o "$D/cadora" ./cmd/cadora &&
-      printf 'verify-password-123\n' | "$D/cadora" user set-password verify --data "$D/data" &&
+      timeout 150 go build -o "$D/cadora" ./cmd/cadora &&
+      printf 'verify-password-123\n' | timeout 30 "$D/cadora" user set-password verify --data "$D/data" &&
       exec "$D/cadora" server --seed demo --data "$D/data" --addr 127.0.0.1:{{port:api}}
+    log: /tmp/cadora-api-{{port:api}}.log
     health: /healthz
-    timeout: 300
+    timeout: 180
 
 checks:
   - id: gofmt
-    run: out=$("$(go env GOROOT)/bin/gofmt" -l $(git ls-files '*.go')) && [ -z "$out" ] || { echo "这些文件没按 gofmt 格式化：$out"; exit 1; }
+    run: root=$(timeout 30 go env GOROOT) && out=$(timeout 90 "$root/bin/gofmt" -l $(git ls-files '*.go')) && [ -z "$out" ] || { echo "这些文件没按 gofmt 格式化：$out"; exit 1; }
     paths: ["*.go"]
     timeout: 120
   - id: go-vet
-    run: go vet ./...
+    run: timeout 180 go vet ./...
     # paths: only changes that touch these run the check (a web-only change skips the Go suite).
     paths: ["*.go", go.mod, go.sum, internal/, cmd/, examples/]
-    timeout: 300
+    timeout: 180
   - id: go-test
     # GOTMPDIR: test binaries must be executable, and /tmp is noexec on some spaces.
-    run: mkdir -p "$HOME/.cache/cadora-gotmp" && GOTMPDIR="$HOME/.cache/cadora-gotmp" go test ./...
+    run: mkdir -p "$HOME/.cache/cadora-gotmp" && timeout 180 env GOTMPDIR="$HOME/.cache/cadora-gotmp" go test ./...
     paths: ["*.go", go.mod, go.sum, internal/, cmd/, examples/]
-    timeout: 1200
+    timeout: 180
   - id: web-typecheck
     run: >-
       runtime=$(mktemp -d "$PWD/.cadora-pnpm.XXXXXX") &&
       trap 'rm -rf "$runtime"' EXIT && trap 'exit 1' HUP INT TERM &&
-      cd web && XDG_RUNTIME_DIR="$runtime" pnpm exec tsc -b
+      cd web && timeout 150 env XDG_RUNTIME_DIR="$runtime" pnpm exec tsc -b
     paths: [web/]
-    timeout: 300
+    timeout: 180
   - id: web-lint
     run: >-
       runtime=$(mktemp -d "$PWD/.cadora-pnpm.XXXXXX") &&
       trap 'rm -rf "$runtime"' EXIT && trap 'exit 1' HUP INT TERM &&
-      cd web && XDG_RUNTIME_DIR="$runtime" pnpm lint
+      cd web && timeout 150 env XDG_RUNTIME_DIR="$runtime" pnpm lint
     paths: [web/]
-    timeout: 300
+    timeout: 180
   - id: ui-tokens
-    run: node web/scripts/check-ui-tokens.mjs
+    run: timeout 180 node web/scripts/check-ui-tokens.mjs
     paths: [web/]
+    timeout: 180
   - id: ship-release
-    run: sh scripts/ship_test.sh
-    timeout: 120
+    run: timeout 120 sh scripts/ship_test.sh
+    timeout: 180
   - id: preview-loads
     # 仅检查预览 HTML 外壳。界面验收还需要浏览器加载资源并渲染目标 DOM。
     http: { url: /, status: 200, contains: ['<div id="root">'] }
     # 改动没碰前端、也没有检查用到 preview 时，空间不启动它（Recipe.forChecks）。
     paths: [web/, .cadora/recipes/]
+    timeout: 180
   - id: api-health
     http: { url: "http://127.0.0.1:{{port:api}}/healthz", status: 200, contains: [ok] }
+    timeout: 180
   - id: api-login
     # The real backend logs in and serves the demo project.
     run: >-
       J=$(mktemp) &&
-      curl -fsS -c "$J" -H 'content-type: application/json' -d '{"user":"verify","password":"verify-password-123"}' "$BASE_URL_API/api/v1/login" >/dev/null &&
-      curl -fsS -b "$J" "$BASE_URL_API/api/v1/projects" | grep -q '"id"'
-    timeout: 60
-  - id: e2e-regression
-    # 留在仓库里的前端回归测试（验收标准标了 keep 的任务留下的）。验收只跑这次改动影响到的（--changed，
-    # 按改动文件 → 页面 → 路由挑选，见 web/e2e/select-regression.mjs）；全量在每日巡检里跑（audit.regression）。写法见 web/e2e/regression/README.md。
-    # 几个并行、每个限时、报出全部失败和各自用时（web/e2e/run-regression.mjs）。
-    run: node web/e2e/run-regression.mjs "$BASE_URL_PREVIEW" --changed
-    paths: [web/]
-    timeout: 1500
+      timeout 30 curl -fsS -c "$J" -H 'content-type: application/json' -d '{"user":"verify","password":"verify-password-123"}' "$BASE_URL_API/api/v1/login" >/dev/null &&
+      timeout 30 curl -fsS -b "$J" "$BASE_URL_API/api/v1/projects" | timeout 10 grep -q '"id"'
+    timeout: 90
+  # 其他任务留下的前端回归测试不在这里跑，只在每日巡检里全量跑（audit.regression）：它在验收里几乎每次都跑到时限，
+  # 结果说明不了问题（2026-12-31）。这个任务自己留的回归测试仍然在验收里跑（下面的 regression 一节）。
 
 pre_merge: [gofmt, go-vet, go-test, web-typecheck]
 
@@ -165,11 +164,11 @@ self_check: [gofmt, go-vet, web-typecheck, web-lint]
 # 验收在改动后跑（必须通过），再复制到改动前的代码上跑（必须失败，守护型除外）。{files} 是测试文件，{dirs} 是它们所在的目录。
 regression:
   - match: "**/*_test.go"
-    run: mkdir -p "$HOME/.cache/cadora-gotmp" && GOTMPDIR="$HOME/.cache/cadora-gotmp" go test {dirs}
-    timeout: 900
+    run: mkdir -p "$HOME/.cache/cadora-gotmp" && timeout 180 env GOTMPDIR="$HOME/.cache/cadora-gotmp" go test {dirs}
+    timeout: 360
   - match: "web/e2e/regression/*.mjs"
-    run: for f in {files}; do node "$f" "$BASE_URL_PREVIEW" || exit 1; done
-    timeout: 600
+    run: for f in {files}; do timeout 180 node "$f" "$BASE_URL_PREVIEW" || { echo "脚本失败或超时：$f"; exit 1; }; done
+    timeout: 360
 
 # 代码设计截图按 pages.txt 路径匹配。群聊打开时定位到最新消息，等待已填充的消息区可见。
 screenshot_ready:
@@ -185,7 +184,8 @@ screenshot_ready:
 audit:
   service: preview
   # 每天在目标分支上跑一次全量回归，新失败的测试由 PM 列出、问要不要建任务修。
-  regression: node web/e2e/run-regression.mjs "$BASE_URL_PREVIEW"
+  # E2E_BUDGET 要小于 regression_timeout：到点由脚本自己停下并写出结果，点名没跑到的；被外面掐断就什么结果都没有。
+  regression: E2E_BUDGET=2280 node web/e2e/run-regression.mjs "$BASE_URL_PREVIEW"
   regression_timeout: 2400
   reference: 群聊
   parts:

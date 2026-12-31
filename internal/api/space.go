@@ -644,12 +644,13 @@ func (s *Server) releasePath(name string) string {
 	return path
 }
 
-// spaceUpdate offers this server's binary when the space revision or advertised capabilities are behind
-// the current space protocol and this server has a binary for its platform. Builds without a version
-// ("dev", from source) are left alone, and $CADORA_SPACE_AUTO_UPDATE=off turns it off.
+// spaceUpdate offers this server's binary when the space side of the space's program differs from this
+// server's (store.Detected.Build) and this server has a binary for its platform. A space running a newer
+// release is not taken back. Builds without a version ("dev", from source) are left alone, and
+// $CADORA_SPACE_AUTO_UPDATE=off turns it off.
 func (s *Server) spaceUpdate(version string, det store.Detected) *store.SpaceUpdate {
 	if s.Version == "" || s.Version == "dev" || version == "" || version == "dev" || version == s.Version ||
-		(det.Revision >= store.SpaceRevision && hasCurrentSpaceCapabilities(det.Features)) {
+		isNewerRelease(version, s.Version) || (det.Build != "" && det.Build == s.SpaceBuild) {
 		return nil
 	}
 	if os.Getenv(brand.EnvPrefix+"SPACE_AUTO_UPDATE") == "off" {
@@ -663,7 +664,145 @@ func (s *Server) spaceUpdate(version string, det store.Detected) *store.SpaceUpd
 	if err != nil {
 		return nil
 	}
-	return &store.SpaceUpdate{Version: s.Version, Revision: store.SpaceRevision, URL: "/download/" + name, SHA256: sum, Size: size}
+	return &store.SpaceUpdate{Version: s.Version, Revision: store.SpaceRevision, Build: s.SpaceBuild, URL: "/download/" + name, SHA256: sum, Size: size}
+}
+
+// describeSuffix is what git describe adds to the last tag for later commits: a build after that release,
+// which a semantic version comparison would call a pre-release before it.
+var describeSuffix = regexp.MustCompile(`-\d+-g[0-9a-f]+(-dirty)?$`)
+
+// isNewerRelease: both are release versions and the space's is the same or higher. Images built from a
+// branch ("dev-<commit>") have no order; taking them for "not lower" once left every space on the dev
+// channel without updates (T-909).
+func isNewerRelease(spaceVersion, serverVersion string) bool {
+	if describeSuffix.MatchString(spaceVersion) || describeSuffix.MatchString(serverVersion) {
+		return false
+	}
+	cmp, ok := compareVersions(spaceVersion, serverVersion)
+	return ok && cmp >= 0
+}
+
+func compareVersions(a, b string) (int, bool) {
+	pa, ok := parseVersion(a)
+	if !ok {
+		return 0, false
+	}
+	pb, ok := parseVersion(b)
+	if !ok {
+		return 0, false
+	}
+	n := len(pa.core)
+	if len(pb.core) > n {
+		n = len(pb.core)
+	}
+	for i := 0; i < n; i++ {
+		var va, vb int
+		if i < len(pa.core) {
+			va = pa.core[i]
+		}
+		if i < len(pb.core) {
+			vb = pb.core[i]
+		}
+		if va != vb {
+			if va < vb {
+				return -1, true
+			}
+			return 1, true
+		}
+	}
+	if pa.pre == pb.pre {
+		return 0, true
+	}
+	if pa.pre == "" {
+		return 1, true
+	}
+	if pb.pre == "" {
+		return -1, true
+	}
+	return comparePreRelease(pa.pre, pb.pre), true
+}
+
+type parsedVersion struct {
+	core []int
+	pre  string
+}
+
+func parseVersion(raw string) (parsedVersion, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return parsedVersion{}, false
+	}
+	if s[0] == 'v' || s[0] == 'V' {
+		s = s[1:]
+	}
+	if i := strings.IndexByte(s, '+'); i >= 0 {
+		s = s[:i]
+	}
+	var pre string
+	if i := strings.IndexByte(s, '-'); i >= 0 {
+		pre = s[i+1:]
+		s = s[:i]
+	}
+	if s == "" {
+		return parsedVersion{}, false
+	}
+	parts := strings.Split(s, ".")
+	core := make([]int, len(parts))
+	for i, p := range parts {
+		if p == "" {
+			return parsedVersion{}, false
+		}
+		for j := 0; j < len(p); j++ {
+			if p[j] < '0' || p[j] > '9' {
+				return parsedVersion{}, false
+			}
+		}
+		v, err := strconv.Atoi(p)
+		if err != nil {
+			return parsedVersion{}, false
+		}
+		core[i] = v
+	}
+	return parsedVersion{core: core, pre: pre}, true
+}
+
+func comparePreRelease(a, b string) int {
+	pa := strings.Split(a, ".")
+	pb := strings.Split(b, ".")
+	n := len(pa)
+	if len(pb) < n {
+		n = len(pb)
+	}
+	for i := 0; i < n; i++ {
+		if pa[i] == pb[i] {
+			continue
+		}
+		na, errA := strconv.Atoi(pa[i])
+		nb, errB := strconv.Atoi(pb[i])
+		if errA == nil && errB == nil {
+			if na < nb {
+				return -1
+			}
+			return 1
+		}
+		if errA == nil {
+			return -1
+		}
+		if errB == nil {
+			return 1
+		}
+		if pa[i] < pb[i] {
+			return -1
+		}
+		return 1
+	}
+	if len(pa) < len(pb) {
+		return -1
+	}
+	if len(pa) > len(pb) {
+		return 1
+	}
+	return 0
 }
 
 // decodeSpaceDetected keeps the rest of a hello report usable when its capabilities cannot be parsed.
@@ -693,25 +832,6 @@ func decodeSpaceDetected(raw json.RawMessage) (store.Detected, error) {
 		return detected, fmt.Errorf("decode features: %w", err)
 	}
 	return detected, nil
-}
-
-func hasCurrentSpaceCapabilities(features []string) bool {
-	for _, required := range []string{
-		store.FeatureAutoUpdate, store.FeatureDesignCode, store.FeatureInvestigate, store.FeatureJourney,
-		store.FeaturePlan, store.FeatureProbe, store.FeatureResolve, store.FeatureSiteAudit, store.FeatureSync,
-	} {
-		found := false
-		for _, feature := range features {
-			if feature == required {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return false
-		}
-	}
-	return true
 }
 
 // sumCache remembers binaries' SHA-256 by path, size and modification time: spaces say hello every 30s.

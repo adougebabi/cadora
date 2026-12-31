@@ -121,6 +121,42 @@ func TestSiteAuditRegressionFailures(t *testing.T) {
 	}
 }
 
+// A suite that did not run, or not to its end, is told; what failed before and did not run now is not
+// announced again; a flaky test is no finding.
+func TestSiteAuditRegressionUnfinished(t *testing.T) {
+	s, now, sp, _ := patrolSetup(t, true, 0)
+	page := []SiteAuditPage{{Name: "群聊", Width: 1280, Checked: true, Styles: header("1px", "56px")}}
+	save := func(g SiteAuditRegression) (cards int, findings string) {
+		t.Helper()
+		*now = now.Add(SiteAuditEvery)
+		if err := s.SaveSiteAudit(sp, "demo", SiteAuditReport{Head: "abc", Reference: "群聊", Pages: page, Regression: &g}); err != nil {
+			t.Fatal(err)
+		}
+		s.db.QueryRow("SELECT COUNT(*) FROM decisions WHERE kind=?", decisionSiteAudit).Scan(&cards)
+		s.db.QueryRow("SELECT findings FROM site_audits WHERE project_id='demo'").Scan(&findings)
+		return
+	}
+	a := []RegressionFailure{{File: "a.mjs"}}
+	if n, _ := save(SiteAuditRegression{Total: 2, Flaky: []RegressionFailure{{File: "f.mjs"}}}); n != 0 {
+		t.Fatalf("a flaky test made a card: %d", n)
+	}
+	if n, _ := save(SiteAuditRegression{Total: 2, Failed: a}); n != 1 {
+		t.Fatalf("cards: %d", n)
+	}
+	if n, f := save(SiteAuditRegression{Total: 2, NotRun: []string{"a.mjs"}}); n != 2 || !strings.Contains(f, regressionUnfinished) || !strings.Contains(f, "a.mjs") {
+		t.Fatalf("unfinished: %d %s", n, f)
+	}
+	if n, f := save(SiteAuditRegression{Error: "killed"}); n != 3 || !strings.Contains(f, regressionBroken) || !strings.Contains(f, "a.mjs") {
+		t.Fatalf("broken: %d %s", n, f)
+	}
+	if n, _ := save(SiteAuditRegression{Total: 2, Failed: a}); n != 3 {
+		t.Fatalf("an old failure was announced again: %d", n)
+	}
+	if n, f := save(SiteAuditRegression{Total: 2}); n != 3 || strings.Contains(f, "a.mjs") {
+		t.Fatalf("fixed: %d %s", n, f)
+	}
+}
+
 func siteAuditWantsNow(t *testing.T, s *Store, sp string) []SiteAuditWant {
 	t.Helper()
 	var out []SiteAuditWant

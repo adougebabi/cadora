@@ -182,9 +182,14 @@ func TestPlanRewriteNoAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	id, _ := deliverPlan(t, s, sp, "收藏", samplePlan())
-	if _, err := s.RevisePlan(id, " \n "); err != nil {
+	if _, err := s.RevisePlan(id, " \n "); err == nil {
+		t.Fatal("a blank rewrite with no answer waiting must be refused")
+	}
+	task, err := s.CreatePlanTask("demo", store.NewPlan{Title: "收藏二", Brief: "需求原文"})
+	if err != nil {
 		t.Fatal(err)
 	}
+	id = task.ID
 	run := nextPlanRun(t, s, sp, id)
 	if run.PlanAnswerThrough != 0 || strings.Contains(run.Brief, "用户对本方案的回答") ||
 		strings.Contains(run.Brief, "方案发出前的需求") || strings.Contains(run.Brief, "answer_outcomes") {
@@ -193,9 +198,9 @@ func TestPlanRewriteNoAnswer(t *testing.T) {
 	if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "succeeded", Plan: samplePlan()}); err != nil {
 		t.Fatal(err)
 	}
-	task, err := s.Task(id)
-	if err != nil || task.Plan.Version != 2 || task.State != "awaiting_approval" {
-		t.Fatalf("blank rewrite did not complete: %+v, %v", task, err)
+	task, err = s.Task(id)
+	if err != nil || task.Plan.Version != 1 || task.State != "awaiting_approval" {
+		t.Fatalf("plan without answers did not complete: %+v, %v", task, err)
 	}
 }
 

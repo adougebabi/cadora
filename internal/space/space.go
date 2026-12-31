@@ -140,8 +140,10 @@ type Node struct {
 	Dir     string
 	Cfg     *Config
 	Version string
-	HTTP    *http.Client
-	Log     *log.Logger
+	// Build identifies the space side of this program (spacebuild.ID).
+	Build string
+	HTTP  *http.Client
+	Log   *log.Logger
 	// NoAutoUpdate keeps this program even when the control plane offers a newer one.
 	NoAutoUpdate bool
 	// Executable is the program file an update replaces (tests); empty means this program.

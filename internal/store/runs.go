@@ -145,13 +145,14 @@ type Detected struct {
 	UpdateError string `json:"updateError,omitempty"`
 	// Revision is the space's SpaceRevision (0: a program from before revisions).
 	Revision int `json:"revision,omitempty"`
+	// Build identifies the space side of the space's program (spacebuild.ID); "" before builds had one.
+	Build string `json:"build,omitempty"`
 }
 
-// SpaceRevision is the revision of the space side of the program. Bump it when what a space does changes
-// (how it runs work, what it reports, new RunSpec fields it must act on): a space with a lower revision is
-// offered this server's binary and updates itself. Server-only changes leave it alone, so deploying the
-// server does not restart every space.
-const SpaceRevision = 13
+// SpaceRevision is frozen: do not bump it. Spaces are now compared by Build, which follows the source by
+// itself. Programs from before Build accept an offer only with a revision above their own (13 at most), so
+// offers keep carrying this one.
+const SpaceRevision = 14
 
 // Space program features, reported in Detected.Features.
 const (
@@ -170,7 +171,8 @@ func (d Detected) HasFeature(f string) bool { return slices.Contains(d.Features,
 type SpaceUpdate struct {
 	Version  string `json:"version"`
 	Revision int    `json:"revision"`
-	URL      string `json:"url"` // path on the control plane, e.g. /download/cadora-linux-arm64
+	Build    string `json:"build,omitempty"` // Detected.Build after the update
+	URL      string `json:"url"`             // path on the control plane, e.g. /download/cadora-linux-arm64
 	SHA256   string `json:"sha256"`
 	Size     int64  `json:"size"`
 }
@@ -230,10 +232,13 @@ type RunResult struct {
 	Windows []engine.QuotaWindow `json:"windows,omitempty"`
 
 	// verify and integrate runs
-	Checks        []flow.CheckResult `json:"checks,omitempty"`
-	NoRecipe      bool               `json:"noRecipe,omitempty"`
-	Conflict      bool               `json:"conflict,omitempty"`
-	ConflictFiles []string           `json:"conflictFiles,omitempty"`
+	Checks   []flow.CheckResult `json:"checks,omitempty"`
+	NoRecipe bool               `json:"noRecipe,omitempty"`
+	// OwnRecipe: why verification used the task's own recipe instead of the target branch's; "" when it did
+	// not. The task then set the terms it was judged by, so a person confirms the merge.
+	OwnRecipe     string   `json:"ownRecipe,omitempty"`
+	Conflict      bool     `json:"conflict,omitempty"`
+	ConflictFiles []string `json:"conflictFiles,omitempty"`
 	// AlreadyIncluded means the target already contained the changes and no commit was created.
 	AlreadyIncluded bool   `json:"alreadyIncluded,omitempty"`
 	Merged          bool   `json:"merged,omitempty"`
@@ -2397,6 +2402,10 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				}
 			}
 			v := flow.Judge(t.Criteria, r.Checks, r.NoRecipe)
+			if r.OwnRecipe != "" {
+				v.Debts = append(v.Debts, r.OwnRecipe+"，这次按任务自己改的配方验收，请看一眼配方再合并")
+				v.Summary += "；按任务自己改的配方验收，合并要你确认"
+			}
 			acc := buildAcceptance(t, runID, started, now, r.Checks, v)
 			var prevMsgID string
 			if prevAcc != nil && prevAcc.RunID == runID {
@@ -2408,7 +2417,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			}
 			syncing := f.syncing()
 			// Unverified criteria wait for the person; a trusted category merges on its own (store/trust.go).
-			acc.AutoMerge = v.Verified() && (p.Settings.AutoMerge || trustedMerge(p.Settings, f.t, v)) && !f.repairing()
+			acc.AutoMerge = v.Verified() && (p.Settings.AutoMerge || trustedMerge(p.Settings, f.t, v)) && !f.repairing() && r.OwnRecipe == ""
 			if !v.Passed && len(v.Env) == 0 && !syncing && !f.repairing() {
 				// It goes back to its dev bot (or to the person at the rework cap): say which round this is.
 				back, _ := flow.Rework(t.ReworkCount, p.Settings.ReworkCap)
@@ -2516,7 +2525,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				return queueRun(tx, now, taskID, "integrate", "", 1)
 			}
 			tx.Exec("UPDATE tasks SET state='awaiting_merge', updated=? WHERE id=?", now, taskID)
-			heldForSignOff := v.Verified() && pmSignsMerges(p.Settings)
+			heldForSignOff := v.Verified() && pmSignsMerges(p.Settings) && r.OwnRecipe == ""
 			headline := fmt.Sprintf("%s %s 已验收通过，等你合并", taskID, t.Title)
 			if !v.Verified() {
 				headline = t.Title + " 存在未覆盖的验收项，已暂缓自动合并"

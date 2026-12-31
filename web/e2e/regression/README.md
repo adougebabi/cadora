@@ -1,16 +1,16 @@
 # 前端回归测试
 
-验收标准标了 `keep` 的界面行为，开发 bot 在这里留一个测试，以后每次验收都会跑（`.cadora/recipes/verify.yaml` 的 `e2e-regression` 检查）。
+验收标准标了 `keep` 的界面行为，开发 bot 在这里留一个测试，这个任务验收时会跑它，以后由每日巡检全量跑（`.cadora/recipes/verify.yaml` 的 `audit.regression`）。
 
 写法：
 
 - 一个 `.mjs` 文件一个场景，用 `node web/e2e/regression/<名字>.mjs <预览地址>` 运行；失败时用非 0 退出码退出，并打印哪里不对。
 - 地址用 `support/preview-url.mjs` 的 `previewUrl()` 取：先读 `argv[2]`，没有再读环境变量 `BASE_URL`、`BASE_URL_PREVIEW`，都没有就打印「缺少预览地址」并以 1 退出，不要自己写默认地址。它同时给脚本加上单脚本超时（比 `E2E_TEST_TIMEOUT` 少 5 秒，默认 175 秒）。地址是 mock 数据的预览（`VITE_DATA=mock`），路由用 hash，比如 `${base}/#/p/cadora/group`。
 - 浏览器用同一文件的 `launchBrowser()` 启动。`CADORA_EVIDENCE_DIR` 只有开发运行时才有，验收时它可能没有，也可能有值但目录里没有 `browser.cjs`，不要直接拿它拼路径。
-- `run-regression.mjs --changed`（验收检查）整组最多跑 345 秒（`E2E_BUDGET` 可改），到点停下，点名没跑完和没跑的脚本并判失败；每日巡检的全量不限。脚本太多、一条命令跑不完时用 `--shard=1/4` 到 `--shard=4/4` 分几条跑，各自计时，合起来每个脚本恰好跑一次。
+- 全量跑时失败的脚本会在最后单独重跑一次：重跑通过记为不稳定，不算失败。整组时限用 `E2E_BUDGET`（秒）设，到点停下并点名没跑完和没跑的脚本。开发时想先跑相关的几个，用 `run-regression.mjs <预览地址> --changed`（默认最多 345 秒）。脚本太多、一条命令跑不完时用 `--shard=1/4` 到 `--shard=4/4` 分几条跑，各自计时，合起来每个脚本恰好跑一次。
 - 等能证明场景就绪的元素可见以后再断言，不要靠固定的 sleep。
 - 文件开头写一行注释，标明对应哪条验收标准：`// cadora: T-512 C2`。
-- 验收只跑和改动相关的测试（`select-regression.mjs`：改到的文件 → 用到它的页面 → 这些页面的路由 → 打开这些路由的测试），全量在每日巡检里跑。测试里直接写 `#/inbox` 这样的地址，或用引号写路由路径；地址在辅助函数里拼的，加一行 `// cadora-routes: /inbox /p/cadora/group` 说明打开哪些页面，否则任何前端源码改动都会跑它。
+- `--changed` 只跑和改动相关的测试（`select-regression.mjs`：改到的文件 → 用到它的页面 → 这些页面的路由 → 打开这些路由的测试）。测试里直接写 `#/inbox` 这样的地址，或用引号写路由路径；地址在辅助函数里拼的，加一行 `// cadora-routes: /inbox /p/cadora/group` 说明打开哪些页面，否则任何前端源码改动都会跑它。
 - 断言这次新增或修好的具体行为：验收会把它复制到改动前的代码上再跑一遍，那时必须失败；守护型标准（「另一端不变」）除外。
 - 不要改动或删除别的任务留下的测试，除非任务的验收标准里写明允许。
 
