@@ -84,15 +84,12 @@ func (n *Node) buildBasePreview(ctx context.Context, bare, sha string, r *Recipe
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return err
 	}
-	scratch, err := os.MkdirTemp(parent, ".cadora-pnpm.")
+	// Only the runtime directory is per build: packages come from the repository's persistent store (dependencies.go).
+	scratch, err := os.MkdirTemp(parent, ".cadora-run.")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(scratch)
-	pnpmStore := filepath.Join(scratch, "store")
-	if err := os.Mkdir(pnpmStore, 0o700); err != nil {
-		return err
-	}
 	work := dir + ".work"
 	lock := n.repoLock(bare)
 	lock.Lock()
@@ -108,8 +105,7 @@ func (n *Node) buildBasePreview(ctx context.Context, bare, sha string, r *Recipe
 		lock.Unlock()
 		os.RemoveAll(work)
 	}()
-	env, broken := startEnv(ctx, work, &Recipe{Setup: r.Setup, Services: []Service{svc}}, rep,
-		"CADORA_BASE_PREVIEW_PNPM_DIR="+scratch, "XDG_RUNTIME_DIR="+scratch, "npm_config_store_dir="+pnpmStore)
+	env, broken := startEnv(ctx, work, &Recipe{Setup: r.Setup, Services: []Service{svc}}, rep, "XDG_RUNTIME_DIR="+scratch)
 	env.stop()
 	if broken != nil {
 		if broken.Output != "" {

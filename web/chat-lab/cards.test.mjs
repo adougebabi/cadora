@@ -49,7 +49,8 @@ try {
     await open('dispatch', chat)
     const assignment = msg('lab-edge-5')
     assert.equal(await assignment.locator('.lc-assignment').count(), 2)
-    assert.match(await assignment.locator('.lc-owner').first().innerText(), /折纸/)
+    // The message can arrive before the member directory. Wait for the resolved name.
+    await assignment.locator('.lc-owner').first().getByText(/折纸/).waitFor()
     await assignment.getByRole('button', { name: '分工与依赖' }).click()
     await assignment.locator('.iris-dispatch-details').waitFor()
     await assignment.getByRole('button', { name: '收起详情' }).click()
@@ -81,6 +82,47 @@ try {
     await author.evaluate((el) => el.clientHeight < 30 && el.scrollWidth <= el.clientWidth + 1),
     '方案师名称应完整且单行',
   )
+  for (const width of [1360, 390, 320]) {
+    await open('pm-reading', 'pm', width, width === 320 ? '&dark=1' : '')
+    const report = msg('lab-pm-reading-11')
+    await report.locator('.pm-source-report').waitFor()
+    await report.locator('[data-slot=message-head]').getByText(/浮标/).waitFor()
+    assert.equal(await report.locator('[data-slot=message-avatar]').count(), 1)
+    assert.match(await report.locator('[data-slot=message-head]').innerText(), /浮标/)
+    const background = async (locator) => locator.evaluate((el) => getComputedStyle(el).backgroundColor)
+    const pm = msg('lab-pm-reading-6')
+    assert.equal(await background(pm.locator('[data-slot=message-bubble]')), 'rgba(0, 0, 0, 0)')
+    assert.notEqual(
+      await background(msg('lab-pm-reading-5').locator('[data-slot=message-bubble]')),
+      'rgba(0, 0, 0, 0)',
+    )
+    assert.equal(await pm.locator('time:visible').count(), 1)
+    assert.equal(await report.getByLabel('证据摘要').count(), 0)
+    await report.getByRole('button', { name: '查看完整报告' }).click()
+    await page.getByRole('dialog').getByText('复用缓存后对比启动耗时').waitFor()
+    await page.keyboard.press('Escape')
+    const alerts = page.locator('[data-core-card=anomaly]')
+    assert.equal(await alerts.count(), 2)
+    await alerts
+      .last()
+      .getByText(/相同提醒共 2 次/)
+      .waitFor()
+    await alerts.last().getByRole('button', { name: '查看详情' }).click()
+    await page
+      .getByRole('dialog')
+      .getByText(/两项任务都依赖/)
+      .waitFor()
+    await page.keyboard.press('Escape')
+    await alerts.last().getByRole('button', { name: '我知道了' }).click()
+    await alerts
+      .last()
+      .getByText(/已知悉/)
+      .waitFor()
+  }
+  await open('pm-reading', 'group')
+  await msg('lab-pm-reading-11').getByLabel('证据摘要').waitFor()
+  assert.equal(await page.locator('[data-pm-row]').count(), 0)
+  console.log('通过：PM 无气泡回复、成员署名、报告、告警与群聊隔离')
   const cases = ['media', 'dispatch', 'plans', 'cards', 'verify', 'status', 'dev', 'review']
   for (const scene of cases)
     for (const chat of ['group', 'pm']) {
