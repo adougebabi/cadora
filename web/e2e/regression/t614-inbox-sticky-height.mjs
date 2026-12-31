@@ -1,10 +1,11 @@
 // cadora: T-614 C1
 // 手机宽度打开公共收件箱：吸顶区（标题行 + 筛选行）总高不超过可见视口的 12%。
+// 较矮的屏幕装不下时，筛选行缩到最矮为止：上限是统一手机顶栏高 + 紧凑控件高 + 1px 接缝（T-847 起顶栏由 48px 统一为 54px）。
 // 刘海屏（PWA，viewport-fit=cover）的状态栏与底部横条安全区由系统占用，不算吸顶区也不算可见视口：
 // 吸顶区高度 = .inbox-top 高度 − 顶栏为安全区垫的高度，可见视口 = innerHeight − 上下安全区。
 import assert from 'node:assert/strict'
-import { chromium, expect } from '@playwright/test'
-import { previewUrl } from './support/preview-url.mjs'
+import { expect } from '@playwright/test'
+import { launchBrowser, previewUrl } from './support/preview-url.mjs'
 
 const base = previewUrl()
 
@@ -19,7 +20,7 @@ const phones = [
   [390, 700, 0, 0],
 ]
 
-const browser = await chromium.launch()
+const browser = await launchBrowser()
 try {
   for (const [width, height, top, bottom] of phones) {
     const label = `${width}x${height} inset ${top}/${bottom}`
@@ -37,14 +38,18 @@ try {
       const padTop = parseFloat(getComputedStyle(header).paddingTop) || 0
       const rect = el.getBoundingClientRect()
       const filters = el.querySelector('[role="tablist"]').getBoundingClientRect()
-      return { height: rect.height, padTop, top: rect.top, filtersTop: filters.top, headerBottom: header.getBoundingClientRect().bottom }
+      const tokens = getComputedStyle(document.documentElement)
+      const token = name => parseFloat(tokens.getPropertyValue(name))
+      const floor = token('--ui-page-header-mobile-h') + token('--ui-control-h-compact') + 1
+      return { height: rect.height, padTop, top: rect.top, floor, filtersTop: filters.top, filtersBottom: filters.bottom, headerBottom: header.getBoundingClientRect().bottom }
     })
     const rows = m.height - m.padTop
     const visible = height - top - bottom
-    const ratio = rows / visible
-    assert.ok(ratio <= 0.12, `${label}: sticky title + filter rows take ${rows.toFixed(1)}px of ${visible}px (${(ratio * 100).toFixed(1)}%), over 12%`)
+    assert.ok(m.floor > 0, `${label}: header and control height tokens are readable`)
+    const limit = Math.max(visible * 0.12, m.floor)
+    assert.ok(rows <= limit + 0.01, `${label}: sticky title + filter rows take ${rows.toFixed(1)}px of ${visible}px, over ${limit.toFixed(1)}px`)
     // Both rows are really inside the sticky area (the filter row was not pushed out to cheat the height).
-    assert.ok(m.filtersTop >= m.headerBottom - 1 && m.filtersTop < m.top + m.height, `${label}: filter row sits inside the sticky area under the title row`)
+    assert.ok(m.filtersTop >= m.headerBottom - 1 && m.filtersBottom <= m.top + m.height, `${label}: filter row sits inside the sticky area under the title row`)
 
     // It stays pinned and the same height while the list scrolls.
     const after = await page.locator('main').evaluate(main => {

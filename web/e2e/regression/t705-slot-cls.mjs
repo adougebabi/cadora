@@ -31,6 +31,10 @@ try {
       const trigger = summary.getByRole('button')
       const detail = page.getByRole('dialog', { name: 'Bot 槽位详情' })
       await expect(task).toBeVisible()
+      // Cards slide in by a few pixels when the board loads; measure the resting layout, not that animation.
+      await board.evaluate(el => Promise.all(el.getAnimations({ subtree: true })
+        .filter(animation => animation.animationName === 'ui-list-enter')
+        .map(animation => animation.finished.catch(() => {}))))
       const elements = [summary, board, task]
       if (width > 768) elements.push(page.getByTestId('status-filter-count-running'), page.locator('#board-search'))
       const scrollPosition = await main.evaluate(el => {
