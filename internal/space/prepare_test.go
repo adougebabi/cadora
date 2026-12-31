@@ -164,7 +164,7 @@ func TestPrepareTaskBranch(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct{ name, change, wantRef, wantErr string }{
 		{"fresh dev", "git checkout -q dev && git commit --allow-empty -qm latest", "dev", ""},
-		{"deleted dev", "git branch -D dev", "", "origin/dev"},
+		{"deleted dev", "git branch -D dev", "main", ""}, // or never had one: most connected projects,
 		{"fetch failed", "", "", "拉取 origin 失败"},
 		{"existing remote", "git branch cadora/T-1 main && git branch -D dev", "cadora/T-1", ""},
 	} {

@@ -140,8 +140,10 @@ type Node struct {
 	Dir     string
 	Cfg     *Config
 	Version string
-	HTTP    *http.Client
-	Log     *log.Logger
+	// Build identifies the space side of this program (spacebuild.ID).
+	Build string
+	HTTP  *http.Client
+	Log   *log.Logger
 	// NoAutoUpdate keeps this program even when the control plane offers a newer one.
 	NoAutoUpdate bool
 	// Executable is the program file an update replaces (tests); empty means this program.
@@ -184,6 +186,10 @@ type Node struct {
 	workOffset, branchOffset int
 	workBytes, repoBytes     int64
 	measured                 time.Time
+
+	// whether this machine's browser really opens (browsercheck.go)
+	browserTried bool
+	browserError string
 }
 
 func (n *Node) call(ctx context.Context, method, path string, in, out any) (int, error) {
@@ -291,6 +297,9 @@ func (n *Node) detectWithDisk() store.Detected {
 	d := n.detect()
 	n.mu.Lock()
 	d.WorkBytes, d.RepoBytes = n.workBytes, n.repoBytes
+	if n.browserTried {
+		d.BrowserTried, d.Browser, d.BrowserError = true, n.browserError == "", n.browserError
+	}
 	usage := n.resources
 	n.mu.Unlock()
 	usage.MemoryBytes = usedMemory()
@@ -359,6 +368,9 @@ func (n *Node) hello(ctx context.Context) error {
 	}
 	for _, w := range out.SiteAudits {
 		n.wg.Go(func() { n.siteAudit(ctx, w) })
+	}
+	for _, w := range out.Usecases {
+		n.wg.Go(func() { n.replayUsecases(ctx, w) })
 	}
 	for _, w := range out.Checks {
 		n.wg.Go(func() { n.checkProject(ctx, w) })
@@ -430,6 +442,7 @@ func (n *Node) Run(ctx context.Context) error {
 	n.ensureWorkers()
 	wg := &n.wg
 	wg.Go(func() { n.patrolLoop(ctx) })
+	wg.Go(func() { n.browserLoop(ctx) })
 	tick := time.NewTicker(HelloEvery)
 	defer tick.Stop()
 	updateTick := time.NewTicker(UpdateCheckEvery) // while an update waits, notice soon that the runs finished

@@ -9,6 +9,45 @@ import (
 	"cadora/internal/knowledge"
 )
 
+// rulesMax is how many effective rules a project of its own may hold. Every lesson used to end as one more
+// rule: 25 were written in ten days (2026-12), several of them twice, and the same mistakes went on. At the
+// limit a new one has to take the place of an old one.
+const rulesMax = 30
+
+// ruleSettled reports a change PM makes on its own: tidying the rules that are there already (merging,
+// retiring, rewording). Only a new rule asks something new of the project, and only that waits for the person.
+func ruleSettled(path string, base *knowledge.Base) bool {
+	full := rulePath(path)
+	return full != "" && base != nil && slices.ContainsFunc(base.Docs, func(d knowledge.Doc) bool { return d.Path == full })
+}
+
+// rulePath is a proposed path as the rule's path in the repository, "" when it is no rule.
+func rulePath(path string) string {
+	rel := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(path), knowledge.Dir+"/"), "/")
+	if !strings.HasPrefix(rel, "rules/") {
+		return ""
+	}
+	return knowledge.RulesDir + "/" + strings.TrimSuffix(strings.TrimPrefix(rel, "rules/"), ".md") + ".md"
+}
+
+// newRuleProblem: a lesson ends as a change in the code, as a check that runs by itself, or it is left
+// alone. A new rule therefore brings its check, and there has to be room for it.
+func newRuleProblem(m knowledge.Meta, base *knowledge.Base) error {
+	if m.Check == knowledge.CheckTodo {
+		return fmt.Errorf("没有检查的新规则不收：写下来也没人守得住。能改代码让它不再发生，或能写成自动检查的，建任务去做，检查合并后再提这条规则；都做不到又不严重的，就明确不管，在回复里说一句")
+	}
+	n := 0
+	for _, d := range base.Docs {
+		if d.IsRule() && d.Effective() && d.Pack == "" {
+			n++
+		}
+	}
+	if n >= rulesMax {
+		return fmt.Errorf("项目已经有 %d 条规则，上限是 %d 条。先合并或退休一条（改已有的规则不用等他批准），再提新的", n, rulesMax)
+	}
+	return nil
+}
+
 // ruleInput is what propose_knowledge carries for a rule besides the markdown body.
 type ruleInput struct {
 	Roles    []string `json:"roles"`
@@ -93,6 +132,11 @@ func ruleFile(path, content string, in ruleInput, base *knowledge.Base) (string,
 		d := knowledge.Doc{Meta: m, Body: body}
 		if problems := knowledge.RuleProblems(d); len(problems) > 0 {
 			return "", fmt.Errorf("这条规则还不能提：\n- %s", strings.Join(problems, "\n- "))
+		}
+		if prev == nil && base != nil {
+			if err := newRuleProblem(m, base); err != nil {
+				return "", err
+			}
 		}
 		if prev == nil && len(in.Nearest) == 0 && base != nil {
 			if same := base.RulesIn(m.Domain); len(same) > 0 {

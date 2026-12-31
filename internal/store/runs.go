@@ -62,6 +62,11 @@ type RunSpec struct {
 	// Criteria (verify runs) are the acceptance criteria, for the AI verify bot to judge with
 	// the engine (read-only, Brief says how). Empty: the verify run only runs checks.
 	Criteria []model.Criterion `json:"criteria,omitempty"`
+	// Usecase: the use case to write, run or both (usecase.go).
+	Usecase *UsecaseSpec `json:"usecase,omitempty"`
+	// CodeProof (verify runs): a criterion may pass on code the bot read. Only when a use case proves the
+	// behaviour, or PM said the task changes none.
+	CodeProof bool `json:"codeProof,omitempty"`
 	// Services (investigate runs) asks the space to start the recipe's services first (journey.go).
 	Services      bool   `json:"services,omitempty"`
 	VisualContext string `json:"visualContext,omitempty"`
@@ -129,7 +134,10 @@ type Detected struct {
 	MemoryM   int64                 `json:"memoryMB"`
 	Docker    bool                  `json:"docker"`
 	Browser   bool                  `json:"browser"`
-	Engines   []string              `json:"engines"` // engine keys whose CLI is installed
+	// BrowserError: the space really opened its browser and that failed ("" when it worked, or was not tried yet).
+	BrowserError string   `json:"browserError,omitempty"`
+	BrowserTried bool     `json:"browserTried,omitempty"`
+	Engines      []string `json:"engines"` // engine keys whose CLI is installed
 	// DiskFreeBytes is the available space on the data directory's filesystem.
 	DiskFreeBytes *int64 `json:"diskFreeBytes,omitempty"`
 	// Disk used by run worktrees (<data>/space/work) and repository caches (<data>/space/repos), in bytes.
@@ -145,13 +153,14 @@ type Detected struct {
 	UpdateError string `json:"updateError,omitempty"`
 	// Revision is the space's SpaceRevision (0: a program from before revisions).
 	Revision int `json:"revision,omitempty"`
+	// Build identifies the space side of the space's program (spacebuild.ID); "" before builds had one.
+	Build string `json:"build,omitempty"`
 }
 
-// SpaceRevision is the revision of the space side of the program. Bump it when what a space does changes
-// (how it runs work, what it reports, new RunSpec fields it must act on): a space with a lower revision is
-// offered this server's binary and updates itself. Server-only changes leave it alone, so deploying the
-// server does not restart every space.
-const SpaceRevision = 13
+// SpaceRevision is frozen: do not bump it. Spaces are now compared by Build, which follows the source by
+// itself. Programs from before Build accept an offer only with a revision above their own (13 at most), so
+// offers keep carrying this one.
+const SpaceRevision = 14
 
 // Space program features, reported in Detected.Features.
 const (
@@ -170,7 +179,8 @@ func (d Detected) HasFeature(f string) bool { return slices.Contains(d.Features,
 type SpaceUpdate struct {
 	Version  string `json:"version"`
 	Revision int    `json:"revision"`
-	URL      string `json:"url"` // path on the control plane, e.g. /download/cadora-linux-arm64
+	Build    string `json:"build,omitempty"` // Detected.Build after the update
+	URL      string `json:"url"`             // path on the control plane, e.g. /download/cadora-linux-arm64
 	SHA256   string `json:"sha256"`
 	Size     int64  `json:"size"`
 }
@@ -230,10 +240,15 @@ type RunResult struct {
 	Windows []engine.QuotaWindow `json:"windows,omitempty"`
 
 	// verify and integrate runs
-	Checks        []flow.CheckResult `json:"checks,omitempty"`
-	NoRecipe      bool               `json:"noRecipe,omitempty"`
-	Conflict      bool               `json:"conflict,omitempty"`
-	ConflictFiles []string           `json:"conflictFiles,omitempty"`
+	Checks   []flow.CheckResult `json:"checks,omitempty"`
+	NoRecipe bool               `json:"noRecipe,omitempty"`
+	// OwnRecipe: why verification used the task's own recipe instead of the target branch's; "" when it did
+	// not. The task then set the terms it was judged by, so a person confirms the merge.
+	OwnRecipe string `json:"ownRecipe,omitempty"`
+	// Usecase: the use case script this run wrote, and how the space's own run of it went (usecase.go).
+	Usecase       *UsecaseRun `json:"usecase,omitempty"`
+	Conflict      bool        `json:"conflict,omitempty"`
+	ConflictFiles []string    `json:"conflictFiles,omitempty"`
 	// AlreadyIncluded means the target already contained the changes and no commit was created.
 	AlreadyIncluded bool   `json:"alreadyIncluded,omitempty"`
 	Merged          bool   `json:"merged,omitempty"`
@@ -491,6 +506,8 @@ type HelloReply struct {
 	Probes []EngineProbe `json:"probes,omitempty"`
 	// SiteAudits: projects whose daily site audit it should run now (spaces with FeatureSiteAudit).
 	SiteAudits []SiteAuditWant `json:"siteAudits,omitempty"`
+	// Usecases: use cases to run on the target branch now (spaces with FeatureUsecase; SaveUsecases).
+	Usecases []UsecaseWant `json:"usecases,omitempty"`
 }
 
 // Hello marks a space online, updates what it can do, and says what else it should do.
@@ -501,11 +518,21 @@ func (s *Store) Hello(spaceID, version string, det Detected, running []string) (
 	var targets []TargetWatch
 	var probes []EngineProbe
 	var audits []SiteAuditWant
+	var usecases []UsecaseWant
 	var slots, heavyRuns int
 	err := s.write([]string{TopicSpaces, TopicTasks, TopicMessages, TopicBots, TopicInbox}, func(tx *sql.Tx) error {
 		now := s.now()
+		var raw string
+		var before Detected
+		if tx.QueryRow("SELECT detected FROM spaces WHERE id=?", spaceID).Scan(&raw) == nil {
+			decodeJSON(raw, &before)
+		}
+		keepBrowserResult(before, &det)
 		if _, err := tx.Exec("UPDATE spaces SET state='online', last_seen=?, version=?, detected=?, cpu=?, memory=? WHERE id=?",
 			now, version, encodeJSON(det), describeCPU(det), describeMem(det), spaceID); err != nil {
+			return err
+		}
+		if err := browserNotice(tx, now, spaceID, before, det); err != nil {
 			return err
 		}
 		if running != nil {
@@ -534,6 +561,12 @@ func (s *Store) Hello(spaceID, version string, det Detected, running []string) (
 		if det.HasFeature(FeatureSiteAudit) {
 			audits = siteAuditWants(tx, spaceID, now)
 		}
+		if det.HasFeature(FeatureUsecase) {
+			var err error
+			if usecases, err = usecaseWants(tx, spaceID, now); err != nil {
+				return err
+			}
+		}
 		targets = targetWatches(tx, spaceID)
 		var err error
 		if probes, err = dueProbes(tx, spaceID, now); err != nil {
@@ -545,7 +578,7 @@ func (s *Store) Hello(spaceID, version string, det Detected, running []string) (
 	if kill == nil {
 		kill = []string{}
 	}
-	return HelloReply{Kill: kill, Knowledge: wants, Checks: checks, Engines: s.CustomEngines(), Slots: slots, HeavyRuns: heavyRuns, Targets: targets, Probes: probes, SiteAudits: audits}, err
+	return HelloReply{Kill: kill, Knowledge: wants, Checks: checks, Engines: s.CustomEngines(), Slots: slots, HeavyRuns: heavyRuns, Targets: targets, Probes: probes, SiteAudits: audits, Usecases: usecases}, err
 }
 
 func (s *Store) touchSpace(tx *sql.Tx, spaceID string) error {
@@ -664,6 +697,10 @@ type NewTask struct {
 	APIInstance int64 `json:"apiInstanceId"`
 	// Journey is the real use that proves the whole dispatch (on any one of its tasks; see journey.go).
 	Journey *model.Journey `json:"journey,omitempty"`
+	// Usecase is what the person does and sees when this task is done (usecase.go).
+	Usecase *UsecaseInput `json:"usecase,omitempty"`
+	// NoBehaviour: nothing a user could see changes, so reading the code may prove a criterion.
+	NoBehaviour bool `json:"noBehaviour,omitempty"`
 	// By is "pm" when PM created the task: it hands it out with an @mention in the group, and its
 	// acceptance criteria are marked as written by the system until the person edits them.
 	By string `json:"-"`
@@ -748,6 +785,16 @@ func (s *Store) prepareTask(projectID string, in NewTask) (*preparedTask, error)
 	if in.Images, err = s.projectImages(projectID, in.Images); err != nil {
 		return nil, err
 	}
+	if in.Usecase, err = cleanUsecase(in.Usecase); err != nil {
+		return nil, err
+	}
+	if in.Usecase != nil {
+		in.Criteria = append(slices.Clone(in.Criteria), usecaseCriterion(in.Usecase, in.By))
+		// The use case script is what stays behind and is replayed: no second test for the same thing.
+		for i := range in.Criteria {
+			in.Criteria[i].Keep = in.Criteria[i].Keep && in.Criteria[i].Guard
+		}
+	}
 	readyChecks, criteria := flow.Ready(model.Task{Title: in.Title, Criteria: in.Criteria})
 	criteria = otherEndGuard(in.Labels, in.Areas, criteria)
 	checks, err := validChecks(in.Checks, criteria)
@@ -802,6 +849,12 @@ func (s *Store) insertTask(tx *sql.Tx, projectID string, task *preparedTask, des
 			designs[group] = designID
 		}
 	}
+	reproID := ""
+	if in.Usecase != nil && in.Usecase.Kind == usecaseFix {
+		if reproID, err = s.createReproTask(tx, now, projectID, in, cards); err != nil {
+			return err
+		}
+	}
 	if id, err = nextFreeID(tx, "task", "T-", "tasks"); err != nil {
 		return err
 	}
@@ -813,6 +866,9 @@ func (s *Store) insertTask(tx *sql.Tx, projectID string, task *preparedTask, des
 	if designID != "" && !slices.Contains(in.Deps, designID) {
 		in.Deps = append(in.Deps, designID)
 	}
+	if reproID != "" {
+		in.Deps = append(in.Deps, reproID)
+	}
 	if err := deps.ancestors.validate(id, in.Deps); err != nil {
 		return err
 	}
@@ -821,6 +877,20 @@ func (s *Store) insertTask(tx *sql.Tx, projectID string, task *preparedTask, des
 		return err
 	}
 	task.id = id
+	if in.Usecase != nil {
+		kind := in.Usecase.Kind
+		if reproID == "" {
+			kind = usecaseNew // nobody can reproduce it first: the script is written when it is verified
+		}
+		if err := insertUsecase(tx, now, id, projectID, reproID, kind); err != nil {
+			return err
+		}
+	}
+	if in.NoBehaviour {
+		if err := addFlags(tx, id, flagNoBehaviour); err != nil {
+			return err
+		}
+	}
 	if !in.Pool {
 		if _, err := tx.Exec("UPDATE tasks SET bot_pinned=1 WHERE id=?", id); err != nil {
 			return err
@@ -1287,6 +1357,9 @@ func (s *Store) NextRunContext(ctx context.Context, spaceID string) (*RunSpec, e
 					sp.Brief = strings.Replace(sp.Brief, "## 工作方式", sec+"## 工作方式", 1)
 				}
 			}
+			if sp.Usecase, err = usecaseSpec(tx, c.taskID, c.kind, criteria); err != nil {
+				return err
+			}
 			if c.kind == "verify" {
 				sp.Packs = projectPacks(tx, c.projectID)
 				for _, cr := range criteria {
@@ -1294,6 +1367,7 @@ func (s *Store) NextRunContext(ctx context.Context, spaceID string) (*RunSpec, e
 						sp.Keep = append(sp.Keep, cr)
 					}
 				}
+				sp.CodeProof = sp.Usecase != nil || taskFlagged(tx, c.taskID, flagNoBehaviour)
 				aiVerifySpec(&sp, c.title, c.brief, criteria, func(k string) (engine.CustomDef, bool) { return customEngineTx(tx, k) }, rechecking(tx, c.taskID))
 				// The rules for verify and the change areas: the AI check judges the criteria against them too.
 				// Verify runs never carried rules before, so every rule addressed to verify went unread.
@@ -1341,6 +1415,11 @@ func (s *Store) NextRunContext(ctx context.Context, spaceID string) (*RunSpec, e
 					sp.Engine.ResumePrompt = investigateResumePrompt(c.lastReport)
 				}
 				switch {
+				case sp.Usecase != nil:
+					sp.Services = true
+					sp.Engine.SessionID, sp.Engine.SessionRun, sp.Engine.ResumePrompt, sp.Engine.SessionCost = "", "", "", 0
+					sp.Engine.MaxMinutes = max(sp.Engine.MaxMinutes, VerifyAIMinutes)
+					sp.Brief = renderReproBrief(c.taskID, c.title, c.brief, flow.RecipePath, c.lastReport)
 				case taskFlagged(tx, c.taskID, flagJourney):
 					// Every walk starts from the first step, in a session of its own.
 					sp.Services = true
@@ -1709,10 +1788,15 @@ func spaceAllowedErr(tx *sql.Tx, projectID, spaceID, kind string, st model.Proje
 // waitReasons and the unclaimed patrol share it, so a plan run waiting for a space with plan-draft says so
 // instead of looking startable while every space passes it over. "" means capable.
 func spaceCapable(tx *sql.Tx, spaceID, taskID, kind string, designInCode bool) (string, error) {
+	if why, err := browserBroken(tx, spaceID, taskID, kind); err != nil || why != "" {
+		return why, err
+	}
 	var feature, why string
 	switch {
 	case kind == "plan":
 		feature, why = FeaturePlan, "空间版本太旧，不能写方案（缺 "+FeaturePlan+"）"
+	case kind == "investigate" && taskFlagged(tx, taskID, flagRepro):
+		feature, why = FeatureUsecase, "空间版本太旧，不能复现问题（缺 "+FeatureUsecase+"）"
 	case kind == "investigate" && taskFlagged(tx, taskID, flagJourney):
 		feature, why = FeatureJourney, "空间版本太旧，不能走通整个功能（缺 "+FeatureJourney+"）"
 	case kind == "investigate":
@@ -1825,7 +1909,7 @@ func regressionBriefSection(taskID string, criteria []model.Criterion) string {
 	fmt.Fprintf(&b, `- 放在哪、用什么写：看目标分支验收配方（%s）里 regression 一节，文件要放在它列出的位置（match），用它的命令（run）能跑。
 - 在测试文件里写一行注释标明对应哪条标准，比如 `+"`// cadora: %s %s`"+`；一个文件可以标多条。
 - 验收会在你改动后的代码上跑这些测试（必须通过），再把它们复制到改动前的代码上跑（必须失败，守护型除外）。改动前也能通过的测试说明没测到这次的改动，会被打回；所以要断言这次新增或修好的具体行为，不要只检查页面能打开、函数存在。
-- 不要改动或删除别的任务留下的、带 cadora: 标注的测试，除非验收标准里写明允许。
+- 别的任务留下的、带 cadora: 标注的测试：你这次改了它测的界面或行为，就在同一个改动里更新它，功能没了就删掉，并在说明里写一句；其余的不要动。
 
 `, flow.RecipePath, taskID, keep[0].ID)
 	return b.String()
@@ -2396,7 +2480,14 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 					return err
 				}
 			}
+			if err := recordUsecase(tx, taskID, r.Usecase); err != nil {
+				return err
+			}
 			v := flow.Judge(t.Criteria, r.Checks, r.NoRecipe)
+			if r.OwnRecipe != "" {
+				v.Debts = append(v.Debts, r.OwnRecipe+"，这次按任务自己改的配方验收，请看一眼配方再合并")
+				v.Summary += "；按任务自己改的配方验收，合并要你确认"
+			}
 			acc := buildAcceptance(t, runID, started, now, r.Checks, v)
 			var prevMsgID string
 			if prevAcc != nil && prevAcc.RunID == runID {
@@ -2408,7 +2499,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			}
 			syncing := f.syncing()
 			// Unverified criteria wait for the person; a trusted category merges on its own (store/trust.go).
-			acc.AutoMerge = v.Verified() && (p.Settings.AutoMerge || trustedMerge(p.Settings, f.t, v)) && !f.repairing()
+			acc.AutoMerge = v.Verified() && (p.Settings.AutoMerge || trustedMerge(p.Settings, f.t, v)) && !f.repairing() && r.OwnRecipe == ""
 			if !v.Passed && len(v.Env) == 0 && !syncing && !f.repairing() {
 				// It goes back to its dev bot (or to the person at the rework cap): say which round this is.
 				back, _ := flow.Rework(t.ReworkCount, p.Settings.ReworkCap)
@@ -2516,7 +2607,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				return queueRun(tx, now, taskID, "integrate", "", 1)
 			}
 			tx.Exec("UPDATE tasks SET state='awaiting_merge', updated=? WHERE id=?", now, taskID)
-			heldForSignOff := v.Verified() && pmSignsMerges(p.Settings)
+			heldForSignOff := v.Verified() && pmSignsMerges(p.Settings) && r.OwnRecipe == ""
 			headline := fmt.Sprintf("%s %s 已验收通过，等你合并", taskID, t.Title)
 			if !v.Verified() {
 				headline = t.Title + " 存在未覆盖的验收项，已暂缓自动合并"
@@ -2595,6 +2686,10 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 						return err
 					}
 				}
+				again, err := usecaseMerged(tx, now, taskID, r.MergeSHA)
+				if err != nil {
+					return err
+				}
 				batchPosted, err := announceBatchMerged(tx, now, t, prevParentKind, prevParentState)
 				if err != nil || batchPosted {
 					return err
@@ -2612,6 +2707,9 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 					if err := removeFlag(tx, taskID, flagPMSigned); err != nil {
 						return err
 					}
+				}
+				if again {
+					body["text"] = body["text"].(string) + "我在合并后的代码上再验一次，验过了告诉你。"
 				}
 				if cardUpdated && !r.AlreadyIncluded {
 					line.Status.summary = "确认并合并"
@@ -2954,6 +3052,10 @@ func (f *flowTx) parkCard(kind, reason string) error {
 		text = " 的验收没跑起来，我查了运行报告，发现验收还没执行就中断了，建议先检查验收环境再重试。"
 	case stopJourney:
 		text = " 整个功能没走通，修过几轮还是不行，建议先看详情里卡在哪一步，再决定怎么改。"
+	case stopRepro:
+		text = " 没能把问题复现出来，所以还没开始改。详情里写了照用例做时看到了什么，请你看看是不是这个问题，或者补充怎么才会出现。"
+	case stopReproNeeds:
+		text = " 要先复现问题，但缺只有你能给的东西（详情里写了缺什么、怎么拿），备好后点重试。"
 	case stopJourneyBlocked:
 		text = " 走到一半走不下去了，缺的东西要你来给（详情里写了缺什么、在哪里填），备好后点重试。"
 	case "verify_env":

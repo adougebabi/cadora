@@ -32,7 +32,15 @@ import './studio.css'
 const splitIndex = presets.findIndex((p) => p[0] === 'all')
 const modes = { original: '旧版', style: '仅排版', rules: '排版 + 规则' }
 const readingModes = { original: '调整前', style: '只调排版', rules: 'PM 阅读版' }
+const densityModes = { original: '原始长文', style: '只调排版', rules: '简述与决策' }
+const turnsModes = { original: '上一版', style: '紧凑间距', rules: '双端统一' }
 type Mode = keyof typeof modes
+function modeLabels(scene: Scene, channel: string) {
+  if (scene === 'pm-turns') return turnsModes
+  if (scene === 'pm-density') return densityModes
+  if (scene === 'pm-reading' && channel === 'pm') return readingModes
+  return modes
+}
 type Config = ReturnType<typeof initial>
 type Snapshot = { tasks: Task[]; messages: Message[] }
 type Stats = { height: number; folded: number; over: number; route: string }
@@ -41,7 +49,7 @@ function initial() {
   const q = new URLSearchParams(location.search)
   const prototype = prototypeFor(q.get('page'))
   const mode = prototype ? 'rules' : q.get('mode')
-  if (q.get('scene') === 'pm-reading' && !q.has('chat')) q.set('chat', 'pm')
+  if (q.get('scene')?.startsWith('pm-') && !q.has('chat')) q.set('chat', 'pm')
   const device = q.get('device') ?? '自适应'
   const now = Number(q.get('at'))
   return {
@@ -146,16 +154,13 @@ function Stage({
     [stats, setStats] = useState<Stats>(),
     [error, setError] = useState('')
   const url = source(c, mode)
-  const title =
-    !c.page && c.scene === 'pm-reading' && c.channel === 'pm'
-      ? readingModes[mode]
-      : c.page
-        ? mode === 'original'
-          ? '桌面端'
-          : c.pair
-            ? '手机端'
-            : '页面预览'
-        : modes[mode]
+  const title = c.page
+    ? mode === 'original'
+      ? '桌面端'
+      : c.pair
+        ? '手机端'
+        : '页面预览'
+    : modeLabels(c.scene, c.channel)[mode]
   const [w, h] = size
   const width = widths[c.device] || (c.pair ? 1360 : Math.max(320, w))
   const fixedHeight: Record<number, number> = { 320: 640, 390: 844, 1100: 800, 1360: 852, 1440: 852 }
@@ -296,7 +301,7 @@ export function App() {
     change({
       scene,
       count,
-      channel: scene === 'pm-reading' ? 'pm' : c.channel,
+      channel: scene.startsWith('pm-') ? 'pm' : c.channel,
       thread: '',
       slim: window.innerWidth < 900 || c.slim,
     })
@@ -450,7 +455,7 @@ export function App() {
               />
               <Choice
                 label="渲染方案"
-                items={c.scene === 'pm-reading' && c.channel === 'pm' ? readingModes : modes}
+                items={modeLabels(c.scene, c.channel)}
                 value={c.mode}
                 choose={(mode) => change({ mode, pair: mode === 'original' ? false : c.pair })}
               />

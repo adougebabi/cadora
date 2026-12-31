@@ -67,30 +67,36 @@ var strArr = map[string]any{"type": "array", "items": map[string]any{"type": "st
 // createTasksParams is the create_tasks schema (shared by propose_tasks) plus extra top-level fields.
 func createTasksParams(extra map[string]any, required ...string) map[string]any {
 	taskFields := map[string]any{
-		"title":            map[string]any{"type": "string", "description": "短标题，20 字以内"},
-		"duplicate_ok":     map[string]any{"type": "boolean", "description": "仅当他明确要求独立另建一张相似任务时设为 true"},
-		"brief":            map[string]any{"type": "string", "description": "给开发 bot 的说明：背景、要做什么、注意什么"},
-		"criteria":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "验收标准，每条用「当……时，应……」"},
-		"keep":             map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "哪几条验收标准（从 1 开始）以后要一直成立：开发 bot 要为它在仓库里留一个回归测试，以后的改动都会跑到。功能行为、修过的 bug、他打回过的回归标；一次性的（删旧接口、迁数据、改文案）不标"},
-		"guard":            map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "keep 里属于守护型的几条（改动前也成立，比如「另一端不变」「其他页面不受影响」）：它们的测试不要求在改动前失败"},
-		"module":           map[string]any{"type": "string", "description": "子任务涉及的模块名，同一模块统一命名，不列文件"},
-		"platform":         map[string]any{"type": "string", "enum": []string{"pc", "mobile", "both", "none", "auto"}, "description": "改动端：PC、手机、两端、无界面或按 areas 推断。端标签自动生成，无需写进 labels。"},
-		"creates":          map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "这项任务明确要新建、且检查会读取的仓库相对文件路径。逐个列文件，不填目录或通配。预检允许这些文件暂时缺失，交稿后照常执行检查。"},
-		"areas":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "预计改动的目录或文件"},
-		"deps":             map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "真正的前置任务：这个任务要用到它产出的数据、接口或组件，不先做完就没法开工才写；只是先后顺序、或改的是不同文件的不要写，让它们并行。已有任务写编号（如 T-12）；同一次调用里还没编号的任务，写排在它前面那个任务的完整标题。不能依赖自己、父任务或祖先任务，不要编 T-new-1 这类编号；没有前置填 []"},
-		"parent":           map[string]any{"type": "string", "description": "把这个任务挂到已有任务下做子任务时填父任务编号（如 T-5）；子任务不能再有子任务"},
-		"bot":              map[string]any{"type": "string", "description": "开发 bot 的 id；不填就派给第一个可用的开发 bot"},
-		"design":           map[string]any{"type": "boolean", "description": "有新页面、新交互或明显的界面改动时为 true：先让设计 bot 出原型，他确认后再开发。同一次调用里 design=true 的任务共用一个设计任务（一个设计 bot 一次设计完），不会每个任务各设计一次"},
-		"design_group":     map[string]any{"type": "string", "description": "很少用。同一次调用里确实是互不相关的几处界面、需要分开设计时，给每组起一个不同的名字；同名（或都不填）的共用一个设计任务"},
-		"design_title":     map[string]any{"type": "string", "description": "共用的设计任务的标题（不含「设计：」），比如「改版：整体框架」；不填就用这些任务的标题拼起来"},
-		"design_task":      map[string]any{"type": "string", "description": "已有一个还没完成的设计任务（如 T-57）覆盖这次改动时填它的编号：这个任务等它的原型确认后再开发，不另建设计任务，也不用再填 design"},
-		"images":           map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "他发的图片里和这个任务有关的编号（如 I-3，见消息里的「图片 N 张（编号 …）」）。设计稿、截图都要带上，设计 bot 和开发 bot 会拿到原图。不填时带上他最近几条消息里的所有图片；任务和图无关时传空数组 []"},
-		"no_design_reason": map[string]any{"type": "string", "description": "设计环节开着、任务又改界面（新页面、交互、样式、布局）时默认要 design=true。只有他明确说不用出设计，或只是改文案这类不影响界面的小改动时，填这里说明原因（有他的原话就写原话）；修 bug 不用填"},
-		"design_reason":    map[string]any{"type": "string", "description": "一句话说明为什么要（或不要）先出设计，比如「新增设置页，交互要先确认」「只改接口，没有界面改动」。会显示在任务详情里，每个任务都写"},
-		"priority":         map[string]any{"type": "string", "enum": []string{"high", "medium", "low"}, "description": "优先级，同级按父任务分组并按创建顺序排队，手动位置优先，默认 medium"},
-		"size":             map[string]any{"type": "string", "enum": []string{"small", "medium", "large"}, "description": "预计工作量；不填为 medium。large 会被拒绝：拆成几个 medium/small 的任务，确实拆不开时填 no_split_reason"},
-		"no_split_reason":  map[string]any{"type": "string", "description": "size=large 又确实拆不开时，一句话说明为什么（比如「一次数据迁移，拆开会留下半迁移的库」）。能拆就不要填"},
-		"labels":           map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "标签，0 到多个。优先用预置的 " + strings.Join(model.PresetLabels, "、") + "，都不合适时可以自定义（每个 20 字以内，最多 10 个）"},
+		"title":        map[string]any{"type": "string", "description": "短标题，20 字以内"},
+		"duplicate_ok": map[string]any{"type": "boolean", "description": "仅当他明确要求独立另建一张相似任务时设为 true"},
+		"brief":        map[string]any{"type": "string", "description": "给开发 bot 的说明：背景、要做什么、注意什么"},
+		"criteria":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "验收标准，每条用「当……时，应……」"},
+		"usecase": obj(map[string]any{
+			"kind":  map[string]any{"type": "string", "enum": []string{"fix", "new"}, "description": "fix：现在有问题要修或要优化，会先在现在的代码上把问题复现出来再派开发；new：现在还没有这个功能"},
+			"text":  map[string]any{"type": "string", "description": "用他听得懂的话写一件事：做什么，应该看到什么；有时间或次数要求就写上。例：「服务端升级后，2 分钟内空间应该变成新版本」。只写他原话里要的，不写实现、不写脚本，也不替他加要求"},
+			"needs": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "照着做一遍时要用、只有他能给的东西（测试账号、授权、密钥）。涉及外部服务就必须有，建任务前先跟他要"},
+		}, "kind", "text"),
+		"no_usecase_reason": map[string]any{"type": "string", "description": "只有用户看不出任何变化的任务（重构、文案、配置、文档）才不写 usecase，在这里一句话说明"},
+		"keep":              map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "哪几条验收标准（从 1 开始）以后要一直成立：开发 bot 要为它在仓库里留一个回归测试，以后的改动都会跑到。功能行为、修过的 bug、他打回过的回归标；一次性的（删旧接口、迁数据、改文案）不标。写了 usecase 就不用标：用例脚本会每天重放"},
+		"guard":             map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "keep 里属于守护型的几条（改动前也成立，比如「另一端不变」「其他页面不受影响」）：它们的测试不要求在改动前失败"},
+		"module":            map[string]any{"type": "string", "description": "子任务涉及的模块名，同一模块统一命名，不列文件"},
+		"platform":          map[string]any{"type": "string", "enum": []string{"pc", "mobile", "both", "none", "auto"}, "description": "改动端：PC、手机、两端、无界面或按 areas 推断。端标签自动生成，无需写进 labels。"},
+		"creates":           map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "这项任务明确要新建、且检查会读取的仓库相对文件路径。逐个列文件，不填目录或通配。预检允许这些文件暂时缺失，交稿后照常执行检查。"},
+		"areas":             map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "预计改动的目录或文件"},
+		"deps":              map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "真正的前置任务：这个任务要用到它产出的数据、接口或组件，不先做完就没法开工才写；只是先后顺序、或改的是不同文件的不要写，让它们并行。已有任务写编号（如 T-12）；同一次调用里还没编号的任务，写排在它前面那个任务的完整标题。不能依赖自己、父任务或祖先任务，不要编 T-new-1 这类编号；没有前置填 []"},
+		"parent":            map[string]any{"type": "string", "description": "把这个任务挂到已有任务下做子任务时填父任务编号（如 T-5）；子任务不能再有子任务"},
+		"bot":               map[string]any{"type": "string", "description": "开发 bot 的 id；不填就派给第一个可用的开发 bot"},
+		"design":            map[string]any{"type": "boolean", "description": "有新页面、新交互或明显的界面改动时为 true：先让设计 bot 出原型，他确认后再开发。同一次调用里 design=true 的任务共用一个设计任务（一个设计 bot 一次设计完），不会每个任务各设计一次"},
+		"design_group":      map[string]any{"type": "string", "description": "很少用。同一次调用里确实是互不相关的几处界面、需要分开设计时，给每组起一个不同的名字；同名（或都不填）的共用一个设计任务"},
+		"design_title":      map[string]any{"type": "string", "description": "共用的设计任务的标题（不含「设计：」），比如「改版：整体框架」；不填就用这些任务的标题拼起来"},
+		"design_task":       map[string]any{"type": "string", "description": "已有一个还没完成的设计任务（如 T-57）覆盖这次改动时填它的编号：这个任务等它的原型确认后再开发，不另建设计任务，也不用再填 design"},
+		"images":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "他发的图片里和这个任务有关的编号（如 I-3，见消息里的「图片 N 张（编号 …）」）。设计稿、截图都要带上，设计 bot 和开发 bot 会拿到原图。不填时带上他最近几条消息里的所有图片；任务和图无关时传空数组 []"},
+		"no_design_reason":  map[string]any{"type": "string", "description": "设计环节开着、任务又改界面（新页面、交互、样式、布局）时默认要 design=true。只有他明确说不用出设计，或只是改文案这类不影响界面的小改动时，填这里说明原因（有他的原话就写原话）；修 bug 不用填"},
+		"design_reason":     map[string]any{"type": "string", "description": "一句话说明为什么要（或不要）先出设计，比如「新增设置页，交互要先确认」「只改接口，没有界面改动」。会显示在任务详情里，每个任务都写"},
+		"priority":          map[string]any{"type": "string", "enum": []string{"high", "medium", "low"}, "description": "优先级，同级按父任务分组并按创建顺序排队，手动位置优先，默认 medium"},
+		"size":              map[string]any{"type": "string", "enum": []string{"small", "medium", "large"}, "description": "预计工作量；不填为 medium。large 会被拒绝：拆成几个 medium/small 的任务，确实拆不开时填 no_split_reason"},
+		"no_split_reason":   map[string]any{"type": "string", "description": "size=large 又确实拆不开时，一句话说明为什么（比如「一次数据迁移，拆开会留下半迁移的库」）。能拆就不要填"},
+		"labels":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "标签，0 到多个。优先用预置的 " + strings.Join(model.PresetLabels, "、") + "，都不合适时可以自定义（每个 20 字以内，最多 10 个）"},
 		"checks": map[string]any{"type": "array", "description": "证明验收标准的检查：每条能用机器判断的标准都配一个，写法按上下文里的「验收环境」。命令（run）或 HTTP 请求（url + contains）。没有检查的标准由验收 bot 判断，判断不了就算未验证", "items": obj(map[string]any{
 			"criterion": map[string]any{"type": "integer", "description": "对应第几条验收标准（从 1 开始）"},
 			"run":       map[string]any{"type": "string", "description": "在仓库根目录运行、成功退出即通过的命令"},
@@ -138,6 +144,8 @@ type dispatchTaskArgs struct {
 	Criteria      []string
 	Keep          []int
 	Guard         []int
+	Usecase       *store.UsecaseInput
+	NoUsecase     string `json:"no_usecase_reason"`
 	Module        string
 	Areas         []string
 	Creates       []string
@@ -194,6 +202,12 @@ func (t *tools) defs() []provider.Tool {
 		fn("list_tasks", "列出这个项目的任务（编号、标题、状态、优先级、标签、队列位置）", nil),
 		fn("get_task", "看任务详情：验收标准、状态、最近的失败原因、最近几次运行，以及运行用了多少 token（usage：input 含缓存读写，cost 是按 API 价格折算的美元，只用来比较任务之间的消耗）。要看几个任务时把编号都放进 ids，一次查完", obj(map[string]any{"id": map[string]any{"type": "string"}, "ids": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "一次看多个任务（最多 8 个）"}})),
 		fn("update_task_criteria", "修正尚未合并的开发任务的验收标准或写错的机器检查。要知道现有标准和检查编号（通知里已附上的不用再查），保留原来的验收要求。修改与失败检查会一并记入任务详情", updateCriteriaParams()),
+		fn("revise_usecase", "改一个任务的用例，或停用它。用在：复现不了、用例说得不清楚（填 text，会重新复现）；这件事没法用脚本演示（skip，任务改按验收标准来验）；已完成任务的行为后来有意改掉了（skip，巡检不再重放）。拿不准他到底要什么时先问他，不要自己改他的要求", obj(map[string]any{
+			"id":     map[string]any{"type": "string", "description": "开发任务或复现任务的编号"},
+			"text":   map[string]any{"type": "string", "description": "新的用例：做什么，应该看到什么"},
+			"skip":   map[string]any{"type": "boolean"},
+			"reason": map[string]any{"type": "string", "description": "skip 时必填：为什么"},
+		}, "id")),
 		fn("create_tasks", "直接建任务并派给开发 bot。超过 2 个任务或要先出设计的，先用 propose_tasks 出草案，他同意后用 confirm_draft 建，不要直接调这个", createTasksParams(map[string]any{
 			"draft":         map[string]any{"type": "string", "description": "他说直接派工且明确指向某份草案时，填那份草案的消息编号。沿用对应条目的任务说明、设计要求和验收标准"},
 			"direct_reason": map[string]any{"type": "string", "description": "超过 2 个任务或要先出设计、但他明确说了不用确认直接建时，填他的原话"},
@@ -250,7 +264,7 @@ func (t *tools) defs() []provider.Tool {
 		}, "text")),
 		fn("recall", "按关键词查项目记忆里的事实（上下文里只列了最近的几条）。他说到「线上」「那台机器」「上次说的」这类指代时用", obj(map[string]any{"query": map[string]any{"type": "string"}}, "query")),
 		fn("read_knowledge", "读一份项目知识的全文（方向、规范、设计规范、决策、规则）", obj(map[string]any{"id": map[string]any{"type": "string", "description": "知识的 id（如 spec/api、rule/xxx）或路径"}}, "id")),
-		fn("propose_knowledge", "提议新增或修改一份项目知识，他批准后提交到仓库。规则（rules/）必须是一条带检查的客观断言；先看同领域已有的规则，是其中一条没守住就改那一条（task_id 会记进它的 origin），不要再写一条", obj(map[string]any{
+		fn("propose_knowledge", "提议新增或修改一份项目知识，他批准后提交到仓库（改、合并、退休已有的规则直接写入，不用他批准）。新规则必须已经有能跑的检查。规则（rules/）必须是一条带检查的客观断言；先看同领域已有的规则，是其中一条没守住就改那一条（task_id 会记进它的 origin），不要再写一条", obj(map[string]any{
 			"path":     map[string]any{"type": "string", "description": "相对知识目录的路径：direction.md、specs/<名>.md、design/<名>.md、decisions/<日期>-<名>.md、rules/<名>.md"},
 			"content":  map[string]any{"type": "string", "description": "完整的 markdown 内容，第一行是 # 标题"},
 			"reason":   map[string]any{"type": "string", "description": "一句话说明为什么要写这份"},
@@ -259,7 +273,7 @@ func (t *tools) defs() []provider.Tool {
 			"paths":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "rules/ 选填：只在改这些文件或目录时才相关的规则写上路径（如 internal/store/inbox.go、web/src/），不填就是不论改哪里都适用"},
 			"domain":   map[string]any{"type": "string", "description": "rules/ 必填：规则归哪个领域，优先用已有的：" + knowledge.DomainList()},
 			"assert":   map[string]any{"type": "string", "description": "rules/ 必填：一句客观断言，写明作用域和能测量的指标或 DOM 属性。例：「≤768px 视口下，所有可点击元素的命中区域 ≥ 44×44px」，不要写「按钮要足够大」。尺寸写成约束（≥、≤、不溢出、跨页面一致、随容器缩放），不写「= N px」"},
-			"check":    map[string]any{"type": "string", "description": "rules/：验证这条断言的检查，在仓库根目录执行、退出码 0 算通过：写脚本路径（.sh/.mjs/.js/.py 按扩展名运行）或完整命令，{target} 代表目标分支。改动碰到规则的 paths 时验收自动跑它。断言能测但检查还没写，填 todo 并建任务去写。和 judgment 二选一"},
+			"check":    map[string]any{"type": "string", "description": "rules/：验证这条断言的检查，在仓库根目录执行、退出码 0 算通过：写脚本路径（.sh/.mjs/.js/.py 按扩展名运行）或完整命令，{target} 代表目标分支。改动碰到规则的 paths 时验收自动跑它。新规则不收 todo：检查还没写就先建任务去写。和 judgment 二选一"},
 			"judgment": map[string]any{"type": "string", "description": "rules/：只有机器确实判断不了时才填：为什么判断不了，由谁怎么判。和 check 二选一"},
 			"status":   map[string]any{"type": "string", "enum": []string{"retired"}, "description": "rules/：退休 path 上这条规则时填 retired（代码已经保证，或说的事不会再发生），正文开头写一句为什么"},
 			"nearest":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "rules/ 新建时：你看过的同领域已有规则编号（rule/…），说明这次的问题不是它们没守住。同领域有规则而不填，会被退回"},
@@ -456,6 +470,16 @@ func (t *tools) run(name, args string) (string, string) {
 			return jsonText(out[0]), ""
 		}
 		return jsonText(out), ""
+	case "revise_usecase":
+		var in struct {
+			ID, Text, Reason string
+			Skip             bool
+		}
+		json.Unmarshal([]byte(args), &in)
+		if err := t.st.ReviseUsecase(t.projectID, strings.TrimSpace(in.ID), in.Text, in.Skip, in.Reason); err != nil {
+			return fail(err)
+		}
+		return jsonText(map[string]any{"ok": true}), ""
 	case "update_task_criteria":
 		return t.updateTaskCriteria(args)
 	case "create_tasks":
@@ -507,6 +531,9 @@ func (t *tools) run(name, args string) (string, string) {
 		}
 		if !t.confirmed {
 			if err := journeyError(in); err != nil {
+				return fail(err)
+			}
+			if err := t.usecaseError(in); err != nil {
 				return fail(err)
 			}
 		}
@@ -617,7 +644,7 @@ func (t *tools) run(name, args string) (string, string) {
 			createdFiles = append(createdFiles, files)
 			botNames = append(botNames, botName)
 			batchIndexes = append(batchIndexes, i)
-			batch = append(batch, store.NewTask{DesignGroup: x.DesignGroup, Title: x.Title, Brief: x.Brief, Bot: bot, Pool: x.Bot == "", Criteria: crit, Module: x.Module, Areas: x.Areas, Platform: x.Platform, Deps: x.Deps, Parent: x.Parent, Checks: checks, Design: x.Design && designTask == "", DesignTask: designTask, DesignScope: scope, DesignReason: x.DesignReason, Images: pickImages(x.Images, recentImages), Priority: x.Priority, Size: x.Size, Labels: x.Labels, By: "pm"})
+			batch = append(batch, store.NewTask{Usecase: x.Usecase, NoBehaviour: x.Usecase == nil && strings.TrimSpace(x.NoUsecase) != "", DesignGroup: x.DesignGroup, Title: x.Title, Brief: x.Brief, Bot: bot, Pool: x.Bot == "", Criteria: crit, Module: x.Module, Areas: x.Areas, Platform: x.Platform, Deps: x.Deps, Parent: x.Parent, Checks: checks, Design: x.Design && designTask == "", DesignTask: designTask, DesignScope: scope, DesignReason: x.DesignReason, Images: pickImages(x.Images, recentImages), Priority: x.Priority, Size: x.Size, Labels: x.Labels, By: "pm"})
 		}
 		if len(batch) > 0 {
 			batch[0].Journey = in.Journey
@@ -891,6 +918,12 @@ func (t *tools) run(name, args string) (string, string) {
 		p, err := t.st.ProposeKnowledgeFrom(t.projectID, in.Path, content, in.Reason, "pm", in.TaskID)
 		if err != nil {
 			return fail(err)
+		}
+		if ruleSettled(in.Path, base) {
+			if _, err := t.st.ReviewProposalAs(p.ID, true, "pm"); err != nil {
+				return fail(err)
+			}
+			return jsonText(map[string]string{"id": p.ID, "path": p.Path, "state": "已直接写入，不用他批准"}), "整理规则：" + truncate(p.Title, 24)
 		}
 		return jsonText(map[string]string{"id": p.ID, "path": p.Path, "state": "等他批准"}), fmt.Sprintf("提议新%s：%s", p.Kind, truncate(p.Title, 24))
 	case "retro":

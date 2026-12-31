@@ -74,7 +74,7 @@ try {
   })
   assert.ok(neutral, 'C1: 待手动提交不应使用错误色')
   await expect(page.locator('main')).toContainText('还没有连接 GitHub')
-  await expect(control(page.locator('main'), '去连接 GitHub')).toHaveAttribute('href', /#\/settings/)
+  await expect(page.getByRole('button', { name: '去连接 GitHub', exact: true })).toBeEnabled()
   await expect(item().getByRole('button', { name: '自动提交', exact: true }), 'C1: 没有连接时不显示自动提交').toHaveCount(0)
 
   // C2: a link that cannot hold the text says so and offers the full text, hidden marker included.
@@ -95,10 +95,12 @@ try {
   // C3: an expired authorization asks to connect again; records stay manual.
   await open('issue-reauth')
   await expect(page.locator('main'), 'C3: 应提示授权失效').toContainText('GitHub 授权已失效')
-  await expect(control(page.locator('main'), '去重新连接'), 'C3: 应能去重新连接').toHaveAttribute('href', /#\/settings/)
   await expect(page.locator('main')).not.toContainText('还没有连接 GitHub')
   await expect(item().locator('[data-issue-status]')).toHaveText('待手动提交')
   await expect(item().getByRole('button', { name: '自动提交', exact: true })).toHaveCount(0)
+  // T-858: reconnecting starts the GitHub authorization in place.
+  await page.getByRole('button', { name: '去重新连接', exact: true }).click()
+  await expect(page.locator('main'), 'C3: 应能去重新连接').toContainText('等待 GitHub 授权')
 
   // Connected: the same record can be submitted automatically. This is also the widest row of buttons.
   for (const width of [375, 390, 768, 1024, 1280, 1440]) {
