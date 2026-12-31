@@ -123,6 +123,52 @@ try {
   await msg('lab-pm-reading-11').getByLabel('证据摘要').waitFor()
   assert.equal(await page.locator('[data-pm-row]').count(), 0)
   console.log('通过：PM 无气泡回复、成员署名、报告、告警与群聊隔离')
+  for (const width of [320, 390, 768, 1360]) {
+    const linkStyles = []
+    for (const channel of ['pm', 'group']) {
+      await open('pm-turns', channel, width, width === 320 ? '&dark=1' : '')
+      const card = msg('lab-export-choice').locator('[data-decision-card]')
+      const row = msg('lab-pm-density-5')
+      const link = row.locator('[data-task-chip="T-96105"]')
+      await card.getByRole('button', { name: /先合并配置/ }).waitFor()
+      await page.evaluate(() => document.fonts.ready)
+      await page.mouse.move(0, 0)
+      await page.waitForFunction(() => {
+        const el = document.querySelector('[data-slot=message-bubble] button[data-task-chip]')
+        return el && getComputedStyle(el).textDecorationLine === 'underline'
+      })
+      linkStyles.push(
+        await link.evaluate((el) => {
+          const css = getComputedStyle(el)
+          return [css.color, css.textDecorationLine, css.textUnderlineOffset]
+        }),
+      )
+      assert.equal(await card.locator('[data-chat-choice]').count(), 3)
+      if (width <= 768) {
+        assert.ok(
+          await card
+            .locator('[data-chat-choice]')
+            .evaluateAll((items) => items.every((item) => item.getBoundingClientRect().height >= 44)),
+        )
+      } else {
+        await row.locator('[data-quote-content]').hover()
+        const toolbar = row.locator('[data-quote-toolbar]')
+        await toolbar.getByRole('button', { name: '引用', exact: true }).hover()
+        const box = await toolbar.boundingBox()
+        assert.ok(box.y + box.height <= (await card.boundingBox()).y + 1, '引用工具条不能盖住决策卡')
+      }
+      if (width === 390 || width === 1360) {
+        await card.getByRole('button', { name: /先合并配置/ }).click()
+        await card
+          .getByText(/已选择/)
+          .first()
+          .waitFor()
+        await link.waitFor({ state: 'visible' })
+      }
+    }
+    assert.deepEqual(linkStyles[0], linkStyles[1], width + 'px 下跨会话任务编号样式应一致')
+  }
+  console.log('通过：跨端任务链接、触控高度、悬浮工具条和模拟决策')
   const cases = ['media', 'dispatch', 'plans', 'cards', 'verify', 'status', 'dev', 'review']
   for (const scene of cases)
     for (const chat of ['group', 'pm']) {
