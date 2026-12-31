@@ -31,6 +31,7 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import sys
 from pathlib import Path
 
@@ -222,14 +223,39 @@ def tokenize(seg: str):
         return seg.split()
 
 
-def validate_command(file_path: str, line: int, check_id: str, raw_cmd: str):
+def current_branch_task_num():
+    try:
+        out = subprocess.check_output(
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            stderr=subprocess.DEVNULL,
+            text=True,
+        ).strip()
+    except Exception:
+        return None
+    m = re.search(r"\bT-([0-9]+)\b", out, re.IGNORECASE)
+    return m.group(1) if m else None
+
+
+def resolve_owner_task_num(file_path: str, check_id: str, branch_task_num):
+    for s in (check_id, file_path):
+        m = re.search(r"(?:^|[^A-Za-z0-9])T-?([0-9]+)(?:[^A-Za-z0-9]|$)", s, re.IGNORECASE)
+        if m:
+            return m.group(1)
+    return branch_task_num
+
+
+def validate_command(file_path: str, line: int, check_id: str, raw_cmd: str, owner_task_num=None):
     errors = []
     cmd = strip_shell_comments(raw_cmd)
 
-    # 1a. 裸 URL 检查（$BASE_URL / $BASE_URL_PREVIEW 之外的 http:// 或 https://）
+    # 1a. 裸 URL 检查（$BASE_URL / $BASE_URL_PREVIEW 之外的 http:// 或 https://）与非允许的服务地址变量
     bare_urls = re.findall(r"https?://[^\s'\"`<>|;&)]+", cmd)
     for url in bare_urls:
         errors.append(f"预览地址使用了裸 URL（{url}），应使用 $BASE_URL 或 $BASE_URL_PREVIEW 变量")
+
+    for var in re.findall(r"\$\{?(BASE_URL[A-Za-z0-9_]*)\}?", cmd):
+        if var not in ("BASE_URL", "BASE_URL_PREVIEW"):
+            errors.append(f"服务地址使用了非 $BASE_URL / $BASE_URL_PREVIEW 变量（${var}）")
 
     # 1b. 位置参数形式的 git 基线检查（如 origin/dev）
     segments = split_segments(cmd)
@@ -272,10 +298,6 @@ def validate_command(file_path: str, line: int, check_id: str, raw_cmd: str):
             for arg in pos_args:
                 if arg in ("dev", "main", "master", "HEAD") or arg.startswith("HEAD~"):
                     errors.append(f"git 基线（{arg}）出现在位置参数位置，应通过 --base {arg} 传入")
-                elif re.search(r"\$\{?BASE_URL_[A-Za-z0-9_]+\}?", arg) and not re.search(
-                    r"(?:\$\{BASE_URL(?:_PREVIEW)?\}|\$BASE_URL(?:_PREVIEW)?(?![A-Za-z0-9_]))", arg
-                ):
-                    errors.append(f"预览地址使用了非 $BASE_URL / $BASE_URL_PREVIEW 变量（{arg}）")
 
     # 2. 失败传播检查：禁止 exit $?
     if re.search(r"\bexit\s+['\"]?\$\{\?\}?['\"]?|\bexit\s+['\"]?\$\?['\"]?", cmd):
@@ -291,9 +313,14 @@ def validate_command(file_path: str, line: int, check_id: str, raw_cmd: str):
 
         reg_refs = re.findall(r"web/e2e/regression[^\s'\"`;|&)]*", cmd)
         for ref in reg_refs:
-            if not re.match(r"^web/e2e/regression/t[0-9]+-[A-Za-z0-9._*-]+\.mjs$", ref):
+            m = re.match(r"^web/e2e/regression/t([0-9]+)-[A-Za-z0-9._*-]+\.mjs$", ref)
+            if not m:
                 errors.append(
                     f"回归脚本路径（{ref}）不符合 web/e2e/regression/t<任务号>-*.mjs 规范（禁止目录整体循环或关键词匹配）"
+                )
+            elif owner_task_num and m.group(1) != owner_task_num:
+                errors.append(
+                    f"回归脚本路径（{ref}）属于任务 T-{m.group(1)}，与所属任务 T-{owner_task_num} 不一致"
                 )
 
     # 4. 引用文件存在性检查
@@ -320,9 +347,11 @@ if not all_entries:
     print("未找到可解析的任务检查命令来源（.cadora/ 下无任务元数据或配方检查），本次未能校验到任何检查命令，以退出码 0 结束。")
     sys.exit(0)
 
+branch_task_num = current_branch_task_num()
 failures = []
 for file_path, line, check_id, cmd in all_entries:
-    errs = validate_command(file_path, line, check_id, cmd)
+    owner_task_num = resolve_owner_task_num(file_path, check_id, branch_task_num)
+    errs = validate_command(file_path, line, check_id, cmd, owner_task_num=owner_task_num)
     for err in errs:
         failures.append(f"{file_path}:{line}: [{check_id}] {err}")
 
