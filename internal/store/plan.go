@@ -323,14 +323,14 @@ func latestPlan(q queryer, taskID string) *model.PlanVersion {
 	return v
 }
 
-// earlierPlans lists a task's plan versions before the given one, oldest first.
-func earlierPlans(tx *sql.Tx, taskID string, before int) ([]model.PlanVersion, error) {
-	rows, err := tx.Query("SELECT "+planVersionCols+" FROM plans WHERE task_id=? AND version<? ORDER BY version", taskID, before)
+// planRounds lists a task's plan versions in generation order.
+func planRounds(tx *sql.Tx, taskID string) ([]model.PlanVersion, error) {
+	rows, err := tx.Query("SELECT "+planVersionCols+" FROM plans WHERE task_id=? ORDER BY version", taskID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []model.PlanVersion
+	out := []model.PlanVersion{}
 	for rows.Next() {
 		v, err := scanPlanVersion(rows.Scan)
 		if err != nil {

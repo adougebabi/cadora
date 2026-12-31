@@ -328,12 +328,14 @@ func (s DBReader) Task(id string) (_ *model.Task, err error) {
 		return nil, err
 	}
 	if t.Kind == "plan" {
-		t.Plan = latestPlan(tx, t.ID)
-		if t.Plan != nil {
+		if t.PlanRounds, err = planRounds(tx, t.ID); err != nil {
+			return nil, err
+		}
+		if n := len(t.PlanRounds); n > 0 {
+			latest := t.PlanRounds[n-1]
+			t.Plan = &latest
+			t.Plan.History = t.PlanRounds[: n-1 : n-1]
 			if t.Plan.Answers, err = planAnswers(tx, t.ID); err != nil {
-				return nil, err
-			}
-			if t.Plan.History, err = earlierPlans(tx, t.ID, t.Plan.Version); err != nil {
 				return nil, err
 			}
 			if t.State == "awaiting_approval" {

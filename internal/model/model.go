@@ -353,6 +353,8 @@ type Task struct {
 	AcceptanceResult *AcceptanceResult `json:"acceptanceResult,omitempty"`
 	// Plan is a plan task's latest technical plan (detail reads only).
 	Plan *PlanVersion `json:"plan,omitempty"`
+	// PlanRounds lists all versions in generation order on plan task details, including an empty array before v1.
+	PlanRounds []PlanVersion `json:"planRounds,omitzero"`
 }
 
 // AcceptanceResult is one verification of a task, item by item (T-328). It is stored on the task, copied
