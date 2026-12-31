@@ -1,6 +1,6 @@
 // cadora: T-749 C1
 // cadora: T-749 C2
-// 手机宽度（375 / 390 / 500 / 768）打开公共收件箱，「已处理」填满 30 条（mock: ?inbox=long-history），滚到列表底部：
+// 手机宽度（375 / 390 / 500 / 768）打开收件箱的「已处理」，填满 30 条（mock: ?inbox=long-history），滚到列表底部：
 //  C1：最后一张卡片（文字行与按钮）的 bottom 不大于底部悬浮导航的 top，也不被滚动容器裁掉。
 //  C2：内容与导航之间的横向接缝（元素 border-top/border-bottom、分隔线、滚动容器的裁切边）不与任何卡片的文字行或按钮相交。
 //      I-245 里那条线是 <main> 的底部裁切边：它停在悬浮导航上方几像素处，列表接近底部时把卡片文字从中间切断。
@@ -48,7 +48,7 @@ function measure() {
   }
 
   // Content boxes: every text line and every button of the visible inbox cards.
-  // 768 renders 已处理 as list rows (ListRow) instead of .inbox-card; both count as cards.
+  // 已处理 renders list rows, 待处理 renders .inbox-card; both count as cards.
   const cards = [...main.querySelectorAll('.inbox-card, .inbox-history > li:not(:has(.inbox-card))')].filter(visible)
   const content = []
   for (const card of cards) {
@@ -144,13 +144,12 @@ try {
       const page = await context.newPage()
       await page.goto(`${base}/#/inbox?inbox=long-history`)
       try {
-        await page.locator('main .inbox-card').first().waitFor({ state: 'visible', timeout: 20_000 })
+        await page.getByRole('tab', { name: /^已处理/ }).click({ timeout: 20_000 })
+        await page.locator('main .inbox-history > li').nth(29).waitFor({ state: 'attached', timeout: 20_000 })
       } catch {
-        fail(width, '没命中收件箱卡片 main .inbox-card（20s 内未出现）')
+        fail(width, '「已处理」没有列出 30 条（main .inbox-history > li，20s 内未出现）')
         continue
       }
-      const toggle = page.locator('[data-testid="inbox-handled"] .inbox-history-toggle')
-      if (await toggle.count() && await toggle.getAttribute('aria-expanded') === 'false') await toggle.click()
 
       // Wait until the list really scrolls: at least two screens of content, and the scroller has stopped growing.
       let ready = null

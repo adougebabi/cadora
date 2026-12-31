@@ -32,6 +32,7 @@ import (
 	"cadora/internal/pm"
 	"cadora/internal/seed"
 	"cadora/internal/space"
+	"cadora/internal/spacebuild"
 	"cadora/internal/store"
 	"cadora/internal/webui"
 )
@@ -220,7 +221,7 @@ func serve(args []string) error {
 	ci := &cadoraissue.Service{Store: st, Version: Version, BaseURL: issueAuth.APIBaseURL, Auth: issueAuth}
 	agent.Issues = ci
 	ci.Review = agent.Review
-	srv := &api.Server{Store: st, CadoraIssues: ci, Events: hub, DataDir: *dir, Version: version, PublicURL: strings.TrimRight(*publicURL, "/"),
+	srv := &api.Server{Store: st, CadoraIssues: ci, Events: hub, DataDir: *dir, Version: version, SpaceBuild: spacebuild.ID(), PublicURL: strings.TrimRight(*publicURL, "/"),
 		OnUserMessage: agent.Handle, Models: models, DraftDoc: agent.DraftDoc}
 	// Read cache lifetime and request timing thresholds (T-92), e.g. CADORA_READ_CACHE_TTL=30s (0 turns
 	// the cache off), CADORA_SLOW_REQUEST=3s, CADORA_STALL_REQUEST=15s.
@@ -437,7 +438,7 @@ func spaceCmd(args []string) error {
 		if len(keys) > 0 {
 			log.Printf("plugin engines: %s", strings.Join(keys, ", "))
 		}
-		n := &space.Node{Dir: *dir, Cfg: cfg, Version: Version, NoAutoUpdate: *noUpdate || cfg.NoAutoUpdate}
+		n := &space.Node{Dir: *dir, Cfg: cfg, Version: Version, Build: spacebuild.ID(), NoAutoUpdate: *noUpdate || cfg.NoAutoUpdate}
 		err = n.Run(ctx)
 		switch {
 		case errors.Is(err, space.ErrRemoved):

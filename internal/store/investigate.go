@@ -295,6 +295,9 @@ func (f *flowTx) finishInvestigation(runID, outcome string, r RunResult, botID, 
 	var conv, origin string
 	f.tx.QueryRow("SELECT origin_conv, origin_msg FROM tasks WHERE id=?", t.ID).Scan(&conv, &origin)
 	conv = firstNonEmpty(conv, "pm:"+t.ProjectID)
+	if taskFlagged(f.tx, t.ID, flagRepro) {
+		return f.finishRepro(rep, r.Usecase, botID)
+	}
 	if taskFlagged(f.tx, t.ID, flagJourney) {
 		return f.finishJourney(rep, botID, conv)
 	}

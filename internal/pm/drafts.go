@@ -102,6 +102,9 @@ func (t *tools) propose(args string) (string, string) {
 	}
 	var whole dispatchArgs
 	json.Unmarshal([]byte(args), &whole)
+	if err := t.usecaseError(whole); err != nil {
+		return fail(err)
+	}
 	if err := journeyError(whole); err != nil {
 		return fail(err)
 	}

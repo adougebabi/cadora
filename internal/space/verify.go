@@ -84,6 +84,7 @@ type AuditConfig struct {
 type Service struct {
 	Name       string `yaml:"name"`
 	Start      string `yaml:"start"`
+	Log        string `yaml:"log"`
 	Health     string `yaml:"health"`
 	Timeout    int    `yaml:"timeout"`
 	CaptureLog bool   `yaml:"capture_log"`
@@ -113,6 +114,30 @@ func loadRecipe(ctx context.Context, work, target string) (*Recipe, bool, error)
 	}
 	r, err := parseRecipe([]byte(out))
 	return r, true, err
+}
+
+// branchRecipe is the task branch's own recipe when the task changes it; ok=false when it does not. It is
+// used only where the target branch's recipe cannot be: malformed, or its environment does not start. (With
+// none there, the task's own checks run without services: T-797.) Otherwise the task that repairs the recipe is judged by the broken one and can never land.
+func branchRecipe(ctx context.Context, work, target string) (r *Recipe, ok bool, err error) {
+	if strings.TrimSpace(gitOr(ctx, work, "diff", "--name-only", "--diff-filter=d", "origin/"+target+"...HEAD", "--", flow.RecipePath)) == "" {
+		return nil, false, nil
+	}
+	out, err := git(ctx, work, "show", "HEAD:"+flow.RecipePath)
+	if err != nil {
+		return nil, false, err
+	}
+	r, err = parseRecipe([]byte(out))
+	return r, true, err
+}
+
+// startedBy is r with the setup, services and regression runners of own: the target's checks stay, since
+// a task must not loosen what it is judged by.
+func (r *Recipe) startedBy(own *Recipe) *Recipe {
+	out := *r
+	out.Setup, out.Services, out.Regression = own.Setup, own.Services, own.Regression
+	out.raw = append(append([]byte{}, r.raw...), own.raw...)
+	return &out
 }
 
 func parseRecipe(raw []byte) (*Recipe, error) {
@@ -180,6 +205,7 @@ type verifyEnv struct {
 	evidenceDir string
 	tempLogs    string            // scratch logs for checks outside the main verification environment
 	serviceLogs map[string]string // service name → live log path
+	logs        map[string]string
 	// changed: the files the change touches, for checks that run only what it affects
 	// (CADORA_CHANGED_FILES, one per line; web/e2e/run-regression.mjs --changed). nil: not known.
 	changed []string
@@ -234,6 +260,9 @@ func (e *verifyEnv) serviceVars() map[string]string {
 		p := strconv.Itoa(e.ports[name])
 		vars["PORT_"+envName(name)] = p
 		vars["BASE_URL_"+envName(name)] = "http://127.0.0.1:" + p
+		if name == "api" && e.logs[name] != "" {
+			vars["CADORA_API_LOG"] = e.logs[name]
+		}
 	}
 	return vars
 }
@@ -280,7 +309,7 @@ const ChangedFilesEnv = "CADORA_CHANGED_FILES"
 
 // start runs setup commands and starts services. A failure comes back as a check result.
 func startEnv(ctx context.Context, work string, r *Recipe, rep *reporter, extraEnv ...string) (*verifyEnv, *flow.CheckResult) {
-	e := &verifyEnv{work: work, port: freePort(), ports: map[string]int{}, extraEnv: extraEnv, serviceLogs: map[string]string{}}
+	e := &verifyEnv{work: work, port: freePort(), ports: map[string]int{}, logs: map[string]string{}, extraEnv: extraEnv, serviceLogs: map[string]string{}}
 	for _, setting := range extraEnv {
 		if dir, ok := strings.CutPrefix(setting, EvidenceDirEnv+"="); ok {
 			e.evidenceDir = dir
@@ -294,6 +323,9 @@ func startEnv(ctx context.Context, work string, r *Recipe, rep *reporter, extraE
 		}
 		e.ports[sv.Name] = p
 		e.names = append(e.names, sv.Name)
+		if sv.Log != "" {
+			e.logs[sv.Name] = e.expand(sv.Log)
+		}
 	}
 	var pending []string // the steps after setup, for its failure message
 	for _, sv := range r.Services {
@@ -341,6 +373,17 @@ func (e *verifyEnv) startService(ctx context.Context, sv Service, rep *reporter)
 	e.times.start(sv.Name)
 	defer e.times.done()
 	start := e.expand(sv.Start)
+	logPath := e.logs[sv.Name]
+	if sv.Log != "" {
+		logPath = e.expand(sv.Log)
+		if e.logs == nil {
+			e.logs = map[string]string{}
+		}
+		e.logs[sv.Name] = logPath
+	}
+	if logPath != "" {
+		start = "mkdir -p " + strconv.Quote(filepath.Dir(logPath)) + " && (" + start + ") 2>&1 | tee " + strconv.Quote(logPath)
+	}
 	cmd := exec.Command("sh", "-c", start)
 	cmd.Dir = e.work
 	cmd.WaitDelay = 2 * time.Second
@@ -447,20 +490,24 @@ func (e *verifyEnv) stop() {
 
 // shell runs one command in its own process group, with a timeout, keeping the output's tail.
 func (e *verifyEnv) shell(ctx context.Context, command string, timeout time.Duration, rep *reporter) (ok bool, tail string, err error) {
+	r, err := e.run(ctx, command, timeout, rep)
+	return err == nil && !r.timedOut && r.exit == 0, r.tail, err
+}
+
+// run is shell with everything known about how the command ended; a timeout is noted in the tail.
+func (e *verifyEnv) run(ctx context.Context, command string, timeout time.Duration, rep *reporter) (shellResult, error) {
 	r, err := runShell(ctx, e.work, e.expand(command), e.environ(ctx), timeout, rep)
-	if err != nil {
-		return false, r.tail, err
+	if err == nil && r.timedOut {
+		r.tail += fmt.Sprintf("\n（超过 %v %s）", timeout, flow.TimedOutMark)
 	}
-	if r.timedOut {
-		return false, r.tail + fmt.Sprintf("\n（超过 %v %s）", timeout, flow.TimedOutMark), nil
-	}
-	return r.exit == 0, r.tail, nil
+	return r, err
 }
 
 type shellResult struct {
 	tail     string // last lines of output
 	exit     int    // exit code (-1 when killed by a signal)
 	timedOut bool
+	items    []string // what failed, as the output names it (failures.go)
 }
 
 // runShell runs one command with sh -c in dir, in its own process group, killed after timeout. Every output
@@ -472,7 +519,8 @@ func runShell(parent context.Context, dir, command string, env []string, timeout
 	cmd.Dir = dir
 	cmd.Env = env
 	cmd.WaitDelay = 2 * time.Second
-	out := &lineTail{max: 40, rep: rep}
+	var failed failureItems
+	out := &lineTail{max: 40, rep: rep, line: failed.line}
 	cmd.Stdout, cmd.Stderr = out, out
 	process, err := processes.Start(ctx, cmd)
 	if err != nil {
@@ -486,7 +534,7 @@ func runShell(parent context.Context, dir, command string, env []string, timeout
 		if werr != nil && !errors.Is(werr, exec.ErrWaitDelay) {
 			var ee *exec.ExitError
 			if errors.As(werr, &ee) {
-				return shellResult{tail: out.String(), exit: ee.ExitCode()}, nil
+				return shellResult{tail: out.String(), exit: ee.ExitCode(), items: failed.list()}, nil
 			}
 			return shellResult{tail: out.String(), exit: -1}, werr
 		}
@@ -563,18 +611,58 @@ func (e *verifyEnv) checkOnce(ctx context.Context, c model.Check, rep *reporter)
 			res.Status, res.Summary, res.Output = "fail", msg, msg
 		}
 	} else {
-		ok, tail, err := e.shell(ctx, c.Run, timeout, rep)
+		r, err := e.run(ctx, c.Run, timeout, rep)
 		switch {
 		case err != nil:
-			res.Status, res.Summary, res.Output = "error", err.Error(), tail
-		case !ok:
-			res.Status, res.Summary, res.Output = "fail", lastLine(tail), tail
+			res.Status, res.Summary, res.Output = "error", err.Error(), r.tail
+		case r.timedOut || r.exit != 0:
+			res.Status, res.Summary, res.Output = "fail", lastLine(r.tail), r.tail
+			res.TimedOut, res.Items = r.timedOut, r.items
 		default:
-			res.Summary = checkMetric(c.ID, tail)
+			res.Summary = checkMetric(c.ID, r.tail)
+		}
+	}
+	if res.Status == "fail" || res.Status == "error" {
+		if excerpt := apiLogExcerpt(envValue(e.environ(ctx), "CADORA_API_LOG")); excerpt != "" {
+			const heading = "API 服务进程日志关键行：\n"
+			res.Summary += "\n" + heading + excerpt
+			res.Output += "\n" + heading + excerpt
 		}
 	}
 	rep.log(fmt.Sprintf("检查 %s：%s", c.ID, res.Status))
 	return res
+}
+
+func envValue(env []string, key string) string {
+	prefix := key + "="
+	for _, item := range env {
+		if strings.HasPrefix(item, prefix) {
+			return strings.TrimPrefix(item, prefix)
+		}
+	}
+	return ""
+}
+
+// apiLogExcerpt returns relevant lines from the API process log for failed checks.
+func apiLogExcerpt(path string) string {
+	if path == "" {
+		return ""
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var lines []string
+	for _, line := range strings.Split(string(raw), "\n") {
+		lower := strings.ToLower(line)
+		if strings.Contains(lower, "capabilit") || strings.Contains(line, "能力清单") || strings.Contains(lower, "classification") || strings.Contains(line, "错误分类") {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) > 40 {
+		lines = lines[len(lines)-40:]
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (e *verifyEnv) httpCheck(ctx context.Context, h model.HTTPCheck, timeout time.Duration) string {
@@ -780,7 +868,7 @@ func (b *baselineCache) put(k, v string) {
 func baselineKey(targetSHA string, r *Recipe, c model.Check, changed []string) string {
 	def, _ := json.Marshal(c)
 	h := sha256.New()
-	h.Write([]byte(targetSHA))
+	h.Write([]byte("items\x00" + targetSHA)) // "items": entries hold a baselineRun
 	h.Write(r.raw)
 	h.Write(def)
 	if changed != nil {
@@ -790,7 +878,8 @@ func baselineKey(targetSHA string, r *Recipe, c model.Check, changed []string) s
 }
 
 // markBaseline reruns the failed recipe checks on the target branch (cached per target commit and check)
-// and marks those that fail there too as baseline_fail.
+// and marks those whose every failed item fails there too as baseline_fail (failures.go). A check that did
+// not finish there, or a target whose services do not start, waives nothing and is not cached.
 // changed is handed to the checks there too, so a check that runs only what the change affects runs the
 // same part of the suite on the target branch.
 func (n *Node) markBaseline(ctx context.Context, spec store.RunSpec, r *Recipe, results []flow.CheckResult, changed []string, rep *reporter) {
@@ -802,19 +891,27 @@ func (n *Node) markBaseline(ctx context.Context, spec store.RunSpec, r *Recipe, 
 	for _, c := range r.Checks {
 		recipeChecks[c.ID] = c
 	}
-	var todo []model.Check
+	settle := func(i int, base baselineRun) {
+		waived, note := compareBaseline(results[i].Items, results[i].TimedOut, base)
+		if waived {
+			results[i].Status = "baseline_fail"
+		} else if note != "" {
+			results[i].Summary = note
+		}
+	}
+	var todo []int
 	for i, res := range results {
 		c, ok := recipeChecks[res.ID]
 		if !ok || res.Status == "pass" || targetSHA == "" {
 			continue
 		}
 		if v, ok := cache.get(baselineKey(targetSHA, r, c, changed)); ok {
-			if v != "pass" {
-				results[i].Status = "baseline_fail"
+			if base, ok := decodeBaseline(v); ok {
+				settle(i, base)
+				continue
 			}
-			continue
 		}
-		todo = append(todo, c)
+		todo = append(todo, i)
 	}
 	if len(todo) == 0 {
 		return
@@ -837,20 +934,21 @@ func (n *Node) markBaseline(ctx context.Context, spec store.RunSpec, r *Recipe, 
 	}()
 	env, broken := startEnv(ctx, work, r, rep)
 	defer env.stop()
+	if broken != nil {
+		rep.log("目标分支上的服务起不来，没法比较，失败的检查照算：" + broken.Summary)
+		return
+	}
 	env.changed = changed
-	for _, c := range todo {
-		status := "fail"
-		if broken == nil {
-			status = env.check(ctx, c, rep).Status
+	for _, i := range todo {
+		c := recipeChecks[results[i].ID]
+		res := env.check(ctx, c, rep)
+		if res.Status == "error" || res.TimedOut {
+			rep.log("检查 " + c.ID + " 在目标分支上没跑完，没法比较，失败照算")
+			continue
 		}
-		cache.put(baselineKey(targetSHA, r, c, changed), status)
-		if status != "pass" {
-			for i := range results {
-				if results[i].ID == c.ID {
-					results[i].Status = "baseline_fail"
-				}
-			}
-		}
+		base := baselineRun{Pass: res.Status == "pass", Items: res.Items}
+		cache.put(baselineKey(targetSHA, r, c, changed), base.encode())
+		settle(i, base)
 	}
 }
 
@@ -878,8 +976,22 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 	}
 	rep.log(fmt.Sprintf("验收前复核通过：%s 最新 commit %s", spec.Repo.Branch, base[:min(7, len(base))]))
 	recipe, ok, err := loadRecipe(ctx, work, spec.Repo.Target)
-	if err != nil {
+	own, changesRecipe, ownErr := branchRecipe(ctx, work, spec.Repo.Target)
+	ownRecipe := "" // why the task's own recipe was used
+	switch {
+	case changesRecipe && ownErr != nil:
+		msg := "任务分支上的" + ownErr.Error()
+		rep.log(msg)
+		return store.RunResult{Outcome: "succeeded", Summary: msg, HeadSHA: base,
+			Checks: []flow.CheckResult{{ID: "recipe", Status: "fail", Summary: msg, Output: ownErr.Error()}}}
+	case changesRecipe && err != nil:
+		ownRecipe = "目标分支的配方读不了（" + err.Error() + "）"
+	case err != nil:
 		return store.RunResult{Outcome: "failed", Summary: err.Error()}
+	}
+	if ownRecipe != "" {
+		recipe, ok = own, true
+		rep.log(ownRecipe + "，这个任务正是来改它的：按任务自己的配方验收，合并要人确认")
 	}
 	visual := visualChange(gitOr(ctx, work, "-c", "core.quotepath=false", "diff", "--name-only", "origin/"+spec.Repo.Target+"...HEAD"))
 	if !ok && len(spec.Checks) == 0 && len(spec.Criteria) == 0 {
@@ -916,9 +1028,17 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 	defer release()
 	ph.mark("wait")
 	recipe = recipe.forChecks(work, changed, append(append(append([]model.Check{}, recipeChecks...), spec.Checks...),
-		recipe.regressionChecks(changed, len(spec.Keep) > 0)...), len(spec.Criteria) > 0)
-	env, broken := startEnv(ctx, work, recipe, rep, EvidenceDirEnv+"="+n.evidenceDir(spec.RunID))
-	defer env.stop()
+		recipe.regressionChecks(changed, len(spec.Keep) > 0)...), len(spec.Criteria) > 0 || spec.Usecase != nil)
+	evidenceEnv := EvidenceDirEnv + "=" + n.evidenceDir(spec.RunID)
+	env, broken := startEnv(ctx, work, recipe, rep, evidenceEnv)
+	defer func() { env.stop() }()
+	if broken != nil && changesRecipe && ownRecipe == "" && ctx.Err() == nil {
+		env.stop()
+		ownRecipe = "目标分支的配方起不来服务（" + broken.Summary + "）"
+		rep.log(ownRecipe + "，这个任务正是来改它的：换成任务自己的配方起服务，检查仍用目标分支的，合并要人确认")
+		recipe = recipe.startedBy(own)
+		env, broken = startEnv(ctx, work, recipe, rep, evidenceEnv)
+	}
 	env.changed = changed
 	ph.mark("setup")
 	results := append(append([]flow.CheckResult{}, skipped...), env.skipped...)
@@ -945,8 +1065,13 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 		results = append(results, n.regressionResults(ctx, spec, work, recipe, env, rep)...)
 	}
 	ph.mark("regression")
+	if broken == nil && spec.Usecase != nil && len(spec.Usecase.Files) > 0 {
+		results = append(results, usecaseCheck(n.runUsecase(ctx, env, work, spec.Usecase.Files, rep)))
+	}
+	ph.mark("usecase")
 	var ai aiJudgement
 	var screenshotEnvIssue string
+	var usecase *store.UsecaseRun
 	if broken == nil {
 		before := ""
 		var beforeErr error
@@ -965,6 +1090,11 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 		// The verify bot judges the criteria no check covers, while the services are still up.
 		ai = n.judgeCriteria(ctx, spec, work, env, visual, rep, before, beforeErr != nil)
 		results = append(results, ai.checks...)
+		if spec.Usecase != nil && len(spec.Usecase.Files) == 0 {
+			var check flow.CheckResult
+			check, usecase = n.newUsecase(ctx, spec, work, recipe, env, rep)
+			results = append(results, check)
+		}
 	} else if visual {
 		screenshotEnvIssue = "截图验收环境问题：\n" + firstNonEmptyStr(broken.Output, broken.Summary)
 		rep.log(screenshotEnvIssue)
@@ -985,7 +1115,7 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 	}
 	ph.mark("baseline")
 	rep.log("各阶段耗时：" + ph.String())
-	return store.RunResult{Outcome: "succeeded", Summary: fmt.Sprintf("跑了 %d 项检查", len(results)), Checks: results, NoRecipe: !ok, HeadSHA: base, Screenshots: ai.shots, ScreenshotIssue: ai.issue, Phases: ph.ms,
+	return store.RunResult{Outcome: "succeeded", Summary: fmt.Sprintf("跑了 %d 项检查", len(results)), Checks: results, NoRecipe: !ok, OwnRecipe: ownRecipe, Usecase: usecase, HeadSHA: base, Screenshots: ai.shots, ScreenshotIssue: ai.issue, Phases: ph.ms,
 		CostUSD: ai.usage.Usage.CostUSD, TokenUsage: ai.usage.Usage.TokenUsage, Windows: ai.usage.Usage.Windows}
 }
 
@@ -1173,8 +1303,14 @@ func (s *targetSync) run(ctx context.Context, fetch bool) *store.RunResult {
 		return nil
 	}
 	recipe, hasRecipe, _ := loadRecipe(ctx, s.work, name)
+	own, changesRecipe, ownErr := branchRecipe(ctx, s.work, name)
+	malformed := recipe == nil && hasRecipe
+	changesRecipe = changesRecipe && ownErr == nil
 	if recipe == nil {
 		recipe, hasRecipe = &Recipe{}, false
+		if changesRecipe && malformed {
+			recipe, hasRecipe = own, true // as verify did
+		}
 	}
 	hasChecks := (hasRecipe && len(recipe.Checks) > 0) || len(s.spec.Checks) > 0
 	s.rep.activity(fmt.Sprintf("把最新的 %s（%s）合并进任务分支", name, shortRev(targetHead)))
@@ -1219,6 +1355,10 @@ func (s *targetSync) run(ctx context.Context, fetch bool) *store.RunResult {
 		s.rep.activity(fmt.Sprintf("同步后重跑 %d 项检查", len(todo)))
 		release := s.n.acquireHeavy(ctx, s.rep, "重跑检查")
 		env, broken := startEnv(ctx, s.work, recipe.forChecks(s.work, changed, todo, false), s.rep)
+		if broken != nil && changesRecipe && ctx.Err() == nil {
+			env.stop()
+			env, broken = startEnv(ctx, s.work, recipe.startedBy(own).forChecks(s.work, changed, todo, false), s.rep)
+		}
 		var checks []flow.CheckResult
 		if broken != nil {
 			checks = append(checks, *broken)
