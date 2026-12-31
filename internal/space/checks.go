@@ -3,6 +3,7 @@ package space
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"strings"
@@ -59,7 +60,13 @@ func gitBatch(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND="+sshBatch())
+	// ssh may leave a process behind that holds the output open (ControlPersist, or a dead connection after the
+	// timeout killed git): without this the check never returns, and the project is never checked again.
+	cmd.WaitDelay = 2 * time.Second
 	out, err := cmd.CombinedOutput()
+	if errors.Is(err, exec.ErrWaitDelay) { // git itself succeeded
+		err = nil
+	}
 	return string(out), err
 }
 

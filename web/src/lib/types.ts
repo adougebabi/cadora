@@ -736,6 +736,11 @@ export interface ProjectCheck {
   spaceState: SpaceState | 'removed'
   pending: boolean
   at: number
+  /** How long a pending check has waited when this was read, and how long it may. */
+  waitedMs: number
+  timeoutMs: number
+  /** The space gave no answer (gone, offline, or past the timeout); a late answer replaces it. */
+  failure?: { code: 'removed' | 'offline' | 'disabled' | 'no_version' | 'not_picked' | 'no_result' | 'unreachable'; message: string }
   /** advisory: a failed item that only explains something (the .cadora skeleton) and does not block onboarding. */
   items: { key: CheckKey; ok: boolean; detail?: string; advisory?: boolean }[]
 }

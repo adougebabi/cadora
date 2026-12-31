@@ -378,7 +378,7 @@ func (s *Server) webSpaceRoutes(a func(string, handler)) {
 		return s.Store.ProjectChecks(r.PathValue("p"))
 	})
 	a("POST /api/v1/projects/{p}/checks", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
-		return ok(s.Store.RecheckProject(r.PathValue("p")))
+		return ok(s.Store.RecheckProject(r.PathValue("p"), r.URL.Query().Get("space"))) // ?space= checks one space
 	})
 	a("GET /api/v1/projects/{p}/docs", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return s.Store.DocsCheck(r.PathValue("p"))

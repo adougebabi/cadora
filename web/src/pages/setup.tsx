@@ -10,6 +10,7 @@ import { Action, Card, EmptyState as PatternEmptyState } from '@/components/patt
 import { AddBotSheet, engineSpaces } from '@/components/bot/add-bot'
 import { DocsSection } from '@/components/setup/docs-card'
 import { fixCommands } from '@/components/setup/check-repair'
+import { RecheckSpace, useSettledCheck } from '@/components/setup/space-check'
 import { useTeam, useEngines, useProject, useProjectChecks, useRecheck, useSpaces, useToggleSpace } from '@/lib/queries'
 import { spaceStateTone } from '@/lib/status'
 import { cn } from '@/lib/utils'
@@ -23,7 +24,7 @@ export default function SetupPage() {
   const project = useProject(pid)
   const recheck = useRecheck(pid)
   const recheckButton = (
-    <Action variant="secondary" size="compact" disabled={recheck.isPending} onClick={() => recheck.mutate()}>
+    <Action variant="secondary" size="compact" disabled={recheck.isPending} onClick={() => recheck.mutate(undefined)}>
       <RotateCw />
       {t('onboard.recheck')}
     </Action>
@@ -74,7 +75,7 @@ function SetupBody({ project }: { project: Project }) {
           <ul className="min-w-0 space-y-3">
             {list.map((c) => (
               <li key={c.spaceId}>
-                <SpaceChecks check={c} repo={project.repo ?? ''} />
+                <SpaceChecks check={c} receivedAt={checks.dataUpdatedAt} projectId={project.id} repo={project.repo ?? ''} />
               </li>
             ))}
           </ul>
@@ -132,8 +133,9 @@ function SetupBody({ project }: { project: Project }) {
   )
 }
 
-function SpaceChecks({ check, repo }: { check: ProjectCheck; repo: string }) {
+function SpaceChecks({ check: latest, receivedAt, projectId, repo }: { check: ProjectCheck; receivedAt: number; projectId: string; repo: string }) {
   const { t } = useTranslation()
+  const { check, waited } = useSettledCheck(latest, receivedAt)
   const ago = useTimeAgo()
   const tone = check.spaceState === 'removed' ? 'neutral' : spaceStateTone[check.spaceState]
   const keys: CheckKey[] = check.items.length ? check.items.map((i) => i.key) : ['read', 'target', 'push']
@@ -144,11 +146,20 @@ function SpaceChecks({ check, repo }: { check: ProjectCheck; repo: string }) {
         <p className="min-w-0 flex-1 text-(length:--ui-text-chat) font-medium">{check.spaceName}</p>
         {check.pending ? (
           <Pill tone="neutral"><Loader2 className="size-3 animate-spin" />{t('onboard.checking')}</Pill>
+        ) : check.failure ? (
+          <Pill tone="destructive">{t('onboard.checkFailed')}</Pill>
         ) : (
           <span className="text-xs text-muted-foreground">{t('onboard.checkedAt', { time: ago(check.at) })}</span>
         )}
       </div>
-      {check.spaceState !== 'online' && <p className="px-3 pb-2 text-xs text-muted-foreground">{t('onboard.spaceOffline')}</p>}
+      {check.pending && <p className="px-3 pb-2 text-xs text-muted-foreground tabular-nums">{t('onboard.checkWaited', { waited, limit: Math.round(check.timeoutMs / 1000) })}</p>}
+      {check.failure && (
+        <div className="flex items-center gap-3 px-3 pb-2">
+          <p role="status" className="min-w-0 flex-1 text-(length:--ui-text-detail) wrap-anywhere">{check.failure.message}</p>
+          <RecheckSpace projectId={projectId} check={check} />
+        </div>
+      )}
+      {check.spaceState !== 'online' && !check.failure && <p className="px-3 pb-2 text-xs text-muted-foreground">{t('onboard.spaceOffline')}</p>}
       <ul className="space-y-1 px-3 pb-3">
         {keys.map((key) => {
           const item = check.items.find((i) => i.key === key)

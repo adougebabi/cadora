@@ -243,9 +243,14 @@ type ProjectCheck struct {
 	SpaceID    string      `json:"spaceId"`
 	SpaceName  string      `json:"spaceName"`
 	SpaceState string      `json:"spaceState"`
-	Pending    bool        `json:"pending"` // not checked yet since the last change
+	Pending    bool        `json:"pending"` // asked for and still within the timeout
 	At         int64       `json:"at"`
 	Items      []CheckItem `json:"items"`
+	// WaitedMs and TimeoutMs say how far a pending check is (durations: the reader's clock may differ).
+	WaitedMs  int64 `json:"waitedMs"`
+	TimeoutMs int64 `json:"timeoutMs"`
+	// Failure: the space gave no answer. A late answer still replaces it.
+	Failure *CheckFailure `json:"failure,omitempty"`
 }
 
 // CheckRefresh is how often a space checks again by itself; CheckRetry is how long it may take to answer.
@@ -277,10 +282,6 @@ func projectSpaces(tx interface {
 		}
 	}
 	return ids
-}
-
-func markChecksStale(tx *sql.Tx, projectID string) {
-	tx.Exec("UPDATE project_checks SET stale=1, asked=0 WHERE project_id=?", projectID)
 }
 
 // checkWants lists the projects a space should check now, and notes that it was asked.
@@ -315,8 +316,8 @@ func checkWants(tx *sql.Tx, spaceID string, now int64) []CheckWant {
 		if !due || now-asked < CheckRetry.Milliseconds() {
 			continue
 		}
-		tx.Exec(`INSERT INTO project_checks(project_id, space_id, asked) VALUES(?,?,?)
-			ON CONFLICT(project_id, space_id) DO UPDATE SET asked=excluded.asked`, p.w.ProjectID, spaceID, now)
+		tx.Exec(`INSERT INTO project_checks(project_id, space_id, asked, requested) VALUES(?,?,?,?)
+			ON CONFLICT(project_id, space_id) DO UPDATE SET asked=excluded.asked`, p.w.ProjectID, spaceID, now, now)
 		out = append(out, p.w)
 	}
 	return out
@@ -378,17 +379,28 @@ func (s *Store) ProjectChecks(projectID string) ([]ProjectCheck, error) {
 	if err != nil {
 		return nil, err
 	}
+	now := s.now()
 	out := []ProjectCheck{}
 	for _, id := range projectSpaces(s.db, projectID, p.Settings) {
-		c := ProjectCheck{SpaceID: id, SpaceName: id, SpaceState: "removed", Pending: true, Items: []CheckItem{}}
-		s.db.QueryRow("SELECT name, state FROM spaces WHERE id=?", id).Scan(&c.SpaceName, &c.SpaceState)
-		var raw string
+		c := ProjectCheck{SpaceID: id, SpaceName: id, SpaceState: "removed", Pending: true, Items: []CheckItem{}, TimeoutMs: s.checkTimeout().Milliseconds()}
+		var version, raw string
+		s.db.QueryRow("SELECT name, state, version FROM spaces WHERE id=?", id).Scan(&c.SpaceName, &c.SpaceState, &version)
 		stale := 1
-		if err := s.db.QueryRow("SELECT result, at, stale FROM project_checks WHERE project_id=? AND space_id=?", projectID, id).Scan(&raw, &c.At, &stale); err == nil {
+		requested, asked := now, int64(0)
+		if err := s.db.QueryRow("SELECT result, at, stale, requested, asked FROM project_checks WHERE project_id=? AND space_id=?", projectID, id).
+			Scan(&raw, &c.At, &stale, &requested, &asked); err == nil {
 			decodeJSON(raw, &c.Items)
 			c.Pending = stale == 1 || c.At == 0
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
+		}
+		if c.Pending {
+			c.WaitedMs = max(0, now-requested)
+			c.Failure = checkFailure(c, version, asked > 0)
+		}
+		if c.Failure != nil {
+			// The items are from before this request: they answer nothing now.
+			c.Pending, c.Items = false, []CheckItem{}
 		}
 		if c.Items == nil {
 			c.Items = []CheckItem{}
@@ -397,17 +409,6 @@ func (s *Store) ProjectChecks(projectID string) ([]ProjectCheck, error) {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].SpaceName < out[j].SpaceName })
 	return out, nil
-}
-
-// RecheckProject asks the project's spaces to check again at their next hello.
-func (s *Store) RecheckProject(projectID string) error {
-	if _, err := s.Project(projectID); err != nil {
-		return err
-	}
-	return s.write([]string{TopicProjects}, func(tx *sql.Tx) error {
-		markChecksStale(tx, projectID)
-		return nil
-	})
 }
 
 // ---------- spaces ----------

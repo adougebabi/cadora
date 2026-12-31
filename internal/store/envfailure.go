@@ -62,7 +62,7 @@ func (f *flowTx) retryEnv(id, runKind, bot, spaceID, detail string, count int) e
 			return err
 		}
 	}
-	if _, err := f.tx.Exec("UPDATE project_checks SET stale=1, asked=0 WHERE project_id=? AND space_id=?", f.t.ProjectID, spaceID); err != nil {
+	if _, err := f.tx.Exec("UPDATE project_checks SET stale=1, asked=0, requested=? WHERE project_id=? AND space_id=?", f.now, f.t.ProjectID, spaceID); err != nil {
 		return err
 	}
 	var space string

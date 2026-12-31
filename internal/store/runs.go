@@ -638,12 +638,17 @@ func (s *Store) CreateProject(id, name, repo, target string) (*model.Project, er
 // AssignSpace lets a space run a project's work.
 func (s *Store) AssignSpace(projectID, spaceID string) error {
 	return s.write([]string{TopicSpaces, TopicBots}, func(tx *sql.Tx) error {
-		_, err := tx.Exec("INSERT OR IGNORE INTO space_assignments(project_id,space_id) VALUES(?,?)", projectID, spaceID)
+		added, err := tx.Exec("INSERT OR IGNORE INTO space_assignments(project_id,space_id) VALUES(?,?)", projectID, spaceID)
 		if err != nil && strings.Contains(err.Error(), "FOREIGN KEY") {
 			return fail(404, "NOT_FOUND", "project or space not found")
 		}
 		if err != nil {
 			return err
+		}
+		if n, _ := added.RowsAffected(); n > 0 {
+			if err := requestChecks(tx, projectID, spaceID, s.now()); err != nil {
+				return err
+			}
 		}
 		_, err = tx.Exec(`UPDATE bots SET engine_space_id=? WHERE project_id=? AND engine_space_id IS NULL AND engine_key<>''`, spaceID, projectID)
 		return err
@@ -2649,7 +2654,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 					tx.QueryRow("SELECT kind, state FROM tasks WHERE id=?", t.ParentID).Scan(&prevParentKind, &prevParentState)
 				}
 				markKnowledgeStale(tx, t.ProjectID)
-				rememberHead(tx, t.ProjectID, r.MergeSHA) // the flow's own push, not one from outside
+				rememberHead(tx, t.ProjectID, r.MergeSHA, s.now()) // the flow's own push, not one from outside
 				target := firstNonEmpty(t.TargetBranch, p.TargetBranch)
 				cardUpdated, err := f.finishUnverifiedMerge(r.MergeSHA, target, r.AlreadyIncluded)
 				if err != nil {

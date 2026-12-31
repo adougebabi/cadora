@@ -228,7 +228,9 @@ func (s *Store) SetTargetBranch(projectID, branch string) (*model.Project, error
 			return err
 		}
 		// The access checks look for the target branch, and the knowledge files are read from it.
-		markChecksStale(tx, projectID)
+		if err := requestChecks(tx, projectID, "", s.now()); err != nil {
+			return err
+		}
 		markKnowledgeStale(tx, projectID)
 		var request, response string
 		if branch == "" {

@@ -57,6 +57,12 @@ cache hits and the last 100 slow requests. Thresholds: `CADORA_SLOW_REQUEST`, `C
 The board overview, bot list and conversation list are served from a read cache that any write invalidates;
 otherwise an entry lives at most `CADORA_READ_CACHE_TTL` (default `10s`, `0` turns it off).
 
+## Space access checks
+
+A space picks up an access check at its next hello (every 30 s). When no result arrives within
+`CADORA_SPACE_CHECK_TIMEOUT` (default `50s`, kept between `5s` and `55s`) the check is reported as failed with the
+reason; a result that arrives later replaces it.
+
 ## Cadora 问题反馈
 
 在「设置 → Cadora 问题反馈」连接 GitHub 时，打开 GitHub 的设备验证页并输入页面显示的 8 位设备码。连接后，Cadora 会以你的 GitHub 账号自动向 `adougebabi/cadora` 提交反馈，并自动续期令牌。未连接或需要重新授权时，反馈仍会经过检查并保存。通过检查后，可以打开预填链接，在 GitHub 上确认并手动提交。
