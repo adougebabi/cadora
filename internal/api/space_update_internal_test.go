@@ -60,3 +60,25 @@ func TestSpaceUpdateOffersPlanDraftToRevision10(t *testing.T) {
 		t.Fatalf("revision-10 space not offered the update: %+v", u)
 	}
 }
+
+// T-888 C1: a revision-12 space that lacks journey must be offered the build that adds it.
+func TestSpaceUpdateOffersJourneyToRevision12(t *testing.T) {
+	t.Setenv("CADORA_SPACE_AUTO_UPDATE", "")
+	dir := t.TempDir()
+	releases := filepath.Join(dir, "releases")
+	if err := os.Mkdir(releases, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const binary = "cadora-linux-amd64"
+	if err := os.WriteFile(filepath.Join(releases, binary), []byte("#!/bin/sh\necho cadora v2\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{DataDir: dir, Version: "v2"}
+	old := store.Detected{OS: "linux", Arch: "amd64", Revision: 12, AutoUpdate: true,
+		Features: []string{store.FeatureAutoUpdate, store.FeatureDesignCode, store.FeatureResolve, store.FeatureInvestigate,
+			store.FeatureSync, store.FeatureProbe, store.FeaturePlan, store.FeatureSiteAudit}}
+	u := s.spaceUpdate("v1", old)
+	if u == nil || u.Revision < 13 || u.Revision != store.SpaceRevision || u.Version != s.Version || u.URL != "/download/"+binary {
+		t.Fatalf("revision-12 space offer = %+v, want the revision-13 or later build with journey", u)
+	}
+}
