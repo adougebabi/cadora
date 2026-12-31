@@ -28,15 +28,15 @@ try {
     await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top, bottom, left: 0, right: 0 } })
     await page.goto(`${base}/#/inbox`)
     const sticky = page.locator('.inbox-top')
-    const filters = page.getByRole('group', { name: '筛选收件箱' })
-    await expect(page.locator('.inbox-card').first()).toBeVisible()
-    await expect(filters.getByRole('button').first()).toBeVisible()
+    const filters = page.getByRole('tablist', { name: '筛选收件箱' })
+    await expect(page.locator('.inbox-group article').first()).toBeVisible()
+    await expect(filters.getByRole('tab').first()).toBeVisible()
 
     const m = await sticky.evaluate(el => {
       const header = el.querySelector('header')
       const padTop = parseFloat(getComputedStyle(header).paddingTop) || 0
       const rect = el.getBoundingClientRect()
-      const filters = el.querySelector('[role="group"]').getBoundingClientRect()
+      const filters = el.querySelector('[role="tablist"]').getBoundingClientRect()
       return { height: rect.height, padTop, top: rect.top, filtersTop: filters.top, headerBottom: header.getBoundingClientRect().bottom }
     })
     const rows = m.height - m.padTop

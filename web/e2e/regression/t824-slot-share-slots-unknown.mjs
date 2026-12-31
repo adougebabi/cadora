@@ -1,11 +1,14 @@
 // cadora: T-824 C1
 import assert from 'node:assert/strict'
+import { expect } from '@playwright/test'
 import { launchBrowser, previewUrl } from './support/preview-url.mjs'
 
 const base = previewUrl()
 const browser = await launchBrowser()
 
 async function expectUnknown(container, where) {
+  // The panel first reads 槽位份额未知 until the spaces arrive.
+  await expect(container, where).toContainText(/空间槽位/, { timeout: 15_000 })
   const text = await container.innerText()
   assert.match(text, /空间槽位 未知/, `${where}: slots 缺失/null 应显示「空间槽位 未知」；实际内容：${text}`)
   assert.doesNotMatch(text, /空间槽位\s*(?:0|$)/, `${where}: slots 未知不能显示 0 或空白；实际内容：${text}`)
