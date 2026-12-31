@@ -3,7 +3,8 @@
 # 两个服务各有自己的端口：
 #   preview —— mock 数据的前端（VITE_DATA=mock），给截图和代码模式设计的可点预览用；
 #   api     —— 真实后端（cadora server --seed demo，带演示数据），给接口检查和 AI 验收 bot 用。
-# 验收 bot 拿到 $BASE_URL_PREVIEW 和 $BASE_URL_API。真实后端的登录账号：verify / verify-password-123
+# 验收 bot 拿到 $BASE_URL_PREVIEW、$BASE_URL_API 和实时日志 $SERVICE_LOG_API。
+# 真实后端的登录账号：verify / verify-password-123
 #   curl -c /tmp/c.txt -H 'content-type: application/json' -d '{"user":"verify","password":"verify-password-123"}' "$BASE_URL_API/api/v1/login"
 #   curl -b /tmp/c.txt "$BASE_URL_API/api/v1/projects"
 #
@@ -12,8 +13,7 @@
 #   ${BASE_URL_PREVIEW}/#/p/cadora/pm       PM 私聊：决策卡、草案、调查卡、进度
 #   ${BASE_URL_PREVIEW}/#/p/mist-tide/group  另一个项目的群聊和原型卡
 #   ${BASE_URL_PREVIEW}/#/p/mist-tide/group?tab=board  任务看板
-#   ${BASE_URL_PREVIEW}/#/p/mist-tide/task/T-91021      任务详情（等你合并、打回记录、改动前后截图）
-#   ${BASE_URL_PREVIEW}/#/p/mist-tide/task/T-91022      原型待确认（PM 的看法、版本）
+#   ${BASE_URL_PREVIEW}/#/p/mist-tide/task/<任务 ID>  任务详情（可从任务看板进入）
 #   ${BASE_URL_PREVIEW}/#/inbox  收件箱    ${BASE_URL_PREVIEW}/#/spaces  空间    ${BASE_URL_PREVIEW}/#/settings  设置
 # 页面就绪：等入口 JS 返回 200，再等页面主体出现（群聊、私聊等 [data-message-id]），每个宽度都一样。
 # 左侧栏的 .rail-pm、.rail-team 只在宽度 ≥769px 时存在，五档截图里的 390、500、768 没有侧栏，不要拿它当就绪条件。
@@ -91,13 +91,16 @@ services:
     site: web/dist
   - name: api
     # Built outside the repository (and outside /tmp, which may be noexec), with a fresh demo database.
+    # CADORA_VERIFY_SERVER_VERSION sets the demo build version (default v0.0.2).
+    # Clients can send an older release version such as v0.0.1 in their requests.
     start: >-
       D="$HOME/.cache/cadora-verify/{{port:api}}" && rm -rf "$D" && mkdir -p "$D" &&
-      go build -o "$D/cadora" ./cmd/cadora &&
+      go build -ldflags "-X main.Version=${CADORA_VERIFY_SERVER_VERSION:-v0.0.2}" -o "$D/cadora" ./cmd/cadora &&
       printf 'verify-password-123\n' | "$D/cadora" user set-password verify --data "$D/data" &&
       exec "$D/cadora" server --seed demo --data "$D/data" --addr 127.0.0.1:{{port:api}}
     health: /healthz
     timeout: 300
+    capture_log: true
 
 checks:
   - id: gofmt

@@ -40,6 +40,7 @@ import (
 //	                                # each service has its own port: {{port}} is the first one's, {{port:<name>}}
 //	                                # any one's; commands also get $PORT_<NAME> and $BASE_URL_<NAME>
 //	    timeout: 60                 # seconds to become healthy
+//	    capture_log: true           # expose $SERVICE_LOG_APP and attach the log to verification evidence
 //	checks:                         # general regression checks (task checks carry the acceptance criteria)
 //	  - id: unit
 //	    run: npm test
@@ -81,10 +82,11 @@ type AuditConfig struct {
 }
 
 type Service struct {
-	Name    string `yaml:"name"`
-	Start   string `yaml:"start"`
-	Health  string `yaml:"health"`
-	Timeout int    `yaml:"timeout"`
+	Name       string `yaml:"name"`
+	Start      string `yaml:"start"`
+	Health     string `yaml:"health"`
+	Timeout    int    `yaml:"timeout"`
+	CaptureLog bool   `yaml:"capture_log"`
 	// Site is the directory (relative to the repository) where the start command leaves a static build of
 	// the app, e.g. web/dist. A code-mode design uploads it, so the person can click through the design.
 	Site string `yaml:"site"`
@@ -171,10 +173,13 @@ type verifyEnv struct {
 	baseURL string
 	// ports: every service has a port of its own ({{port:<name>}}, $PORT_<NAME>, $BASE_URL_<NAME>), so a
 	// recipe can run, say, a mock-data preview and the real backend side by side.
-	ports    map[string]int
-	names    []string // service names in recipe order
-	procs    []*serviceProc
-	extraEnv []string
+	ports       map[string]int
+	names       []string // service names in recipe order
+	procs       []*serviceProc
+	extraEnv    []string
+	evidenceDir string
+	tempLogs    string            // scratch logs for checks outside the main verification environment
+	serviceLogs map[string]string // service name → live log path
 	// changed: the files the change touches, for checks that run only what it affects
 	// (CADORA_CHANGED_FILES, one per line; web/e2e/run-regression.mjs --changed). nil: not known.
 	changed []string
@@ -213,13 +218,16 @@ func envName(name string) string {
 	return b.String()
 }
 
-// serviceVars are the addresses of the recipe's services, for commands and the AI verify bot.
+// serviceVars are service addresses and log paths, for commands and the AI verify bot.
 func (e *verifyEnv) serviceVars() map[string]string {
 	vars := map[string]string{}
 	if len(e.names) == 0 || !e.down[e.names[0]] {
 		vars["PORT"], vars["BASE_URL"] = strconv.Itoa(e.port), e.baseURL
 	}
 	for _, name := range e.names {
+		if logPath := e.serviceLogs[name]; logPath != "" {
+			vars["SERVICE_LOG_"+envName(name)] = logPath
+		}
 		if e.down[name] {
 			continue
 		}
@@ -272,7 +280,12 @@ const ChangedFilesEnv = "CADORA_CHANGED_FILES"
 
 // start runs setup commands and starts services. A failure comes back as a check result.
 func startEnv(ctx context.Context, work string, r *Recipe, rep *reporter, extraEnv ...string) (*verifyEnv, *flow.CheckResult) {
-	e := &verifyEnv{work: work, port: freePort(), ports: map[string]int{}, extraEnv: extraEnv}
+	e := &verifyEnv{work: work, port: freePort(), ports: map[string]int{}, extraEnv: extraEnv, serviceLogs: map[string]string{}}
+	for _, setting := range extraEnv {
+		if dir, ok := strings.CutPrefix(setting, EvidenceDirEnv+"="); ok {
+			e.evidenceDir = dir
+		}
+	}
 	e.baseURL = "http://127.0.0.1:" + strconv.Itoa(e.port)
 	for i, sv := range r.Services {
 		p := e.port
@@ -330,17 +343,35 @@ func (e *verifyEnv) startService(ctx context.Context, sv Service, rep *reporter)
 	start := e.expand(sv.Start)
 	cmd := exec.Command("sh", "-c", start)
 	cmd.Dir = e.work
-	cmd.Env = e.environ(ctx)
 	cmd.WaitDelay = 2 * time.Second
 	out := &lineTail{max: 40, rep: rep, line: func(l string) { e.times.line(sv.Name, l) }}
+	var logFile *os.File
+	if sv.CaptureLog {
+		var err error
+		logFile, err = e.openServiceLog(sv.Name)
+		if err != nil {
+			rep.log("创建服务日志失败：" + sv.Name + "：" + err.Error())
+		} else {
+			e.serviceLogs[sv.Name] = logFile.Name()
+			out.file = logFile
+		}
+	}
+	cmd.Env = e.environ(ctx)
 	cmd.Stdout, cmd.Stderr = out, out
 	process, err := processes.Start(ctx, cmd)
 	if err != nil {
+		if logFile != nil {
+			logFile.Close()
+		}
 		return &flow.CheckResult{ID: "service-" + sv.Name, Status: "error", Summary: e.stuck("服务 " + sv.Name + " 启动失败"), Output: err.Error(), Command: start, FirstError: err.Error()}
 	}
 	proc := &serviceProc{process: process, done: make(chan struct{})}
 	go func() {
 		_ = process.Wait()
+		out.flush()
+		if logFile != nil {
+			logFile.Close()
+		}
 		close(proc.done)
 	}()
 	e.procs = append(e.procs, proc)
@@ -408,6 +439,10 @@ func (e *verifyEnv) stop() {
 	}
 	wg.Wait()
 	e.procs = nil
+	if e.tempLogs != "" {
+		os.RemoveAll(e.tempLogs)
+		e.tempLogs = ""
+	}
 }
 
 // shell runs one command in its own process group, with a timeout, keeping the output's tail.
@@ -882,7 +917,7 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 	ph.mark("wait")
 	recipe = recipe.forChecks(work, changed, append(append(append([]model.Check{}, recipeChecks...), spec.Checks...),
 		recipe.regressionChecks(changed, len(spec.Keep) > 0)...), len(spec.Criteria) > 0)
-	env, broken := startEnv(ctx, work, recipe, rep)
+	env, broken := startEnv(ctx, work, recipe, rep, EvidenceDirEnv+"="+n.evidenceDir(spec.RunID))
 	defer env.stop()
 	env.changed = changed
 	ph.mark("setup")
@@ -944,6 +979,7 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 		ai.issue = "未截到改动位置"
 	}
 	env.stop()
+	n.uploadServiceLogs(ctx, spec.RunID, env, rep)
 	if broken == nil {
 		n.markBaseline(ctx, spec, recipe, results, changed, rep)
 	}
@@ -1464,11 +1500,18 @@ type lineTail struct {
 	first   string // the first line that reads like an error, kept when later output pushes it out of lines
 	rep     *reporter
 	line    func(string) // called with every line; optional
+	file    *os.File     // raw output for live service evidence; optional
 }
 
 func (t *lineTail) Write(p []byte) (int, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.file != nil {
+		if _, err := t.file.Write(p); err != nil {
+			t.rep.log("写入服务日志失败：" + err.Error())
+			t.file = nil
+		}
+	}
 	t.partial += string(p)
 	for {
 		i := strings.IndexByte(t.partial, '\n')

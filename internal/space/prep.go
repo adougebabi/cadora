@@ -161,7 +161,7 @@ func (r *Recipe) forChecks(work string, changed []string, checks []model.Check, 
 // needsService reports whether a check uses the service's address or its front end's directory, in its own
 // command or in a script of the repository the command names.
 func needsService(work, name, root string, first bool, checks []model.Check) bool {
-	refs := `\{\{port:` + regexp.QuoteMeta(name) + `\}\}|\b(BASE_URL|PORT)_` + envName(name) + `\b`
+	refs := `\{\{port:` + regexp.QuoteMeta(name) + `\}\}|\b(BASE_URL|PORT|SERVICE_LOG)_` + envName(name) + `\b`
 	if first {
 		refs += `|\{\{port\}\}|\b(BASE_URL|PORT)\b`
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -123,6 +124,13 @@ func (n *Node) judgeCriteria(ctx context.Context, spec store.RunSpec, work strin
 		}
 	}
 	brief := strings.ReplaceAll(spec.Brief, store.OutPlaceholder, dir)
+	if env != nil {
+		for _, name := range env.names {
+			if env.serviceLogs[name] != "" {
+				brief += fmt.Sprintf("\n服务 %s 的实时日志见 $SERVICE_LOG_%s，验收结束后随本轮证据上传。引用日志时可将相关行摘录到 $INVESTIGATION_DIR/evidence。\n", name, envName(name))
+			}
+		}
+	}
 	writeBrowser(ctx, dir)
 	if visual {
 		vars["VISUAL_HEAD"] = strings.TrimSpace(gitOr(ctx, work, "rev-parse", "HEAD"))
@@ -236,6 +244,60 @@ func evidencePath(dir, f string) (string, bool) {
 var textExt = map[string]bool{".txt": true, ".log": true, ".json": true, ".md": true}
 
 const maxTextEvidence = 64 << 10
+
+func (e *verifyEnv) openServiceLog(name string) (*os.File, error) {
+	dir := e.evidenceDir
+	if dir == "" {
+		if e.tempLogs == "" {
+			temp, err := os.MkdirTemp("", "cadora-service-logs-")
+			if err != nil {
+				return nil, err
+			}
+			e.tempLogs = temp
+		}
+		dir = e.tempLogs
+	}
+	return os.CreateTemp(dir, "verdict-service-"+truncateStr(safeName(name), 45)+"-*.log")
+}
+
+// uploadServiceLogs attaches the output of the services once the checks and verify bot have finished.
+func (n *Node) uploadServiceLogs(ctx context.Context, runID string, env *verifyEnv, rep *reporter) {
+	for _, name := range env.names {
+		logPath := env.serviceLogs[name]
+		if logPath == "" {
+			continue
+		}
+		data, err := serviceLogEvidence(logPath)
+		if err == nil && len(data) > 0 {
+			var up struct {
+				ID string `json:"id"`
+			}
+			_, err = n.upload(ctx, runID, filepath.Base(logPath), data, &up)
+		}
+		if err != nil {
+			rep.log("附带服务日志失败：" + name + "：" + err.Error())
+		}
+	}
+}
+
+func serviceLogEvidence(logPath string) ([]byte, error) {
+	f, err := os.Open(logPath)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if info.Size() <= maxTextEvidence {
+		return io.ReadAll(io.LimitReader(f, maxTextEvidence))
+	}
+	const note = "[Earlier service output truncated]\n"
+	size := int64(maxTextEvidence - len(note))
+	tail, err := io.ReadAll(io.NewSectionReader(f, info.Size()-size, size))
+	return append([]byte(note), tail...), err
+}
 
 // uploadVerdictEvidence uploads a criterion's evidence (inside the output directory only) as evidence of the
 // verify run: text files always, pictures when images is set (a visual run uploads its own screenshots).
