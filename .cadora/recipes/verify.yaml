@@ -18,27 +18,75 @@
 # 页面就绪：等入口 JS 返回 200，再等页面主体出现（群聊、私聊等 [data-message-id]），每个宽度都一样。
 # 左侧栏的 .rail-pm、.rail-team 只在宽度 ≥769px 时存在，五档截图里的 390、500、768 没有侧栏，不要拿它当就绪条件。
 setup:
-  # Each checkout (including the before preview) gets an isolated, writable store for setup.
+  # 依赖从持久 store 装：优先用空间按仓库分配的那个（npm_config_store_dir），没有、不可写
+  # 或落在当轮工作目录里，就用家目录下的。
+  # 只有 XDG_RUNTIME_DIR 每轮新建；store 跨轮保留，第二轮起不再下载。
+  # 「cadora-time:」行是各步的耗时，成功、失败、被停止都会打印。
   - |
-    scratch=${CADORA_BASE_PREVIEW_PNPM_DIR:-}
-    if [ -z "$scratch" ]; then
-      scratch=$(mktemp -d "$PWD/.cadora-pnpm.XXXXXX") || exit
-      trap 'rm -rf "$scratch"' EXIT
-      trap 'exit 1' HUP INT TERM
-      mkdir "$scratch/store" || exit
-    fi
-    export XDG_RUNTIME_DIR="$scratch" PNPM_STORE_DIR="$scratch/store" npm_config_store_dir="$scratch/store"
-    cd web && pnpm install --frozen-lockfile --store-dir "$PNPM_STORE_DIR"
+    since=$(date +%s)
+    runtime=$(mktemp -d "$PWD/.cadora-pnpm.XXXXXX") || exit
+    trap 'rm -rf "$runtime"; echo "cadora-time: 依赖准备 $(($(date +%s) - since))s"' EXIT
+    trap 'exit 1' HUP INT TERM
+    export XDG_RUNTIME_DIR="$runtime"
+    for store in "${npm_config_store_dir:-}" "$HOME/.cache/cadora-verify/pnpm-store"; do
+      case "$store" in "$PWD"/*) continue ;; esac
+      if [ -n "$store" ] && mkdir -p "$store" 2>/dev/null && [ -w "$store" ]; then break; fi
+      store=
+    done
+    [ -n "$store" ] || { echo "没有可写的持久 pnpm store 目录" >&2; exit 1; }
+    echo "pnpm store：$store"
+    export PNPM_STORE_DIR="$store" npm_config_store_dir="$store"
+    cd web && pnpm install --frozen-lockfile --prefer-offline --store-dir "$PNPM_STORE_DIR"
 
 services:
   - name: preview
-    start: >-
-      runtime=$(mktemp -d "$PWD/.cadora-pnpm.XXXXXX") &&
-      trap 'rm -rf "$runtime"' EXIT && trap 'exit 1' HUP INT TERM &&
-      export XDG_RUNTIME_DIR="$runtime" &&
-      cd web && VITE_DATA=mock pnpm build && pnpm exec vite preview --host 127.0.0.1 --port {{port}} --strictPort
+    # 产物按 web/ 的内容（不含 e2e/ 测试脚本）存一份，内容相同就直接用：同一轮里改动前预览、基线复查、截图
+    # 不再各构建一遍。工作区有未提交的改动时不存也不取。
+    # 「cadora-phase:」行告诉空间现在到了哪一步，失败时按步骤报耗时（internal/space/prep.go）。
+    start: |
+      now=
+      step() {
+        [ -z "$now" ] || echo "cadora-time: $now $(($(date +%s) - since))s"
+        now=$1 since=$(date +%s)
+        [ -z "$now" ] || echo "cadora-phase: $now"
+      }
+      runtime=$(mktemp -d "$PWD/.cadora-pnpm.XXXXXX") || exit
+      trap 'step ""; rm -rf "$runtime"' EXIT
+      trap 'exit 1' HUP INT TERM
+      export XDG_RUNTIME_DIR="$runtime"
+      step 前端构建
+      sites="$HOME/.cache/cadora-verify/sites"
+      built=
+      tree=$(git ls-tree HEAD:web | awk '$4 != "e2e"')
+      if [ -n "$tree" ] && dirty=$(git --no-optional-locks status --porcelain -- web ':(exclude)web/e2e') && [ -z "$dirty" ]; then
+        built="$sites/$(printf '%s\n' "$tree" | git hash-object --stdin)"
+      fi
+      cd web || exit
+      rm -rf dist
+      if [ -n "$built" ] && [ -f "$built/index.html" ] && cp -R "$built" dist; then
+        echo "前端内容没变，沿用已构建的产物"
+        touch "$built"
+      else
+        rm -rf dist
+        VITE_DATA=mock pnpm build || exit
+        if [ -n "$built" ] && [ ! -e "$built" ]; then
+          # 先拷到临时名再改名，别的轮次不会读到半份；存不下只是下次重新构建。只留最近 8 份。
+          mkdir -p "$sites" && cp -R dist "$built.$$" && mv "$built.$$" "$built" || rm -rf "${built:?}.$$"
+          ls -t "$sites" | tail -n +9 | while read -r old; do rm -rf "${sites:?}/${old:?}"; done
+        fi
+      fi
+      step 服务就绪
+      pnpm exec vite preview --host 127.0.0.1 --port {{port}} --strictPort &
+      server=$!
+      until curl -fs -o /dev/null "http://127.0.0.1:{{port}}/"; do
+        kill -0 "$server" 2>/dev/null || { wait "$server"; exit; }
+        sleep 0.3
+      done
+      step ""
+      wait "$server"
     health: /
-    timeout: 180
+    # 构建 3000+ 个模块要一分多钟，机器忙时更久。
+    timeout: 600
     # The mock build the preview serves: uploaded with a code-mode design so it can be clicked through.
     site: web/dist
   - name: api
@@ -89,6 +137,8 @@ checks:
   - id: preview-loads
     # 仅检查预览 HTML 外壳。界面验收还需要浏览器加载资源并渲染目标 DOM。
     http: { url: /, status: 200, contains: ['<div id="root">'] }
+    # 改动没碰前端、也没有检查用到 preview 时，空间不启动它（Recipe.forChecks）。
+    paths: [web/, .cadora/recipes/]
   - id: api-health
     http: { url: "http://127.0.0.1:{{port:api}}/healthz", status: 200, contains: [ok] }
   - id: api-login
