@@ -226,6 +226,9 @@ func (e *verifyEnv) serviceVars() map[string]string {
 		p := strconv.Itoa(e.ports[name])
 		vars["PORT_"+envName(name)] = p
 		vars["BASE_URL_"+envName(name)] = "http://127.0.0.1:" + p
+		if name == "api" {
+			vars["CADORA_API_LOG"] = filepath.Join(os.Getenv("HOME"), ".cache", "cadora-verify", p, "api.log")
+		}
 	}
 	return vars
 }
@@ -538,8 +541,47 @@ func (e *verifyEnv) checkOnce(ctx context.Context, c model.Check, rep *reporter)
 			res.Summary = checkMetric(c.ID, tail)
 		}
 	}
+	if res.Status == "fail" || res.Status == "error" {
+		if excerpt := apiLogExcerpt(envValue(e.environ(ctx), "CADORA_API_LOG")); excerpt != "" {
+			const heading = "API 服务进程日志关键行：\n"
+			res.Summary += "\n" + heading + excerpt
+			res.Output += "\n" + heading + excerpt
+		}
+	}
 	rep.log(fmt.Sprintf("检查 %s：%s", c.ID, res.Status))
 	return res
+}
+
+func envValue(env []string, key string) string {
+	prefix := key + "="
+	for _, item := range env {
+		if strings.HasPrefix(item, prefix) {
+			return strings.TrimPrefix(item, prefix)
+		}
+	}
+	return ""
+}
+
+// apiLogExcerpt returns relevant lines from the API process log for failed checks.
+func apiLogExcerpt(path string) string {
+	if path == "" {
+		return ""
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var lines []string
+	for _, line := range strings.Split(string(raw), "\n") {
+		lower := strings.ToLower(line)
+		if strings.Contains(lower, "capabilit") || strings.Contains(line, "能力清单") || strings.Contains(lower, "classification") || strings.Contains(line, "错误分类") {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) > 40 {
+		lines = lines[len(lines)-40:]
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (e *verifyEnv) httpCheck(ctx context.Context, h model.HTTPCheck, timeout time.Duration) string {
