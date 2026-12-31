@@ -31,14 +31,20 @@ export function PlanSection({ task }: { task: Task }) {
   const v = task.plan
   useEffect(() => {
     if (task.kind !== 'plan') return
-    if (!hash || hash === 'technical-plan') {
-      const body = document.querySelector('#technical-plan [data-plan-reading-anchor]')
-      if (body) {
-        body.scrollIntoView({ block: 'center' })
-        return
-      }
+    if (hash && !['technical-plan', 'plan-feedback', 'plan-approve'].includes(hash)) return
+    const body = document.querySelector('#technical-plan [data-plan-reading-anchor]')
+    if (body) {
+      // Wait for layout and the fold's full height before restoring the reader's position.
+      const observer = new ResizeObserver(() => {
+        const content = body.firstElementChild
+        if (!content || !content.clientHeight || content.clientHeight < content.scrollHeight) return
+        observer.disconnect()
+        body.scrollIntoView({ block: 'center', behavior: 'instant' })
+      })
+      observer.observe(body)
+      return () => observer.disconnect()
     }
-    if (!['technical-plan', 'plan-feedback', 'plan-approve'].includes(hash)) return
+    if (!hash) return
     const target = document.getElementById(hash) ?? document.getElementById('technical-plan')
     // The section is taller than the screen: centred, it would open somewhere in its middle.
     target?.scrollIntoView({ block: target.id === 'technical-plan' ? 'start' : 'center' })

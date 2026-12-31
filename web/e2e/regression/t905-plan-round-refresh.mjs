@@ -5,9 +5,8 @@ import { launchBrowser, previewUrl } from './support/preview-url.mjs'
 const base = previewUrl()
 const browser = await launchBrowser()
 
-async function checkRefresh(width) {
-  const page = await browser.newPage({ viewport: { width, height: 800 }, reducedMotion: 'reduce', serviceWorkers: 'block' })
-  await page.goto(`${base}/#/p/cadora/task/T-60?mock-scenario=plan-detail-three-rounds#technical-plan`)
+async function checkRefresh(page, entry) {
+  await page.goto(`${base}/#/p/cadora/task/T-60?mock-scenario=plan-detail-three-rounds#${entry}`)
 
   const section = page.locator('#technical-plan')
   const first = section.locator('[data-plan-round="1"]')
@@ -31,10 +30,13 @@ async function checkRefresh(width) {
   await expect(selectedBody).toBeVisible()
   await selectedBody.scrollIntoViewIfNeeded()
   await expect(selectedBody).toBeInViewport()
-  console.log(`${width}px 已查看 v${selected} 正文，刷新 #technical-plan`)
+  await expect(page).toHaveURL(new RegExp(`#${entry}$`))
 
   await page.reload()
   await expect(section.locator('[data-plan-round="1"] h4')).toBeVisible({ timeout: 30_000 })
+  await expect(page).toHaveURL(new RegExp(`#${entry}$`))
+  const selectedRound = section.locator(`[data-plan-round="${selected}"]`)
+  await expect(selectedRound.getByRole('button', { name: `收起 v${selected} 正文` })).toHaveAttribute('aria-expanded', 'true')
   await expect(selectedBody, `刷新后 v${selected} 正文仍展开`).toBeVisible()
   await expect(selectedBody, `刷新后第一屏可见 v${selected} 正文`).toBeInViewport({ ratio: 0.5 })
 
@@ -46,12 +48,24 @@ async function checkRefresh(width) {
   await expect(openFirst).toHaveAttribute('aria-expanded', 'false')
   await expect(secondBody).toBeVisible()
   await expect(section.locator('#plan-方案')).toContainText('游标由摘录时间和记录 ID 组成，按这两个字段倒序翻页。')
-  console.log(`${width}px 三轮正文验证通过，刷新后第一屏可见 v2 正文，v1 保持收起`)
-  await page.close()
 }
 
 try {
-  for (const width of [390, 500, 768, 1280, 1440]) await checkRefresh(width)
+  for (const width of [390, 500, 768, 1280, 1440, 375]) {
+    const failures = []
+    for (const entry of ['technical-plan', 'plan-feedback', 'plan-approve']) {
+      const page = await browser.newPage({ viewport: { width, height: 800 }, serviceWorkers: 'block' })
+      try {
+        await checkRefresh(page, entry)
+        console.log(`${width}px #${entry} 刷新后 v2 仍展开，首屏可见正文`)
+      } catch (error) {
+        failures.push(`${width}px #${entry} ${error.message}`)
+      } finally {
+        await page.close()
+      }
+    }
+    if (failures.length) throw new Error(failures.join('\n'))
+  }
 } finally {
   await browser.close()
 }
