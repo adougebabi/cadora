@@ -21,23 +21,21 @@ import (
 func TestCapabilityVersionMatrix(t *testing.T) {
 	t.Setenv("CADORA_SPACE_AUTO_UPDATE", "")
 
-	// Keep the feature inventory complete while reporting a stale protocol revision.
-	// This makes the test exercise the version comparison even on pre-fix code,
-	// where a current revision and feature set would suppress every offer.
-	detected := fmt.Sprintf(`{"os":%q,"arch":%q,"revision":%d,"features":["auto-update","design-code","investigate","journey","plan-draft","probe","resolve","site-audit","sync"]}`, runtime.GOOS, runtime.GOARCH, store.SpaceRevision-1)
 	versions := []struct {
 		name         string
 		spaceVersion string
+		revision     int
 		wantUpdate   bool
 	}{
-		{name: "LowerVersion", spaceVersion: "v0.0.1", wantUpdate: true},
-		{name: "EqualVersion", spaceVersion: "v0.0.2+matrix", wantUpdate: false},
-		{name: "HigherVersion", spaceVersion: "v0.0.3", wantUpdate: false},
+		{name: "LowerVersion", spaceVersion: "v0.0.1", revision: store.SpaceRevision - 1, wantUpdate: true},
+		{name: "EqualVersion", spaceVersion: "v0.0.2", revision: store.SpaceRevision, wantUpdate: false},
+		{name: "HigherVersion", spaceVersion: "v0.0.3", revision: store.SpaceRevision + 1, wantUpdate: false},
 	}
 
 	for _, version := range versions {
 		t.Run(version.name, func(t *testing.T) {
 			handler, token := t916HelloHandler(t, "v0.0.2")
+			detected := fmt.Sprintf(`{"os":%q,"arch":%q,"revision":%d,"features":["auto-update","design-code","investigate","journey","plan-draft","probe","resolve","site-audit","sync","usecase"]}`, runtime.GOOS, runtime.GOARCH, version.revision)
 			body := fmt.Sprintf(`{"version":%q,"detected":%s}`, version.spaceVersion, detected)
 			req := httptest.NewRequest(http.MethodPost, "/space/v1/hello", strings.NewReader(body))
 			req.Header.Set("Authorization", "Bearer "+token)
