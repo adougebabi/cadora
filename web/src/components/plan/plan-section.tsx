@@ -11,6 +11,7 @@ import { useFeedback, useSavePlanAnswers, useTaskAction } from '@/lib/queries'
 import type { PlanVersion, Task } from '@/lib/types'
 import { cardAnswer, fromDraft, toDraft, type Draft, type PlanQuestionItem } from './answer-drafts'
 import { PlanAnswerFlow } from './answer-flow'
+import { PlanRounds } from './plan-rounds'
 
 function Block({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -31,9 +32,11 @@ export function PlanSection({ task }: { task: Task }) {
   useEffect(() => {
     if (task.kind !== 'plan' || !['technical-plan', 'plan-feedback', 'plan-approve'].includes(hash)) return
     const target = document.getElementById(hash) ?? document.getElementById('technical-plan')
-    target?.scrollIntoView({ block: 'center' })
+    // The section is taller than the screen: centred, it would open somewhere in its middle.
+    target?.scrollIntoView({ block: target.id === 'technical-plan' ? 'start' : 'center' })
     if (hash === 'plan-feedback') target?.focus({ preventScroll: true })
-  }, [hash, task.kind, v])
+    // Once per link: a saved answer or a refetched version must not pull the reader back.
+  }, [hash, task.kind])
   if (task.kind !== 'plan') return null
   const why = task.designReason && <p className="text-(length:--ui-text-tab) text-muted-foreground">为什么先出方案：{task.designReason}</p>
   const heading = <span role="heading" aria-level={2}>技术方案</span>
@@ -159,6 +162,7 @@ export function PlanSection({ task }: { task: Task }) {
           ))}
         </ol>
       </Block>
+      {!!v.history?.length && <Block title="各轮反馈"><PlanRounds version={v} /></Block>}
       {!waiting && !!p.questions?.length && (
         <Block title="需要你拍板">
           <ul className="grid gap-3">{p.questions.map((q, i) => {
