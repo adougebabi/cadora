@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"slices"
 
 	"cadora/internal/model"
 )
@@ -90,6 +91,14 @@ func (s *Store) Import(d ImportData) error {
 			if _, err := tx.Exec("INSERT INTO tasks("+taskCols+",priority,size,labels,queue_pos,parent_id,queue_manual,module) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
 				t.ID, t.ProjectID, t.Kind, t.Title, t.State, t.ParkedReason, t.BotID, encodeJSON(orEmpty(t.Criteria)), encodeJSON(orEmpty(t.Deps)), t.ReworkCount, t.Branch, t.Milestone, t.PrototypeID, t.Summary, encodeJSON(orEmpty(t.Flags)), t.UpdatedAt, t.Brief, encodeJSON(orEmpty(t.Areas)), t.LastReport, encodeJSON(orEmpty(t.Checks)), prio, size, encodeJSON(labels), pos, t.ParentID, t.QueuePos > 0, t.Module); err != nil {
 				return err
+			}
+			if t.Plan != nil {
+				for _, v := range slices.Concat(t.Plan.History, []model.PlanVersion{*t.Plan}) {
+					if _, err := tx.Exec("INSERT INTO plans(task_id,version,run_id,content,model,effort,cost,feedback,tasks,created) VALUES(?,?,?,?,?,?,?,?,?,?)",
+						t.ID, v.Version, v.RunID, encodeJSON(v.Plan), v.Model, v.Effort, v.CostUSD, v.Feedback, encodeJSON(orEmpty(v.Tasks)), v.Created); err != nil {
+						return err
+					}
+				}
 			}
 		}
 		if err := reorderProjects(tx); err != nil {
