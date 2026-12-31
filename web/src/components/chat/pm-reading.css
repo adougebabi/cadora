@@ -1,0 +1,243 @@
+html [data-chat-layout='pm'][data-pm-reading] .quote-log {
+  --pm-avatar: 36px;
+  --pm-gap: 12px;
+  --pm-inset: calc(var(--pm-avatar) + var(--pm-gap));
+  --pm-width: 42rem;
+  --pm-meta: var(--ui-ink-3);
+
+  [data-pm-row] {
+    gap: var(--pm-gap);
+  }
+  [data-pm-row] > .shrink-0 {
+    width: var(--pm-avatar);
+  }
+  .iris-status-dot {
+    inset: auto -1px -1px auto;
+    width: 11px;
+    height: 11px;
+  }
+  [data-pm-row] > .flex-1 {
+    max-width: min(var(--pm-width), calc(100% - var(--pm-inset)));
+  }
+  [data-slot='message-head'] {
+    gap: 8px;
+    margin-bottom: 5px;
+    align-items: center;
+  }
+  [data-slot='message-head'] time {
+    font-size: var(--ui-text-3);
+    color: var(--pm-meta);
+  }
+  .lc-quick [data-pattern-text='body'] [data-pattern-text='title'],
+  [data-pm-row] [data-slot='message-bubble'] {
+    padding: 0;
+    background: none;
+    border: 0;
+    box-shadow: none;
+    border-radius: 0;
+    font-size: var(--ui-text-chat);
+    line-height: 1.8;
+    overflow: visible;
+  }
+  [data-pm-row]:has([data-slot='message-head'] time) [data-bot-bubble] + div:has(> time:only-child) {
+    display: none;
+  }
+  [data-pm-row] [data-bot-bubble] {
+    background: transparent;
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    line-height: 1.8;
+  }
+  [data-pm-row] [data-slot='message-bubble'] > div {
+    padding: 0;
+  }
+  [data-pm-row] [data-slot='message-bubble'] p {
+    line-height: 1.8;
+    color: var(--ui-ink-1);
+  }
+  [data-pm-row] [data-slot='message-bubble'] [data-task-chip] {
+    background: none;
+    padding-inline: 2px;
+    color: var(--ui-primary-ink);
+    font-size: var(--ui-text-detail);
+    font-weight: 500;
+    border: 0;
+  }
+  [data-pm-row] [data-slot='message-bubble'] [data-task-chip] > :first-child:empty {
+    display: none;
+  }
+  [data-pm-row] [data-slot='message-bubble'] [data-task-chip]:hover {
+    text-decoration: underline;
+  }
+  .chat-bot-row > .chat-bot-avatar {
+    width: var(--pm-avatar);
+    margin-inline-end: var(--pm-gap);
+  }
+  .chat-processes {
+    padding: 0;
+    color: var(--pm-meta);
+    margin-inline-start: var(--pm-inset);
+    font-size: var(--ui-text-detail);
+  }
+  .chat-processes li[data-message-id] {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 9px;
+    font-size: var(--ui-text-detail);
+  }
+  .chat-processes li[data-message-id] > :is(span[aria-hidden], div:first-child) {
+    display: none;
+  }
+  .chat-processes li[data-message-id] > time {
+    grid-column: 1;
+  }
+  .chat-processes li[data-message-id] > div:last-of-type {
+    grid-column: 2;
+    font-size: inherit;
+  }
+  .chat-history {
+    max-width: var(--pm-width);
+  }
+}
+[data-pm-reading] [data-testid='pm-bar'] .iris-status-dot {
+  display: none;
+}
+html [data-chat-layout='pm'][data-pm-reading='full'] .quote-log {
+  /* Reports stay attributable to the actual author. The evidence lives in the existing sheet. */
+  [data-pm-row='source'] {
+    margin-inline-start: var(--pm-inset);
+    padding: 3px 0 3px 15px;
+    border-inline-start: 2px solid var(--ui-border-card);
+    display: block;
+    position: relative;
+  }
+  [data-pm-row='source'] > .shrink-0 {
+    position: absolute;
+    top: 3px;
+    inset-inline-start: 15px;
+    --pm-avatar: 22px;
+  }
+  [data-pm-row='source'] > .flex-1 {
+    max-width: min(100%, var(--pm-width));
+  }
+  [data-pm-row='source'] [data-slot='message-head'] {
+    margin-inline-start: 30px;
+    min-height: 22px;
+  }
+  [data-pm-row='source'] [data-slot='message-head'] > span:first-child {
+    font-size: var(--ui-text-detail);
+    color: var(--ui-ink-2);
+  }
+  .pm-source-report {
+    display: grid;
+    gap: var(--ui-space-6);
+    overflow-wrap: anywhere;
+  }
+  .pm-source-report > [data-pattern-text] {
+    gap: 4px;
+  }
+  .pm-source-report [data-pattern-text='body'] > [data-pattern-text='body'] {
+    font-size: var(--ui-text-2);
+    line-height: 1.7;
+    display: block;
+    color: var(--ui-ink-1);
+  }
+  .pm-source-report > div:last-child {
+    justify-content: flex-start;
+    gap: 10px;
+  }
+  .pm-source-report [data-slot='investigation-recorded'] {
+    color: var(--pm-meta);
+    font-size: var(--ui-text-3);
+  }
+  .pm-source-report [data-card-actions] {
+    gap: 12px;
+    margin-top: 0;
+  }
+  :is(.pm-source-report [data-card-actions], [data-core-card='anomaly'] [data-pattern-action-group])
+    [data-slot='button'] {
+    font-size: var(--ui-text-detail);
+    padding: 0;
+    height: auto;
+    min-height: var(--ui-control-h-compact);
+    border: none;
+    background: none;
+    color: var(--ui-primary-ink);
+    box-shadow: none;
+    font-weight: 500;
+  }
+  :is(.pm-source-report [data-card-actions], [data-core-card='anomaly'] [data-pattern-action-group])
+    [data-slot='button']:hover {
+    text-decoration: underline;
+  }
+  [data-core-card='anomaly'][data-pattern-card] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 128px;
+    align-items: center;
+    column-gap: 12px;
+    row-gap: 4px;
+    border: 0;
+    padding: 9px 13px;
+    border-radius: 10px;
+    max-inline-size: min(100%, var(--pm-width));
+    background: color-mix(in srgb, var(--ui-warning-ink) 5%, var(--ui-surface-1));
+    box-shadow: none;
+  }
+  [data-core-card='anomaly'] p {
+    line-height: 1.7;
+    font-size: var(--ui-text-2);
+    font-weight: 400;
+    color: var(--ui-ink-1);
+    display: block;
+  }
+  [data-core-card='anomaly'] p:nth-child(2) {
+    font-size: var(--ui-text-3);
+    color: var(--pm-meta);
+  }
+  [data-core-card='anomaly'] [data-pattern-action-row] {
+    border: 0;
+    padding: 0;
+    container-type: normal;
+  }
+  [data-core-card='anomaly'] [data-pattern-action-group] {
+    margin: 0;
+    gap: 13px;
+  }
+  [data-core-card='anomaly'][data-pattern-card]
+    [data-pattern-action-group]
+    [data-slot='button'][data-button-variant='primary'] {
+    color: var(--pm-meta);
+  }
+  [data-core-card='anomaly']:has([role='status']) {
+    background: none;
+    padding: 4px 0;
+    display: block;
+    color: var(--pm-meta);
+  }
+  [data-core-card='anomaly'] [role='status'] {
+    font-size: var(--ui-text-detail);
+    color: var(--pm-meta);
+  }
+}
+@media (max-width: 768px) {
+  html [data-chat-layout='pm'][data-pm-reading] .quote-log {
+    --pm-avatar: 29px;
+    --pm-gap: 9px;
+  }
+  html [data-chat-layout='pm'][data-pm-reading='full'] .quote-log {
+    [data-core-card='anomaly'][data-pattern-card] {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0;
+      padding: 9px 12px 0;
+    }
+    [data-core-card='anomaly'] [data-pattern-action-group] {
+      justify-content: flex-start;
+      flex-direction: row;
+    }
+    :is(.pm-source-report [data-card-actions], [data-core-card='anomaly'] [data-pattern-action-group])
+      [data-slot='button'] {
+      min-height: var(--ui-control-h-touch);
+    }
+  }
+}

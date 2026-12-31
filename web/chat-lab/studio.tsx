@@ -31,6 +31,7 @@ import './studio.css'
 
 const splitIndex = presets.findIndex((p) => p[0] === 'all')
 const modes = { original: '旧版', style: '仅排版', rules: '排版 + 规则' }
+const readingModes = { original: '调整前', style: '只调排版', rules: 'PM 阅读版' }
 type Mode = keyof typeof modes
 type Config = ReturnType<typeof initial>
 type Snapshot = { tasks: Task[]; messages: Message[] }
@@ -40,6 +41,7 @@ function initial() {
   const q = new URLSearchParams(location.search)
   const prototype = prototypeFor(q.get('page'))
   const mode = prototype ? 'rules' : q.get('mode')
+  if (q.get('scene') === 'pm-reading' && !q.has('chat')) q.set('chat', 'pm')
   const device = q.get('device') ?? '自适应'
   const now = Number(q.get('at'))
   return {
@@ -144,7 +146,16 @@ function Stage({
     [stats, setStats] = useState<Stats>(),
     [error, setError] = useState('')
   const url = source(c, mode)
-  const title = c.page ? (mode === 'original' ? '桌面端' : c.pair ? '手机端' : '页面预览') : modes[mode]
+  const title =
+    !c.page && c.scene === 'pm-reading' && c.channel === 'pm'
+      ? readingModes[mode]
+      : c.page
+        ? mode === 'original'
+          ? '桌面端'
+          : c.pair
+            ? '手机端'
+            : '页面预览'
+        : modes[mode]
   const [w, h] = size
   const width = widths[c.device] || (c.pair ? 1360 : Math.max(320, w))
   const fixedHeight: Record<number, number> = { 320: 640, 390: 844, 1100: 800, 1360: 852, 1440: 852 }
@@ -282,7 +293,13 @@ export function App() {
   function choose(scene: Scene) {
     const count = isPreset(scene)[3]
     setN(String(count))
-    change({ scene, count, thread: '', slim: window.innerWidth < 900 || c.slim })
+    change({
+      scene,
+      count,
+      channel: scene === 'pm-reading' ? 'pm' : c.channel,
+      thread: '',
+      slim: window.innerWidth < 900 || c.slim,
+    })
   }
   useEffect(() => {
     history.replaceState(null, '', '?' + params(c))
@@ -433,7 +450,7 @@ export function App() {
               />
               <Choice
                 label="渲染方案"
-                items={modes}
+                items={c.scene === 'pm-reading' && c.channel === 'pm' ? readingModes : modes}
                 value={c.mode}
                 choose={(mode) => change({ mode, pair: mode === 'original' ? false : c.pair })}
               />

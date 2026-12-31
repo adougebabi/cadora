@@ -1,4 +1,4 @@
-import { groupRecords, compactCards } from '@/components/chat/presentation'
+import { groupRecords, compactCards, pmReadingMode } from '@/components/chat/presentation'
 import { GroupTimeline } from './timeline'
 import { MotionFold } from '@/components/common/motion-fold'
 import { EmojiButton } from './emoji-picker'
@@ -746,7 +746,11 @@ function MessageRow({
   const isPlanCard = m.kind === 'result' && (planVersion != null ||
     (task?.kind === 'plan' && m.actions?.some(action => action.id === 'approve')))
   const reportRole = group && (m.kind === 'investigation' ? role : isPlanCard ? '架构设计' : undefined)
-  const head = showHead || isPlanCard || (group && m.kind === 'investigation')
+  const pmRow = direct && pmReadingMode
+  const attributed = pmRow === 'full' && (m.kind === 'investigation' ||
+    (m.kind === 'text' && m.author.startsWith('bot:') && !pmHead && !m.retry))
+  const head = showHead || isPlanCard || attributed || (group && m.kind === 'investigation')
+  const avatarSize = group ? (compact ? 32 : 40) : attributed ? 22 : pmRow ? (compact ? 29 : 36) : direct ? 44 : 32
   const quota = group && m.kind === 'text' ? m.quota : undefined
   const hasCard = m.kind === 'text'
     ? !!quota || !!(!compact && m.retry && m.taskId)
@@ -756,11 +760,12 @@ function MessageRow({
   const name = m.author === 'system' ? '系统' : m.author === 'inbox' ? t('role.inbox') : bot?.name ?? (m.author === 'pm' ? 'PM Bot' : m.author.replace(/^bot:/, ''))
   if (m.kind === 'progress') return <ThinkingLine group={group} step={currentThinkingStep(m)} bot={headerBot} name={headerBot?.name ?? name} />
   return (
-    <div className={group ? 'chat-bot-row flex' : 'flex gap-(--ui-space-14)'}>
+    <div data-pm-row={pmRow ? (attributed ? 'source' : 'reply') : undefined}
+      className={group ? 'chat-bot-row flex' : 'flex gap-(--ui-space-14)'}>
       <div className={group ? 'chat-bot-avatar shrink-0' : 'w-11 shrink-0'}>{head && !decisionResult && <div className={acceptance ? 'relative flex w-fit' : 'contents'}>
         <span className="relative flex w-fit">
-          <AuthorAvatar author={m.author} bot={headerBot} completed={!acceptance && task?.state === 'done' && task.botId === headerBot?.id} size={group ? (compact ? 32 : 40) : direct ? 44 : 32} />
-          {direct && headerBot && !acceptance && <span aria-hidden data-status-dot={headerBot.status} className="iris-status-dot" />}
+          <AuthorAvatar author={m.author} bot={headerBot} completed={!acceptance && task?.state === 'done' && task.botId === headerBot?.id} size={avatarSize} />
+          {direct && !attributed && headerBot && !acceptance && <span aria-hidden data-status-dot={headerBot.status} className="iris-status-dot" />}
         </span>
         {(acceptance === 'passed' || acceptance === 'failed') && (
           <span role="img" aria-label={acceptance === 'passed' ? '验收通过' : '验收未通过'} className={cn('pointer-events-none absolute -right-0.5 -bottom-0.5 grid size-3.5 place-items-center rounded-full text-(length:--ui-text-compact-meta) leading-none font-bold ring-2 ring-background',
@@ -778,11 +783,11 @@ function MessageRow({
               {headerBot ? <span data-role-tag={headerBot.role} className="iris-role-tag">{headerBot.role === 'pm' ? '需求统筹' : t(`role.${headerBot.role}`)}</span>
                 : m.author === 'pm' && <span data-role-tag="pm" className="iris-role-tag">需求统筹</span>}
               {task && <span data-head-task="" className="max-w-[12em] min-w-0 truncate text-(length:--ui-text-3) leading-[18px] text-(--iris-muted)" title={task.title}>·&nbsp;&nbsp;{task.title}</span>}
-            </> : acceptance ? <span className="text-xs text-muted-foreground">验收智能体 ·</span> : pmHead && !mergeConfirmation ? <span data-role-tag="pm" className="iris-role-tag">需求统筹</span> : mergeConfirmation || pmHead ? <span className="text-xs text-muted-foreground">· 需求统筹{(!compact || framed || mergeConfirmation) && ' ·'}</span> : !compact && (dispatch ? (
+            </> : pmRow ? null : acceptance ? <span className="text-xs text-muted-foreground">验收智能体 ·</span> : pmHead && !mergeConfirmation ? <span data-role-tag="pm" className="iris-role-tag">需求统筹</span> : mergeConfirmation || pmHead ? <span className="text-xs text-muted-foreground">· 需求统筹{(!compact || framed || mergeConfirmation) && ' ·'}</span> : !compact && (dispatch ? (
               <span data-role-tag="pm" className="iris-role-tag">需求统筹</span>
             ) : !group && bot && <Pill className="h-5" tone={bot.role === 'verify' ? 'success' : bot.role === 'dev' ? 'info' : 'primary'}>{t(`role.${bot.role}`)}</Pill>)}
             {reportRole && !group && <span data-role-tag={m.kind === 'investigation' ? 'verify' : 'pm'} className="iris-role-tag">{reportRole}</span>}
-            {!quota && (group || !compact || framed || !!acceptance || !!development || groupText || mergeConfirmation || reportRole) && (group ? <ClockTime at={m.at} /> : <TimeAgo at={m.at} />)}
+            {!quota && (group || attributed || !compact || framed || !!acceptance || !!development || groupText || mergeConfirmation || reportRole) && (group ? <ClockTime at={m.at} /> : <TimeAgo at={m.at} />)}
           </div>
         )}
         {quote}
