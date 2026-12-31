@@ -152,13 +152,8 @@ checks:
       timeout 30 curl -fsS -c "$J" -H 'content-type: application/json' -d '{"user":"verify","password":"verify-password-123"}' "$BASE_URL_API/api/v1/login" >/dev/null &&
       timeout 30 curl -fsS -b "$J" "$BASE_URL_API/api/v1/projects" | timeout 10 grep -q '"id"'
     timeout: 90
-  - id: e2e-regression
-    # 留在仓库里的前端回归测试（验收标准标了 keep 的任务留下的）。验收只跑这次改动影响到的（--changed，
-    # 按改动文件 → 页面 → 路由挑选，见 web/e2e/select-regression.mjs）；全量在每日巡检里跑（audit.regression）。写法见 web/e2e/regression/README.md。
-    # 几个并行、每个限时、报出全部失败和各自用时（web/e2e/run-regression.mjs）。
-    run: timeout 180 node web/e2e/run-regression.mjs "$BASE_URL_PREVIEW" --changed
-    paths: [web/]
-    timeout: 180
+  # 其他任务留下的前端回归测试不在这里跑，只在每日巡检里全量跑（audit.regression）：它在验收里几乎每次都跑到时限，
+  # 结果说明不了问题（2026-12-31）。这个任务自己留的回归测试仍然在验收里跑（下面的 regression 一节）。
 
 pre_merge: [gofmt, go-vet, go-test, web-typecheck]
 
@@ -189,7 +184,8 @@ screenshot_ready:
 audit:
   service: preview
   # 每天在目标分支上跑一次全量回归，新失败的测试由 PM 列出、问要不要建任务修。
-  regression: node web/e2e/run-regression.mjs "$BASE_URL_PREVIEW"
+  # E2E_BUDGET 要小于 regression_timeout：到点由脚本自己停下并写出结果，点名没跑到的；被外面掐断就什么结果都没有。
+  regression: E2E_BUDGET=2280 node web/e2e/run-regression.mjs "$BASE_URL_PREVIEW"
   regression_timeout: 2400
   reference: 群聊
   parts:

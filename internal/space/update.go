@@ -43,7 +43,7 @@ type updateState struct {
 func (n *Node) planUpdate(u *store.SpaceUpdate) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if n.NoAutoUpdate || u == nil || u.Version == n.Version || u.Revision <= store.SpaceRevision || u.URL == "" {
+	if n.NoAutoUpdate || u == nil || u.Version == n.Version || u.Build == "" || u.Build == n.Build || u.URL == "" {
 		n.upd.pending = nil
 		return
 	}
@@ -51,7 +51,7 @@ func (n *Node) planUpdate(u *store.SpaceUpdate) {
 		return
 	}
 	if n.upd.pending == nil || n.upd.pending.Version != u.Version {
-		n.Log.Printf("control plane offers %s (space revision %d, this space: %s, %d): updating once the current runs finish", u.Version, u.Revision, n.Version, store.SpaceRevision)
+		n.Log.Printf("control plane offers %s (space build %s, this space: %s, %s): updating once the current runs finish", u.Version, u.Build, n.Version, n.Build)
 	}
 	n.upd.pending = u
 }
@@ -89,7 +89,7 @@ func (n *Node) updateStatus(d *store.Detected) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	d.Features = features
-	d.Revision = store.SpaceRevision
+	d.Revision, d.Build = store.SpaceRevision, n.Build
 	d.AutoUpdate = !n.NoAutoUpdate
 	if n.upd.pending != nil {
 		d.Updating = n.upd.pending.Version

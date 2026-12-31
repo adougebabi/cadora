@@ -78,8 +78,8 @@ Rules that CI or review enforce:
 
 - **Published migrations are append-only.** Never edit a migration that is on `dev`; add a new one
   (`scripts/check-migrations.sh`).
-- **Bump `SpaceRevision`** in `internal/store/runs.go` when you change what a space does (`internal/space`,
-  `internal/engine`, or a `RunSpec` field spaces must understand). Spaces auto-update only when it changes.
+- **Spaces update themselves.** Nothing to bump: the space build id follows the source of the packages listed in
+  `internal/spacebuild`. A test fails when the space starts to use a package that is not on either of its lists.
 - **No task artifacts in git.** Screenshots, `.patch` files and check scripts go in the task's attachments or stay
   local; `artifacts/` is ignored, and the merge check rejects changes under it.
 - Keep `gofmt` clean and the web build free of type errors.
