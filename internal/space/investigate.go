@@ -12,6 +12,7 @@ import (
 
 	"cadora/internal/engine"
 	"cadora/internal/model"
+	"cadora/internal/flow"
 	"cadora/internal/store"
 )
 
@@ -52,6 +53,7 @@ func (n *Node) investigate(ctx context.Context, spec store.RunSpec, rep *reporte
 	spec.Engine.ResumePrompt = strings.ReplaceAll(spec.Engine.ResumePrompt, store.OutPlaceholder, out)
 	env := map[string]string{investigationDirEnv: out}
 
+	var services *verifyEnv
 	if spec.Services {
 		// Walking a feature (store/journey.go): the merged code runs for real while the bot uses it.
 		recipe, _, err := loadRecipe(ctx, work, spec.Repo.Target)
@@ -63,7 +65,8 @@ func (n *Node) investigate(ctx context.Context, spec store.RunSpec, rep *reporte
 		} else {
 			release := n.acquireHeavy(ctx, rep, "走通验收")
 			defer release()
-			services, broken := startEnv(ctx, work, recipe, rep)
+			var broken *flow.CheckResult
+			services, broken = startEnv(ctx, work, recipe, rep)
 			defer services.stop()
 			if broken != nil {
 				return failed("走通验收的服务没起来：%s\n%s", broken.Summary, broken.Output)
@@ -114,6 +117,9 @@ func (n *Node) investigate(ctx context.Context, spec store.RunSpec, rep *reporte
 	n.uploadEvidence(ctx, spec.RunID, out, inv, rep)
 	if raw, err := json.Marshal(inv); err == nil {
 		n.upload(ctx, spec.RunID, "report.json", raw, nil)
+	}
+	if spec.Usecase != nil {
+		result.Usecase = n.reproduce(ctx, services, work, out, rep)
 	}
 	result.Outcome = "succeeded"
 	result.Investigation = inv

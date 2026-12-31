@@ -90,15 +90,32 @@ services:
     # The mock build the preview serves: uploaded with a code-mode design so it can be clicked through.
     site: web/dist
   - name: api
+    # 真后端带真界面（和发布的程序一样），用浏览器打开 $BASE_URL_API 就能走完整功能；preview 是 mock 数据，证明不了
+    # 前后端接得上。界面按 web/ 的内容存一份，内容相同就直接用。
     # Built outside the repository (and outside /tmp, which may be noexec), with a fresh demo database.
-    start: >-
-      D="$HOME/.cache/cadora-verify/{{port:api}}" && rm -rf "$D" && mkdir -p "$D" &&
-      timeout 150 go build -o "$D/cadora" ./cmd/cadora &&
-      printf 'verify-password-123\n' | timeout 30 "$D/cadora" user set-password verify --data "$D/data" &&
+    start: |
+      set -e
+      D="$HOME/.cache/cadora-verify/{{port:api}}"; rm -rf "$D"; mkdir -p "$D"
+      sites="$HOME/.cache/cadora-verify/sites-real"; mkdir -p "$sites"
+      ui="$D/ui"
+      tree=$(git ls-tree HEAD:web | awk '$4 != "e2e"')
+      dirty=$(git --no-optional-locks status --porcelain -- web ':(exclude)web/e2e')
+      [ -n "$dirty" ] || ui="$sites/$(printf '%s\n' "$tree" | git hash-object --stdin)"
+      if [ ! -f "$ui/index.html" ]; then
+        echo "cadora-phase: 真界面构建"
+        (cd web && timeout 300 pnpm exec vite build --outDir "$D/ui.new" --emptyOutDir)
+        [ -e "$ui" ] || mv "$D/ui.new" "$ui"
+        ls -t "$sites" | tail -n +9 | while read -r old; do rm -rf "${sites:?}/${old:?}"; done
+      fi
+      find internal/webui/dist -mindepth 1 ! -name README.txt -delete
+      cp -R "$ui/." internal/webui/dist/
+      timeout 150 go build -o "$D/cadora" ./cmd/cadora
+      find internal/webui/dist -mindepth 1 ! -name README.txt -delete
+      printf 'verify-password-123\n' | timeout 30 "$D/cadora" user set-password verify --data "$D/data"
       exec "$D/cadora" server --seed demo --data "$D/data" --addr 127.0.0.1:{{port:api}}
     log: /tmp/cadora-api-{{port:api}}.log
     health: /healthz
-    timeout: 180
+    timeout: 480
 
 checks:
   - id: gofmt
@@ -152,6 +169,10 @@ checks:
       timeout 30 curl -fsS -c "$J" -H 'content-type: application/json' -d '{"user":"verify","password":"verify-password-123"}' "$BASE_URL_API/api/v1/login" >/dev/null &&
       timeout 30 curl -fsS -b "$J" "$BASE_URL_API/api/v1/projects" | timeout 10 grep -q '"id"'
     timeout: 90
+  - id: api-has-ui
+    # 真后端必须带着真界面，否则「走一遍功能」又只剩接口。
+    http: { url: "http://127.0.0.1:{{port:api}}/", status: 200, contains: ['<div id="root">'] }
+    timeout: 60
   # 其他任务留下的前端回归测试不在这里跑，只在每日巡检里全量跑（audit.regression）：它在验收里几乎每次都跑到时限，
   # 结果说明不了问题（2026-12-31）。这个任务自己留的回归测试仍然在验收里跑（下面的 regression 一节）。
 

@@ -362,6 +362,9 @@ func (n *Node) hello(ctx context.Context) error {
 	for _, w := range out.SiteAudits {
 		n.wg.Go(func() { n.siteAudit(ctx, w) })
 	}
+	for _, w := range out.Usecases {
+		n.wg.Go(func() { n.replayUsecases(ctx, w) })
+	}
 	for _, w := range out.Checks {
 		n.wg.Go(func() { n.checkProject(ctx, w) })
 	}
