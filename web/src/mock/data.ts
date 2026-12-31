@@ -296,6 +296,10 @@ export const tasks: Task[] = [
     },
   },
   {
+    id: 'T-90501', projectId: 'cadora', kind: 'plan', title: '消息检索高亮方案', state: 'ready', botId: 'cad-plan',
+    planRounds: [], criteria: [], deps: [], reworkCount: 0, updatedAt: min(5), flags: [],
+  },
+  {
     id: 'T-61', projectId: 'cadora', kind: 'plan', title: '归档查询分页方案', state: 'awaiting_approval', botId: 'cad-plan',
     criteria: [], deps: [], reworkCount: 0, updatedAt: min(4), flags: [],
     plan: {

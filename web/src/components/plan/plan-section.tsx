@@ -24,6 +24,12 @@ function Block({ title, children }: { title: string; children: React.ReactNode }
 
 const levelTone = { high: 'danger', medium: 'warning', low: 'neutral' } as const
 
+const readingAnchor = '#technical-plan [data-plan-reading-anchor]'
+
+function paragraphKey(taskId: string, body: Element) {
+  return `cadora:plan-paragraph:${taskId}:${body.closest('[data-plan-round]')?.getAttribute('data-plan-round')}`
+}
+
 export function PlanSection({ task }: { task: Task }) {
   const act = useTaskAction()
   const { t } = useTranslation()
@@ -31,14 +37,45 @@ export function PlanSection({ task }: { task: Task }) {
   const v = task.plan
   useEffect(() => {
     if (task.kind !== 'plan') return
+    // Read the final position on departure, including scrolls after the last toggle.
+    function savePosition() {
+      const body = document.querySelector(readingAnchor)
+      const paragraph = body?.querySelector('p')
+      if (!body || !paragraph) return
+      const { top, bottom } = paragraph.getBoundingClientRect()
+      try {
+        const key = paragraphKey(task.id, body)
+        if (bottom > 0 && top < window.innerHeight) sessionStorage.setItem(key, String(top))
+        else sessionStorage.removeItem(key)
+      } catch { /* Storage may be blocked. */ }
+    }
+    window.addEventListener('pagehide', savePosition)
+    return () => window.removeEventListener('pagehide', savePosition)
+  }, [task.kind, task.id])
+
+  useEffect(() => {
+    if (task.kind !== 'plan') return
     if (hash && !['technical-plan', 'plan-feedback', 'plan-approve'].includes(hash)) return
-    const body = document.querySelector('#technical-plan [data-plan-reading-anchor]')
+    const body = document.querySelector(readingAnchor)
     if (body) {
-      // Wait for layout and the fold's full height before restoring the reader's position.
+      // Wait for the fold to reach its full height before measuring the same paragraph.
       const observer = new ResizeObserver(() => {
         const content = body.firstElementChild
         if (!content || !content.clientHeight || content.clientHeight < content.scrollHeight) return
         observer.disconnect()
+        const paragraph = body.querySelector('p')
+        const main = body.closest('main')
+        if (paragraph && main) {
+          try {
+            const key = paragraphKey(task.id, body)
+            const saved = sessionStorage.getItem(key)
+            sessionStorage.removeItem(key)
+            if (saved !== null && Number.isFinite(Number(saved))) {
+              main.scrollBy({ top: paragraph.getBoundingClientRect().top - Number(saved), behavior: 'instant' })
+              return
+            }
+          } catch { /* Fall back to the expanded body when storage is unavailable. */ }
+        }
         body.scrollIntoView({ block: 'center', behavior: 'instant' })
       })
       observer.observe(body)

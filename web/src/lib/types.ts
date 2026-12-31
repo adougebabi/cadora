@@ -309,6 +309,8 @@ export interface Task {
   skipDesign?: SkipDesignGate
   /** A plan task's latest technical plan (task detail only). */
   plan?: PlanVersion
+  /** All rounds in generation order, empty before the first plan is written. */
+  planRounds?: PlanVersion[]
 }
 
 export interface DesignSkip {
