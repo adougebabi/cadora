@@ -162,7 +162,7 @@ export function PlanSection({ task }: { task: Task }) {
           ))}
         </ol>
       </Block>
-      {!!v.history?.length && <Block title="各轮反馈"><PlanRounds version={v} /></Block>}
+      {!!v.history?.length && <Block title="各轮反馈"><PlanRounds key={task.id} taskId={task.id} version={v} /></Block>}
       {!waiting && !!p.questions?.length && (
         <Block title="需要你拍板">
           <ul className="grid gap-3">{p.questions.map((q, i) => {

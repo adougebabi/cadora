@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { Action, Badge, Text } from '@/components/patterns'
 import { InlineMarkdown, Markdown } from '@/components/chat/markdown'
@@ -9,20 +9,48 @@ import type { PlanAnswer, PlanVersion } from '@/lib/types'
 import { cardAnswer } from './answer-drafts'
 
 /** Every round the plan bot wrote: what it asked, how it handled the replies to the version before, and what changed. */
-export function PlanRounds({ version }: { version: PlanVersion }) {
+export function PlanRounds({ taskId, version }: { taskId: string; version: PlanVersion }) {
   const answers = version.answers ?? []
   const rounds = [...(version.history ?? []), version]
+  const storageKey = `cadora:plan-rounds:${taskId}`
+  const [expanded, setExpanded] = useState<number[]>(() => {
+    try {
+      const saved: unknown = JSON.parse(sessionStorage.getItem(storageKey) ?? '[]')
+      return Array.isArray(saved) ? saved.filter(id => version.history?.some(round => round.version === id)) : []
+    } catch {
+      return []
+    }
+  })
+  // Restore the last opened body once. Later toggles should leave the reader's scroll position alone.
+  const restored = useRef(expanded.at(-1))
+  const list = useRef<HTMLOListElement>(null)
+  useEffect(() => {
+    if (restored.current == null) return
+    list.current?.querySelector(`[data-plan-round="${restored.current}"] [data-motion-fold]`)?.scrollIntoView({ block: 'center' })
+  }, [])
+
+  function toggle(id: number) {
+    const next = expanded.includes(id) ? expanded.filter(value => value !== id) : [...expanded, id]
+    setExpanded(next)
+    try {
+      if (next.length) sessionStorage.setItem(storageKey, JSON.stringify(next))
+      else sessionStorage.removeItem(storageKey)
+    } catch { /* Storage blocked or full: keep the in-memory selection. */ }
+  }
+
   return (
-    <ol className="grid min-w-0 gap-(--ui-space-20)">
+    <ol ref={list} className="grid min-w-0 gap-(--ui-space-20)">
       {rounds.map((round, i) => (
-        <Round key={round.version} round={{ ...round, answers }} previous={rounds[i - 1]} current={round.version === version.version} />
+        <Round key={round.version} round={{ ...round, answers }} previous={rounds[i - 1]} current={round.version === version.version}
+          open={expanded.includes(round.version)} onToggle={() => toggle(round.version)} />
       ))}
     </ol>
   )
 }
 
-function Round({ round, previous, current }: { round: PlanVersion; previous?: PlanVersion; current: boolean }) {
-  const [open, setOpen] = useState(false)
+function Round({ round, previous, current, open, onToggle }: {
+  round: PlanVersion; previous?: PlanVersion; current: boolean; open: boolean; onToggle: () => void
+}) {
   const bodyId = useId()
   const questions = round.plan.questions ?? []
   const notes = roundNotes(round, previous)
@@ -90,7 +118,7 @@ function Round({ round, previous, current }: { round: PlanVersion; previous?: Pl
 
       {!current && (
         <div className="grid min-w-0 justify-items-start">
-          <Action variant="ghost" size="compact" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen(value => !value)}>
+          <Action variant="ghost" size="compact" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}>
             {open ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}{open ? '收起' : '查看'} v{round.version} 正文
           </Action>
           <MotionFold id={bodyId} open={open} className="w-full min-w-0">
