@@ -157,44 +157,60 @@ func TestT866DeviceFlowAuthLogsRedactSecrets(t *testing.T) {
 	wantMaskedCode := "device_code=" + maskDeviceCode(submittedDeviceCode)
 
 	for _, tc := range []struct {
-		name      string
-		status    int
-		mediaType string
-		body      string
-		wantStage string
-		wantCode  string
+		name            string
+		status          int
+		mediaType       string
+		body            string
+		wantStage       string
+		wantCode        string
+		wantLogSubstr   string
+		wantBodySecrets []string
 	}{
 		{
-			name:      "403 access_denied with tokens in response body",
-			status:    http.StatusForbidden,
-			mediaType: "application/json",
-			body:      fmt.Sprintf(`{"error":"access_denied","access_token":%q,"device_code":%q}`, leakedAccessToken, leakedBodyCode),
-			wantStage: "device_flow_token_exchanged",
-			wantCode:  ghissue.DeviceDenied,
+			name:            "403 access_denied with tokens in response body",
+			status:          http.StatusForbidden,
+			mediaType:       "application/json",
+			body:            fmt.Sprintf(`{"error":"access_denied","access_token":%q,"device_code":%q}`, leakedAccessToken, leakedBodyCode),
+			wantStage:       "device_flow_token_exchanged",
+			wantCode:        ghissue.DeviceDenied,
+			wantBodySecrets: []string{leakedAccessToken, leakedBodyCode},
 		},
 		{
-			name:      "200 invalid expiry token response with tokens in body",
-			status:    http.StatusOK,
-			mediaType: "application/json",
-			body:      fmt.Sprintf(`{"access_token":%q,"device_code":%q,"expires_in":-1}`, leakedAccessToken, leakedBodyCode),
-			wantStage: "device_flow_invalid_response",
-			wantCode:  ghissue.DeviceUnreachable,
+			name:            "200 invalid expiry token response with tokens in body",
+			status:          http.StatusOK,
+			mediaType:       "application/json",
+			body:            fmt.Sprintf(`{"access_token":%q,"device_code":%q,"expires_in":-1}`, leakedAccessToken, leakedBodyCode),
+			wantStage:       "device_flow_invalid_response",
+			wantCode:        ghissue.DeviceUnreachable,
+			wantBodySecrets: []string{leakedAccessToken, leakedBodyCode},
 		},
 		{
-			name:      "403 error_description echoing plaintext token and device_code",
-			status:    http.StatusForbidden,
-			mediaType: "application/json",
-			body:      fmt.Sprintf(`{"error":"access_denied","error_description":"token=%s device_code=%s"}`, leakedAccessToken, leakedBodyCode),
-			wantStage: "device_flow_token_exchanged",
-			wantCode:  ghissue.DeviceDenied,
+			name:            "403 error_description echoing plaintext token and device_code",
+			status:          http.StatusForbidden,
+			mediaType:       "application/json",
+			body:            fmt.Sprintf(`{"error":"access_denied","error_description":"token=%s device_code=%s"}`, leakedAccessToken, leakedBodyCode),
+			wantStage:       "device_flow_token_exchanged",
+			wantCode:        ghissue.DeviceDenied,
+			wantBodySecrets: []string{leakedAccessToken, leakedBodyCode},
 		},
 		{
-			name:      "403 empty error field with tokens in body",
-			status:    http.StatusForbidden,
-			mediaType: "application/json",
-			body:      fmt.Sprintf(`{"error":"","access_token":%q,"device_code":%q}`, leakedAccessToken, leakedBodyCode),
-			wantStage: "device_flow_invalid_response",
-			wantCode:  ghissue.DeviceUnreachable,
+			name:            "403 unknown error field containing plaintext token and device_code",
+			status:          http.StatusForbidden,
+			mediaType:       "application/json",
+			body:            fmt.Sprintf(`{"error":"%s %s","access_token":%q,"device_code":%q}`, leakedAccessToken, leakedBodyCode, leakedAccessToken, leakedBodyCode),
+			wantStage:       "device_flow_invalid_response",
+			wantCode:        ghissue.DeviceUnreachable,
+			wantLogSubstr:   "oauth_error=GitHub returned an OAuth error",
+			wantBodySecrets: []string{leakedAccessToken, leakedBodyCode},
+		},
+		{
+			name:            "403 empty error field with tokens in body",
+			status:          http.StatusForbidden,
+			mediaType:       "application/json",
+			body:            fmt.Sprintf(`{"error":"","access_token":%q,"device_code":%q}`, leakedAccessToken, leakedBodyCode),
+			wantStage:       "device_flow_invalid_response",
+			wantCode:        ghissue.DeviceUnreachable,
+			wantBodySecrets: []string{leakedAccessToken, leakedBodyCode},
 		},
 		{
 			name:      "502 empty response body",
@@ -206,6 +222,11 @@ func TestT866DeviceFlowAuthLogsRedactSecrets(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			for _, secret := range tc.wantBodySecrets {
+				if !strings.Contains(tc.body, secret) {
+					t.Fatalf("test fixture body must contain plaintext secret %q", secret)
+				}
+			}
 			var logs bytes.Buffer
 			original := log.Writer()
 			log.SetOutput(&logs)
@@ -261,11 +282,17 @@ func TestT866DeviceFlowAuthLogsRedactSecrets(t *testing.T) {
 			if !strings.Contains(logText, wantMaskedCode) {
 				t.Fatalf("expected masked device code %q in logs: %s", wantMaskedCode, logText)
 			}
+			if tc.wantLogSubstr != "" && !strings.Contains(logText, tc.wantLogSubstr) {
+				t.Fatalf("expected log substring %q, got logs: %s", tc.wantLogSubstr, logText)
+			}
 
 			_, err := client.Poll(context.Background(), submittedDeviceCode, 0)
 			var de *ghissue.DeviceError
 			if !errors.As(err, &de) || de.Code != tc.wantCode {
 				t.Fatalf("expected *DeviceError with code %s, got %#v", tc.wantCode, err)
+			}
+			if tc.wantLogSubstr != "" && !strings.Contains(de.Raw, tc.wantLogSubstr) {
+				t.Fatalf("expected error raw substring %q, got %q", tc.wantLogSubstr, de.Raw)
 			}
 
 			renderedErr := fmt.Sprintf("%#v", err)
