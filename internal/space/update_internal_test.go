@@ -11,10 +11,32 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"cadora/internal/store"
 )
+
+func TestSpaceRevisionMatchesFeatures(t *testing.T) {
+	// Keep the revision and the advertised capability names for that revision together.
+	want := store.Detected{
+		Revision: 13,
+		Features: []string{
+			"auto-update", "design-code", "investigate", "journey", "plan-draft",
+			"probe", "resolve", "site-audit", "sync",
+		},
+	}
+	var got store.Detected
+	new(Node).updateStatus(&got)
+	if !slices.Equal(slices.Sorted(slices.Values(got.Features)), want.Features) {
+		t.Fatalf("space revision %d advertises %q, want %q for revision %d. When features change, increment SpaceRevision by 1 and update the expected revision and feature list together",
+			got.Revision, got.Features, want.Features, want.Revision)
+	}
+	if got.Revision != want.Revision {
+		t.Fatalf("SpaceRevision = %d, want %d for %q. Update the expected revision and feature list together",
+			got.Revision, want.Revision, want.Features)
+	}
+}
 
 func script(version string) []byte { return []byte("#!/bin/sh\necho cadora " + version + "\n") }
 

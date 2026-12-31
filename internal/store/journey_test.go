@@ -63,6 +63,69 @@ func walked(status, step string, proof bool) store.RunResult {
 	return store.RunResult{Outcome: "succeeded", Investigation: inv}
 }
 
+// T-888 C2: a journey waits for a space with journey support and can run after the space upgrades.
+func TestJourneyTakenAfterSpaceUpdatesToJourney(t *testing.T) {
+	s, _, sp, _ := spaceSetup(t)
+	if err := s.AssignSpace("demo", sp); err != nil {
+		t.Fatal(err)
+	}
+	claude := "claude"
+	if _, err := s.UpdateBot("demo-verify-1", store.BotPatch{Engine: &claude}); err != nil {
+		t.Fatal(err)
+	}
+	old := store.Detected{OS: "linux", Engines: []string{"claude", "script"}, Revision: 12, AutoUpdate: true,
+		Features: []string{store.FeatureAutoUpdate, store.FeatureInvestigate}}
+	if _, err := s.Hello(sp, "v1", old, nil); err != nil {
+		t.Fatal(err)
+	}
+	made, err := s.CreateTasks("demo", "连接 GitHub", []store.NewTask{{
+		Title: "授权接口", Bot: "demo-dev-1",
+		Criteria: []model.Criterion{{Text: "当请求时，应返回结果"}},
+		Journey:  &model.Journey{Text: "点连接 → 看到已连接"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	land(t, s, sp)
+	tasks, err := s.Tasks("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var walkID string
+	for _, task := range tasks {
+		if task.ParentID == made[0].ParentID && task.Kind == "investigate" {
+			walkID = task.ID
+			break
+		}
+	}
+	if walkID == "" {
+		t.Fatal("dispatch did not create a journey task")
+	}
+	if run, err := s.NextRun(sp); err != nil || run != nil {
+		t.Fatalf("revision-12 space should leave the journey queued: %+v %v", run, err)
+	}
+	const missing = "缺 " + store.FeatureJourney
+	if got := waiting(t, s, walkID); !strings.Contains(got, missing) {
+		t.Fatalf("waiting = %q, want %q", got, missing)
+	}
+
+	updated := old
+	updated.Revision = store.SpaceRevision
+	if updated.Revision <= old.Revision {
+		t.Fatalf("space cannot install the journey build at revision %d over revision %d", updated.Revision, old.Revision)
+	}
+	updated.Features = append(old.Features, store.FeatureJourney)
+	if _, err := s.Hello(sp, "v2", updated, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := waiting(t, s, walkID); strings.Contains(got, missing) {
+		t.Fatalf("waiting = %q after the update, still reports %q", got, missing)
+	}
+	if run, err := s.NextRun(sp); err != nil || run == nil || run.TaskID != walkID || run.Kind != "investigate" || !run.Services {
+		t.Fatalf("updated space did not take the journey with services: %+v %v", run, err)
+	}
+}
+
 // A feature is done only when it was really used: the walk waits for every task, a failed walk keeps the
 // feature open and waits for the fix, and only a proved walk closes it.
 func TestFeatureIsDoneOnlyWhenItsJourneyWasWalked(t *testing.T) {
