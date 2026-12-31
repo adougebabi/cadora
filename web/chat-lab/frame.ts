@@ -1,5 +1,5 @@
 import { prototypeFor } from './prototypes'
-import { compactCards, opts as params } from './options'
+import { pmReading, compactCards, opts as params } from './options'
 const send = (kind: string, data: object) => window.parent.postMessage({ kind, ...data }, location.origin)
 function memoryStorage(): Storage {
   const items = new Map<string, string>()
@@ -44,7 +44,7 @@ async function start() {
     ])
     createRoot(document.getElementById('root')!).render(createElement(View))
   } else await import('../src/main')
-  if (params.get('mode') !== 'original') await import('../src/components/chat/conversation.css')
+  if (pmReading || params.get('mode') !== 'original') await import('../src/components/chat/conversation.css')
   if (compactCards) await import('../src/components/chat/cards.css')
 }
 start().catch((e) => {

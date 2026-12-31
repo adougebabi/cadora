@@ -11,6 +11,9 @@ import { useLocation, useNavigate, useParams } from '@tanstack/react-router'
 import { UsersRound } from 'lucide-react'
 import { ListSkeleton, QueryView } from '@/components/common'
 import { MessageList } from '@/components/chat'
+import { groupRecords, pmReadingMode } from '@/components/chat/presentation'
+import { pmReadingMessages } from '@/components/chat/pm-reading'
+import '@/components/chat/pm-reading.css'
 import { ChatPane } from '@/components/chat/pane'
 import { awaitingReply, useBots, useLoadMessage, useMarkRead, useMessages, useProject, useTasks } from '@/lib/queries'
 import { focusedMessageId } from '@/lib/message-focus'
@@ -50,11 +53,18 @@ export default function PmPage() {
   const name = project.data?.name.split(' · ')[0].trim() ?? ''
 
   return (
-    <div data-chat-layout="pm" className="flex min-h-full min-w-0 flex-col">
+    <div data-chat-layout="pm" data-pm-reading={pmReadingMode} className="flex min-h-full min-w-0 flex-col">
       <PmBar name={name} pm={pm} loading={bots.isPending} error={bots.isError} />
       <ChatPane layout="pm" conversationId={`pm:${pid}`} placeholder={`给${pm?.name ?? ' PM'} 发消息…`}>
         <QueryView query={messages} loading={<ListSkeleton rows={4} />} empty={<EmptyState scope="section" reason="new" title={t('chat.empty')} detail={t('chat.emptyDetail')} />}>
-          {(list) => <MessageList autoScroll directPm={pm} messages={pmCards(list)} tasks={tasks.data} projectId={pid} focusDecisionId={focusDecisionId} onFocusDecisionHandled={clearFocusDecision} focusMessageId={focusMessageId} onFocusMessageHandled={clearFocusMessage} onTaskClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: { pid, tid } })} />}
+          {(list) => {
+            const cards = pmCards(list)
+            const feed = pmReadingMode === 'full' && groupRecords ? pmReadingMessages(cards) : cards
+            return <MessageList autoScroll directPm={pm} messages={feed} quoteFrom={cards} tasks={tasks.data} projectId={pid}
+              focusDecisionId={focusDecisionId} onFocusDecisionHandled={clearFocusDecision}
+              focusMessageId={focusMessageId} onFocusMessageHandled={clearFocusMessage}
+              onTaskClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: { pid, tid } })} />
+          }}
         </QueryView>
       </ChatPane>
     </div>

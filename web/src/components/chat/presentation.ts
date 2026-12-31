@@ -3,6 +3,7 @@
 import './conversation.css'
 import './cards.css'
 
+export const pmReadingMode = 'full'
 export const compactCards = true
 export const briefReports = true
 export const groupRecords = true

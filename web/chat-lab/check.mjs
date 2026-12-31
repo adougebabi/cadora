@@ -69,3 +69,36 @@ test('完整样本中同一任务的多轮报告独立，且同时存在跨任�
   assert.equal(tasks.find((t) => t.id === 'T-846').queueWait, 'dependency')
   assert.ok(messages.some((m) => m.replyToMessageId && messages.find((x) => x.id === m.replyToMessageId)))
 })
+
+test('PM 阅读对照保留消息顺序和来源，只把短期重复提醒的处理入口移到最后一次', async () => {
+  const { pmReadingMessages } = await import('../src/components/chat/pm-reading.ts')
+  const { messages } = take('pm-reading', 'pm')
+  const raw = structuredClone(messages)
+  const next = pmReadingMessages(messages)
+  assert.deepEqual(messages, raw)
+  assert.deepEqual(
+    next.map(({ id, author, at }) => [id, author, at]),
+    raw.map(({ id, author, at }) => [id, author, at]),
+  )
+  assert.equal(next.filter((m) => m.level === 'abnormal').length, 2)
+  assert.match(next.at(-1).statusSummary, /2 次/)
+  const warning = messages.at(-1)
+  assert.ok(next.some((m) => m.level === 'process' && m.detail?.includes(warning.text)))
+  const recovered = { ...warning, id: 'recovered', level: 'milestone', author: 'system', text: '已恢复' }
+  const repeat = { ...warning, id: 'repeat', at: warning.at + 1000 }
+  const fresh = [warning, recovered, repeat]
+  assert.deepEqual(pmReadingMessages(fresh), fresh)
+  const group = [warning, repeat].map((m) => ({ ...m, conversationId: 'group:cadora' }))
+  assert.deepEqual(pmReadingMessages(group), group)
+  for (const change of [
+    { author: 'system' },
+    { anomaly: { title: '冲突', summary: '需要处理' } },
+    { taskId: 'T-96485' },
+    { text: '验收通过' },
+    { detail: '出现新原因' },
+    { at: warning.at + 16 * 60000 },
+  ]) {
+    const pair = [warning, { ...warning, ...change, id: 'different' }]
+    assert.deepEqual(pmReadingMessages(pair), pair)
+  }
+})

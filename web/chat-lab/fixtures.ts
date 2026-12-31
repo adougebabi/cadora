@@ -215,7 +215,108 @@ export function generate({ scene, seed, count, channel }: Config, now: number): 
     }
   }
   if (scene === 'empty') return { messages, tasks: [] }
-  if (scene === 'field') {
+  if (scene === 'pm-reading') {
+    // An intentionally noisy direct conversation. These are illustrative records only.
+    const old = task(96472, '恢复旧空间上的任务', 'paused')
+    task(96485, '修复验收环境', 'parked')
+    const root = task(96487, '排查空间自动升级', 'done')
+    const patch = task(96488, '升级空间版本号', 'verifying')
+    const verify = task(96489, '排查验收准备超时', 'investigating')
+    for (const n of [96479, 96480, 96482, 96483, 96486]) task(n, '等待前置任务完成', 'ready')
+    const alert = (t: Task, text: string, detail: string) =>
+      add({ kind: 'event', author: 'pm', level: 'abnormal', taskId: t.id, text, statusSummary: text, detail })
+    const stalled = () =>
+      alert(
+        patch,
+        'T-96488 正在等 T-96485 恢复，建议先处理后者。',
+        '两项任务都依赖同一套验收环境。环境恢复后，再重新验证升级流程。',
+      )
+    say('user', '几个导出任务都卡住了，是因为预览空间没升级吗？帮我查一下上次更新记录，再安排修复。')
+    say(
+      'pm',
+      [
+        '查过了，**只有 T-96472 卡在空间版本太旧**。T-96480、T-96483、T-96486 等的是上游依赖，另外几个还在分流。派工本身是健康的。',
+        '我已经派了调查任务 T-96487，查最近一次升级的提交号、自动更新的触发位置和两个空间跳过更新的原因。查清后我会安排修复并给出检查办法。',
+        '另外，T-96485 在同一个空间反复验收失败。这是另一条线，我也在跟。',
+      ].join('\n\n'),
+    )
+    step(root, '队列已恢复，调查已开始。', 'pm')
+    add({
+      kind: 'investigation',
+      author: dev,
+      taskId: root.id,
+      title: '调查空间版本太旧、缺少 批量导出 能力的原因',
+      report: {
+        conclusion: '服务端加了新能力，但空间版本号没有变。旧空间判断自己已是最新版，跳过了自动更新。',
+        evidence_level: 'code',
+        evidence: [
+          { note: '上次升级成功时，两个空间都停在版本 12，此后没有新的版本变更记录。' },
+          { note: '最近一次升级是 a37be21。增加 批量导出 能力的提交沿用了相同版本号。' },
+        ],
+        reproduction:
+          '启动仍在版本 12 的空间并连接新版服务端。服务端不会下发升级，带 批量导出 的任务无法执行。',
+        need_evidence: ['升级后重新运行一项带 批量导出 的任务。'],
+      },
+      routed: { tasks: [patch.id], decisions: [], memories: [] },
+    })
+    add({
+      kind: 'decision',
+      author: 'pm',
+      taskId: root.id,
+      decisionId: 'D-reading',
+      question: '要不要加一条 CI 检查，防止以后忘记更新空间版本号？',
+      options: [
+        { id: 'yes', label: '增加检查', detail: '在合并前检查版本变化' },
+        { id: 'later', label: '先不做', detail: '本轮先恢复自动升级' },
+      ],
+      resolved: true,
+      chosen: 'later',
+      chosenLabel: '先不做',
+    })
+    say('user', '先处理预览空间的自动升级。我记得有个版本字段，改了它就能触发更新。')
+    say(
+      'pm',
+      [
+        '你记得没错。触发升级的是 `PreviewRevision`，空间版本低于服务端时才会自动更新。',
+        '上次升级是 上周五的 `a37be21`，版本从 11 升到 12。后来加了 批量导出，版本仍是 12，旧空间就跳过了升级。',
+        '**我已经安排 T-96488 把版本号升到 13。** 为防止再次漏改，我会把版本检查写进交付规则。CI 检查按你的决定先不做。',
+        '1. 合并后，先看两个空间是否都更新到了 13。\n2. 再重试 T-96472，确认新能力能跑通。\n3. 单独核对 T-96485 的验收问题，避免把两次失败混在一起。',
+      ].join('\n\n'),
+    )
+    alert(
+      old,
+      'T-96472 所在空间版本太旧，缺少 批量导出 能力。',
+      '空间目前运行版本 12。升级完成后，需要重新运行任务。',
+    )
+    stalled()
+    step(verify, '队列已恢复，超时排查已开始。', 'pm')
+    say(
+      'pm',
+      [
+        '**自动升级的代码已经改好了，暂时还没合并。** T-96488 已把 `PreviewRevision` 从 12 提到 13。',
+        '现在卡在验收准备。每轮都要重新安装 160 个包，构建还没结束就到了 5 分钟上限。T-96485 也遇到了同样的情况。',
+        '我让 T-96489 查了两轮日志，先确认到底是代码有误，还是环境准备时间不够。等验收通过，我会再核对两个空间和 T-96472 的状态。',
+      ].join('\n\n'),
+    )
+    add({
+      kind: 'investigation',
+      author: 'bot:cad-ops',
+      taskId: verify.id,
+      title: '调查 T-96485 和 T-96488 的验收超时',
+      report: {
+        conclusion: '两次失败都发生在页面启动前。依赖安装耗尽了准备时间，功能检查还没开始。',
+        evidence_level: 'machine',
+        evidence: [
+          { note: '预览服务等待超时，两次运行都没有生成页面截图。' },
+          { note: '版本 13 的修改已经在分支上，仍未合并。' },
+        ],
+        reproduction: '使用没有依赖缓存的环境运行验收，记录启动和构建耗时。',
+        need_evidence: ['复用缓存后对比启动耗时', '重跑完整验收'],
+      },
+      routed: { tasks: [], decisions: [], memories: [] },
+    })
+    stalled()
+  } else if (scene === 'field') {
     // Synthetic chronology, never a claim about real acceptance results.
     const feedback = task(810, titles[0])
     const sync = task(828, '清理失效的项目索引')

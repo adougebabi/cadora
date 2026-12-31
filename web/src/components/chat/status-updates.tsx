@@ -1,4 +1,4 @@
-import { groupRecords } from '@/components/chat/presentation'
+import { groupRecords, pmReadingMode } from '@/components/chat/presentation'
 import { Processes } from './summaries'
 import { useState, type ReactNode } from 'react'
 import { Check, ChevronDown, ChevronRight, TriangleAlert } from 'lucide-react'
@@ -83,6 +83,7 @@ function AnomalyAlert({ update, lookup, avatar, releaseFollow }: StatusUpdatePro
   const { text, summary, taskId, raw } = statusContent(update)
   const project = update.conversationId.split(':')[1]
   const repo = useProjects().data?.find(p => p.id === project)?.repo
+  const inlineAlert = pmReadingMode === 'full' && update.conversationId.startsWith('pm:')
   const anomaly = update.anomaly
   const title = anomalyCardText(anomaly?.title || text) || '状态异常'
   const suppliedSummary = anomalyCardText(anomaly?.summary || summary)
@@ -109,8 +110,8 @@ function AnomalyAlert({ update, lookup, avatar, releaseFollow }: StatusUpdatePro
       <div className="chat-bot-avatar w-8 shrink-0" aria-hidden />
       <div className="chat-bot-content flex-1 min-w-0">
         <ChatCard data-core-card="anomaly">
-          <ChatStatusHead avatar={avatar(update.author, bot, 24)} name={name} at={update.at}
-            label="异常告警" icon={TriangleAlert} tone="destructive" />
+          {!inlineAlert && <ChatStatusHead avatar={avatar(update.author, bot, 24)} name={name} at={update.at}
+            label="异常告警" icon={TriangleAlert} tone="destructive" />}
           {acknowledged ? (
             <p role="status" className="line-clamp-1 text-(length:--ui-text-3)" title={description}>已知悉 · <InlineMarkdown text={description} /></p>
           ) : (
@@ -121,13 +122,13 @@ function AnomalyAlert({ update, lookup, avatar, releaseFollow }: StatusUpdatePro
                 </p>
                 {summaryText && <p className={cn('line-clamp-1 text-(length:--ui-text-3) text-muted-foreground', taskPill)} title={summaryText}><InlineMarkdown text={summaryText} /></p>}
               </div>
-              <details className="group/anomaly min-w-0">
+              {!inlineAlert && <details className="group/anomaly min-w-0">
                 <summary onClick={releaseFollow} className={cn(disclosure, cardRowClass, 'rounded-full! text-(length:--ui-text-3)!')}>
                   <span className="min-w-0 flex-1"><span className="group-open/anomaly:hidden">展开</span><span className="hidden group-open/anomaly:inline">收起</span>{hasDiff ? '完整 diff 与排查详情' : '排查详情'}{conflictCount && `（包含 ${conflictCount} 个冲突文件）`}</span>
                   <ChevronRight className="size-4 shrink-0 group-open/anomaly:rotate-90" aria-hidden />
                 </summary>
                 <div className="px-(--ui-space-12) pt-(--ui-space-8)">{output}</div>
-              </details>
+              </details>}
               <ChatCardActions className="border-t pt-(--ui-space-8)"
                 others={[{ size: 'compact', children: '查看详情', onClick: () => setDetailsOpen(true) }]}
                 primary={{ size: 'compact', children: '我知道了', onClick: acknowledge }} />
