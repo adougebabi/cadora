@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useId, useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { Action, Badge, Text } from '@/components/patterns'
 import { InlineMarkdown, Markdown } from '@/components/chat/markdown'
@@ -21,14 +21,7 @@ export function PlanRounds({ taskId, version }: { taskId: string; version: PlanV
       return []
     }
   })
-  // Restore the last opened body once. Later toggles should leave the reader's scroll position alone.
-  const restored = useRef(expanded.at(-1))
-  const list = useRef<HTMLOListElement>(null)
-  useEffect(() => {
-    if (restored.current == null) return
-    list.current?.querySelector(`[data-plan-round="${restored.current}"] [data-motion-fold]`)?.scrollIntoView({ block: 'center' })
-  }, [])
-
+  // Keep opening order in storage so the last still-open round is the reading anchor.
   function toggle(id: number) {
     const next = expanded.includes(id) ? expanded.filter(value => value !== id) : [...expanded, id]
     setExpanded(next)
@@ -39,17 +32,17 @@ export function PlanRounds({ taskId, version }: { taskId: string; version: PlanV
   }
 
   return (
-    <ol ref={list} className="grid min-w-0 gap-(--ui-space-20)">
+    <ol className="grid min-w-0 gap-(--ui-space-20)">
       {rounds.map((round, i) => (
         <Round key={round.version} round={{ ...round, answers }} previous={rounds[i - 1]} current={round.version === version.version}
-          open={expanded.includes(round.version)} onToggle={() => toggle(round.version)} />
+          open={expanded.includes(round.version)} reading={round.version === expanded.at(-1)} onToggle={() => toggle(round.version)} />
       ))}
     </ol>
   )
 }
 
-function Round({ round, previous, current, open, onToggle }: {
-  round: PlanVersion; previous?: PlanVersion; current: boolean; open: boolean; onToggle: () => void
+function Round({ round, previous, current, open, reading, onToggle }: {
+  round: PlanVersion; previous?: PlanVersion; current: boolean; open: boolean; reading: boolean; onToggle: () => void
 }) {
   const bodyId = useId()
   const questions = round.plan.questions ?? []
@@ -121,7 +114,7 @@ function Round({ round, previous, current, open, onToggle }: {
           <Action variant="ghost" size="compact" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}>
             {open ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}{open ? '收起' : '查看'} v{round.version} 正文
           </Action>
-          <MotionFold id={bodyId} open={open} className="w-full min-w-0">
+          <MotionFold id={bodyId} open={open} data-plan-reading-anchor={reading || undefined} className="w-full min-w-0">
             <div className="grid min-w-0 gap-(--ui-space-8)">
               <Markdown text={round.plan.approach} />
               <ol className="list-decimal ps-(--ui-space-20)">

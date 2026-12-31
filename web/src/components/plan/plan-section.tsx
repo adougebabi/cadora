@@ -30,13 +30,21 @@ export function PlanSection({ task }: { task: Task }) {
   const hash = useLocation({ select: location => location.hash })
   const v = task.plan
   useEffect(() => {
-    if (task.kind !== 'plan' || !['technical-plan', 'plan-feedback', 'plan-approve'].includes(hash)) return
+    if (task.kind !== 'plan') return
+    if (!hash || hash === 'technical-plan') {
+      const body = document.querySelector('#technical-plan [data-plan-reading-anchor]')
+      if (body) {
+        body.scrollIntoView({ block: 'center' })
+        return
+      }
+    }
+    if (!['technical-plan', 'plan-feedback', 'plan-approve'].includes(hash)) return
     const target = document.getElementById(hash) ?? document.getElementById('technical-plan')
     // The section is taller than the screen: centred, it would open somewhere in its middle.
     target?.scrollIntoView({ block: target.id === 'technical-plan' ? 'start' : 'center' })
     if (hash === 'plan-feedback') target?.focus({ preventScroll: true })
     // Once per link: a saved answer or a refetched version must not pull the reader back.
-  }, [hash, task.kind])
+  }, [hash, task.kind, task.id])
   if (task.kind !== 'plan') return null
   const why = task.designReason && <p className="text-(length:--ui-text-tab) text-muted-foreground">为什么先出方案：{task.designReason}</p>
   const heading = <span role="heading" aria-level={2}>技术方案</span>
