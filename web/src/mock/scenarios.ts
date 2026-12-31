@@ -215,6 +215,88 @@ export function injectScenario(data: ScenarioData & CoverageData, now: number) {
       version.answers = [{ id: 3, version: version.version, question: 0, text: planCardReply }]
       break
     }
+    case 'plan-detail-rounds': {
+      data.tasks.push({
+        id: 'T-89701',
+        projectId,
+        kind: 'plan',
+        title: '多轮方案详情演示任务',
+        state: 'awaiting_approval',
+        botId: 'cad-plan',
+        priority: 'medium',
+        size: 'large',
+        designReason: '涉及数据结构与接口变更，需先确认方案',
+        criteria: [{ id: 'C1', text: '方案详情页按轮次展示每一轮的内容' }],
+        deps: [],
+        reworkCount: 0,
+        updatedAt: now,
+        flags: [],
+        plan: {
+          version: 2,
+          runId: 'R-89701-2',
+          model: 'opus',
+          effort: 'high',
+          costUSD: 1.42,
+          created: now,
+          plan: {
+            summary: '第二轮重写后的方案摘要：已采纳第一轮答复并补充迁移细节。',
+            goal: '验证多轮方案详情按轮次完整展示',
+            approach: '第二轮重写后的正文：新增 plan_clips 表，并补充幂等写入说明。',
+            tasks: [
+              { title: '新增 plan_clips 表迁移', brief: '建表与索引', size: 'small', criteria: ['迁移可重复执行'] },
+              { title: '实现写入与查询接口', brief: '支持幂等写入', size: 'medium', deps: ['新增 plan_clips 表迁移'], criteria: ['接口返回 200'] },
+            ],
+            questions: [
+              {
+                question: '第二轮的疑问：归档保留期设为多少天？',
+                options: [{ label: '30 天', recommended: true }, { label: '90 天' }],
+              },
+            ],
+            answer_outcomes: [
+              { answer_id: 9701, adopted: true, applied: '对上一版的补充：已采纳单独建表，落在数据变更与迁移任务。' },
+            ],
+            resolved_questions: [
+              {
+                refs: ['v1:q1'],
+                question: '第一轮的疑问：记录存放在哪张表？',
+                answer_ids: [9701],
+                answer: '单独建表 plan_clips',
+                adopted: true,
+                applied: '对上一版的补充：已采纳单独建表，落在数据变更与迁移任务。',
+              },
+            ],
+          },
+          answers: [
+            { id: 9701, version: 1, question: 1, questionText: '第一轮的疑问：记录存放在哪张表？', text: '单独建表 plan_clips' },
+          ],
+          history: [
+            {
+              version: 1,
+              runId: 'R-89701-1',
+              model: 'opus',
+              effort: 'high',
+              costUSD: 0.98,
+              created: now - 3600,
+              plan: {
+                summary: '第一轮方案摘要：记录存放位置待拍板。',
+                goal: '验证多轮方案详情按轮次完整展示',
+                approach: '第一轮方案正文：暂定两种存储方案，待拍板后落库。',
+                tasks: [
+                  { title: '实现基础写入接口', brief: '先定义接口结构', size: 'medium', criteria: ['接口可用'] },
+                ],
+                questions: [
+                  {
+                    question: '第一轮的疑问：记录存放在哪张表？',
+                    options: [{ label: '单独建表 plan_clips', recommended: true }, { label: '复用现有主表' }],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      })
+      break
+    }
   }
   return scenario
 }
