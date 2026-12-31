@@ -219,3 +219,37 @@ func TestUsecaseThatCannotRunIsNotCalledBroken(t *testing.T) {
 		t.Fatal("a run that broke was taken for a result")
 	}
 }
+
+// A browser that does not open stops the work that needs it, once, and lets it go on when it is back.
+func TestBrokenBrowserHoldsVerification(t *testing.T) {
+	s, _, sp := usecaseSpace(t)
+	if err := s.SaveCheck(sp, "demo", []store.CheckItem{{Key: "browser", OK: true}}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	fixTask(t, s)
+	det := store.Detected{OS: "linux", Engines: []string{"claude"}, Features: []string{store.FeatureInvestigate, store.FeatureUsecase}, BrowserTried: true, BrowserError: "libnss3 missing"}
+	hello := func(d store.Detected) {
+		t.Helper()
+		if _, err := s.Hello(sp, "v1", d, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hello(det)
+	hello(det)
+	if r, err := s.NextRun(sp); err != nil || r != nil {
+		t.Fatalf("handed out without a browser: %+v %v", r, err)
+	}
+	msgs, _ := s.Messages("pm:demo")
+	n := 0
+	for _, m := range msgs {
+		if text, _ := m.Body["text"].(string); strings.Contains(text, "浏览器打不开") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("said %d times, want once", n)
+	}
+	det.BrowserError, det.Browser = "", true
+	hello(det)
+	nextKind(t, s, sp, "investigate")
+}

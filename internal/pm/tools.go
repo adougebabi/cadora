@@ -264,7 +264,7 @@ func (t *tools) defs() []provider.Tool {
 		}, "text")),
 		fn("recall", "按关键词查项目记忆里的事实（上下文里只列了最近的几条）。他说到「线上」「那台机器」「上次说的」这类指代时用", obj(map[string]any{"query": map[string]any{"type": "string"}}, "query")),
 		fn("read_knowledge", "读一份项目知识的全文（方向、规范、设计规范、决策、规则）", obj(map[string]any{"id": map[string]any{"type": "string", "description": "知识的 id（如 spec/api、rule/xxx）或路径"}}, "id")),
-		fn("propose_knowledge", "提议新增或修改一份项目知识，他批准后提交到仓库。规则（rules/）必须是一条带检查的客观断言；先看同领域已有的规则，是其中一条没守住就改那一条（task_id 会记进它的 origin），不要再写一条", obj(map[string]any{
+		fn("propose_knowledge", "提议新增或修改一份项目知识，他批准后提交到仓库（改、合并、退休已有的规则直接写入，不用他批准）。新规则必须已经有能跑的检查。规则（rules/）必须是一条带检查的客观断言；先看同领域已有的规则，是其中一条没守住就改那一条（task_id 会记进它的 origin），不要再写一条", obj(map[string]any{
 			"path":     map[string]any{"type": "string", "description": "相对知识目录的路径：direction.md、specs/<名>.md、design/<名>.md、decisions/<日期>-<名>.md、rules/<名>.md"},
 			"content":  map[string]any{"type": "string", "description": "完整的 markdown 内容，第一行是 # 标题"},
 			"reason":   map[string]any{"type": "string", "description": "一句话说明为什么要写这份"},
@@ -273,7 +273,7 @@ func (t *tools) defs() []provider.Tool {
 			"paths":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "rules/ 选填：只在改这些文件或目录时才相关的规则写上路径（如 internal/store/inbox.go、web/src/），不填就是不论改哪里都适用"},
 			"domain":   map[string]any{"type": "string", "description": "rules/ 必填：规则归哪个领域，优先用已有的：" + knowledge.DomainList()},
 			"assert":   map[string]any{"type": "string", "description": "rules/ 必填：一句客观断言，写明作用域和能测量的指标或 DOM 属性。例：「≤768px 视口下，所有可点击元素的命中区域 ≥ 44×44px」，不要写「按钮要足够大」。尺寸写成约束（≥、≤、不溢出、跨页面一致、随容器缩放），不写「= N px」"},
-			"check":    map[string]any{"type": "string", "description": "rules/：验证这条断言的检查，在仓库根目录执行、退出码 0 算通过：写脚本路径（.sh/.mjs/.js/.py 按扩展名运行）或完整命令，{target} 代表目标分支。改动碰到规则的 paths 时验收自动跑它。断言能测但检查还没写，填 todo 并建任务去写。和 judgment 二选一"},
+			"check":    map[string]any{"type": "string", "description": "rules/：验证这条断言的检查，在仓库根目录执行、退出码 0 算通过：写脚本路径（.sh/.mjs/.js/.py 按扩展名运行）或完整命令，{target} 代表目标分支。改动碰到规则的 paths 时验收自动跑它。新规则不收 todo：检查还没写就先建任务去写。和 judgment 二选一"},
 			"judgment": map[string]any{"type": "string", "description": "rules/：只有机器确实判断不了时才填：为什么判断不了，由谁怎么判。和 check 二选一"},
 			"status":   map[string]any{"type": "string", "enum": []string{"retired"}, "description": "rules/：退休 path 上这条规则时填 retired（代码已经保证，或说的事不会再发生），正文开头写一句为什么"},
 			"nearest":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "rules/ 新建时：你看过的同领域已有规则编号（rule/…），说明这次的问题不是它们没守住。同领域有规则而不填，会被退回"},
@@ -918,6 +918,12 @@ func (t *tools) run(name, args string) (string, string) {
 		p, err := t.st.ProposeKnowledgeFrom(t.projectID, in.Path, content, in.Reason, "pm", in.TaskID)
 		if err != nil {
 			return fail(err)
+		}
+		if ruleSettled(in.Path, base) {
+			if _, err := t.st.ReviewProposalAs(p.ID, true, "pm"); err != nil {
+				return fail(err)
+			}
+			return jsonText(map[string]string{"id": p.ID, "path": p.Path, "state": "已直接写入，不用他批准"}), "整理规则：" + truncate(p.Title, 24)
 		}
 		return jsonText(map[string]string{"id": p.ID, "path": p.Path, "state": "等他批准"}), fmt.Sprintf("提议新%s：%s", p.Kind, truncate(p.Title, 24))
 	case "retro":

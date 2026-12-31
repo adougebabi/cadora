@@ -13,6 +13,7 @@ import { PageTopBar } from '@/components/layout/page-top-bar'
 import { useIsFrameDesktop } from '@/lib/use-desktop'
 import { EmptyState, Pill, QueryView } from '@/components/common'
 import { CodeDesignCard, FeedbackSheet, isCodeDesign } from '@/components/design/card'
+import { PreviewFrames } from '@/components/design/preview-frame'
 import { usePrototype, usePrototypeInfo, useTask, useTaskAction } from '@/lib/queries'
 import { previewPages, previewSrc } from '@/lib/preview'
 import { cn } from '@/lib/utils'
@@ -27,9 +28,9 @@ export default function ProtoPage() {
   const task = useTask(taskId ?? info.data?.taskId ?? '')
   const act = useTaskAction()
   const router = useRouter()
-  const [width, setWidth] = useState<'375' | 'full'>('375')
+  const [width, setWidth] = useState<'375' | 'full' | 'pair'>('375')
   // A code-mode design is the real app: on a wide screen show it full width first (its desktop layout).
-  const [codeWidth, setCodeWidth] = useState<'375' | 'full'>('full')
+  const [codeWidth, setCodeWidth] = useState<'375' | 'full' | 'pair'>('full')
   const [page, setPage] = useState<string>()
   const [open, setOpen] = useState(false)
   const tid = taskId ?? info.data?.taskId
@@ -52,7 +53,7 @@ export default function ProtoPage() {
           mobileSubtitle={task.data ? `${task.data.id} · ${task.data.title}` : undefined}
           back="previous"
           action={p.siteUrl ? (
-            <Chip label={t('proto.width')} value={codeWidth} onChange={setCodeWidth} items={[{ value: '375', label: '375px' }, { value: 'full', label: t('proto.fullWidth') }]} />
+            <Chip label={t('proto.width')} value={codeWidth} onChange={setCodeWidth} items={[{ value: '375', label: '375px' }, { value: 'full', label: t('proto.fullWidth') }, { value: 'pair', label: t('proto.pair') }]} />
           ) : undefined}
           mobileAction={null}
         />
@@ -86,15 +87,17 @@ export default function ProtoPage() {
                 <ExternalLink className="size-3.5" aria-hidden />
               </Action>
             </div>
-            <div className="h-[75dvh] bg-muted/50 lg:p-6">
+            <div className={cn(codeWidth === 'pair' ? 'p-3' : 'h-[75dvh]', 'bg-muted/50 lg:p-6')}>
               {/* The design runs on mock data in a sandbox without same-origin: it cannot reach the app's cookies or storage. */}
-              <iframe
-                key={src}
-                title={t('design.openPreview')}
-                src={src}
-                sandbox="allow-scripts"
-                className={codeWidth === '375' ? 'mx-auto h-full w-full bg-background lg:w-[375px] lg:rounded-2xl lg:border lg:shadow-lg' : 'h-full w-full bg-background lg:rounded-xl lg:border'}
-              />
+              {codeWidth === 'pair' ? <PreviewFrames key={src} src={src} widths={[1280, 375]} className="h-[calc(75dvh-3rem)]" /> : (
+                <iframe
+                  key={src}
+                  title={t('design.openPreview')}
+                  src={src}
+                  sandbox="allow-scripts"
+                  className={codeWidth === '375' ? 'mx-auto h-full w-full bg-background lg:w-[375px] lg:rounded-2xl lg:border lg:shadow-lg' : 'h-full w-full bg-background lg:rounded-xl lg:border'}
+                />
+              )}
             </div>
           </>
         )}
@@ -132,7 +135,7 @@ export default function ProtoPage() {
         action={
           <div className="flex items-center gap-2">
             {p && <Pill tone={p.state === 'approved' ? 'success' : p.state === 'draft' ? 'warning' : 'neutral'}>{p.state === 'approved' ? t('proto.approvedState') : p.state === 'rejected' ? t('proto.rejectedState') : p.state === 'skipped' ? t('task.design.skipped') : t('proto.version', { v: p.version })}</Pill>}
-            <Chip label={t('proto.width')} value={width} onChange={setWidth} items={[{ value: '375', label: '375px' }, { value: 'full', label: t('proto.fullWidth') }]} />
+            <Chip label={t('proto.width')} value={width} onChange={setWidth} items={[{ value: '375', label: '375px' }, { value: 'full', label: t('proto.fullWidth') }, { value: 'pair', label: t('proto.pair') }]} />
           </div>
         }
         mobileAction={null}
@@ -145,11 +148,11 @@ export default function ProtoPage() {
           {!!p.feedbackImages?.length && <BubbleImages images={p.feedbackImages} tone="card" />}
         </details>
       )}
-      <div className="min-h-0 flex-1 bg-muted/50 lg:p-6">
+      <div className={cn('min-h-0 flex-1 bg-muted/50 lg:p-6', width === 'pair' && 'overflow-y-auto')}>
         <QueryView query={proto} isEmpty={(x) => !x.url && !x.html} loading={<Skeleton className="m-auto w-full max-w-(--ui-card-w-compact)" />} empty={<EmptyState title={t('proto.missing')} />}>
           {(x) => (
             // Prototypes are untrusted pages: sandboxed without same-origin, so they cannot reach the app's cookies or storage.
-            <iframe
+            width === 'pair' ? <PreviewFrames src={x.url} html={x.html} widths={[1280, 375]} className="h-[75dvh]" /> : <iframe
               title={t('proto.title', { id: protoId })}
               src={x.url}
               srcDoc={x.url ? undefined : x.html}

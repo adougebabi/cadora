@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"cadora/internal/engine"
-	"cadora/internal/model"
 	"cadora/internal/flow"
+	"cadora/internal/model"
 	"cadora/internal/store"
 )
 

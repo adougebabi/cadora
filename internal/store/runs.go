@@ -134,7 +134,10 @@ type Detected struct {
 	MemoryM   int64                 `json:"memoryMB"`
 	Docker    bool                  `json:"docker"`
 	Browser   bool                  `json:"browser"`
-	Engines   []string              `json:"engines"` // engine keys whose CLI is installed
+	// BrowserError: the space really opened its browser and that failed ("" when it worked, or was not tried yet).
+	BrowserError string   `json:"browserError,omitempty"`
+	BrowserTried bool     `json:"browserTried,omitempty"`
+	Engines      []string `json:"engines"` // engine keys whose CLI is installed
 	// DiskFreeBytes is the available space on the data directory's filesystem.
 	DiskFreeBytes *int64 `json:"diskFreeBytes,omitempty"`
 	// Disk used by run worktrees (<data>/space/work) and repository caches (<data>/space/repos), in bytes.
@@ -519,8 +522,17 @@ func (s *Store) Hello(spaceID, version string, det Detected, running []string) (
 	var slots, heavyRuns int
 	err := s.write([]string{TopicSpaces, TopicTasks, TopicMessages, TopicBots, TopicInbox}, func(tx *sql.Tx) error {
 		now := s.now()
+		var raw string
+		var before Detected
+		if tx.QueryRow("SELECT detected FROM spaces WHERE id=?", spaceID).Scan(&raw) == nil {
+			decodeJSON(raw, &before)
+		}
+		keepBrowserResult(before, &det)
 		if _, err := tx.Exec("UPDATE spaces SET state='online', last_seen=?, version=?, detected=?, cpu=?, memory=? WHERE id=?",
 			now, version, encodeJSON(det), describeCPU(det), describeMem(det), spaceID); err != nil {
+			return err
+		}
+		if err := browserNotice(tx, now, spaceID, before, det); err != nil {
 			return err
 		}
 		if running != nil {
@@ -1772,6 +1784,9 @@ func spaceAllowedErr(tx *sql.Tx, projectID, spaceID, kind string, st model.Proje
 // waitReasons and the unclaimed patrol share it, so a plan run waiting for a space with plan-draft says so
 // instead of looking startable while every space passes it over. "" means capable.
 func spaceCapable(tx *sql.Tx, spaceID, taskID, kind string, designInCode bool) (string, error) {
+	if why, err := browserBroken(tx, spaceID, taskID, kind); err != nil || why != "" {
+		return why, err
+	}
 	var feature, why string
 	switch {
 	case kind == "plan":
@@ -1890,7 +1905,7 @@ func regressionBriefSection(taskID string, criteria []model.Criterion) string {
 	fmt.Fprintf(&b, `- 放在哪、用什么写：看目标分支验收配方（%s）里 regression 一节，文件要放在它列出的位置（match），用它的命令（run）能跑。
 - 在测试文件里写一行注释标明对应哪条标准，比如 `+"`// cadora: %s %s`"+`；一个文件可以标多条。
 - 验收会在你改动后的代码上跑这些测试（必须通过），再把它们复制到改动前的代码上跑（必须失败，守护型除外）。改动前也能通过的测试说明没测到这次的改动，会被打回；所以要断言这次新增或修好的具体行为，不要只检查页面能打开、函数存在。
-- 不要改动或删除别的任务留下的、带 cadora: 标注的测试，除非验收标准里写明允许。
+- 别的任务留下的、带 cadora: 标注的测试：你这次改了它测的界面或行为，就在同一个改动里更新它，功能没了就删掉，并在说明里写一句；其余的不要动。
 
 `, flow.RecipePath, taskID, keep[0].ID)
 	return b.String()
