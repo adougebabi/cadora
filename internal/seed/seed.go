@@ -4,6 +4,7 @@ package seed
 import (
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 
@@ -41,7 +42,7 @@ type demo struct {
 }
 
 // Demo imports the demo scenario into an empty store, with times rebased to now,
-// and writes its prototype into dataDir.
+// and writes its prototype into dataDir. It skips stores that already have projects.
 func Demo(s *store.Store, dataDir string) error {
 	var d demo
 	if err := json.Unmarshal(demoJSON, &d); err != nil {
@@ -90,6 +91,10 @@ func Demo(s *store.Store, dataDir string) error {
 		in.Messages = append(in.Messages, model.Message{ID: m.ID, ConversationID: m.ConversationID, Author: m.Author, Kind: m.Kind, At: at(m.At), Body: m.Body})
 	}
 	if err := s.Import(in); err != nil {
+		var problem *store.Error
+		if errors.As(err, &problem) && problem.Code == "NOT_EMPTY" {
+			return nil
+		}
 		return err
 	}
 	for _, project := range d.Projects {

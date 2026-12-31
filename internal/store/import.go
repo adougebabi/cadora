@@ -23,21 +23,25 @@ type ImportData struct {
 
 // Empty reports whether the database has no projects yet.
 func (s *Store) Empty() (bool, error) {
+	return emptyStore(s.db)
+}
+
+func emptyStore(q dbq) (bool, error) {
 	var n int
-	err := s.db.QueryRow("SELECT COUNT(*) FROM projects WHERE " + realProject).Scan(&n)
+	err := q.QueryRow("SELECT COUNT(*) FROM projects WHERE " + realProject).Scan(&n)
 	return n == 0, err
 }
 
 // Import loads records into an empty database.
 func (s *Store) Import(d ImportData) error {
-	empty, err := s.Empty()
-	if err != nil {
-		return err
-	}
-	if !empty {
-		return fail(409, "NOT_EMPTY", "the database already has projects; import only into a new data directory")
-	}
 	return s.write([]string{TopicProjects, TopicBots, TopicTasks, TopicMessages, TopicInbox, TopicSpaces}, func(tx *sql.Tx) error {
+		empty, err := emptyStore(tx)
+		if err != nil {
+			return err
+		}
+		if !empty {
+			return fail(409, "NOT_EMPTY", "the database already has projects; import only into a new data directory")
+		}
 		now := s.now()
 		for _, p := range d.Projects {
 			p.Settings.DesignMode = p.Settings.EffectiveDesignMode()
@@ -91,14 +95,6 @@ func (s *Store) Import(d ImportData) error {
 			if _, err := tx.Exec("INSERT INTO tasks("+taskCols+",priority,size,labels,queue_pos,parent_id,queue_manual,module) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
 				t.ID, t.ProjectID, t.Kind, t.Title, t.State, t.ParkedReason, t.BotID, encodeJSON(orEmpty(t.Criteria)), encodeJSON(orEmpty(t.Deps)), t.ReworkCount, t.Branch, t.Milestone, t.PrototypeID, t.Summary, encodeJSON(orEmpty(t.Flags)), t.UpdatedAt, t.Brief, encodeJSON(orEmpty(t.Areas)), t.LastReport, encodeJSON(orEmpty(t.Checks)), prio, size, encodeJSON(labels), pos, t.ParentID, t.QueuePos > 0, t.Module); err != nil {
 				return err
-			}
-			if t.Plan != nil {
-				for _, v := range slices.Concat(t.Plan.History, []model.PlanVersion{*t.Plan}) {
-					if _, err := tx.Exec("INSERT INTO plans(task_id,version,run_id,content,model,effort,cost,feedback,tasks,created) VALUES(?,?,?,?,?,?,?,?,?,?)",
-						t.ID, v.Version, v.RunID, encodeJSON(v.Plan), v.Model, v.Effort, v.CostUSD, v.Feedback, encodeJSON(orEmpty(v.Tasks)), v.Created); err != nil {
-						return err
-					}
-				}
 			}
 			if t.Plan != nil {
 				for _, v := range slices.Concat(t.Plan.History, []model.PlanVersion{*t.Plan}) {
@@ -175,7 +171,7 @@ func (s *Store) Import(d ImportData) error {
 			}
 		}
 		// New messages created later must not collide with imported ids (m1, g1, …).
-		_, err := tx.Exec("INSERT INTO counters(name,value) VALUES('message', 10000) ON CONFLICT(name) DO NOTHING")
+		_, err = tx.Exec("INSERT INTO counters(name,value) VALUES('message', 10000) ON CONFLICT(name) DO NOTHING")
 		return err
 	})
 }

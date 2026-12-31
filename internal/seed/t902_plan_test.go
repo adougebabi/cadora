@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -83,5 +85,43 @@ func TestDemoPlanDetailCanBeAnswered(t *testing.T) {
 		fmt.Sprintf(`{"planVersion":%d,"refine":true,"answers":[{"question":1,"text":%q}]}`, p.Version, answer))
 	if queued.State != "ready" || queued.Plan == nil || len(queued.Plan.Answers) != 1 || queued.Plan.Answers[0].Text != answer {
 		t.Fatalf("expected a queued revision with the submitted answer, got state %q and plan %+v", queued.State, queued.Plan)
+	}
+
+	const historyPath = "/api/v1/tasks/T-91061"
+	multi := readTask(http.MethodGet, historyPath, "").Plan
+	if multi == nil || len(multi.History) < 1 {
+		t.Fatalf("expected multiple persisted plan rounds, got %+v", multi)
+	}
+	rounds := slices.Concat(multi.History, []model.PlanVersion{*multi})
+	for i, round := range rounds {
+		if round.Version != i+1 || strings.TrimSpace(round.Plan.Approach) == "" {
+			t.Fatalf("round %d has a missing body or incorrect version: %+v", i+1, round)
+		}
+		if i == 0 {
+			continue
+		}
+		previous := rounds[i-1]
+		hasNote := false
+		for _, outcome := range round.Plan.AnswerOutcomes {
+			for _, reply := range multi.Answers {
+				if reply.ID == outcome.AnswerID && reply.Version == previous.Version && strings.TrimSpace(reply.Text) != "" &&
+					(strings.TrimSpace(outcome.Applied) != "" || strings.TrimSpace(outcome.Reason) != "") {
+					hasNote = true
+				}
+			}
+		}
+		if !hasNote {
+			t.Fatalf("v%d lacks a note tied to an answer to v%d", round.Version, previous.Version)
+		}
+	}
+
+	if err := seed.Demo(st, dir); err != nil {
+		t.Fatalf("load demo again: %v", err)
+	}
+	if after := readTask(http.MethodGet, historyPath, "").Plan; !reflect.DeepEqual(multi, after) {
+		t.Fatal("reloading demo changed the seeded plan rounds")
+	}
+	if after := readTask(http.MethodGet, taskPath, ""); after.State != queued.State || !reflect.DeepEqual(after.Plan, queued.Plan) {
+		t.Fatal("reloading demo changed the submitted answer or queued revision")
 	}
 }

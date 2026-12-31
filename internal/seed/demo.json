@@ -2180,20 +2180,6 @@
  ],
  "runs": [
   {
-   "id": "R-91060-1",
-   "taskId": "T-91060",
-   "kind": "plan",
-   "botId": "cad-plan",
-   "spaceId": "demo-node-amber",
-   "engine": "Claude Code",
-   "state": "succeeded",
-   "startedAt": -480000,
-   "endedAt": -240000,
-   "minutes": 4,
-   "cost": 1.55,
-   "summary": "新增摘录索引及 2 个读写接口"
-  },
-  {
    "id": "R-91061-1",
    "taskId": "T-91061",
    "kind": "plan",
