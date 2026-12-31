@@ -598,10 +598,10 @@ func (r planRewrite) apply(plan *model.TechPlan) error {
 	var order []string
 	for _, a := range r.answers {
 		o := outcomes[a.id]
-		o.Text, o.Reason, o.Applied = "", strings.TrimSpace(o.Reason), strings.TrimSpace(o.Applied)
+		o.Text, o.Reason = "", strings.TrimSpace(o.Reason)
 		if *o.Adopted {
 			o.Reason = ""
-			if o.Applied == "" && replaced[a.id] == 0 {
+			if strings.TrimSpace(o.Applied) == "" && replaced[a.id] == 0 {
 				return fmt.Errorf("回答 %d 已采纳，但没有在 applied 里说明落在新版哪里", a.id)
 			}
 		} else {
