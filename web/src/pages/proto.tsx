@@ -90,13 +90,13 @@ export default function ProtoPage() {
             <div className={cn(codeWidth === 'pair' ? 'p-3' : 'h-[75dvh]', 'bg-muted/50 lg:p-6')}>
               {/* The design runs on mock data in a sandbox without same-origin: it cannot reach the app's cookies or storage. */}
               {codeWidth === 'pair' ? <PreviewFrames key={src} src={src} widths={[1280, 375]} className="h-[calc(75dvh-3rem)]" /> : (
-                <iframe
-                  key={src}
-                  title={t('design.openPreview')}
-                  src={src}
-                  sandbox="allow-scripts"
-                  className={codeWidth === '375' ? 'mx-auto h-full w-full bg-background lg:w-[375px] lg:rounded-2xl lg:border lg:shadow-lg' : 'h-full w-full bg-background lg:rounded-xl lg:border'}
-                />
+              <iframe
+                key={src}
+                title={t('design.openPreview')}
+                src={src}
+                sandbox="allow-scripts"
+                className={codeWidth === '375' ? 'mx-auto h-full w-full bg-background lg:w-[375px] lg:rounded-2xl lg:border lg:shadow-lg' : 'h-full w-full bg-background lg:rounded-xl lg:border'}
+              />
               )}
             </div>
           </>
