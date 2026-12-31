@@ -193,7 +193,7 @@ func renderPreviousPlan(b *strings.Builder, previous *model.PlanVersion, answere
 		for _, q := range resolved {
 			fmt.Fprintf(b, "- %s「%s」→ 回答 %s：%s", strings.Join(q.Refs, "、"), oneLine(q.Question), joinIDs(q.AnswerIDs), oneLine(q.Answer))
 			if q.Adopted {
-				if q.Applied != "" {
+				if strings.TrimSpace(q.Applied) != "" {
 					b.WriteString("；上一版落在：" + oneLine(q.Applied))
 				}
 			} else {

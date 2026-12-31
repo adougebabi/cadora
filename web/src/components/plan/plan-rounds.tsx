@@ -65,7 +65,7 @@ function Round({ round, previous, current }: { round: PlanVersion; previous?: Pl
                   <Text kind="meta">{answerSource(answer)}</Text>
                   <Markdown text={answer?.text ?? outcome.text ?? '回复原文未知（记录里没有这条回复）'} />
                   <p>{outcome.adopted
-                    ? <>已采纳，落在：<InlineMarkdown text={outcome.applied || '方案没有说明'} /></>
+                    ? <>已采纳，落在：<InlineMarkdown text={outcome.applied && trimNote(outcome.applied) ? outcome.applied : '方案没有说明'} /></>
                     : <>未采纳：<InlineMarkdown text={outcome.reason || '方案没有说明原因'} /></>}</p>
                 </li>
               ))}
@@ -112,8 +112,15 @@ function roundNotes(round: PlanVersion, previous?: PlanVersion) {
   const before = new Map(previous?.plan.answer_outcomes?.map(outcome => [outcome.answer_id, outcome]))
   return (round.plan.answer_outcomes ?? []).filter(outcome => {
     const old = before.get(outcome.answer_id)
-    return !old || old.adopted !== outcome.adopted || old.applied !== outcome.applied || old.reason !== outcome.reason
+    return !old || old.adopted !== outcome.adopted
+      || trimNote(old.applied) !== trimNote(outcome.applied)
+      || trimNote(old.reason) !== trimNote(outcome.reason)
   }).map(outcome => ({ outcome, answer: round.answers?.find(answer => answer.id === outcome.answer_id) }))
+}
+
+// Match Go's strings.TrimSpace when comparing notes, while retaining their original text for display.
+function trimNote(text?: string) {
+  return (text ?? '').replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '')
 }
 
 function answerSource(answer?: PlanAnswer) {

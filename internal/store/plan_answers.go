@@ -545,7 +545,7 @@ answer_id 用下方的回答编号。answered_questions 必须列出该回答对
 		}
 		switch {
 		case !seen || prior.Adopted == nil:
-		case *prior.Adopted && prior.Applied != "":
+		case *prior.Adopted && strings.TrimSpace(prior.Applied) != "":
 			b.WriteString("，上一版已采纳，落在：" + oneLine(prior.Applied))
 		case *prior.Adopted:
 			b.WriteString("，上一版已采纳")
@@ -598,14 +598,14 @@ func (r planRewrite) apply(plan *model.TechPlan) error {
 	var order []string
 	for _, a := range r.answers {
 		o := outcomes[a.id]
-		o.Text, o.Reason = "", strings.TrimSpace(o.Reason)
+		o.Text = ""
 		if *o.Adopted {
 			o.Reason = ""
 			if strings.TrimSpace(o.Applied) == "" && replaced[a.id] == 0 {
 				return fmt.Errorf("回答 %d 已采纳，但没有在 applied 里说明落在新版哪里", a.id)
 			}
 		} else {
-			if o.Reason == "" {
+			if strings.TrimSpace(o.Reason) == "" {
 				return fmt.Errorf("回答 %d 缺少未采纳的原因", a.id)
 			}
 			o.Applied, o.Text = "", a.text
