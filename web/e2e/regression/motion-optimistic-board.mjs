@@ -27,9 +27,8 @@ const toasts = {
 async function showTodoLane(page, step, width) {
   const board = page.getByTestId('kanban-board')
   await step(board, target => expect(target, 'board 场景未打开看板').toBeVisible({ timeout }))
-  if (width < 768) {
-    await step(page.locator('[data-lane-tab="todo"][role="tab"]'), target => target.click())
-  } else {
+  // Phones stack every lane in full; the desktop columns fold a long lane behind 查看其余.
+  if (width >= 768) {
     const more = board.locator('[data-lane="todo"]').getByRole('button', { name: /^查看其余 \d+ 项$/ })
     await step(more, target => target.click())
   }
@@ -60,7 +59,7 @@ try {
       const context = `${width}px · ${scenario}`
       try {
         await step(boardUrl(scenario), url => page.goto(url))
-        await showTodoLane(page, step, width)
+        await showTodoLane(page, step, page.viewportSize().width)
         const target = boardPinTaskId
         const before = await laneOrder(todoCards(page))
         assert.ok(before.indexOf(target) > 0, `${context}: 验收卡 ${target} 应在非首位，实际 ${before}`)
@@ -103,7 +102,7 @@ try {
         }
         // The mock keeps its queue in localStorage, so a reload shows what the server saved.
         await step(boardUrl(scenario), () => page.reload())
-        await showTodoLane(page, step, width)
+        await showTodoLane(page, step, page.viewportSize().width)
         await expectOrder(page, step, after, `${context}: 刷新后应保留 mock 保存的顺序`)
         console.log(`ok ${context} · 置顶和刷新`)
       } finally {
@@ -118,7 +117,7 @@ try {
     const context = `1280px · 键盘排序 · ${scenario}`
     try {
       await step(boardUrl(scenario), url => page.goto(url))
-      await showTodoLane(page, step, 1280)
+      await showTodoLane(page, step, page.viewportSize().width)
       const moved = boardKeyboardTaskId
       const card = todoCard(page, moved)
       await step(card, target => expect(target).toHaveAttribute('data-sortable', 'true', { timeout }))

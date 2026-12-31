@@ -1,3 +1,4 @@
+import { denseReplies, readingDrafts } from './pm-density.ts'
 import type { AcceptanceResult, Author, Message, Task, TaskState, TextMessage } from '../src/lib/types.ts'
 import { chatCoverageScenarios as variants } from '../src/mock/coverage-chat.ts'
 import type { settings } from './catalog.ts'
@@ -91,7 +92,7 @@ export function generate({ scene, seed, count, channel }: Config, now: number): 
   const conversationId = channel + ':cadora'
   const task = (n: number, title: string, state: TaskState = 'developing') => {
     const id = 'T-' + n
-    const t: Task = {
+    const t: Task & { brief?: string } = {
       id,
       projectId: 'cadora',
       kind: 'dev',
@@ -215,7 +216,41 @@ export function generate({ scene, seed, count, channel }: Config, now: number): 
     }
   }
   if (scene === 'empty') return { messages, tasks: [] }
-  if (scene === 'pm-reading') {
+  if (scene === 'pm-density') {
+    task(96101, '导出预览', 'developing')
+    const names = task(96102, '补充长文件名检查', 'verifying')
+    names.summary = '八次检查被同名用例干扰，正在用独立测试文件复查长文件名。'
+    names.brief = denseReplies[0].raw.join('\n')
+    names.criteria = [
+      { id: 'C1', text: '导出长文件名时保留完整后缀' },
+      { id: 'C2', text: '回归用例的文件名和标识保持唯一' },
+    ]
+    task(96103, '保留导出后缀', 'done').summary = '后缀修复已合并，19 项检查通过。'
+    const config = task(96105, '复用预览缓存', 'paused')
+    config.brief = denseReplies[1].raw.join('\n')
+    config.summary = '预览在 180 秒后超时，4 项检查尚未执行。'
+    config.parkedReason = '等待选择验收方式'
+    config.criteria = ['复用依赖缓存', '构建仅执行一次', '记录准备耗时', '超时后可重试'].map((text, i) => ({
+      id: 'C' + (i + 1),
+      text,
+      status: 'unverified',
+    }))
+    const next = task(96106, '确认导出结果', 'ready')
+    next.deps = [config.id]
+    next.waiting = '等待预览配置验证完成'
+    next.summary = '预览服务恢复后，核对导出结果。'
+    const sample = task(96104, '核对导出样例', 'verifying')
+    sample.summary = '请逐一核对下列文件的名称和扩展名，记录与源文件不一致的部分。'
+    sample.criteria = ['月度销售明细（含退款）.xlsx', '区域销售汇总（华东）.csv', '未结算订单明细.pdf'].map(
+      (text, i) => ({ id: 'C' + (i + 1), text }),
+    )
+    say('user', '需要我看一下的导出样例在哪里？')
+    say('pm', '请在 T-96104 的任务详情里核对三份样例的文件名和后缀。')
+    say('user', '之前说的导出问题，为什么返工了这么多次？')
+    say('pm', denseReplies[0].raw.join('\n'))
+    say('user', '那这次卡在哪里了？还有什么需要我决定的？')
+    say('pm', denseReplies[1].raw.join('\n'))
+  } else if (scene === 'pm-reading') {
     // An intentionally noisy direct conversation. These are illustrative records only.
     const old = task(96472, '恢复旧空间上的任务', 'paused')
     task(96485, '修复验收环境', 'parked')
@@ -646,6 +681,10 @@ const samples: Record<string, string[]> = {
 export function materialize(db: Data, options: Config, now: number): Data {
   const { scene, channel } = options,
     conversationId = channel + ':cadora'
+  if (scene === 'pm-turns') {
+    const sample = generate({ ...options, scene: 'pm-density' }, now)
+    return { ...sample, messages: readingDrafts(sample.messages) }
+  }
   if (scene === 'all')
     return {
       messages: db.messages.filter((m) => m.conversationId === conversationId).sort((a, b) => a.at - b.at),

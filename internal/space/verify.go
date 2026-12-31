@@ -993,7 +993,7 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 	defer release()
 	ph.mark("wait")
 	recipe = recipe.forChecks(work, changed, append(append(append([]model.Check{}, recipeChecks...), spec.Checks...),
-		recipe.regressionChecks(changed, len(spec.Keep) > 0)...), len(spec.Criteria) > 0)
+		recipe.regressionChecks(changed, len(spec.Keep) > 0)...), len(spec.Criteria) > 0 || spec.Usecase != nil)
 	env, broken := startEnv(ctx, work, recipe, rep)
 	defer func() { env.stop() }()
 	if broken != nil && changesRecipe && ownRecipe == "" && ctx.Err() == nil {
@@ -1029,8 +1029,13 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 		results = append(results, n.regressionResults(ctx, spec, work, recipe, env, rep)...)
 	}
 	ph.mark("regression")
+	if broken == nil && spec.Usecase != nil && len(spec.Usecase.Files) > 0 {
+		results = append(results, usecaseCheck(n.runUsecase(ctx, env, work, spec.Usecase.Files, rep)))
+	}
+	ph.mark("usecase")
 	var ai aiJudgement
 	var screenshotEnvIssue string
+	var usecase *store.UsecaseRun
 	if broken == nil {
 		before := ""
 		var beforeErr error
@@ -1049,6 +1054,11 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 		// The verify bot judges the criteria no check covers, while the services are still up.
 		ai = n.judgeCriteria(ctx, spec, work, env, visual, rep, before, beforeErr != nil)
 		results = append(results, ai.checks...)
+		if spec.Usecase != nil && len(spec.Usecase.Files) == 0 {
+			var check flow.CheckResult
+			check, usecase = n.newUsecase(ctx, spec, work, recipe, env, rep)
+			results = append(results, check)
+		}
 	} else if visual {
 		screenshotEnvIssue = "截图验收环境问题：\n" + firstNonEmptyStr(broken.Output, broken.Summary)
 		rep.log(screenshotEnvIssue)
@@ -1068,7 +1078,7 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 	}
 	ph.mark("baseline")
 	rep.log("各阶段耗时：" + ph.String())
-	return store.RunResult{Outcome: "succeeded", Summary: fmt.Sprintf("跑了 %d 项检查", len(results)), Checks: results, NoRecipe: !ok, OwnRecipe: ownRecipe, HeadSHA: base, Screenshots: ai.shots, ScreenshotIssue: ai.issue, Phases: ph.ms,
+	return store.RunResult{Outcome: "succeeded", Summary: fmt.Sprintf("跑了 %d 项检查", len(results)), Checks: results, NoRecipe: !ok, OwnRecipe: ownRecipe, Usecase: usecase, HeadSHA: base, Screenshots: ai.shots, ScreenshotIssue: ai.issue, Phases: ph.ms,
 		CostUSD: ai.usage.Usage.CostUSD, TokenUsage: ai.usage.Usage.TokenUsage, Windows: ai.usage.Usage.Windows}
 }
 

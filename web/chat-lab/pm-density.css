@@ -1,0 +1,113 @@
+html[data-lab] [data-chat-layout='pm'][data-pm-reading] .quote-log [data-pm-row='reply'] {
+  [data-slot='message-head'] {
+    margin-bottom: 9px;
+  }
+  [data-slot='message-bubble'] {
+    max-inline-size: 39rem;
+    font-size: 16px;
+    color: var(--ui-ink-1);
+  }
+  [data-slot='message-bubble'] p {
+    line-height: 1.85;
+    text-wrap: pretty;
+    font-weight: 400;
+  }
+  [data-slot='message-bubble'] .flex.flex-col {
+    gap: 14px;
+  }
+  [data-slot='message-bubble'] :is(ol, ul).flex.flex-col {
+    gap: 9px;
+  }
+  [data-slot='message-bubble'] p br {
+    display: block;
+    content: '';
+    margin-block: 10px;
+  }
+}
+@media (max-width: 768px) {
+  html[data-lab] [data-chat-layout='pm'][data-pm-reading] .quote-log [data-pm-row='reply'] {
+    [data-slot='message-bubble'] {
+      font-size: 15px;
+    }
+    [data-slot='message-bubble'] p {
+      line-height: 1.72;
+    }
+    [data-slot='message-bubble'] .flex.flex-col {
+      gap: 10px;
+    }
+  }
+}
+
+/* Use the same visible affordance for actual links on both surfaces. */
+html[data-lab]
+  [data-chat-layout]
+  .quote-log
+  [data-message-id]
+  [data-slot='message-bubble']
+  button[data-task-chip] {
+  padding-inline: 1px;
+  margin-inline: 0.1em;
+  border: 0;
+  border-radius: 3px;
+  box-shadow: none;
+  background: transparent;
+  font-family: inherit;
+  font-weight: 500;
+  font-size: 0.94em;
+  line-height: inherit;
+  vertical-align: baseline;
+  translate: none;
+  height: auto;
+  color: var(--ui-ink-2);
+  font-variant-numeric: tabular-nums;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, var(--ui-ink-2) 54%, transparent);
+  text-underline-offset: 3px;
+  white-space: nowrap;
+  cursor: pointer;
+  > span[aria-hidden] {
+    display: none;
+  }
+  &:is(:hover, :focus-visible, :active) {
+    color: var(--ui-primary-ink);
+    text-decoration-color: currentColor;
+    background: color-mix(in srgb, var(--ui-primary-ink) 8%, transparent);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--ui-focus);
+    outline-offset: 2px;
+  }
+}
+
+/* This mock decision follows the PM explanation in the same turn. */
+html[data-lab] [data-chat-layout] .quote-log [data-message-id='lab-export-choice'] {
+  /* The log already has a 4px gap. Reserve the rest of the hover target above the decision. */
+  padding-block-start: max(var(--ui-space-4), calc(var(--quote-action-size, 0px) - 4px));
+  [data-slot='message-head'],
+  [data-slot='message-avatar'] {
+    display: none;
+  }
+  .iris-status-dot {
+    display: none;
+  }
+  [data-decision-card] {
+    gap: 9px;
+  }
+  [data-chat-choice] {
+    padding-block: 9px;
+  }
+}
+
+@container quote-log (max-width: 305px) {
+  html[data-lab] [data-chat-layout] .quote-log [data-message-id='lab-export-choice'] {
+    [data-decision-card] {
+      gap: 6px;
+      padding: 10px 12px;
+    }
+    [data-chat-choice] {
+      min-height: 44px;
+      padding-block: 7px;
+    }
+  }
+}

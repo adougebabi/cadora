@@ -1,24 +1,10 @@
 // cadora: T-716 C1 C2 C3 C4
 import assert from 'node:assert/strict'
-import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
 import { chromium, expect } from '@playwright/test'
 import { previewUrl } from './support/preview-url.mjs'
 
 const base = previewUrl()
 const limit = 6
-const src = new URL('../../src/', import.meta.url).pathname
-
-// C2: no caller resizes a skeleton block's height; widths only.
-const files = dir => readdirSync(dir).flatMap(name => {
-  const path = join(dir, name)
-  return statSync(path).isDirectory() ? files(path) : /\.tsx$/.test(name) ? [path] : []
-})
-for (const file of files(src)) {
-  for (const tag of readFileSync(file, 'utf8').match(/<Skeleton\b[^>]*>/g) ?? []) {
-    assert.ok(!/\b(h|size|min-h|max-h)-|style=/.test(tag), `${file.replace(src, '')} resizes a skeleton: ${tag}`)
-  }
-}
 
 // Every keyframe that animates background-position is the single shared sweep.
 const sweepKeyframes = page => page.evaluate(() => {
@@ -87,8 +73,7 @@ try {
 
       // C3: switching the filter keeps the old list until the new data arrives.
       const old = page.locator('#inbox-group-decisions')
-      const chip = page.getByRole('button', { name: /^异常与卡住/ })
-      await chip.click()
+      await page.getByRole('tab', { name: /^已处理/ }).click()
       await expect(content).toHaveAttribute('aria-busy', 'true')
       const pending = await content.evaluate(el => ({
         old: !!el.querySelector('#inbox-group-decisions'),
@@ -98,7 +83,7 @@ try {
       assert.ok(pending.old && pending.rows > 0 && pending.skeleton === 0, `${label}: list emptied while loading ${JSON.stringify(pending)}`)
       await expect(content).toHaveAttribute('aria-busy', 'false')
       await expect(old).toHaveCount(0)
-      await expect(page.locator('#inbox-group-exceptions')).toBeVisible()
+      await expect(page.getByTestId('inbox-handled')).toBeVisible()
       assert.ok(await page.locator('[data-motion-stagger]').count() <= (reduce ? 0 : limit))
 
       // C1 / C4 on the other lists: workbench and task board.

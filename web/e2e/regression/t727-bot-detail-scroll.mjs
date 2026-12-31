@@ -29,8 +29,10 @@ for (const [width, height] of [[375, 667], [390, 667], [500, 667], [768, 667]]) 
         return main.scrollTop
       })
 
-      await page.locator('[data-slot="message-avatar"]').first().click()
-      const dialog = page.locator('[data-slot="dialog-content"]')
+      // The avatar opens the member's profile; 配置成员 there opens the bot detail.
+      await page.locator('[data-message-id]').getByRole('button', { name: '查看 折纸 Bot' }).first().click()
+      await page.getByRole('dialog', { name: '折纸 Bot的资料' }).getByRole('button', { name: '配置成员' }).click()
+      const dialog = page.getByRole('dialog', { name: '折纸 Bot', exact: true })
       await expect(dialog).toBeVisible()
 
       const quotaTab = dialog.getByRole('tab', { name: '额度与用量' })

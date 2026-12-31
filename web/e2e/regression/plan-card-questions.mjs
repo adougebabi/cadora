@@ -37,7 +37,7 @@ try {
       const section = card.getByRole('region', { name: '需要你确认', exact: true })
       await expect(section).toBeVisible({ timeout: 15_000 })
       await expectInMessageArea(section)
-      for (const label of ['T-60', '方案文档']) {
+      for (const label of ['T-60', '消息摘录后端技术方案']) {
         const headerItem = card.getByText(label, { exact: true })
         await expect(headerItem).toBeVisible()
         await expectInMessageArea(headerItem)
@@ -73,7 +73,7 @@ try {
 
       const noQuestions = page.locator('[data-message-id="cad-plan-archive"] article')
       // Wait for the current plan's actions before checking that the loaded card has no question UI.
-      await expect(noQuestions.getByRole('link', { name: '确认方案并开任务' })).toBeVisible()
+      await expect(noQuestions.getByRole('link', { name: '确认方案', exact: true })).toBeVisible()
       await expect(noQuestions.getByRole('region', { name: '需要你确认' })).toHaveCount(0)
       await expect(noQuestions.getByRole('textbox')).toHaveCount(0)
 

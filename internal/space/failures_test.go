@@ -99,3 +99,16 @@ func TestVerifyBlamesOnlyNewFailures(t *testing.T) {
 		t.Fatalf("a check that finished nowhere was waived: %+v", c["slow"])
 	}
 }
+
+func TestFailureItemsLeaveOutLintWarnings(t *testing.T) {
+	var f failureItems
+	for _, l := range []string{
+		"src/a.tsx:17:17: warning react(only-export-components): Fast refresh only works when…",
+		"src/a.tsx:9:3: error eslint(no-debugger): `debugger` statement is not allowed",
+	} {
+		f.line(l)
+	}
+	if got := f.list(); len(got) != 1 || got[0] != "src/a.tsx: error eslint(no-debugger): `debugger` statement is not allowed" {
+		t.Fatalf("items = %q", got)
+	}
+}
