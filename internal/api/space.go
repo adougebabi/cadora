@@ -6,9 +6,11 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -112,7 +114,7 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /space/v1/hello", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
 		var in struct {
 			Version       string               `json:"version"`
-			Detected      store.Detected       `json:"detected"`
+			Detected      json.RawMessage      `json:"detected"`
 			Running       []string             `json:"running"`
 			Work          []string             `json:"work"`  // worktree directories the space keeps
 			Reuse         map[string]string    `json:"reuse"` // accepted from older spaces
@@ -123,7 +125,11 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 		if err := decode(r, &in, 256<<10); err != nil {
 			return nil, err
 		}
-		reply, err := s.Store.Hello(id, in.Version, in.Detected, in.Running)
+		detected, capabilityErr := decodeSpaceDetected(in.Detected)
+		if capabilityErr != nil {
+			log.Printf("space %s reported invalid capabilities: %v; treating it as outdated", id, capabilityErr)
+		}
+		reply, err := s.Store.Hello(id, in.Version, detected, in.Running)
 		if err != nil {
 			return reply, err
 		}
@@ -131,9 +137,9 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 		if err != nil {
 			return reply, err
 		}
-		reply.Update = s.spaceUpdate(in.Version, in.Detected)
+		reply.Update = s.spaceUpdate(in.Version, detected)
 		reply.Cleanup, err = s.Store.PendingCleanup(id, in.Work, in.BranchTasks)
-		if err == nil && in.Detected.Resources != nil && in.Work != nil {
+		if err == nil && detected.Resources != nil && in.Work != nil {
 			reply.CleanupID = s.cleanupHeartbeat(id, in.CleanupResult)
 		}
 		return reply, err
@@ -190,6 +196,13 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 			return nil, err
 		}
 		return map[string]bool{"ok": true}, s.Store.SaveSiteAudit(id, r.PathValue("p"), in)
+	}))
+	mux.Handle("POST /space/v1/projects/{p}/usecases", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
+		var in store.UsecaseReport
+		if err := decode(r, &in, 1<<20); err != nil {
+			return nil, err
+		}
+		return map[string]bool{"ok": true}, s.Store.SaveUsecases(id, r.PathValue("p"), in)
 	}))
 	mux.Handle("POST /space/v1/projects/{p}/knowledge", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
 		var in struct {
@@ -638,11 +651,13 @@ func (s *Server) releasePath(name string) string {
 	return path
 }
 
-// spaceUpdate offers a space this server's binary when the space side changed since the space's program
-// (its revision is lower than store.SpaceRevision) and this server has a binary for its platform. Builds
-// without a version ("dev", from source) are left alone, and $CADORA_SPACE_AUTO_UPDATE=off turns it off.
+// spaceUpdate offers this server's binary when the space side of the space's program differs from this
+// server's (store.Detected.Build) and this server has a binary for its platform. A space running a newer
+// release is not taken back. Builds without a version ("dev", from source) are left alone, and
+// $CADORA_SPACE_AUTO_UPDATE=off turns it off.
 func (s *Server) spaceUpdate(version string, det store.Detected) *store.SpaceUpdate {
-	if s.Version == "" || s.Version == "dev" || version == "" || version == "dev" || version == s.Version || det.Revision >= store.SpaceRevision {
+	if s.Version == "" || s.Version == "dev" || version == "" || version == "dev" || version == s.Version ||
+		isNewerRelease(version, s.Version) || (det.Build != "" && det.Build == s.SpaceBuild) {
 		return nil
 	}
 	if os.Getenv(brand.EnvPrefix+"SPACE_AUTO_UPDATE") == "off" {
@@ -656,7 +671,174 @@ func (s *Server) spaceUpdate(version string, det store.Detected) *store.SpaceUpd
 	if err != nil {
 		return nil
 	}
-	return &store.SpaceUpdate{Version: s.Version, Revision: store.SpaceRevision, URL: "/download/" + name, SHA256: sum, Size: size}
+	return &store.SpaceUpdate{Version: s.Version, Revision: store.SpaceRevision, Build: s.SpaceBuild, URL: "/download/" + name, SHA256: sum, Size: size}
+}
+
+// describeSuffix is what git describe adds to the last tag for later commits: a build after that release,
+// which a semantic version comparison would call a pre-release before it.
+var describeSuffix = regexp.MustCompile(`-\d+-g[0-9a-f]+(-dirty)?$`)
+
+// isNewerRelease: both are release versions and the space's is the same or higher. Images built from a
+// branch ("dev-<commit>") have no order; taking them for "not lower" once left every space on the dev
+// channel without updates (T-909).
+func isNewerRelease(spaceVersion, serverVersion string) bool {
+	if describeSuffix.MatchString(spaceVersion) || describeSuffix.MatchString(serverVersion) {
+		return false
+	}
+	cmp, ok := compareVersions(spaceVersion, serverVersion)
+	return ok && cmp >= 0
+}
+
+func compareVersions(a, b string) (int, bool) {
+	pa, ok := parseVersion(a)
+	if !ok {
+		return 0, false
+	}
+	pb, ok := parseVersion(b)
+	if !ok {
+		return 0, false
+	}
+	n := len(pa.core)
+	if len(pb.core) > n {
+		n = len(pb.core)
+	}
+	for i := 0; i < n; i++ {
+		var va, vb int
+		if i < len(pa.core) {
+			va = pa.core[i]
+		}
+		if i < len(pb.core) {
+			vb = pb.core[i]
+		}
+		if va != vb {
+			if va < vb {
+				return -1, true
+			}
+			return 1, true
+		}
+	}
+	if pa.pre == pb.pre {
+		return 0, true
+	}
+	if pa.pre == "" {
+		return 1, true
+	}
+	if pb.pre == "" {
+		return -1, true
+	}
+	return comparePreRelease(pa.pre, pb.pre), true
+}
+
+type parsedVersion struct {
+	core []int
+	pre  string
+}
+
+func parseVersion(raw string) (parsedVersion, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return parsedVersion{}, false
+	}
+	if s[0] == 'v' || s[0] == 'V' {
+		s = s[1:]
+	}
+	if i := strings.IndexByte(s, '+'); i >= 0 {
+		s = s[:i]
+	}
+	var pre string
+	if i := strings.IndexByte(s, '-'); i >= 0 {
+		pre = s[i+1:]
+		s = s[:i]
+	}
+	if s == "" {
+		return parsedVersion{}, false
+	}
+	parts := strings.Split(s, ".")
+	core := make([]int, len(parts))
+	for i, p := range parts {
+		if p == "" {
+			return parsedVersion{}, false
+		}
+		for j := 0; j < len(p); j++ {
+			if p[j] < '0' || p[j] > '9' {
+				return parsedVersion{}, false
+			}
+		}
+		v, err := strconv.Atoi(p)
+		if err != nil {
+			return parsedVersion{}, false
+		}
+		core[i] = v
+	}
+	return parsedVersion{core: core, pre: pre}, true
+}
+
+func comparePreRelease(a, b string) int {
+	pa := strings.Split(a, ".")
+	pb := strings.Split(b, ".")
+	n := len(pa)
+	if len(pb) < n {
+		n = len(pb)
+	}
+	for i := 0; i < n; i++ {
+		if pa[i] == pb[i] {
+			continue
+		}
+		na, errA := strconv.Atoi(pa[i])
+		nb, errB := strconv.Atoi(pb[i])
+		if errA == nil && errB == nil {
+			if na < nb {
+				return -1
+			}
+			return 1
+		}
+		if errA == nil {
+			return -1
+		}
+		if errB == nil {
+			return 1
+		}
+		if pa[i] < pb[i] {
+			return -1
+		}
+		return 1
+	}
+	if len(pa) < len(pb) {
+		return -1
+	}
+	if len(pa) > len(pb) {
+		return 1
+	}
+	return 0
+}
+
+// decodeSpaceDetected keeps the rest of a hello report usable when its capabilities cannot be parsed.
+// An invalid capability value gets revision zero so spaceUpdate offers the current program.
+func decodeSpaceDetected(raw json.RawMessage) (store.Detected, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return store.Detected{}, fmt.Errorf("decode detected report: %w", err)
+	}
+	featureRaw := fields["features"]
+	delete(fields, "features")
+	base, err := json.Marshal(fields)
+	if err != nil {
+		return store.Detected{}, fmt.Errorf("decode detected report: %w", err)
+	}
+	var detected store.Detected
+	if err := json.Unmarshal(base, &detected); err != nil {
+		return store.Detected{}, fmt.Errorf("decode detected report: %w", err)
+	}
+	if len(featureRaw) == 0 || string(featureRaw) == "null" {
+		detected.Features = nil
+		return detected, nil
+	}
+	if err := json.Unmarshal(featureRaw, &detected.Features); err != nil {
+		detected.Revision = 0
+		detected.Features = nil
+		return detected, fmt.Errorf("decode features: %w", err)
+	}
+	return detected, nil
 }
 
 // sumCache remembers binaries' SHA-256 by path, size and modification time: spaces say hello every 30s.

@@ -169,7 +169,7 @@
   .board-m-status { display: flex; gap: var(--ui-space-4); min-width: 0; }
   .board-m-status > button { height: var(--ui-space-36); padding-inline: var(--ui-space-10); border-radius: var(--ui-radius-control); font-size: var(--ui-text-detail); color: var(--ui-ink-2); white-space: nowrap; }
   .board-m-status > button[aria-pressed=true] { background: var(--ui-frame-selected); color: var(--ui-primary-ink); font-weight: 600; }
-  .board-m-bar > .board-m-filter + .board-m-filter { margin-inline-start: 0; }
+  .board-m-bar > .board-m-filter + .board-m-filter { margin-inline-start: var(--ui-space-6); }
   .board-m-limit { flex-basis: 100%; }
   [data-testid=kanban-board] { display: grid; gap: var(--ui-space-16); }
   .board-m-group .board-lane-head { display: flex; align-items: center; height: var(--ui-space-32); padding-inline: var(--ui-space-4); }

@@ -579,7 +579,10 @@ func (n *Node) prepare(ctx context.Context, spec store.RunSpec, rep *reporter, n
 	} else if needBranch {
 		return "", "", fmt.Errorf("任务分支 %s 不存在（开发还没推送过）: %w", spec.Repo.Branch, errNoBranch)
 	} else if attached {
-		startRef = remote + "dev"
+		// New work starts from the latest dev; a project without that branch starts from its target.
+		if hasRef(ctx, cache, remote+"dev") {
+			startRef = remote + "dev"
+		}
 		if tip != "" {
 			startRef = local // resume an unpublished task
 		}

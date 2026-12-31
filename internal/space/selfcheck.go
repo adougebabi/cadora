@@ -49,6 +49,8 @@ func (n *Node) selfCheck(ctx context.Context, spec store.RunSpec, work string, r
 	rep.activity("交付前自检")
 	release := n.acquireHeavy(ctx, rep, "交付前自检")
 	defer release()
+	recipe = recipe.forChecks(work, changed, append(append(append([]model.Check{}, projectChecks...), spec.Checks...),
+		recipe.regressionChecks(changed, len(spec.Keep) > 0)...), false)
 	env, broken := startEnv(ctx, work, recipe, rep)
 	defer env.stop()
 	env.changed = changed

@@ -1,5 +1,7 @@
 # Cadora 原型实验室
 
+> 用来在开发前看样子，全部是 mock 数据，**不能证明功能能用**。设计 bot 交付的原型不用放到这里：在 cadora 的任务页或原型页直接点开，选「双端对照」就能并排看电脑和手机。功能有没有做好，由用例脚本在真实后端上验（docs/design.md 6.3）。
+
 先在仓库现有 Web 依赖安装好的环境中，从 `web/` 目录运行下列命令。主站、Demo 和 Figma 都不依赖这里的文件。
 
 ```sh
@@ -7,6 +9,12 @@ pnpm lab
 ```
 
 [打开实验室](http://127.0.0.1:5186/chat-lab/) · [分散待办与锚点](http://127.0.0.1:5186/chat-lab/?scene=review&seed=810) · [长图模拟，手机并排](http://127.0.0.1:5186/chat-lab/?scene=field&device=390&pair=1&seed=810&at=1798500000000) · [结束后只看 T-810](http://127.0.0.1:5186/chat-lab/?scene=closed&thread=T-810) · [PM 派工边界](http://127.0.0.1:5186/chat-lab/?scene=dispatch&chat=pm&device=390&pair=1) · [1000 条跨任务会话](http://127.0.0.1:5186/chat-lab/?scene=stress&n=1000)
+
+## 跨端阅读评审
+
+[跨端阅读](http://127.0.0.1:5186/chat-lab/?scene=pm-turns&chat=pm&mode=rules&pair=1&slim=1) 固定消息、任务和选项，比较同一视口的上一版、紧凑间距和双端统一版。切换 PM 与群聊，再切换视口，检查同一编号是否仍易于识别和点击。
+
+[密集长文](http://127.0.0.1:5186/chat-lab/?scene=pm-density&chat=pm&mode=rules&pair=1&slim=1) 对比原文、只调排版和简述与决策。简述和选项由样本预先编写，数据面板保留原文。详见[阅读目标和验收清单](./READING-TARGET.md)。
 
 ## 评审其他页面和独立组件
 

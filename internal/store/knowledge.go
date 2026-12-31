@@ -504,6 +504,9 @@ func (s *Store) ReviewProposalAs(id string, approve bool, reviewer string) (*Pro
 		if _, err := tx.Exec("UPDATE knowledge_proposals SET state='approved', task_id=?, reviewed=?, reviewer=? WHERE id=?", taskID, now, reviewer, id); err != nil {
 			return err
 		}
+		if reviewer == "pm" {
+			return say(tx, now, p.ProjectID, "pm", chatLine{Text: fmt.Sprintf("我整理了一条规则「%s」，%s 会写进仓库", p.Title, taskID), Detail: p.Reason + "\n写入路径：" + p.Path, TaskID: taskID})
+		}
 		if err := say(tx, now, p.ProjectID, "user", chatLine{Text: "知识提案 " + id + " 可以，写进仓库吧"}); err != nil {
 			return err
 		}

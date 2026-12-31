@@ -23,7 +23,7 @@ const EnvRetryDelay = 3 * time.Minute
 var envFailureText = regexp.MustCompile(`(?i)(: not found\b|command not found|executable file not found|` +
 	`Executable doesn't exist|playwright install|chromium[^\n]{0,24}(缺失|缺少|missing|not installed|not found)|(缺失|缺少|没有) ?chromium|` +
 	`no space left on device|磁盘(已满|空间不足)|permission denied[^\n]{0,80}(/tmp|go-build)|(/tmp|go-build)[^\n]{0,120}permission denied|` +
-	`准备工作区失败|not a git repository|cannot force update the branch)`)
+	`ERR_PNPM_STORE_DIR|EROFS|read-only file system|准备工作区失败|not a git repository|cannot force update the branch)`)
 
 // envFailureOf returns what in a finished run points at the environment, or "" when nothing does. A failed
 // run counts when its summary does; a verification only when every failing check does (one real failure

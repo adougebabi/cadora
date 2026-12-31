@@ -21,8 +21,8 @@ async function withPage(run, colorScheme) {
 
 async function openEngine(page) {
   await page.goto(base + '/#/settings?section=engines')
-  await page.getByRole('button', { name: '添加 API 引擎', exact: true }).click()
-  return page.getByRole('dialog', { name: '添加 API 引擎' })
+  await page.getByRole('button', { name: '添加引擎', exact: true }).click()
+  return page.getByRole('dialog', { name: '添加引擎' })
 }
 
 async function expectFieldError(input, text) {
@@ -158,7 +158,7 @@ for (const colorScheme of ['light', 'dark']) {
     const repo = page.getByLabel('仓库地址')
     const submit = page.getByRole('button', { name: '建好，去检查' })
     // Wait for the mock online spaces so the only remaining prerequisite is the repository.
-    await expect(page.locator('[aria-labelledby="np-spaces"] button[aria-pressed="true"]').first()).toBeVisible()
+    await expect(page.getByRole('region', { name: '选择在线空间' }).getByRole('checkbox', { checked: true }).first()).toBeVisible()
     await expectDisabledHint(submit, repo, '请填写仓库地址。', colorScheme)
     await repo.fill('https://github.com/you/app.git')
     await expect(submit).toBeEnabled()

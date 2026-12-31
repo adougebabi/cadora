@@ -43,7 +43,7 @@ printf '%s\n' 'a long password' | docker compose exec -T cadora cadora user set-
 - **First run:** join a machine on the Spaces page, then create a project (消息 → 新建项目) and follow the access
   checks to set up repository access and `gh`. Bots are added in the project's settings. Spaces can be removed on the
   Spaces page.
-- **Space auto-update.** Spaces follow the server: when the space-facing code changes (`store.SpaceRevision` goes up),
+- **Space auto-update.** Spaces follow the server: when the space-facing code changes (its build id, `internal/spacebuild`, follows the source),
   a space finishes its current work, downloads the matching binary from the server, verifies it, replaces itself and
   restarts. Server-only releases do not restart spaces. To opt out: `CADORA_SPACE_AUTO_UPDATE=off` on the server, or
   `cadora space run --no-auto-update` (or `"noAutoUpdate": true` in the space's `config.json`) on one space. Spaces

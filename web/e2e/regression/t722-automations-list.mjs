@@ -100,14 +100,13 @@ async function withAutomations(width, check) {
       return route.fulfill({ path: join(dist, file) })
     })
     await page.goto(pageUrl)
-    const desktop = width >= 1024
-    const list = page.getByRole(desktop ? 'table' : 'list', { name: '项目自动化' })
-    await expect(list).toBeVisible()
+    const list = page.getByRole('region', { name: '项目自动化' }).or(page.locator('[data-automations]')).first()
+    await expect(list.locator('[data-automation]').first()).toBeVisible()
     await check({
       page,
       methods,
-      list,
-      rows: desktop ? list.locator('tbody tr') : list.getByRole('listitem'),
+      rows: list.locator('[data-automation]'),
+      runs: list.locator('[data-run-list] > li'),
       holdPatch: () => {
         const { promise, resolve } = Promise.withResolvers()
         patchGate = promise
@@ -125,27 +124,31 @@ const time = (row, at) => row.locator(`time[datetime="${new Date(at).toISOString
 
 test('C1: renders the project GET response and shows unknown values in every missing field', async () => {
   for (const width of widths) {
-    await withAutomations(width, async ({ methods, rows }) => {
+    await withAutomations(width, async ({ methods, rows, runs }) => {
       expect(new Set(methods), `${width}px: requests the project automation list with GET`).toEqual(new Set(['GET']))
       await expect(rows).toHaveCount(4)
-      for (const item of [daily, weekly, patrol]) {
+      for (const item of [daily, weekly]) {
         const row = forName(rows, item.name)
         await expect(exactText(row, item.name)).toBeVisible()
         await expect(exactText(row, item.scheduleText)).toBeVisible()
-        await expect(exactText(row, '启用')).toBeVisible()
+        await expect(row.getByRole('switch', { name: `${item.name}启停` })).toBeChecked()
         await expect(time(row, item.nextRunAt)).toBeVisible()
-        if (item.lastRunAt === null) {
-          await expect(exactText(row, '未知')).toBeVisible()
-          await expect(row.locator('time')).toHaveCount(1)
-        } else {
-          await expect(time(row, item.lastRunAt)).toBeVisible()
-        }
       }
       const system = forName(rows, patrol.name)
+      await expect(exactText(system, patrol.scheduleText)).toBeVisible()
       await expect(exactText(system, '不可停用')).toBeVisible()
       await expect(system.getByRole('switch')).toHaveCount(0)
-      const missing = rows.filter({ hasText: /^\s*未知/ })
-      await expect(exactText(missing, '未知')).toHaveCount(5)
+
+      // 最近运行 lists only automations that have run.
+      await expect(runs).toHaveCount(2)
+      for (const item of [daily, patrol]) await expect(time(forName(runs, item.name), item.lastRunAt)).toBeVisible()
+
+      const missing = rows.filter({ has: rows.page().getByRole('heading', { name: '未知', exact: true }) })
+      await expect(missing).toHaveCount(1)
+      await expect(exactText(missing, '周期未知')).toBeVisible()
+      await expect(exactText(missing, '状态未知')).toBeVisible()
+      await expect(missing.getByText(/^下次运行\s*未知$/)).toBeVisible()
+      await expect(missing.getByRole('switch')).toHaveCount(0)
       await expect(missing.locator('time')).toHaveCount(0)
     })
   }
@@ -153,7 +156,7 @@ test('C1: renders the project GET response and shows unknown values in every mis
 
 test('C2: PATCHes the selected row and renders the confirmed status and next run', async () => {
   for (const width of widths) {
-    await withAutomations(width, async ({ page, rows, holdPatch }) => {
+    await withAutomations(width, async ({ page, rows, runs, holdPatch }) => {
       const row = forName(rows, daily.name)
       const control = row.getByRole('switch', { name: `${daily.name}启停` })
       const patchUrl = `${base}${collection}/${daily.id}`
@@ -176,16 +179,13 @@ test('C2: PATCHes the selected row and renders the confirmed status and next run
         }
         await expect(control).toBeEnabled()
         await expect(control).toHaveAttribute('aria-checked', String(enabled))
-        if (enabled) {
-          await expect(exactText(row, '启用')).toBeVisible()
-          await expect(exactText(row, '停用')).toHaveCount(0)
-          await expect(time(row, reenabledAt)).toHaveText('6/3 18:25')
-        } else {
-          await expect(exactText(row, '停用')).toHaveCount(2)
-          await expect(row.locator('time')).toHaveCount(1)
+        if (enabled) await expect(time(row, reenabledAt)).toHaveText('6/3 18:25')
+        else {
+          await expect(exactText(row, '已停用')).toBeVisible()
+          await expect(row.locator('time')).toHaveCount(0)
         }
-        await expect(time(row, daily.lastRunAt)).toBeVisible()
-        await expect(exactText(forName(rows, weekly.name), '启用')).toBeVisible()
+        await expect(time(forName(runs, daily.name), daily.lastRunAt)).toBeVisible()
+        await expect(forName(rows, weekly.name).getByRole('switch')).toBeChecked()
       }
     })
   }

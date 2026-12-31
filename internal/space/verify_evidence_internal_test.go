@@ -24,7 +24,10 @@ func TestPassNeedsEvidence(t *testing.T) {
 		{"missing file", aiCriterion{Evidence: []string{"evidence/none.txt"}}, false},
 		{"outside", aiCriterion{Evidence: []string{"../../etc/hostname"}}, false},
 	} {
-		if got := proven(dir, c.v); got != c.want {
+		if c.name == "code reference" && proven(dir, c.v, false) {
+			t.Error("reading the code proved behaviour")
+		}
+		if got := proven(dir, c.v, true); got != c.want {
 			t.Errorf("%s: proven = %v", c.name, got)
 		}
 	}

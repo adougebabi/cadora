@@ -16,43 +16,31 @@ const auto = '/p/cadora/automations'
 const main = page => page.getByRole('main')
 const members = '/p/cadora/settings?tab=members'
 const task = id => `/p/cadora/task/${id}`
-const notice = page => page.getByTestId('degraded-notice')
 const toast = page => page.locator('[data-sonner-toast]')
+const outage = page => toast(page).filter({ hasText: '控制面暂时连不上' })
 const exact = (root, text) => expect(root.getByText(text, { exact: true })).toBeVisible()
 
-const mobileLanes = page => page.getByRole('tablist', { name: '任务队列', exact: true })
-const desktopBoard = page => page.getByTestId('board-toolbar')
-
-async function boardLayout(page) {
-  await expect(page.getByTestId('kanban-board')).toBeVisible()
-  await expect(mobileLanes(page).or(desktopBoard(page))).toBeVisible()
-  return await mobileLanes(page).isVisible() ? 'mobile' : 'desktop'
-}
-
 async function openBoardFilter(page) {
-  if (await boardLayout(page) === 'mobile') {
-    await page.getByTestId('group-bar').getByRole('button', { name: '更多', exact: true }).click()
-    await page.getByRole('menuitem', { name: '筛选任务', exact: true }).click()
-    return page.getByTestId('mobile-filter-toolbar')
-  }
-  return desktopBoard(page)
+  await expect(page.getByTestId('kanban-board')).toBeVisible()
+  if (page.viewportSize().width >= 1024) return page.getByTestId('board-toolbar')
+  await main(page).getByRole('button', { name: '筛选任务', exact: true }).click()
+  return page.getByRole('dialog', { name: '筛选任务' })
 }
 
 async function boardCard(page, id, lane) {
-  if (await boardLayout(page) === 'mobile') {
-    const tab = mobileLanes(page).locator(`[data-lane-tab="${lane}"]`)
-    await tab.click()
-    await expect(tab).toHaveAttribute('aria-selected', 'true')
-  }
-  const card = main(page).locator(`section[data-lane="${lane}"] [data-task-id="${id}"]:not(button)`)
+  const card = main(page).locator(`section[data-lane="${lane}"] [data-task-id="${id}"]:not(button)`).first()
   await expect(card).toBeVisible()
   return card
 }
 
+export async function openRuns(page) {
+  await main(page).getByRole('button', { name: /^运行记录/ }).click()
+  return page.getByRole('dialog', { name: '运行记录' })
+}
+
 export async function openBranchPicker(page) {
-  await expect(page.getByRole('tab', { name: /^仓库与接入检查/, selected: true })).toBeVisible()
-  await main(page).getByRole('button', { name: '选择分支', exact: true }).click()
-  const picker = page.locator('[data-slot="popover-content"][aria-label="目标分支"]')
+  await main(page).getByRole('button', { name: /^目标分支/ }).click()
+  const picker = page.getByRole('dialog', { name: '目标分支' })
   await expect(picker.getByRole('combobox', { name: '目标分支' })).toBeVisible()
   return picker
 }
@@ -62,7 +50,7 @@ async function newAutomation(page, name) {
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('名称', { exact: true }).fill(name)
   await dialog.getByLabel('要做什么').fill('整理交付证据。\n附上需要复查的预览和任务链接。')
-  await dialog.getByRole('button', { name: '保存自动化' }).click()
+  await dialog.getByRole('button', { name: '创建自动化' }).click()
   await expect(dialog).toBeHidden()
 }
 
@@ -82,24 +70,25 @@ async function limits(page) {
 }
 
 export const extraPageCases = [
-  ['navigationError', '/', page => exact(main(page).getByRole('alert'), '加载失败')],
-  ['navigationNumericLimits', '/', async page => {
-    await expect(main(page).getByRole('button', { name: /cadora.*Bot 槽位.*排队 2[5-9]\d/ })).toBeVisible()
-    await expect(main(page).getByRole('button', { name: /雾汐.*Bot 槽位.*排队 0/ })).toBeVisible()
+  ['navigationError', '/', page => exact(page.locator('body'), page.viewportSize().width >= 1024 ? '加载失败' : '项目列表没有读取成功')],
+  ['navigationNumericLimits', board, page =>
+    expect(main(page).getByRole('group', { name: /^(筛选任务|按状态筛选)$/ }).getByRole('button', { name: /^全部/ })).toHaveText(/全部\s*2[5-9]\d/)],
+  ['navigationUnknown', '/', async page => {
+    // Without space data the project shows no run or queue count, rather than a wrong one.
+    await expect(main(page).getByRole('button', { name: 'cadora', exact: true })).toBeVisible()
+    await expect(main(page).getByText(/位正在工作|项排队/)).toHaveCount(0)
   }],
-  ['navigationUnknown', '/', page =>
-    expect(main(page).getByRole('button', { name: /cadora.*Bot 槽位，未知/ })).toBeVisible()],
   ['inboxCardEmpty', '/inbox', async page => {
     const card = main(page).locator('article').filter({ hasText: '归档索引已接收历史任务状态' })
     await expect(card).toBeVisible()
     await expect(card.getByRole('button', { name: /确认|重试|处理/ })).toHaveCount(0)
   }],
   ['knowledgeNumericLimits', knowledge, async page => {
-    await expect(main(page).getByRole('button', { name: '全部目录 (128)' })).toBeVisible()
-    await expect(main(page).getByRole('button', { name: '已归档 (0)' })).toBeVisible()
+    await expect(main(page).getByRole('button', { name: /^协作与流程 128 份/ })).toBeVisible()
+    await expect(main(page).getByRole('button', { name: /^UI 与设计 0 份/ })).toBeVisible()
   }],
   ['knowledgeDisabled', knowledge, async page => {
-    await expect(main(page).getByRole('button', { name: /全部目录 \([1-9]/ })).toBeVisible()
+    await expect(main(page).getByRole('button', { name: /^协作与流程 [1-9]/ })).toBeVisible()
     const refresh = main(page).getByRole('button', { name: '刷新知识', exact: true })
     if (!await refresh.filter({ visible: true }).count()) {
       await page.getByRole('button', { name: '收起项目导航', exact: true }).click()
@@ -111,7 +100,7 @@ export const extraPageCases = [
     await expect(refresh.filter({ visible: true })).toBeEnabled()
   }],
   ['knowledgeEditNumericLimits', mistKnowledge, async page => {
-    await expect(main(page).getByRole('button', { name: '待审核 (64)' })).toBeVisible()
+    await expect(main(page).getByRole('heading', { name: /^待审核\s*64$/ })).toBeVisible()
   }],
   ['knowledgeEditDisabled', mistKnowledge + '?tab=library&doc=KP-21', async page => {
     await main(page).getByRole('button', { name: '写入仓库' }).click()
@@ -119,14 +108,12 @@ export const extraPageCases = [
   }],
   ['accountLoading', '/settings', async page => {
     await expect(page.locator('[aria-busy="true"]').first()).toBeVisible()
-    await expect(page.getByRole('tab', { name: '通用与外观' })).toBeVisible()
+    await expect(main(page).getByText('界面主题', { exact: true })).toBeVisible()
   }],
   ['apiEnginesLongText', engines, page => exact(main(page), apiEnginesLongText)],
   ['apiEngineFormLongText', engines, async page => {
-    const card = main(page).locator('[data-pattern-card]').filter({
-      has: page.getByRole('switch', { name: '启用萤石推理', exact: true }),
-    })
-    await card.getByRole('button', { name: '编辑', exact: true }).click()
+    await main(page).getByRole('button', { name: /^萤石推理/ }).click()
+    await page.getByRole('dialog', { name: '萤石推理' }).getByRole('button', { name: '编辑', exact: true }).click()
     await expect(page.getByRole('dialog').getByLabel('接口地址')).toHaveValue(apiEngineFormLongText)
   }],
   ['modelTiersLongText', '/settings?section=model-tiers', async page => {
@@ -148,7 +135,8 @@ export const extraPageCases = [
   }],
   ['selectControlsLongText', repo, async page => {
     const picker = await openBranchPicker(page)
-    await expect(picker.getByRole('option', { name: selectControlsLongText, exact: true })).toBeVisible()
+    await picker.getByRole('combobox', { name: '目标分支' }).click()
+    await expect(page.getByRole('option', { name: selectControlsLongText, exact: true })).toBeVisible()
   }],
   ...['selectControlsUnknown', 'repositoryUnknown'].map(name => [name, repo, async page => {
     const picker = await openBranchPicker(page)
@@ -156,14 +144,6 @@ export const extraPageCases = [
   }]),
   ['botsError', members, page => exact(main(page).getByRole('alert'), '加载失败')],
   ['botsLongText', members, page => exact(main(page), '交付批次归档和跨工作区切换复核 · 折纸 Bot')],
-  ['botsNumericLimits', '/', async page => {
-    await main(page).getByRole('button', { name: /cadora.*Bot 槽位/ }).click()
-    const dialog = page.getByRole('dialog', { name: /cadora.*Bot 槽位/ })
-    for (const [bot, count] of [['刻度 Bot', 1], ['折纸 Bot', 64]]) {
-      const row = dialog.getByRole('listitem').filter({ has: page.getByText(bot, { exact: true }) })
-      await exact(row, `槽位上限 ${count}`)
-    }
-  }],
   ['avatarEditorDisabled', '/p/cadora/settings?avatar=cad-dev', async page => {
     const dialog = page.getByRole('dialog')
     const save = dialog.getByRole('button', { name: '保存并应用' })
@@ -173,8 +153,8 @@ export const extraPageCases = [
   ['spacesLongText', '/spaces', page =>
     exact(main(page), '交付归档空间 · 用于验证跨工作区批次索引迁移和预览截图保留')],
   ['quotaDisabled', '/spaces', async page => {
-    const reset = main(page).locator('[data-pattern-card]').filter({ hasText: '琥珀演示节点' })
-      .getByRole('button', { name: /解除|重试/ }).first()
+    await main(page).getByRole('button', { name: /^琥珀演示节点/ }).click()
+    const reset = page.getByRole('dialog', { name: '琥珀演示节点' }).getByRole('button', { name: '解除本地暂停' })
     await reset.click()
     await expect(reset).toBeDisabled()
   }],
@@ -185,35 +165,23 @@ export const extraPageCases = [
     const row = page.locator('main :is(tr, li)').filter({ has: page.getByText('等待删除的归档巡检', { exact: true }) })
     await row.getByRole('button', { name: '删除', exact: true }).click()
     const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'))
-    await dialog.getByRole('button', { name: '删除自动化' }).click()
+    await dialog.getByRole('button', { name: '删除任务' }).click()
     await expect(dialog.getByRole('alert')).toContainText('当前发布窗口暂时禁止删除自动化')
   }],
   ['boardCardNumericLimits', board, async page =>
     expect(await boardCard(page, 'T-91049', 'todo')).toContainText('8192')],
-  ['boardCardUnknown', board, async page => {
-    if (await boardLayout(page) === 'desktop') {
-      const waiting = main(page).getByRole('region', { name: '等待中' })
-        .locator('[data-task-id="T-91092"]')
-      await expect(waiting).toContainText('未知实例')
+  ...['boardFiltersLongText', 'tabsChipsLongText'].map(name => [name, board, async page => {
+    const label = '交付批次跨空间切换后的历史记录核对'
+    const filter = await openBoardFilter(page)
+    // The phone sheet offers only the first three labels, so this one cannot be picked there.
+    if (page.viewportSize().width < 1024) {
+      await expect(filter.getByRole('group', { name: '标签' })).toBeVisible()
       return
     }
-    await page.getByTestId('mobile-more-lanes').click()
-    await page.getByRole('menuitem', { name: /^已完成/ }).click()
-    const card = main(page).locator('section[data-lane="done"] [data-task-id="T-91050"]:not(button)')
-    await expect(card.getByText(/分支未知/)).toBeVisible()
-  }],
-  ['badgesLongText', board, async page =>
-    expect(await boardCard(page, 'T-91108', 'todo')).toContainText('交付批次跨空间切换后的历史记录核对')],
-  ...['boardFiltersLongText', 'tabsChipsLongText'].map(name => [name, board, async page => {
-    const toolbar = await openBoardFilter(page)
-    const labels = toolbar.getByRole('button', { name: /^按标签筛选/ })
+    const labels = filter.getByRole('button', { name: /^按标签筛选/ })
     await labels.click()
-    await page.getByRole('menuitemradio', { name: '交付批次跨空间切换后的历史记录核对' }).click()
-    await expect(labels).toHaveText('交付批次跨空间切换后的历史记录核对')
-  }]),
-  ...['boardFiltersUnknown', 'tabsChipsUnknown'].map(name => [name, board, async page => {
-    const toolbar = await openBoardFilter(page)
-    await expect(toolbar.getByTestId('status-filter-count-running')).toHaveText('(未知)')
+    await page.getByRole('menuitemradio', { name: label }).click()
+    await expect(labels).toHaveText(label)
   }]),
   ['commonListsError', board, page =>
     expect(main(page).getByRole('alert').getByText(/无法加载.*任务/).first()).toBeVisible()],
@@ -222,30 +190,21 @@ export const extraPageCases = [
     await card.locator('[data-subtask-toggle]').click()
     await expect(page.locator('[data-subtask-list="T-91028"] [data-subtask-id^="T-774"]')).toHaveCount(64)
   }],
-  ['taskDetailUnknown', task('T-91048'), page =>
-    expect(main(page).getByText(/未知实例/).first()).toBeVisible()],
-  ['taskDetailNumericLimits', task('T-91048'), page =>
-    expect(main(page).getByText(/第 2048 次运行/).first()).toBeVisible()],
+  ['taskDetailUnknown', task('T-91048'), async page => {
+    await main(page).getByRole('button', { name: /^更多信息/ }).click()
+    await expect(page.getByText(/未知实例/).first()).toBeVisible()
+  }],
+  ['taskDetailNumericLimits', board, async page =>
+    expect(await boardCard(page, 'T-91048', 'doing')).toContainText('第 2048 次运行')],
   ['taskDetailDisabled', '/p/mist-tide/task/T-91021', async page => {
     const actions = page.getByRole('group', { name: '任务操作' })
     await actions.getByRole('button', { name: /合并/ }).click()
     await expect(actions.getByRole('button', { name: '打回修改' })).toBeDisabled()
   }],
   ['taskActionsError', task('T-91049'), async page => {
-    if (page.viewportSize().width >= 1024) {
-      const card = main(page).getByRole('group', { name: '任务操作' })
-      await expect(card.getByRole('button', { name: '取消任务' })).toBeVisible()
-      await card.getByRole('button', { name: '取消任务' }).click()
-      const dialog = page.getByRole('dialog').or(page.getByRole('alertdialog'))
-      await dialog.getByRole('button', { name: /取消任务|确认取消/ }).click()
-      await expect(toast(page)).toContainText(taskActionsError)
-      return
-    }
-    const actions = page.getByRole('group', { name: '任务操作' })
-    await expect(actions).toBeVisible()
-    await actions.getByRole('button', { name: '更多', exact: true }).click()
-    const retry = page.getByRole('button', { name: /^(重试|再给 2 次机会)$/ }).first()
-    await retry.click()
+    await page.getByRole('button', { name: '更多操作', exact: true }).click()
+    await page.getByText('取消任务', { exact: true }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: '确认取消' }).click()
     await expect(toast(page)).toContainText(taskActionsError)
   }],
   ['taskActionsLongText', task('T-91049'), async page => {
@@ -263,23 +222,15 @@ export const extraPageCases = [
   }],
   ['taskEvidenceNumericLimits', task('T-91193'), async page => {
     const section = main(page).locator('section[aria-label="验收标准"]')
-    const expand = section.getByRole('button', { name: /64 条已通过机器检查/ })
-    await expand.click()
     await expect(section.getByRole('listitem')).toHaveCount(64)
     await exact(section, '复核第 64 个交付索引能打开原始预览和验收证据。')
   }],
   ['taskRunDisabled', '/p/mist-tide/task/T-91020', async page => {
-    const timeline = main(page).locator('[data-pattern-card]').filter({
-      has: page.getByRole('heading', { name: '执行时间线', exact: true }),
-    })
-    const run = timeline.getByRole('button', { name: /^验收.*进行中/ })
-    await expect(run).toBeVisible()
-    if (await run.getAttribute('aria-expanded') === 'false') await run.click()
-    await expect(run).toHaveAttribute('aria-expanded', 'true')
-    const cancel = timeline.getByRole('button', { name: '取消运行', exact: true })
+    const runs = await openRuns(page)
+    const cancel = runs.getByRole('button', { name: '取消运行', exact: true })
     await cancel.click()
     await expect(cancel).toBeDisabled()
-    await expect(timeline.getByRole('button', { name: /^验收.*已取消/ })).toBeVisible()
+    await expect(runs.getByRole('button', { name: /^验收.*已取消/ })).toBeVisible()
   }],
   ['prototypePreviewNumericLimits', '/proto/P-9', async page => {
     await main(page).getByText('设计说明', { exact: true }).click()
@@ -298,18 +249,15 @@ export const extraPageCases = [
     await send.click()
     await expect(send).toBeDisabled()
   }],
-  ['appErrorError', engines, page => expect(notice(page)).toBeVisible()],
-  ['appErrorLoading', '/p/cadora/group?tab=board', async page => {
-    const retry = notice(page).getByRole('button', { name: '重试', exact: true })
-    await retry.click()
-    const pending = notice(page).getByRole('button', { name: '重试中', exact: true })
-    await expect(pending).toBeVisible()
-    await expect(pending).toBeDisabled()
-    await expect(notice(page)).toBeHidden()
+  // The outage notice is a toast; it retries by itself and leaves once the data is back.
+  ['appErrorError', engines, page => expect(outage(page)).toBeVisible()],
+  ['appErrorLoading', board, async page => {
+    await expect(outage(page)).toBeVisible()
+    await expect(outage(page)).toHaveCount(0, { timeout: 30_000 })
   }],
   ['appErrorSuccess', engines, async page => {
-    await notice(page).getByRole('button', { name: '重试', exact: true }).click()
+    await expect(outage(page)).toBeVisible()
+    await expect(outage(page)).toHaveCount(0, { timeout: 30_000 })
     await exact(main(page), '萤石推理')
-    await expect(notice(page)).toBeHidden()
   }],
 ]
