@@ -29,7 +29,7 @@ var ErrRestart = errors.New("updated; restarting")
 var UpdateRetryAfter = time.Hour
 
 // features are what this program supports, reported in hello (store.Detected.Features).
-var features = []string{store.FeatureAutoUpdate, store.FeatureDesignCode, store.FeatureResolve, store.FeatureInvestigate, store.FeatureJourney, store.FeatureSync, store.FeatureProbe, store.FeaturePlan, store.FeatureSiteAudit}
+var features = []string{store.FeatureAutoUpdate, store.FeatureDesignCode, store.FeatureResolve, store.FeatureInvestigate, store.FeatureJourney, store.FeatureUsecase, store.FeatureSync, store.FeatureProbe, store.FeaturePlan, store.FeatureSiteAudit}
 
 type updateState struct {
 	pending  *store.SpaceUpdate // waiting for the runs to finish

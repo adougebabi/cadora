@@ -48,7 +48,8 @@ func (f *failureItems) line(l string) {
 		}
 		f.tests = nil
 		f.add(m[1] + m[2])
-	} else if m := sourceError.FindStringSubmatch(l); m != nil {
+	} else if m := sourceError.FindStringSubmatch(l); m != nil && !strings.HasPrefix(m[2], "warning ") {
+		// A linter prints its warnings the same way (oxlint, tsc); they are not what failed the check.
 		// A test's own log ("    x_test.go:12: got 3") is indented and does not match; its test is listed.
 		f.add(strings.TrimPrefix(m[1], "./") + ": " + m[2])
 	}

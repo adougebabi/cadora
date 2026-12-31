@@ -122,6 +122,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
   const act = useTaskAction()
   const project = useProject(pid)
   const history = runs.data ?? []
+  const noRuns = runs.isPending ? '正在读取运行记录…' : runs.isError ? '运行记录读取失败' : '暂无运行记录，任务启动后将在这里显示日志'
   const { timeline, newest } = runTimeline(history)
   const latest = history.find(r => r.state === 'running') ?? newest
   const executorId = latest?.state === 'running' ? latest.botId || task.botId : task.botId || latest?.botId
@@ -311,17 +312,17 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
             <FlatTaskInfo task={task} bot={bot} botName={bot ? botLabel(bot) : executorId} />
             <ul className="task-flat-rows">
               {deciding && (
-                <SheetRow icon={<Clock />} title="执行时间线" count={timeline.length}>
+                <SheetRow icon={<Clock />} title="执行时间线" count={runs.data && timeline.length}>
                   {task.criteriaChanges?.map(record => <CriteriaChangeRecord key={record.id} record={record} />)}
                   {task.stepSkips?.slice().reverse().map((record, i) => <SkipRecord key={i} record={record} />)}
                   {timeline.length ? <ol className="iris-timeline">{timeline.map(r => <TimelineRow key={r.id} run={r} bot={bots.data?.find(b => b.id === r.botId)} />)}</ol>
-                    : <p className="text-muted-foreground">暂无运行记录，任务启动后将在这里显示日志</p>}
+                    : <p className="text-muted-foreground">{noRuns}</p>}
                 </SheetRow>
               )}
-              <SheetRow icon={<ListTree />} title="运行记录" count={timeline.length}>
+              <SheetRow icon={<ListTree />} title="运行记录" count={runs.data && timeline.length}>
                 {timeline.length
                   ? <ol>{timeline.map(r => <RunRow key={r.id} run={r} latest={r.id === newest?.id} spaceName={spaces.data?.find(s => s.id === r.spaceId)?.name} />)}</ol>
-                  : <p className="text-muted-foreground">暂无运行记录，任务启动后将在这里显示日志</p>}
+                  : <p className="text-muted-foreground">{noRuns}</p>}
               </SheetRow>
               {!!checks.length && (
                 <SheetRow icon={<ListChecks />} title="检查项" count={checks.length}>

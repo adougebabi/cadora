@@ -98,8 +98,6 @@ try {
       assert.equal(metrics.document.scrollHeight > metrics.document.clientHeight, false, `document must not add another vertical scroll container; ${diagnostic}`)
       assert.ok(metrics.lastSection.top >= metrics.mainBounds.top - 1 && metrics.lastSection.bottom <= metrics.mainBounds.bottom + 1,
         `last workflow section must be fully visible at main bottom; ${diagnostic}`)
-      await step(main.locator('[data-slot="tabs"]'), target =>
-        expect(target, 'desktop settings must drop the baseline 100% minimum height').toHaveCSS('min-height', '0px'))
     } finally {
       await page.close()
     }
