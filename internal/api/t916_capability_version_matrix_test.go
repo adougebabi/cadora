@@ -20,6 +20,7 @@ import (
 // cadora: T-917 C2
 func TestCapabilityVersionMatrix(t *testing.T) {
 	t.Setenv("CADORA_SPACE_AUTO_UPDATE", "")
+	const serverVersion = "v0.0.2"
 
 	versions := []struct {
 		name         string
@@ -28,13 +29,13 @@ func TestCapabilityVersionMatrix(t *testing.T) {
 		wantUpdate   bool
 	}{
 		{name: "LowerVersion", spaceVersion: "v0.0.1", revision: store.SpaceRevision - 1, wantUpdate: true},
-		{name: "EqualVersion", spaceVersion: "v0.0.2", revision: store.SpaceRevision, wantUpdate: false},
-		{name: "HigherVersion", spaceVersion: "v0.0.3", revision: store.SpaceRevision + 1, wantUpdate: false},
+		{name: "EqualVersion", spaceVersion: serverVersion, revision: store.SpaceRevision, wantUpdate: false},
+		{name: "HigherVersionOnePatch", spaceVersion: "v0.0.3", revision: store.SpaceRevision + 1, wantUpdate: false},
 	}
 
 	for _, version := range versions {
 		t.Run(version.name, func(t *testing.T) {
-			handler, token := t916HelloHandler(t, "v0.0.2")
+			handler, token := t916HelloHandler(t, serverVersion)
 			detected := fmt.Sprintf(`{"os":%q,"arch":%q,"revision":%d,"features":["auto-update","design-code","investigate","journey","plan-draft","probe","resolve","site-audit","sync","usecase"]}`, runtime.GOOS, runtime.GOARCH, version.revision)
 			body := fmt.Sprintf(`{"version":%q,"detected":%s}`, version.spaceVersion, detected)
 			req := httptest.NewRequest(http.MethodPost, "/space/v1/hello", strings.NewReader(body))
@@ -50,7 +51,7 @@ func TestCapabilityVersionMatrix(t *testing.T) {
 				t.Fatalf("unmarshal hello reply: %v", err)
 			}
 			if version.wantUpdate {
-				if reply.Update == nil || reply.Update.Version != "v0.0.2" || reply.Update.Revision != store.SpaceRevision {
+				if reply.Update == nil || reply.Update.Version != serverVersion || reply.Update.Revision != store.SpaceRevision {
 					t.Fatalf("space version %s: update = %+v, want downloadable update information", version.spaceVersion, reply.Update)
 				}
 			} else if reply.Update != nil {
