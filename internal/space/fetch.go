@@ -31,8 +31,8 @@ var permanentFetchError = regexp.MustCompile(`(?i)authentication failed|could no
 	`repository not found|repository '[^\n]*' not found|does not appear to be a git repository|repository '[^\n]*' does not exist|` +
 	`(RPC failed; HTTP|requested URL returned error:) (401|403|404|410)\b`)
 
-var networkFetchError = regexp.MustCompile(`(?i)early EOF|RPC failed|GnuTLS recv error|gnutls_handshake\(\) failed|` +
-	`TLS connection was non-properly terminated|was not closed cleanly|HTTP/?2 framing layer|SSL_ERROR_SYSCALL|unexpected eof while reading|` +
+var networkFetchError = regexp.MustCompile(`(?i)early EOF|RPC failed|GnuTLS (recv|send) error|gnutls_handshake\(\) failed|` +
+	`TLS connection was non-properly terminated|was not closed cleanly|HTTP/?2 (stream|framing layer)|(recv|send) failure|SSL_ERROR_SYSCALL|unexpected eof while reading|` +
 	`could not resolve (host|proxy)|temporary failure in name resolution|` +
 	`connection (was )?reset|connection timed out|operation timed out|connection refused|connection closed by|operation too slow|` +
 	`failed to connect to|couldn't connect to server|network is unreachable|no route to host|` +
