@@ -65,12 +65,12 @@ func t938Module(t *testing.T, files map[string]string) *verifyEnv {
 
 // Every test runs exactly once although a package is split, and a failure names the package once.
 func TestT938GoTestCheckGivesEveryPackageAVerdict(t *testing.T) {
-	// One test per group, at most four groups: the package with five tests puts the rest in the last one.
-	split := []string{"(count + 39) / 40", "count"}
+	// One test per group, at most eight groups: the package with ten tests puts the rest in the last one.
+	split := []string{"(count + 24) / 25", "count"}
 	ran := filepath.Join(t.TempDir(), "ran")
 	t.Setenv("T938_RAN", ran)
 	many := "package many\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc note(s string) {\n\tf, _ := os.OpenFile(os.Getenv(\"T938_RAN\"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)\n\tf.WriteString(s + \" \")\n\tf.Close()\n}\n"
-	for _, n := range []string{"1", "2", "3", "4", "5"} {
+	for _, n := range []string{"0", "1", "2", "3", "4", "5", "6", "7", "8", "9"} {
 		many += "\nfunc TestM" + n + "(t *testing.T) { note(\"M" + n + "\") }\n"
 	}
 	env := t938Module(t, map[string]string{"many/many_test.go": many})
@@ -84,7 +84,7 @@ func TestT938GoTestCheckGivesEveryPackageAVerdict(t *testing.T) {
 	for _, m := range got {
 		count[m]++
 	}
-	if want := map[string]int{"M1": 1, "M2": 1, "M3": 1, "M4": 1, "M5": 1}; !reflect.DeepEqual(count, want) {
+	if want := map[string]int{"M0": 1, "M1": 1, "M2": 1, "M3": 1, "M4": 1, "M5": 1, "M6": 1, "M7": 1, "M8": 1, "M9": 1}; !reflect.DeepEqual(count, want) {
 		t.Fatalf("expected every test to run once, got %v", got)
 	}
 
@@ -117,10 +117,10 @@ func TestT938GoTestCheckNamesTheGroupsThatTimeOut(t *testing.T) {
 		"b/b_test.go": "package b\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestFine(t *testing.T) {}\nfunc TestHangs(t *testing.T) { time.Sleep(time.Hour) }\n",
 		"c/c_test.go": "package c\n\nimport \"testing\"\n\nfunc TestC(t *testing.T) { t.Fatal(\"no\") }\n",
 	})
-	c := t938Check(t, `[ "$limit" -le 175 ] || limit=175`, `[ "$limit" -le 20 ] || limit=20`)
+	c := t938Check(t, `[ "$limit" -le 175 ] || limit=175`, `[ "$limit" -le 30 ] || limit=30`)
 	start := time.Now()
 	res := env.check(context.Background(), c, &reporter{})
-	if res.Status != "fail" || res.TimedOut || time.Since(start) > 2*time.Minute {
+	if res.Status != "fail" || res.TimedOut || time.Since(start) > 3*time.Minute {
 		t.Fatalf("expected the check to end by itself with a failure: %+v", res)
 	}
 	first, _, _ := strings.Cut(res.Summary, "\n")
@@ -149,5 +149,18 @@ func TestT938GoTestCheckEndsWithinItsBudget(t *testing.T) {
 	}
 	if c := t938Check(t); c.Timeout != 360 {
 		t.Fatalf("the check must end within six minutes, its timeout is %ds", c.Timeout)
+	}
+}
+
+// A verification that runs these tests has an api log of its own: an environment started inside does not read it.
+func TestT938EnvironmentDoesNotInheritTheOuterAPILog(t *testing.T) {
+	t.Setenv(apiLogEnv, "/outer/api.log")
+	e := &verifyEnv{work: t.TempDir()}
+	if got := envValue(e.environ(context.Background()), apiLogEnv); got != "" {
+		t.Fatalf("inherited the outer api log: %q", got)
+	}
+	e.names, e.ports, e.logs = []string{"api"}, map[string]int{"api": 1}, map[string]string{"api": "/own/api.log"}
+	if got := envValue(e.environ(context.Background()), apiLogEnv); got != "/own/api.log" {
+		t.Fatalf("api log = %q, want this environment's own", got)
 	}
 }

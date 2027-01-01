@@ -128,7 +128,8 @@ checks:
     paths: ["*.go", go.mod, go.sum, internal/, cmd/, examples/]
     timeout: 180
   - id: go-test
-    # 按包组跑：每个包一组；测试多的包按测试名再分（每 40 个一组，最多 4 组）。大包先跑。
+    # 按包组跑：每个包一组；测试多的包按测试名再分（每 25 个一组，最多 8 组）。各包的第 1 组先跑，再跑第 2 组……
+    # 同一个包的几组尽量不挤在一起：internal/space 的一组单独跑 66s，4 组同时跑要 175s。
     # 同时跑的组数等于 CPU 数，不要再加：4 核上跑 6 组实测反而更慢，还把看时间的测试挤失败。
     # 每组最多 175s，整项 350s 内自己结束。最后一行是结论：哪几个包组超时、哪几个包没通过，各多少秒。
     # - 写在配方里而不是仓库脚本里：配方从目标分支读，工作区可能是还没有那个脚本的旧分支或基线。
@@ -139,6 +140,8 @@ checks:
       mkdir -p "$HOME/.cache/cadora-gotmp" && d=$(mktemp -d "$HOME/.cache/cadora-gotmp/go-test.XXXXXX") || exit
       trap 'rm -rf "$d"' EXIT
       trap 'exit 1' HUP INT TERM
+      # 这是本轮验收的 api 日志；Go 测试自己起的验收环境不能读到它。
+      unset CADORA_API_LOG
       # GOTMPDIR: test binaries must be executable, and /tmp is noexec on some spaces.
       export d GOTMPDIR="$d" end=$((began + 345))
       tab=$(printf '\t')
@@ -152,9 +155,9 @@ checks:
       while IFS="$tab" read -r pkg dir; do
         cat "$dir"/*_test.go 2>/dev/null | sed -nE 's/^func ((Test|Example|Fuzz)[A-Za-z0-9_]*)\(.*/\1/p' | sort -u > "$d/tests"
         count=$(wc -l < "$d/tests")
-        parts=$(((count + 39) / 40))
+        parts=$(((count + 24) / 25))
         [ "$parts" -ge 1 ] || parts=1
-        [ "$parts" -le 4 ] || parts=4
+        [ "$parts" -le 8 ] || parts=8
         part=1
         while [ "$part" -le "$parts" ]; do
           n=$((n + 1)) g="$d/g$n"
@@ -166,7 +169,7 @@ checks:
             if [ "$part" -lt "$parts" ]; then echo -run; else echo -skip; fi > "$g/flag"
             awk -v p="$part" -v n="$parts" 'p < n ? NR % n == p : NR % n != 0 { printf "%s%s", s, $0; s = "|" }' "$d/tests" > "$g/names"
           fi
-          echo "$parts $n" >> "$d/order"
+          echo "$part $parts $n" >> "$d/order"
           part=$((part + 1))
         done
       done < "$d/packages"
@@ -192,7 +195,7 @@ checks:
       echo "go-test：$(cat "$g/name") $word ${secs}s"
       GROUP
       cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || cpus=2
-      sort -k1,1nr -k2,2n "$d/order" | cut -d' ' -f2 | xargs -P "$cpus" -n 1 sh "$d/group.sh"
+      sort -k1,1n -k2,2nr -k3,3n "$d/order" | cut -d' ' -f3 | xargs -P "$cpus" -n 1 sh "$d/group.sh"
       # 汇总：没通过的包，各组输出合在一起打印（超时的去掉 goroutine 堆栈），再给一行 FAIL。
       late= failed=
       while IFS="$tab" read -r pkg dir; do

@@ -253,7 +253,7 @@ func (e *verifyEnv) serviceVars() map[string]string {
 		vars["PORT_"+envName(name)] = p
 		vars["BASE_URL_"+envName(name)] = "http://127.0.0.1:" + p
 		if name == "api" && e.logs[name] != "" {
-			vars["CADORA_API_LOG"] = e.logs[name]
+			vars[apiLogEnv] = e.logs[name]
 		}
 	}
 	return vars
@@ -276,11 +276,11 @@ func (e *verifyEnv) url(pathOrURL string) string {
 
 func (e *verifyEnv) environ(ctx context.Context) []string {
 	env := append(dependencyEnviron(ctx), "CI=1")
-	// This value describes the current verification run, so never inherit a stale
-	// list from the process that launched the server or test suite.
+	// These values describe the current verification run, so never inherit stale ones from the process that
+	// launched the server or test suite (a verification that runs this package's tests sets both).
 	withoutChanged := env[:0]
 	for _, value := range env {
-		if !strings.HasPrefix(value, ChangedFilesEnv+"=") {
+		if !strings.HasPrefix(value, ChangedFilesEnv+"=") && !strings.HasPrefix(value, apiLogEnv+"=") {
 			withoutChanged = append(withoutChanged, value)
 		}
 	}
@@ -298,6 +298,9 @@ func (e *verifyEnv) environ(ctx context.Context) []string {
 // ChangedFilesEnv tells a check which files the change touches (2026-12-28: "改了什么回归什么" — the
 // regression suite runs the tests the change affects; the whole suite runs in the daily audit).
 const ChangedFilesEnv = "CADORA_CHANGED_FILES"
+
+// apiLogEnv tells a check where the log of the recipe's api service is.
+const apiLogEnv = "CADORA_API_LOG"
 
 // start runs setup commands and starts services. A failure comes back as a check result.
 func startEnv(ctx context.Context, work string, r *Recipe, rep *reporter, extraEnv ...string) (*verifyEnv, *flow.CheckResult) {
@@ -588,7 +591,7 @@ func (e *verifyEnv) checkOnce(ctx context.Context, c model.Check, rep *reporter)
 		}
 	}
 	if res.Status == "fail" || res.Status == "error" {
-		if excerpt := apiLogExcerpt(envValue(e.environ(ctx), "CADORA_API_LOG")); excerpt != "" {
+		if excerpt := apiLogExcerpt(envValue(e.environ(ctx), apiLogEnv)); excerpt != "" {
 			const heading = "API 服务进程日志关键行：\n"
 			res.Summary += "\n" + heading + excerpt
 			res.Output += "\n" + heading + excerpt
