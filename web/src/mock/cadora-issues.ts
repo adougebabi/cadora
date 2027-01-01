@@ -1,5 +1,5 @@
 import type { CadoraIssue, CadoraIssueAuth, CadoraIssueDevicePrompt, CadoraIssueRetryResponse, CadoraIssuesResponse, CadoraIssueSettings, CadoraIssueTestResponse } from '@/lib/types'
-import { ApiError } from '@/lib/http'
+import { ApiError, httpApi } from '@/lib/http'
 
 const repo = 'adougebabi/cadora'
 const repoUrl = `https://github.com/${repo}`
@@ -17,12 +17,37 @@ function readScenario(): string {
 // Navigation drops the parameter from the URL; the scenario the page was opened with stays in force.
 const opened = readScenario()
 const scenario = () => readScenario() || opened
+// Let a regression fixture handle the auth HTTP routes while the rest of the app uses mock data.
+// The fixture owns the device session, so a reload or a new browser does not recreate it.
+const injectedAuth = opened === 'auth-edge-upstream'
 
 const newDevicePrompt = (lifetime = 15 * minute): CadoraIssueDevicePrompt => ({
   userCode: 'R7KD-4Q9M',
   verificationUri: 'https://github.com/login/device',
   expiresAt: Date.now() + lifetime,
 })
+const DEVICE_STORAGE_KEY = 'cadora:mock-github-device'
+const POLL_ERROR_KEY = 'cadora:mock-auth-poll-error'
+
+function loadPendingDevice(): CadoraIssueDevicePrompt | undefined {
+  try {
+    const raw = globalThis.sessionStorage?.getItem(DEVICE_STORAGE_KEY)
+    if (!raw) return undefined
+    const parsed = JSON.parse(raw) as { scenario?: string; device?: CadoraIssueDevicePrompt }
+    if (parsed.scenario !== opened || !parsed.device?.userCode) return undefined
+    return parsed.device
+  } catch {
+    return undefined
+  }
+}
+
+function savePendingDevice(value?: CadoraIssueDevicePrompt) {
+  try {
+    if (!value) globalThis.sessionStorage?.removeItem(DEVICE_STORAGE_KEY)
+    else globalThis.sessionStorage?.setItem(DEVICE_STORAGE_KEY, JSON.stringify({ scenario: opened, device: value }))
+  } catch { /* storage unavailable */ }
+}
+
 const available = opened !== 'auth-unavailable'
 const connectedAuth = (): CadoraIssueAuth => ({ available, state: 'connected', login: 'cadora-demo', connectedAt: Date.now() })
 const denied = 'GitHub 授权已被拒绝，请重新连接'
@@ -32,20 +57,25 @@ if (opened === 'auth-reauth' || opened === 'issue-reauth') auth = { ...connected
 else if (opened === 'auth-denied') auth.error = denied
 else if (opened.startsWith('issue-') && opened !== 'issue-unconfigured') auth = connectedAuth()
 
-let device = opened === 'auth-pending' ? newDevicePrompt() : undefined
-if (opened === 'auth-expired') device = newDevicePrompt(4500)
 /** auth-poll-error: polls keep failing. auth-poll-recovers: they fail for 8 s, then GitHub answers that it is
  *  waiting, and 8 s later the authorization succeeds. Each phase outlasts the page's 3 s refresh. */
 const pollScenario = opened === 'auth-poll-error' || opened === 'auth-poll-recovers'
 const pollPhase = 8000
 const pollError = '未收到有效的 GitHub 授权响应，请稍后重试'
 let pollStarted = Date.now()
-if (pollScenario) device = newDevicePrompt()
+let device = opened === 'auth-pending'
+  ? (loadPendingDevice() ?? newDevicePrompt())
+  : opened === 'auth-expired'
+    ? newDevicePrompt(4500)
+    : pollScenario
+      ? newDevicePrompt()
+      : loadPendingDevice()
 let completionTimer: ReturnType<typeof setTimeout> | undefined
 
 function clearDevice() {
   clearTimeout(completionTimer)
   device = undefined
+  savePendingDevice(undefined)
 }
 
 function settings(): CadoraIssueSettings {
@@ -159,14 +189,25 @@ export const cadoraIssuesMock = {
     if (!['failed', 'manual'].includes(find(projectId, id).state)) throw new ApiError(409, 'STATE', '只能删除还没有提交的记录')
     byProject.set(projectId, seed(projectId).filter(item => item.id !== id))
   },
-  async getSettings() { return settings() },
+  async getSettings() {
+    if (injectedAuth) return httpApi.cadoraIssueSettings()
+    if (scenario() === 'auth-poll-refresh') {
+      const injectError = (() => {
+        try { return globalThis.sessionStorage?.getItem(POLL_ERROR_KEY) } catch { return null }
+      })()
+      if (injectError) throw new ApiError(502, 'BAD_GATEWAY', '授权服务响应异常，请稍后重试')
+    }
+    return settings()
+  },
   async connect(onChange: () => void) {
+    if (injectedAuth) return httpApi.connectCadoraGitHub()
     if (!available) throw new ApiError(409, 'GITHUB_APP_NOT_CONFIGURED', '此版本未配置 GitHub App')
     const current = settings()
     if (current.auth.state === 'pending') return current
     device = newDevicePrompt()
+    savePendingDevice(device)
     pollStarted = Date.now()
-    if (pollScenario) return settings()
+    if (pollScenario || scenario() === 'auth-poll-refresh') return settings()
     completionTimer = setTimeout(() => {
       clearDevice()
       auth = opened === 'auth-denied' ? { ...auth, error: denied } : connectedAuth()
@@ -175,6 +216,7 @@ export const cadoraIssuesMock = {
     return settings()
   },
   async cancelConnect() {
+    if (injectedAuth) return httpApi.cancelCadoraGitHubConnect()
     clearDevice()
     if (auth.state !== 'reauth') auth = { ...auth, error: '' }
     return settings()
