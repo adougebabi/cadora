@@ -93,9 +93,16 @@ func (n *cleanupPass) reclaimVerifyCache(ctx context.Context, proc string) {
 
 func (n *cleanupPass) reclaimDir(proc, root, name string, age time.Duration) {
 	path := filepath.Join(root, name)
+	measured := "未知"
 	skip := func(reason string) {
-		n.Log.Printf("cleanup skip verify-cache path=%q reason=%s", path, reason)
+		n.Log.Printf("cleanup skip verify-cache path=%q size_bytes=%s reason=%s", path, measured, reason)
 	}
+	size, err := treeBytes(path)
+	if err != nil {
+		skip("unknown: " + err.Error())
+		return
+	}
+	measured = strconv.FormatInt(size, 10)
 	reason := "instance-ended"
 	if age > 0 {
 		reason = "old-go-build"
@@ -108,11 +115,6 @@ func (n *cleanupPass) reclaimDir(proc, root, name string, age time.Duration) {
 			skip("recent")
 			return
 		}
-	}
-	size, err := treeBytes(path)
-	if err != nil {
-		skip("unknown: " + err.Error())
-		return
 	}
 	port, _ := strconv.Atoi(name) // 0 for go-build directories and half-removed ones
 	// Also finds a server whose process is not visible from here (another container or user).
@@ -172,41 +174,66 @@ func dirUser(proc, root, name string) (string, error) {
 	dir := filepath.Join(real, name)
 	mention := filepath.Base(root) + "/" + name // scripts write $HOME/.cache/… unexpanded
 	seen := false
+	var hidden error
 	for _, e := range entries {
 		if _, err := strconv.Atoi(e.Name()); err != nil {
 			continue
 		}
 		seen = true
-		used, err := processUses(filepath.Join(proc, e.Name()), root, dir, mention)
+		look := func() (bool, error) { return processUses(filepath.Join(proc, e.Name()), root, dir, mention) }
+		used, err := look()
 		// A process that is just exiting hides its files for a moment before it is gone: look again.
-		for try := 0; err != nil && try < 5; try++ {
+		for try := 0; err != nil && !errors.As(err, new(hiddenError)) && try < 5; try++ {
 			time.Sleep(20 * time.Millisecond)
-			used, err = processUses(filepath.Join(proc, e.Name()), root, dir, mention)
-		}
-		if err != nil {
-			return "", fmt.Errorf("pid=%s: %w", e.Name(), err)
+			used, err = look()
 		}
 		if used {
 			return "pid=" + e.Name(), nil
+		}
+		if err != nil {
+			err = fmt.Errorf("pid=%s: %w", e.Name(), err)
+			if !errors.As(err, new(hiddenError)) {
+				return "", err
+			}
+			// Name this user's own process rather than a system service: it is the likelier user.
+			var old, now hiddenError
+			if errors.As(err, &now); !errors.As(hidden, &old) || now.own || !old.own {
+				hidden = err
+			}
 		}
 	}
 	if !seen {
 		return "", fmt.Errorf("no processes listed in %s", proc)
 	}
+	// Unreadable is never "not using it": the kernel has to confirm that nothing has the files open.
+	if hidden != nil {
+		if err := provenClosed(dir); err != nil {
+			return "", fmt.Errorf("%w; %w", hidden, err)
+		}
+	}
 	return "", nil
+}
+
+// hiddenError is a process that shows its command but none of its files. Every machine has some for good:
+// other users' services, and this user's login sessions and key agents.
+type hiddenError struct {
+	error
+	own bool // it runs as this user
 }
 
 func ended(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH)
 }
 
+// processUses reports whether a process uses dir. Anything that cannot be read is an error, never a "no":
+// a hiddenError when the process hides all of its files, so that only the files themselves can tell.
 func processUses(p, root, dir, mention string) (bool, error) {
 	status, err := os.ReadFile(filepath.Join(p, "status"))
 	if ended(err) {
 		return false, nil
 	}
 	if err != nil {
-		return false, err
+		return false, unreadable("status", err)
 	}
 	var comm, state, uid string
 	for _, line := range strings.Split(string(status), "\n") {
@@ -237,7 +264,7 @@ func processUses(p, root, dir, mention string) (bool, error) {
 	cmdline, cmdErr := os.ReadFile(filepath.Join(p, "cmdline"))
 	if cmdErr != nil && !ended(cmdErr) {
 		// The command may be the only thing that names the directory (a start script still building).
-		return false, fmt.Errorf("cmdline unreadable: %w", cmdErr)
+		return false, unreadable("cmdline", cmdErr)
 	}
 	environ, envErr := os.ReadFile(filepath.Join(p, "environ"))
 	if mentions(cmdline, mention) || mentions(environ, mention) {
@@ -248,32 +275,53 @@ func processUses(p, root, dir, mention string) (bool, error) {
 		bytes.Contains(append([]byte{0}, environ...), []byte("\x00GOTMPDIR="+root+"\x00")) {
 		return true, nil
 	}
-	denied := envErr != nil && !ended(envErr)
-	within := func(link string) bool {
-		target, err := os.Readlink(link)
-		if err != nil {
-			denied = denied || !ended(err)
-			return false
+	var failed error // the first thing that could not be read
+	var hides bool   // every look at its files is refused: cwd, exe and each descriptor
+	note := func(what string, err error) {
+		if err == nil || ended(err) {
+			return
 		}
-		return target == dir || strings.HasPrefix(target, dir+"/")
+		if failed == nil {
+			failed = unreadable(what, err)
+		}
 	}
-	if within(filepath.Join(p, "cwd")) || within(filepath.Join(p, "exe")) {
-		return true, nil
+	within := func(what string) bool {
+		target, err := os.Readlink(filepath.Join(p, what))
+		note(what, err)
+		hides = hides && errors.Is(err, fs.ErrPermission)
+		return err == nil && (target == dir || strings.HasPrefix(target, dir+"/"))
 	}
 	fds, err := os.ReadDir(filepath.Join(p, "fd"))
-	denied = denied || (err != nil && !ended(err))
+	note("fd", err)
+	hides = err == nil || errors.Is(err, fs.ErrPermission) // some may be listed and still not be shown
+	if within("cwd") || within("exe") {
+		return true, nil
+	}
 	for _, fd := range fds {
-		if within(filepath.Join(p, "fd", fd.Name())) {
+		if within("fd/" + fd.Name()) {
 			return true, nil
 		}
 	}
-	// Login sessions and key agents of this user always hide their files, and their command shows they are
-	// not an instance. One that could be an instance, or does not say what it is, leaves the answer open.
-	if denied && uid == strconv.Itoa(os.Getuid()) &&
-		(len(cmdline) == 0 || comm == "cadora" || comm == "go" || strings.HasSuffix(comm, ".test")) {
-		return false, fmt.Errorf("cannot read the open files of %q", comm)
+	note("environ", envErr)
+	if failed == nil {
+		return false, nil
 	}
-	return false, nil
+	own := uid == strconv.Itoa(os.Getuid())
+	// One of this user's that could be an instance, or does not say what it is, may also be using the
+	// directory without an open file.
+	suspect := own && (len(cmdline) == 0 || comm == "cadora" || comm == "go" || strings.HasSuffix(comm, ".test"))
+	if hides && !suspect {
+		return false, hiddenError{failed, own}
+	}
+	return false, failed
+}
+
+func unreadable(what string, err error) error {
+	var p *fs.PathError
+	if errors.As(err, &p) {
+		err = p.Err // the path only repeats the pid
+	}
+	return fmt.Errorf("%s unreadable: %w", what, err)
 }
 
 // mentions reports whether text names the directory itself, not one whose name merely starts the same.

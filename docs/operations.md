@@ -33,7 +33,9 @@ On startup, every 5 minutes and on a manual cleanup the space also removes what 
 `~/.cache`: `cadora-verify/<port>` (program and `data`) and `cadora-gotmp/go-build*` untouched for an hour. It first
 logs `cleanup verify-cache` with the path, size and reason. A directory stays, with a `cleanup skip verify-cache`
 line, while a process uses or names it, its port answers, its verification has not ended, or its state cannot be
-determined (always the case without `/proc`, e.g. on macOS).
+determined (always the case without `/proc`, e.g. on macOS). What cannot be read of a process counts as unknown.
+Only for processes that hide everything but their command (system services, login sessions) does the space ask the
+kernel instead, with a file lease, whether anything has a file in the directory open.
 
 ## Space auto-update
 

@@ -166,7 +166,7 @@ func TestVerifyCacheKeepsUsedInstances(t *testing.T) {
 	n.housekeepWithReport(t.Context(), nil, "one")
 	for dir, reason := range want {
 		checkCleanupPath(t, dir, true)
-		wantLog(t, out, fmt.Sprintf("cleanup skip verify-cache path=%q reason=%s", dir, reason))
+		wantLog(t, out, fmt.Sprintf("cleanup skip verify-cache path=%q size_bytes=%d reason=%s", dir, dirSize(dir), reason))
 	}
 	if strings.Contains(out.String(), "cleanup verify-cache path=") {
 		t.Errorf("removal logged:\n%s", out.String())
@@ -186,6 +186,7 @@ func TestVerifyCacheKeepsUnknownState(t *testing.T) {
 		name, comm, state, cmdline, environ string
 		status                              string // replaces the whole status file
 		denied                              bool
+		badLink                             string // an entry whose target cannot be read
 		noCmdline                           bool   // cmdline exists but cannot be read
 		instance, build                     string // skip reason, "" when removed
 	}{
@@ -200,7 +201,10 @@ func TestVerifyCacheKeepsUnknownState(t *testing.T) {
 		{name: "empty status", status: "\n", comm: "node", cmdline: "node", instance: "unknown", build: "unknown"},
 		{name: "unreadable cmdline", comm: "node", state: "S", environ: "A=1\x00", noCmdline: true, instance: "unknown: pid=42: cmdline unreadable", build: "unknown: pid=42: cmdline unreadable"},
 		{name: "unrelated process", comm: "node", state: "S", cmdline: "node"},
-		{name: "login session", comm: "sshd-session", state: "S", cmdline: "sshd-session: me", denied: true},
+		{name: "unreadable fd list", comm: "node", state: "S", cmdline: "node", denied: true, instance: "unknown: pid=42: fd unreadable: permission denied", build: "unknown: pid=42: fd unreadable: permission denied"},
+		{name: "unreadable descriptor", comm: "node", state: "S", cmdline: "node", badLink: "fd/3", instance: "unknown: pid=42: fd/3 unreadable", build: "unknown: pid=42: fd/3 unreadable"},
+		{name: "unreadable cwd", comm: "node", state: "S", cmdline: "node", badLink: "cwd", instance: "unknown: pid=42: cwd unreadable", build: "unknown: pid=42: cwd unreadable"},
+		{name: "unreadable exe", comm: "node", state: "S", cmdline: "node", badLink: "exe", instance: "unknown: pid=42: exe unreadable", build: "unknown: pid=42: exe unreadable"},
 		{name: "zombie", comm: "cadora", state: "Z", denied: true},
 		{name: "go command", comm: "go", state: "S", cmdline: "go\x00test", environ: "A=1\x00GOTMPDIR=%s\x00", build: "in-use"},
 		{name: "longer port", comm: "cadora", state: "S", cmdline: "/h/.cache/cadora-verify/10/cadora"},
@@ -227,6 +231,15 @@ func TestVerifyCacheKeepsUnknownState(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
+				// Other descriptors are readable and point elsewhere.
+				if err := os.Symlink("/dev/null", filepath.Join(fd, "0")); err != nil {
+					t.Fatal(err)
+				}
+				if c.badLink != "" {
+					if err := os.WriteFile(filepath.Join(p, c.badLink), nil, 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
 				if c.noCmdline {
 					if err := os.Chmod(filepath.Join(p, "cmdline"), 0); err != nil {
 						t.Fatal(err)
@@ -240,8 +253,11 @@ func TestVerifyCacheKeepsUnknownState(t *testing.T) {
 			(&cleanupPass{Node: n}).reclaimVerifyCache(t.Context(), proc)
 			for dir, reason := range map[string]string{instance: c.instance, build: c.build} {
 				checkCleanupPath(t, dir, reason != "")
+				if dir == instance {
+					checkCleanupPath(t, filepath.Join(dir, "data", "control.db"), reason != "")
+				}
 				if reason != "" {
-					wantLog(t, out, fmt.Sprintf("cleanup skip verify-cache path=%q reason=%s", dir, reason))
+					wantLog(t, out, fmt.Sprintf("cleanup skip verify-cache path=%q size_bytes=%d reason=%s", dir, dirSize(dir), reason))
 				}
 			}
 		})
