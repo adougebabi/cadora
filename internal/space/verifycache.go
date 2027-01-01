@@ -227,6 +227,13 @@ func processUses(p, root, dir, mention string) (bool, error) {
 	if state == "Z" || state == "X" {
 		return false, nil // exited: holds no files
 	}
+	// Without these the rest cannot be interpreted: who it belongs to, or whether it runs at all.
+	if comm == "" || len(state) != 1 || !strings.Contains("RSDTtKWPI", state) {
+		return false, fmt.Errorf("process status has no valid name or state (name %q, state %q)", comm, state)
+	}
+	if _, err := strconv.ParseUint(uid, 10, 32); err != nil {
+		return false, fmt.Errorf("process status of %q has no valid uid (%q)", comm, uid)
+	}
 	cmdline, cmdErr := os.ReadFile(filepath.Join(p, "cmdline"))
 	environ, envErr := os.ReadFile(filepath.Join(p, "environ"))
 	if mentions(cmdline, mention) || mentions(environ, mention) {

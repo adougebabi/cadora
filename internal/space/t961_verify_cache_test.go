@@ -184,12 +184,20 @@ func TestVerifyCacheKeepsUnknownState(t *testing.T) {
 	}
 	for _, c := range []struct {
 		name, comm, state, cmdline, environ string
+		status                              string // replaces the whole status file
 		denied                              bool
 		instance, build                     string // skip reason, "" when removed
 	}{
 		{name: "no process list", instance: "unknown", build: "unknown"},
 		{name: "unreadable instance", comm: "cadora", state: "S", cmdline: "./cadora\x00server", denied: true, instance: "unknown", build: "unknown"},
 		{name: "unreadable and nameless", comm: "x", state: "S", denied: true, instance: "unknown", build: "unknown"},
+		{name: "no state", status: "Name:\tnode\nUid:\t1\t1\t1\t1\n", comm: "node", cmdline: "node", instance: "unknown", build: "unknown"},
+		{name: "empty state", status: "Name:\tnode\nState:\t\nUid:\t1\t1\t1\t1\n", comm: "node", cmdline: "node", instance: "unknown", build: "unknown"},
+		{name: "invalid state", comm: "node", state: "?", cmdline: "node", instance: "unknown", build: "unknown"},
+		{name: "no name", status: "State:\tS (sleeping)\nUid:\t1\t1\t1\t1\n", comm: "node", cmdline: "node", instance: "unknown", build: "unknown"},
+		{name: "no uid", status: "Name:\tnode\nState:\tS (sleeping)\n", comm: "node", cmdline: "node", instance: "unknown", build: "unknown"},
+		{name: "empty status", status: "\n", comm: "node", cmdline: "node", instance: "unknown", build: "unknown"},
+		{name: "unrelated process", comm: "node", state: "S", cmdline: "node"},
 		{name: "login session", comm: "sshd-session", state: "S", cmdline: "sshd-session: me", denied: true},
 		{name: "zombie", comm: "cadora", state: "Z", denied: true},
 		{name: "go command", comm: "go", state: "S", cmdline: "go\x00test", environ: "A=1\x00GOTMPDIR=%s\x00", build: "in-use"},
@@ -206,8 +214,12 @@ func TestVerifyCacheKeepsUnknownState(t *testing.T) {
 					t.Fatal(err)
 				}
 				environ := strings.ReplaceAll(c.environ, "%s", filepath.Join(n.CacheHome, "cadora-gotmp"))
+				status := c.status
+				if status == "" {
+					status = fmt.Sprintf("Name:\t%s\nState:\t%s (x)\nUid:\t%d\t0\t0\t0\n", c.comm, c.state, os.Getuid())
+				}
 				for name, text := range map[string]string{
-					"status": fmt.Sprintf("Name:\t%s\nState:\t%s (x)\nUid:\t%d\t0\t0\t0\n", c.comm, c.state, os.Getuid()), "cmdline": c.cmdline, "environ": environ,
+					"status": status, "cmdline": c.cmdline, "environ": environ,
 				} {
 					if err := os.WriteFile(filepath.Join(p, name), []byte(text), 0o600); err != nil {
 						t.Fatal(err)
