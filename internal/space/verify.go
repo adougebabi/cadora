@@ -1115,7 +1115,7 @@ func (n *Node) integrate(ctx context.Context, spec store.RunSpec, rep *reporter)
 	rep.activity("准备合并")
 	work, base, err := n.prepare(ctx, spec, rep, true)
 	if err != nil {
-		r := failed("准备合并失败：%v", err)
+		r := failed(store.MergePrepareFailed+"%v", err)
 		r.NoBranch = errors.Is(err, errNoBranch)
 		return r
 	}

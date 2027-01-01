@@ -191,6 +191,7 @@ func engineeringWhat(kind string) string {
 		"merge_conflict_cap": "的合并冲突处理到上限了",
 		"merge_check":        "的合并检查没过",
 		"merge_failed":       "的合并连续没成功",
+		stopMergeNetwork:     "的合并连续多次连不上 GitHub，先停下了",
 		"verify_failed":      "的验收没跑起来",
 		"verify_env":         "的验收环境出了问题（浏览器、服务或检查脚本跑不起来）",
 		"knowledge_failed":   "的知识没写进仓库",

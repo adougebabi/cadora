@@ -156,7 +156,7 @@ func addSkipOption(tx *sql.Tx, d *model.Decision) error {
 // Cards are snapshots in both the inbox and chat. Upgrade outstanding flow questions too.
 func upgradeSkipCards(tx *sql.Tx) error {
 	rows, err := tx.Query(`SELECT id,task_id,options FROM decisions WHERE state='open'
- AND kind IN ('verify_failed','design_failed','knowledge_failed','merge_failed','lost','rework_cap','task_budget','merge_conflict_cap')
+ AND kind IN ('verify_failed','design_failed','knowledge_failed','merge_failed','merge_network','lost','rework_cap','task_budget','merge_conflict_cap')
  AND task_id IN (SELECT id FROM tasks WHERE state='parked') ORDER BY created DESC, rowid DESC`)
 	if err != nil {
 		return err
