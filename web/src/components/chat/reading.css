@@ -10,7 +10,7 @@ html [data-chat-layout] .quote-log {
     background: linear-gradient(to right, var(--ui-seam), transparent);
   }
 
-  [data-slot='message-bubble'] [data-chat-markdown] {
+  :is([data-slot='message-bubble'], [data-bot-bubble]) [data-chat-markdown] {
     gap: var(--ui-space-10);
     line-height: var(--chat-reading-leading);
     text-wrap: pretty;
@@ -21,7 +21,7 @@ html [data-chat-layout] .quote-log {
 
   /* Only references in prose become links. Standalone task chips still
      expose status, and the original button retains its tooltip and hit area. */
-  [data-message-id] [data-slot='message-bubble'] button[data-task-link][data-chip] {
+  [data-message-id] :is([data-slot='message-bubble'], [data-bot-bubble]) button[data-task-link][data-chip] {
     padding-inline: 1px;
     margin-inline: 0.1em;
     border: 0;

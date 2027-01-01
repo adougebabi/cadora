@@ -43,6 +43,11 @@ try {
         console.log(label, style)
         assert.equal(style.size, '15px', label)
         assert.ok(Math.abs(parseFloat(style.line) - 25.8) < 0.1, label + ' paragraph leading')
+        if (touch && channel === 'group') {
+          const retry = log.locator('[data-message-id="cad-g5"] [data-bot-bubble] [data-task-chip="T-91049"]')
+          await expect(retry).toHaveCSS('text-decoration-line', 'underline')
+          await expect(retry).toHaveCSS('color', style.color)
+        }
         links.push(style)
         const head = log.locator('[data-slot="message-head"]').first()
         await expect(head).toBeAttached()
