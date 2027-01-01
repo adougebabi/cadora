@@ -93,6 +93,11 @@ func browserNotice(tx *sql.Tx, now int64, spaceID string, before, after Detected
 		if _, err := tx.Exec("UPDATE project_checks SET result=? WHERE project_id=? AND space_id=?", encodeJSON(items), id, spaceID); err != nil {
 			return err
 		}
+		if ok && envFixed(items) {
+			if err := resumeEnvStops(tx, now, id, spaceID); err != nil {
+				return err
+			}
+		}
 		line := chatLine{Text: fmt.Sprintf("%s 的浏览器好了，等着的验收和设计会自己接着跑。", space)}
 		if !ok {
 			line = chatLine{Text: fmt.Sprintf("%s 的浏览器打不开，我自动修不了。要用浏览器的验收和设计先停在这里等，不会一个个失败；你在那台机器上处理好后会自己接着跑。", space),

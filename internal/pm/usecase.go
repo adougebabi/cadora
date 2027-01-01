@@ -15,7 +15,7 @@ func (t *tools) usecaseError(in dispatchArgs) error {
 		if x.Usecase != nil && strings.TrimSpace(x.Usecase.Text) != "" || strings.TrimSpace(x.NoUsecase) != "" {
 			continue
 		}
-		return fmt.Errorf("「%s」要写 usecase：用他听得懂的话写「做什么，应该看到什么」，验收 bot 会照着它复现和验收。他看不出任何变化的任务（重构、文案、配置）在 no_usecase_reason 里说明", x.Title)
+		return fmt.Errorf("「%s」要写 usecase：用他听得懂的话写「做什么，应该看到什么」，验收 bot 会照着它复现和验收。他看不出任何变化的任务（重构、文案、配置、只补测试）在 no_usecase_reason 里说明", x.Title)
 	}
 	return nil
 }
