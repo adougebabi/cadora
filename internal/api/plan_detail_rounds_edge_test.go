@@ -3,6 +3,7 @@ package api_test
 // cadora: T-982 C1
 // cadora: T-982 C2
 // cadora: T-982 C3
+// cadora: T-982 C5
 // Guard tests: the behavior already holds on the baseline. They cover what T-897 (two rounds) leaves open.
 
 import (
@@ -10,6 +11,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
@@ -280,4 +283,41 @@ func TestPlanDetailKeepsTextVerbatim(t *testing.T) {
 	deliverEdgeRounds(t, c, space, id, rounds)
 	_, plan := edgeDetail(t, c, id)
 	checkEdgeRounds(t, plan, rounds)
+}
+
+// edgeTestsWithoutPass re-runs this test binary for exactly the named tests, as `go test -run '^(...)$' -v` does, and
+// returns those without a "--- PASS: <name>" line. The exit code alone proves nothing: it is 0 when no test matches.
+func edgeTestsWithoutPass(t *testing.T, names ...string) (missing []string) {
+	t.Helper()
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(binary, "-test.run", "^("+strings.Join(names, "|")+")$", "-test.v", "-test.count=1", "-test.timeout=2m").CombinedOutput()
+	if err != nil {
+		t.Fatalf("run %v: %v\n%s", names, err, out)
+	}
+	for _, name := range names {
+		if !strings.Contains("\n"+string(out), "\n--- PASS: "+name+" (") {
+			missing = append(missing, name)
+		}
+	}
+	return missing
+}
+
+// Renaming, removing or skipping a T-982 test fails here instead of passing as "no tests to run".
+func TestPlanDetailEdgeTestsReallyRun(t *testing.T) {
+	if missing := edgeTestsWithoutPass(t,
+		"TestPlanDetailReturnsThreeOrMoreRoundsInOrder",
+		"TestPlanDetailWithoutAnyRound",
+		"TestPlanDetailWithOneRound",
+		"TestPlanDetailKeepsTextVerbatim",
+	); len(missing) != 0 {
+		t.Errorf("no PASS line for %v", missing)
+	}
+	// The check itself must notice a name that matches nothing, although that run exits 0.
+	const absent = "TestPlanDetailNoSuchTest"
+	if missing := edgeTestsWithoutPass(t, absent); len(missing) != 1 || missing[0] != absent {
+		t.Errorf("a run without matching tests was taken for a pass: missing = %v", missing)
+	}
 }
