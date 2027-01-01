@@ -44,6 +44,12 @@ func (n *Node) checkBrowser(ctx context.Context, try func(context.Context) store
 	if ctx.Err() != nil {
 		return false
 	}
+	n.setBrowser(it)
+	return it.OK
+}
+
+// setBrowser records whether the browser works and tells the control plane at once when that changed.
+func (n *Node) setBrowser(it store.CheckItem) {
 	problem := ""
 	if !it.OK {
 		problem = firstNonEmptyStr(it.Detail, "浏览器打不开")
@@ -55,7 +61,6 @@ func (n *Node) checkBrowser(ctx context.Context, try func(context.Context) store
 	if changed {
 		n.requestReport()
 	}
-	return it.OK
 }
 
 // sleepCtx waits for d; false when ctx ended first.

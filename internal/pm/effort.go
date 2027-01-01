@@ -22,7 +22,7 @@ func reportEffort(reps []*store.Report) string {
 		switch kind, _, _ := strings.Cut(r.Key, ":"); kind {
 		case "triage", "stall":
 			return effortThink
-		case "prototype", "merge_review", "gaps", "cadora_issue":
+		case "prototype", "merge_review", "cadora_issue":
 			out = effortTalk
 		}
 	}

@@ -61,8 +61,8 @@ func TestVerifyMockFailureGoesToDev(t *testing.T) {
 	}
 }
 
-// Uncovered cases do not hold the task back; PM is told once.
-func TestVerifyGapsReportToPM(t *testing.T) {
+// Uncovered cases do not hold the task back and start no work: they are only written down.
+func TestVerifyGapsAreOnlyRecorded(t *testing.T) {
 	s, _, sp, _ := spaceSetup(t)
 	s.AssignSpace("demo", sp)
 	task, _ := s.CreateTask("demo", store.NewTask{Title: "列表", Bot: "demo-dev-1", Criteria: []model.Criterion{{Text: "当打开列表时，应等高"}}})
@@ -80,22 +80,10 @@ func TestVerifyGapsReportToPM(t *testing.T) {
 	if gaps, _ := s.TaskGaps(task.ID); len(gaps) != 1 || gaps[0] != "只测了单行，没测多行列表" {
 		t.Fatalf("gaps: %v", gaps)
 	}
-	key := ""
 	reports, _ := s.PendingReports()
 	for _, r := range reports {
-		if r.TaskID == task.ID && strings.HasPrefix(r.Key, "gaps:") {
-			key = r.Key
-		}
-	}
-	if key != "gaps:"+ver.RunID {
-		t.Fatalf("no gap report for PM: %+v", reports)
-	}
-	s.MarkReported(task.ID, key)
-	s.FinishGaps(task.ID)
-	reports, _ = s.PendingReports()
-	for _, r := range reports {
 		if strings.HasPrefix(r.Key, "gaps:") {
-			t.Fatalf("gap reported twice: %+v", r)
+			t.Fatalf("PM was asked to act on a gap: %+v", r)
 		}
 	}
 }
