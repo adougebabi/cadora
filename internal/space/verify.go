@@ -369,7 +369,9 @@ func (e *verifyEnv) startService(ctx context.Context, sv Service, rep *reporter)
 		e.logs[sv.Name] = logPath
 	}
 	if logPath != "" {
-		start = "mkdir -p " + strconv.Quote(filepath.Dir(logPath)) + " && (" + start + ") 2>&1 | tee " + strconv.Quote(logPath)
+		// A service can restart on the same port during one verification run. Keep its earlier
+		// process output so failed checks can still include records from before the restart.
+		start = "mkdir -p " + strconv.Quote(filepath.Dir(logPath)) + " && (" + start + ") 2>&1 | tee -a " + strconv.Quote(logPath)
 	}
 	cmd := exec.Command("sh", "-c", start)
 	cmd.Dir = e.work
