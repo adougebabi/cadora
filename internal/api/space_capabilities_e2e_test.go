@@ -237,13 +237,13 @@ func TestSpaceCapabilitiesMalformedManifestE2E(t *testing.T) {
 			},
 		},
 		{
-			name:         "detected_non_object_logs_parse_reason_without_crash",
-			detectedJSON: `"malformed-detected-payload"`,
-			wantOffer:    false,
+			name:         "features_object_logs_parse_reason_and_offers_update",
+			detectedJSON: fmt.Sprintf(`{"os":%q,"arch":%q,"build":"old-build","revision":%d,"features":{"bad":true}}`, runtime.GOOS, runtime.GOARCH, store.SpaceRevision),
+			wantOffer:    true,
 			wantLogSnippets: []string{
 				"reported invalid capabilities:",
-				"decode detected report:",
-				"cannot unmarshal string into Go value of type map[string]json.RawMessage",
+				"decode features:",
+				"cannot unmarshal object into Go value of type []string",
 				"treating it as outdated",
 			},
 		},
