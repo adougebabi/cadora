@@ -60,7 +60,7 @@ func TestRework(t *testing.T) {
 }
 
 func TestEligible(t *testing.T) {
-	s := Situation{DoneTasks: map[string]bool{"T-1": true}, RunningAreas: map[string][]string{"T-5": {"web/src/pages/"}}, HumanWipCap: 3}
+	s := Situation{DoneTasks: map[string]bool{"T-1": true}, RunningAreas: map[string][]string{"T-5": {"web/src/pages/"}}}
 	cases := []struct {
 		c    Candidate
 		ok   bool
@@ -98,12 +98,11 @@ func TestEligible(t *testing.T) {
 		t.Error("a repair round is part of the merge queue and does not wait for landing tasks")
 	}
 	s.Repairs, s.Landing = nil, nil
-	s.WaitingOnPerson = 3
-	if ok, _ := Eligible(Candidate{RunKind: "dev", TaskID: "T-9"}, s); ok {
-		t.Error("dev work pauses when the person has too much waiting")
-	}
-	if ok, _ := Eligible(Candidate{RunKind: "verify", TaskID: "T-9"}, s); !ok {
-		t.Error("verification continues when the person has too much waiting")
+	s.WaitingOnPerson = 30
+	for _, kind := range []string{"dev", "design", "verify"} {
+		if ok, why := Eligible(Candidate{RunKind: kind, TaskID: "T-9"}, s); !ok {
+			t.Errorf("%s must not pause for what waits on the person: %q", kind, why)
+		}
 	}
 	s.Integrating = true
 	if ok, why := Eligible(Candidate{RunKind: "integrate", TaskID: "T-9"}, s); ok || !strings.Contains(why, "同一项目一次只合并一个任务") {
@@ -241,9 +240,10 @@ func TestOverlapWaitIsBounded(t *testing.T) {
 		t.Fatalf("after OverlapPatience the run starts: %s", why)
 	}
 	// Other holds are not bounded by it.
-	s.Landing, s.HumanWipCap, s.WaitingOnPerson = nil, 1, 1
+	c.Deps = []string{"T-1"}
+	s.DoneTasks["T-1"] = false
 	if ok, _ := Eligible(c, s); ok {
-		t.Fatal("the WIP cap still holds")
+		t.Fatal("an unfinished dependency still holds")
 	}
 }
 

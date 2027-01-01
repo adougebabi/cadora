@@ -181,9 +181,6 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 		decodeJSON(q.files, &fc.Files)
 		fc.QueuedAt = q.queuedAt
 		if ok, why := flow.Eligible(fc, *sit); !ok {
-			if strings.HasPrefix(why, "等你处理的事") {
-				why += fmt.Sprintf("（上限 %d，可以先处理收件箱，或在项目设置里调高）", st.HumanWipCap)
-			}
 			out[q.task] = why
 			continue
 		}

@@ -245,12 +245,7 @@ export function shortWaitReason(raw: string, opts: ShortReasonOptions = {}): str
     return time ? `${kind} · 预计 ${time} 重试` : `${kind} · 等待重试`
   }
 
-  // 7. Human WIP cap
-  if (/等你处理的事/.test(full)) {
-    return '待处理项已达上限 · 等待处理'
-  }
-
-  // 8. Slots full
+  // 7. Slots full
   if (/^槽位已满.*等\s*(T-\d+)/.test(full)) {
     const id = full.match(/T-\d+/)?.[0]
     return id ? `等待 ${id} 释放槽位` : '槽位已满 · 等待空出'
@@ -259,7 +254,7 @@ export function shortWaitReason(raw: string, opts: ShortReasonOptions = {}): str
     return '槽位已满 · 等待空出'
   }
 
-  // 9. Space / bot availability
+  // 8. Space / bot availability
   if (/空间都不在线/.test(full)) return '执行空间不在线'
   if (/还没有分配.*空间/.test(full)) return '项目未分配空间'
   if (/没有空间能跑/.test(full)) return '暂无可用执行空间'
@@ -267,7 +262,7 @@ export function shortWaitReason(raw: string, opts: ShortReasonOptions = {}): str
   if (/能解决冲突的\s*bot\s*现在都用不了/.test(full)) return '暂无可用冲突处理 bot'
   if (/没有排队中的运行/.test(full)) return '马上重新排队'
 
-  // 10. Generic fallback: first line, Beijing time, strip log IDs / probe logs / raw English errors.
+  // 9. Generic fallback: first line, Beijing time, strip log IDs / probe logs / raw English errors.
   let line = replaceUtcWithBeijing(full.split('\n', 1)[0].trim())
   line = line
     .replace(/[，,；;]\s*详见\s*R-\d+\s*日志[\s\S]*$/, '')

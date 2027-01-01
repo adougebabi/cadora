@@ -101,7 +101,8 @@ export interface ProjectSettings {
   mergeMode: 'pr' | 'direct'
   autoMerge: boolean
   reworkCap: number
-  humanWipCap: number
+  /** No longer used or editable (T-954); older projects' settings still carry it. */
+  humanWipCap?: number
   approvalTimeout: 'wait' | 'recommended' | 'cancel'
   dailyBudget: number
   taskMaxRuns?: number

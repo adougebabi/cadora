@@ -365,8 +365,8 @@ func (s *Store) SaveSettings(projectID string, patch json.RawMessage) (*model.Pr
 		return nil, fail(400, "INVALID", "mergeMode must be pr or direct")
 	case next.ApprovalTimeout != "wait" && next.ApprovalTimeout != "recommended" && next.ApprovalTimeout != "cancel":
 		return nil, fail(400, "INVALID", "approvalTimeout must be wait, recommended or cancel")
-	case next.ReworkCap < 1 || next.ReworkCap > 10 || next.HumanWipCap < 1 || next.HumanWipCap > 10:
-		return nil, fail(400, "INVALID", "reworkCap and humanWipCap must be 1 to 10")
+	case next.ReworkCap < 1 || next.ReworkCap > 10:
+		return nil, fail(400, "INVALID", "reworkCap must be 1 to 10")
 	case next.Cleanup.RetainFailedDays != nil && *next.Cleanup.RetainFailedDays < 0:
 		return nil, fail(400, "INVALID", "cleanup.retainFailedDays cannot be negative")
 	case next.MergeApprover != "" && next.MergeApprover != "pm" && next.MergeApprover != "me":

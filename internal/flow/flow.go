@@ -324,12 +324,11 @@ type Situation struct {
 	// merge, so it starts from a target that already has their change instead of conflicting with it later.
 	// Landing never blocks integrate, verify, or conflict-repair runs.
 	Landing         map[string][]string
-	Integrating     bool   // an integrate run is actively executing in this project right now
-	IntegratingTask string // the task currently executing an integrate run, if any
-	WaitingOnPerson int    // items waiting for the person (awaiting_merge, awaiting_approval, open decisions)
-	HumanWipCap     int
+	Integrating     bool              // an integrate run is actively executing in this project right now
+	IntegratingTask string            // the task currently executing an integrate run, if any
+	WaitingOnPerson int               // items waiting for the person (awaiting_merge, awaiting_approval, open decisions); never holds up dispatch
 	Now             int64             // ms; 0 leaves overlap waits unbounded
-	Repairs         map[string]Repair // tasks being repaired after a merge conflict (exempt from WIP cap; never hold the merge lock)
+	Repairs         map[string]Repair // tasks being repaired after a merge conflict (exempt from overlap waits; never hold the merge lock)
 }
 
 // DependencyError preserves malformed references, including blank entries.
@@ -379,9 +378,6 @@ func Eligible(c Candidate, s Situation) (bool, string) {
 			// Conflict repair after an approved merge: does not add a new item to the person's inbox
 			// and does not wait on other tasks' repairs or landing states.
 			break
-		}
-		if s.HumanWipCap > 0 && s.WaitingOnPerson >= s.HumanWipCap {
-			return false, fmt.Sprintf("等你处理的事已有 %d 件，先暂停产出新的待审项", s.WaitingOnPerson)
 		}
 		if c.QueuedAt > 0 && s.Now > 0 && s.Now-c.QueuedAt >= OverlapPatience.Milliseconds() {
 			break // waited long enough on overlaps: start, and let the merge queue settle any conflict
