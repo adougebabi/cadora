@@ -10,6 +10,12 @@ pnpm lab
 
 [打开实验室](http://127.0.0.1:5186/chat-lab/) · [分散待办与锚点](http://127.0.0.1:5186/chat-lab/?scene=review&seed=810) · [长图模拟，手机并排](http://127.0.0.1:5186/chat-lab/?scene=field&device=390&pair=1&seed=810&at=1798500000000) · [结束后只看 T-810](http://127.0.0.1:5186/chat-lab/?scene=closed&thread=T-810) · [PM 派工边界](http://127.0.0.1:5186/chat-lab/?scene=dispatch&chat=pm&device=390&pair=1) · [1000 条跨任务会话](http://127.0.0.1:5186/chat-lab/?scene=stress&n=1000)
 
+## 跨端阅读评审
+
+[跨端阅读](http://127.0.0.1:5186/chat-lab/?scene=pm-turns&chat=pm&mode=rules&pair=1&slim=1) 固定消息、任务和选项，比较同一视口的上一版、紧凑间距和双端统一版。切换 PM 与群聊，再切换视口，检查同一编号是否仍易于识别和点击。
+
+[密集长文](http://127.0.0.1:5186/chat-lab/?scene=pm-density&chat=pm&mode=rules&pair=1&slim=1) 对比原文、只调排版和简述与决策。简述和选项由样本预先编写，数据面板保留原文。详见[阅读目标和验收清单](./READING-TARGET.md)。
+
 ## 评审其他页面和独立组件
 
 [看板双端对照](http://127.0.0.1:5186/chat-lab/?page=board&pair=1) · [任务详情](http://127.0.0.1:5186/chat-lab/?page=task) · [收件箱空状态](http://127.0.0.1:5186/chat-lab/?page=empty-inbox) · [无正式路由的逐条答复](http://127.0.0.1:5186/chat-lab/?page=answer&pair=1) · [设计规范和 Figma](./DESIGN.md)

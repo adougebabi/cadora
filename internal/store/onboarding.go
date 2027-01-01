@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -253,10 +254,12 @@ type ProjectCheck struct {
 	Failure *CheckFailure `json:"failure,omitempty"`
 }
 
-// CheckRefresh is how often a space checks again by itself; CheckRetry is how long it may take to answer.
+// CheckRefresh is how often a space checks again by itself, CheckFailedRefresh how often while something
+// failed; CheckRetry is how long it may take to answer.
 var (
-	CheckRefresh = 6 * time.Hour
-	CheckRetry   = 2 * time.Minute
+	CheckRefresh       = 6 * time.Hour
+	CheckFailedRefresh = 10 * time.Minute
+	CheckRetry         = 2 * time.Minute
 )
 
 // projectSpaces are the spaces that do a project's work: development spaces (or the assigned ones) and
@@ -311,8 +314,15 @@ func checkWants(tx *sql.Tx, spaceID string, now int64) []CheckWant {
 		}
 		var at, asked int64
 		stale := 1
-		tx.QueryRow("SELECT at, stale, asked FROM project_checks WHERE project_id=? AND space_id=?", p.w.ProjectID, spaceID).Scan(&at, &stale, &asked)
-		due := stale == 1 || at == 0 || now-at > CheckRefresh.Milliseconds()
+		var raw string
+		tx.QueryRow("SELECT at, stale, asked, result FROM project_checks WHERE project_id=? AND space_id=?", p.w.ProjectID, spaceID).Scan(&at, &stale, &asked, &raw)
+		refresh := CheckRefresh
+		var items []CheckItem
+		decodeJSON(raw, &items)
+		if slices.ContainsFunc(items, func(it CheckItem) bool { return !it.OK && !it.Advisory }) {
+			refresh = CheckFailedRefresh
+		}
+		due := stale == 1 || at == 0 || now-at > refresh.Milliseconds()
 		if !due || now-asked < CheckRetry.Milliseconds() {
 			continue
 		}

@@ -2169,6 +2169,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			r.TimedOut = true
 		}
 		transient := !devTimeout && (agentRun(kind) || kind == "knowledge" || kind == "resolve") && classifyFailure(&r)
+		transient = transient || mergeNetworkFailure(kind, r)
 		outcome := map[string]string{"succeeded": "succeeded", "failed": "failed", "quota": "suspended"}[r.Outcome]
 		if outcome == "" {
 			return fail(400, "INVALID", "outcome must be succeeded, failed or quota")
@@ -2524,7 +2525,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 					return err
 				}
 			}
-			if err := f.reportGaps(runID, v.Gaps); err != nil {
+			if err := f.reportGaps(v.Gaps); err != nil {
 				return err
 			}
 			outcomeTone := "pass"
@@ -3020,8 +3021,11 @@ func (f *flowTx) parkEngineFailure(runID, botID, failure, summary string) error 
 	return err
 }
 
+// parkedWhat starts the parked reason of a step that stopped, by kind.
+var parkedWhat = map[string]string{"verify_failed": "验收没能跑起来", "verify_env": "验收环境有问题", "merge_failed": "合并没有完成", stopMergeNetwork: "连续多次连不上 GitHub，合并没有完成", "knowledge_failed": "知识没写进仓库"}
+
 func (f *flowTx) park(reason, kind string) error {
-	summary := map[string]string{"verify_failed": "验收没能跑起来", "verify_env": "验收环境有问题", "merge_failed": "合并没有完成", "knowledge_failed": "知识没写进仓库"}[kind]
+	summary := parkedWhat[kind]
 	parked := reason
 	if summary != "" {
 		parked = summary + "：" + truncate(reason, 80)
@@ -3029,7 +3033,7 @@ func (f *flowTx) park(reason, kind string) error {
 	if _, err := f.tx.Exec("UPDATE tasks SET state='parked', parked_reason=?, updated=? WHERE id=?", parked, f.now, f.t.ID); err != nil {
 		return err
 	}
-	if kind == "merge_failed" || f.stopsGoToPM() {
+	if kind == "merge_failed" || kind == stopMergeNetwork || f.stopsGoToPM() {
 		// A step that stopped is an engineering problem: PM looks first (triage.go). Without PM (tests
 		// driving the flow alone) only a failing merge waits for it; the other stops go to him directly.
 		if ok, err := f.triageEngineering(kind, reason); err != nil || ok {
@@ -3067,6 +3071,8 @@ func (f *flowTx) parkCard(kind, reason string) error {
 		text = " 的验收环境出了问题（浏览器、服务或检查脚本跑不起来），这一轮结果不可信，PM 也没能处理，建议先修好验收环境再重试。"
 	case "merge_failed":
 		text = fmt.Sprintf(" 还没合进去，我查了合并记录，连续 %d 次都没成功，建议先核对目标分支再重试。", MaxAttempts)
+	case stopMergeNetwork:
+		text = " 还没合进去，我隔一会儿试一次，连续多次都连不上 GitHub，是网络问题，不是代码的问题，建议先检查空间所在机器的网络再重试。"
 	case "knowledge_failed":
 		text = " 的知识更新没入库，我查了提交记录，没能确认写入成功，建议核对仓库后重试。"
 	case stopRepeat:

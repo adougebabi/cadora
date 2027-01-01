@@ -20,8 +20,10 @@ const EnvRetries = 2
 // EnvRetryDelay is how long a step waits after an environment failure, so the recheck can finish first.
 const EnvRetryDelay = 3 * time.Minute
 
-var envFailureText = regexp.MustCompile(`(?i)(: not found\b|command not found|executable file not found|` +
-	`Executable doesn't exist|playwright install|chromium[^\n]{0,24}(缺失|缺少|missing|not installed|not found)|(缺失|缺少|没有) ?chromium|` +
+// A missing command counts only as a shell reports it ("sh: 1: go: not found"): "404: Not Found" or "task T-1:
+// not found" is the work's own failure.
+var envFailureText = regexp.MustCompile(`(?i)((^|[\s：:/])(ba|da|z|k)?sh: (line )?(\d+: )?[\w./+-]+: not found\b|command not found|executable file not found|` +
+	`Executable doesn't exist|playwright install|chromium[^\n]{0,24}(缺失|缺少|missing|not installed|not found)|(缺失|缺少) ?chromium|没有(找到|安装|装|可用的)? ?chromium\s*($|[\n，。；、,.;:：）)])|` +
 	`no space left on device|磁盘(已满|空间不足)|permission denied[^\n]{0,80}(/tmp|go-build)|(/tmp|go-build)[^\n]{0,120}permission denied|` +
 	`ERR_PNPM_STORE_DIR|EROFS|read-only file system|准备工作区失败|not a git repository|cannot force update the branch)`)
 
@@ -112,12 +114,14 @@ func envCheckNotice(tx *sql.Tx, now int64, projectID, spaceID string, before, af
 	}
 	var broken, fixed []string
 	var detail strings.Builder
-	still := map[string]bool{}
+	still, good := map[string]bool{}, map[string]bool{}
 	for _, it := range after {
 		if envCheckLabels[it.Key] == "" {
 			continue
 		}
-		if !it.OK {
+		if it.OK {
+			good[it.Key] = true // an item missing from the check (the repository could not be read) is not fixed
+		} else {
 			still[it.Key] = true
 			if !was[it.Key] {
 				broken = append(broken, envCheckLabels[it.Key])
@@ -126,12 +130,17 @@ func envCheckNotice(tx *sql.Tx, now int64, projectID, spaceID string, before, af
 		}
 	}
 	for k := range was {
-		if !still[k] {
+		if good[k] {
 			fixed = append(fixed, envCheckLabels[k])
 		}
 	}
 	if len(broken) == 0 && len(fixed) == 0 {
 		return nil
+	}
+	if len(still) == 0 {
+		if err := resumeEnvStops(tx, now, projectID, spaceID); err != nil {
+			return err
+		}
 	}
 	var space string
 	tx.QueryRow("SELECT name FROM spaces WHERE id=?", spaceID).Scan(&space)
@@ -143,4 +152,70 @@ func envCheckNotice(tx *sql.Tx, now int64, projectID, spaceID string, before, af
 		})
 	}
 	return mirrorPM(tx, now, projectID, chatLine{Text: fmt.Sprintf("%s 的%s好了，之前因为环境卡住的任务会自己接着跑。", space, strings.Join(fixed, "、"))})
+}
+
+// flagEnvResumed: the task was started again by itself after its space's environment recovered. Once per
+// task: an environment that comes and goes must not run the same verification over and over.
+const flagEnvResumed = "env_resumed"
+
+// envFixed: everything the space checked about its environment works.
+func envFixed(items []CheckItem) bool {
+	for _, it := range items {
+		if envCheckLabels[it.Key] != "" && !it.OK {
+			return false
+		}
+	}
+	return true
+}
+
+// resumeEnvStops repeats the verifications that stopped on this space's environment (park kinds verify_env and
+// verify_failed), now that it works again. The retries of retryEnv are used up within minutes, while a full
+// disk lasted for hours: every task ended up parked and stayed so after the disk was free (2027-01-01).
+func resumeEnvStops(tx *sql.Tx, now int64, projectID, spaceID string) error {
+	rows, err := tx.Query(`SELECT t.id FROM tasks t JOIN runs r ON r.rowid=(SELECT MAX(rowid) FROM runs WHERE task_id=t.id)
+		WHERE t.project_id=? AND t.state='parked' AND r.kind='verify' AND r.space_id=? AND r.state NOT IN ('queued','running')
+		AND (t.parked_reason LIKE ?||'：%' OR t.parked_reason LIKE ?||'：%')
+		AND NOT EXISTS (SELECT 1 FROM json_each(t.flags) f WHERE f.value=?) ORDER BY t.queue_pos, t.id`,
+		projectID, spaceID, parkedWhat["verify_env"], parkedWhat["verify_failed"], flagEnvResumed)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		t, err := taskTx(tx, id)
+		if err != nil {
+			return err
+		}
+		f := &flowTx{tx: tx, now: now, t: t}
+		if err := f.resolveTaskReport("retry"); err != nil {
+			return err
+		}
+		if err := requeueStep(tx, now, t); err != nil {
+			return err
+		}
+		if kind := triageKind(t); kind != "" { // PM has nothing left to look at
+			if err := removeFlag(tx, id, flagTriageKind+kind); err != nil {
+				return err
+			}
+			if err := removeFlag(tx, id, flagTriage); err != nil {
+				return err
+			}
+		}
+		if err := addFlags(tx, id, flagEnvResumed); err != nil {
+			return err
+		}
+	}
+	return nil
 }
