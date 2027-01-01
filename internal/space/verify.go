@@ -588,7 +588,9 @@ func (e *verifyEnv) checkOnce(ctx context.Context, c model.Check, rep *reporter)
 		}
 	}
 	if res.Status == "fail" || res.Status == "error" {
-		if excerpt := apiLogExcerpt(envValue(e.environ(ctx), "CADORA_API_LOG")); excerpt != "" {
+		// This run's own service only: when verification runs inside another one (the suite as a check), the
+		// process environment already carries the outer API's log.
+		if excerpt := apiLogExcerpt(e.serviceVars()["CADORA_API_LOG"]); excerpt != "" {
 			const heading = "API 服务进程日志关键行：\n"
 			res.Summary += "\n" + heading + excerpt
 			res.Output += "\n" + heading + excerpt
@@ -596,16 +598,6 @@ func (e *verifyEnv) checkOnce(ctx context.Context, c model.Check, rep *reporter)
 	}
 	rep.log(fmt.Sprintf("检查 %s：%s", c.ID, res.Status))
 	return res
-}
-
-func envValue(env []string, key string) string {
-	prefix := key + "="
-	for _, item := range env {
-		if strings.HasPrefix(item, prefix) {
-			return strings.TrimPrefix(item, prefix)
-		}
-	}
-	return ""
 }
 
 // apiLogExcerpt returns relevant lines from the API process log for failed checks.
