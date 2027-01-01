@@ -2,12 +2,14 @@ package space
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +20,82 @@ import (
 	"cadora/internal/model"
 	"cadora/internal/store"
 )
+
+// cadora: T-932 C1
+func TestVerifyServerVersionEnvOverride(t *testing.T) {
+	t.Setenv("CADORA_SPACE_AUTO_UPDATE", "")
+
+	st, err := store.Open(filepath.Join(t.TempDir(), "data.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	invite, err := st.CreateInvite()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, token, err := st.JoinSpace(invite, "version-compare-space", 1, nil, store.Detected{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+	releases := filepath.Join(dir, "releases")
+	if err := os.MkdirAll(releases, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(releases, "cadora-"+runtime.GOOS+"-"+runtime.GOARCH), []byte("test binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// api.Server.spaceUpdate reads Server.Version directly (cmd/cadora injects main.Version at build time).
+	handler := (&api.Server{
+		Store:      st,
+		Events:     events.New(),
+		DataDir:    dir,
+		Version:    "v0.0.2",
+		SpaceBuild: "server-build",
+	}).Handler(nil)
+
+	cases := []struct {
+		name         string
+		spaceVersion string
+		wantOffer    bool
+	}{
+		{name: "behind", spaceVersion: "v0.0.1", wantOffer: true},
+		{name: "equal", spaceVersion: "v0.0.2", wantOffer: false},
+		{name: "ahead", spaceVersion: "v0.0.3", wantOffer: false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			body := fmt.Sprintf(
+				`{"version":%q,"detected":{"os":%q,"arch":%q,"build":"space-build","revision":%d,"features":[]}}`,
+				tc.spaceVersion, runtime.GOOS, runtime.GOARCH, store.SpaceRevision,
+			)
+			req := httptest.NewRequest(http.MethodPost, "/space/v1/hello", strings.NewReader(body))
+			req.Header.Set("Authorization", "Bearer "+token)
+			res := httptest.NewRecorder()
+			handler.ServeHTTP(res, req)
+
+			if res.Code != http.StatusOK {
+				t.Fatalf("hello status = %d, body = %s", res.Code, res.Body.String())
+			}
+			var reply store.HelloReply
+			if err := json.Unmarshal(res.Body.Bytes(), &reply); err != nil {
+				t.Fatalf("unmarshal hello reply: %v", err)
+			}
+			if tc.wantOffer {
+				if reply.Update == nil || reply.Update.Version != "v0.0.2" || reply.Update.URL == "" {
+					t.Fatalf("space %s: update = %+v, want offer for v0.0.2", tc.spaceVersion, reply.Update)
+				}
+			} else if reply.Update != nil {
+				t.Fatalf("space %s: update = %+v, want nil", tc.spaceVersion, reply.Update)
+			}
+		})
+	}
+}
 
 // cadora: T-932 C3
 func TestVerifyCapabilityLogUnderHighVolume(t *testing.T) {
