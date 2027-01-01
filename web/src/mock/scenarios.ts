@@ -215,6 +215,112 @@ export function injectScenario(data: ScenarioData & CoverageData, now: number) {
       version.answers = [{ id: 3, version: version.version, question: 0, text: planCardReply }]
       break
     }
+    case 'wip-cap-dispatch':
+      addWipCapDispatchScenario(data, now)
+      break
   }
   return scenario
+}
+
+function addWipCapDispatchScenario(data: ScenarioData, now: number) {
+  const project = data.projects.find(candidate => candidate.id === projectId)
+  if (project) project.settings = { ...project.settings, humanWipCap: 4 }
+
+  const space = data.spaces.find(candidate => candidate.id === 'demo-node-amber')
+  if (space) space.slots = Math.max(space.slots, 4)
+
+  // Inject 14 pending items ("等你处理的事") across inbox and board, well above humanWipCap=4.
+  data.inbox.push(...Array.from({ length: 14 }, (_, index): InboxItem => ({
+    id: `decision:D-954-${index + 1}`,
+    kind: 'decision',
+    projectId,
+    title: `待处理事项 ${index + 1}：确认交付批次`,
+    detail: '请复核交付说明和验收结果，确认后归档。',
+    at: now - index,
+    actions: [{ id: 'skip', label: '稍后处理' }, { id: 'approve', label: '确认归档', primary: true }],
+  })))
+
+  data.tasks.push(...Array.from({ length: 12 }, (_, index): Task => ({
+    id: `T-${95411 + index}`,
+    title: `待确认交付 ${index + 1}：复核变更记录`,
+    projectId,
+    kind: 'dev',
+    state: 'awaiting_approval',
+    botId: 'cad-dev',
+    priority: 'medium',
+    criteria: [],
+    deps: [],
+    reworkCount: 0,
+    updatedAt: now - index,
+    flags: [],
+  })))
+
+  // Ensure a dispatchable running task and a queued ready task that is not blocked by WIP cap.
+  for (const task of data.tasks) {
+    if (task.projectId === projectId && task.queuePos) task.queuePos += 1
+    if (task.projectId === projectId && task.queueRank) task.queueRank += 1
+  }
+
+  data.tasks.push(
+    {
+      id: 'T-95401',
+      title: '正在执行的派工任务：校验队列调度',
+      projectId,
+      kind: 'dev',
+      state: 'developing',
+      botId: 'cad-dev',
+      priority: 'high',
+      execution: { attempt: 1, total: 2, percent: 50, trace: '正在运行派工校验' },
+      criteria: [{ id: 'C1', text: '排队任务可正常派出' }],
+      deps: [],
+      reworkCount: 0,
+      branch: 'cadora/T-95401',
+      updatedAt: now,
+      flags: [],
+    },
+    {
+      id: 'T-95402',
+      title: '可派工排队任务：待处理上限不阻塞派工',
+      projectId,
+      kind: 'dev',
+      state: 'ready',
+      botId: 'cad-dev',
+      priority: 'high',
+      queuePos: 1,
+      queueRank: 1,
+      queueReason: '高优先级 · 可立即派工',
+      criteria: [{ id: 'C1', text: '待处理事项达到十几条时仍可派工' }],
+      deps: [],
+      reworkCount: 0,
+      updatedAt: now,
+      flags: [],
+    },
+  )
+
+  data.runs.push(
+    {
+      id: 'R-95401-dev',
+      taskId: 'T-95401',
+      kind: 'dev',
+      botId: 'cad-dev',
+      spaceId: 'demo-node-amber',
+      engine: 'Codex',
+      state: 'running',
+      startedAt: now - 60_000,
+      minutes: 1,
+      summary: '正在执行派工校验。',
+    },
+    {
+      id: 'R-95402-dev',
+      taskId: 'T-95402',
+      kind: 'dev',
+      botId: 'cad-dev',
+      spaceId: '',
+      engine: 'Codex',
+      state: 'queued',
+      startedAt: now,
+      minutes: 0,
+      summary: '排队中，等待槽位立即派工。',
+    },
+  )
 }
