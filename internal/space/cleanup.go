@@ -362,6 +362,9 @@ func (pass *cleanupPass) housekeepWithReport(ctx context.Context, clean []store.
 	}
 	removed := pass.cleanWork(ctx, clean)
 	pass.trimDependencies(stale || id != "")
+	if stale || id != "" {
+		pass.reclaimVerifyCache(ctx, "/proc")
+	}
 	var sum store.CleanupTotals
 	for _, r := range pass.results {
 		sum.Add(r)

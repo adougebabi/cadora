@@ -403,6 +403,9 @@ func spaceCmd(args []string) error {
 			log.Printf("plugin engines: %s", strings.Join(keys, ", "))
 		}
 		n := &space.Node{Dir: *dir, Cfg: cfg, Version: Version, Build: spacebuild.ID(), NoAutoUpdate: *noUpdate || cfg.NoAutoUpdate}
+		if home, err := os.UserHomeDir(); err == nil {
+			n.CacheHome = filepath.Join(home, ".cache")
+		}
 		err = n.Run(ctx)
 		switch {
 		case errors.Is(err, space.ErrRemoved):

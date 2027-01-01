@@ -200,6 +200,7 @@ type verifyEnv struct {
 	names    []string // service names in recipe order
 	logs     map[string]string
 	procs    []*serviceProc
+	held     []int // ports whose cache directory must stay until stop (verifycache.go)
 	extraEnv []string
 	// changed: the files the change touches, for checks that run only what it affects
 	// (CADORA_CHANGED_FILES, one per line; web/e2e/run-regression.mjs --changed). nil: not known.
@@ -308,6 +309,8 @@ func startEnv(ctx context.Context, work string, r *Recipe, rep *reporter, extraE
 		if i > 0 {
 			p = freePort()
 		}
+		heldPorts.hold(p)
+		e.held = append(e.held, p)
 		e.ports[sv.Name] = p
 		e.names = append(e.names, sv.Name)
 		if sv.Log != "" {
@@ -451,6 +454,10 @@ func (e *verifyEnv) stop() {
 	}
 	wg.Wait()
 	e.procs = nil
+	for _, p := range e.held {
+		heldPorts.release(p)
+	}
+	e.held = nil
 }
 
 // shell runs one command in its own process group, with a timeout, keeping the output's tail.

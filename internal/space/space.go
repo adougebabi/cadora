@@ -148,6 +148,8 @@ type Node struct {
 	NoAutoUpdate bool
 	// Executable is the program file an update replaces (tests); empty means this program.
 	Executable string
+	// CacheHome is the ~/.cache that verification recipes write to; empty leaves it alone (verifycache.go).
+	CacheHome string
 	// runTimeout overrides a run's execution deadline in tests; nil uses spec.Engine.MaxMinutes.
 	runTimeout func(store.RunSpec) time.Duration
 

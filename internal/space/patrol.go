@@ -67,6 +67,7 @@ func (n *Node) patrol(ctx context.Context) error {
 		pass.record(task, store.CleanupTotals{Processes: count})
 	}
 	pass.housekeep(ctx, plan.Cleanup)
+	delete(pass.results, "") // verification caches belong to no task; they are only logged
 	if len(pass.results) == 0 {
 		return nil
 	}

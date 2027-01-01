@@ -29,6 +29,12 @@ data). After runs and on periodic disk checks the space evicts entire idle store
 stores count toward the limit and remain protected until the last user finishes. Caches outside this directory,
 including explicit recipe overrides, are unmanaged.
 
+On startup, every 5 minutes and on a manual cleanup the space also removes what finished verifications left in
+`~/.cache`: `cadora-verify/<port>` (program and `data`) and `cadora-gotmp/go-build*` untouched for an hour. It first
+logs `cleanup verify-cache` with the path, size and reason. A directory stays, with a `cleanup skip verify-cache`
+line, while a process uses or names it, its port answers, its verification has not ended, or its state cannot be
+determined (always the case without `/proc`, e.g. on macOS).
+
 ## Space auto-update
 
 Spaces follow the server: when the space-facing code changes (its build id, `internal/spacebuild`, follows the source), a space finishes its
