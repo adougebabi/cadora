@@ -76,6 +76,36 @@ export function addThirdPlanRound(tasks: Task[], now: number) {
   }
 }
 
+// Advance the queued rewrite on the next visit to group chat so the reader can
+// spend any amount of time in the historical document before the new card arrives.
+export function finishPlanRewrite(tasks: Task[], now: number): Message | undefined {
+  const task = tasks.find(task => task.id === 'T-60')
+  if (task?.state !== 'ready' || task.plan?.version !== 3) return
+  const { history = [], answers = [], plan, runId, version, created, feedback } = task.plan
+  const previous = { version, runId, created, plan, feedback }
+  const summary = '摘录册切换筛选条件时从第一页重新加载。'
+  const applied = '切换筛选条件后清空游标，按新条件重新读取第一页。'
+  const outcomes = answers.filter(answer => answer.version === version).map(answer => ({
+    answer_id: answer.id, adopted: true, applied,
+  }))
+  task.plan = {
+    version: 4, runId: 'R-60-4', created: now, answers, history: [...history, previous],
+    plan: {
+      ...plan,
+      summary,
+      approach: `${plan.approach}\n\n${applied}`,
+      answer_outcomes: [...(plan.answer_outcomes ?? []), ...outcomes],
+    },
+  }
+  task.state = 'awaiting_approval'
+  task.updatedAt = now
+  return {
+    id: 'cad-plan-ready-4', conversationId: 'group:cadora', author: 'bot:cad-plan', at: now,
+    kind: 'result', taskId: task.id, planVersion: 4, phase: 'result', outcome: 'info',
+    headline: '方案 v4 已完成，待确认', detail: summary,
+  }
+}
+
 // Show an older message against the current task detail without adding a second demo card.
 export function withHistoricalPlan(messages: Message[]): Message[] {
   if (new URLSearchParams(globalThis.location?.search).get('plan') !== 'historical') return messages

@@ -8,7 +8,7 @@ import { addQuotedReplies } from './quoted-replies'
 import { detailTasks } from './task-detail'
 import { emptyInbox, inboxMode, investigationProposalInbox, investigationProposalMessage } from './inbox'
 import { withIncompleteInvestigation } from './investigation-fixture'
-import { withHistoricalPlan } from './plan-fixture'
+import { finishPlanRewrite, withHistoricalPlan } from './plan-fixture'
 import { withDraftOutcomes } from './draft-outcome-fixture'
 import { withPmStreamFixture } from './pm-stream-fixture'
 import { withT697Slots } from './t697-slots-fixture'
@@ -881,6 +881,10 @@ export const api = {
     if (conversationId === 'pm:cadora') checkCoverageError('pmTimelineError')
     startVerification(conversationId)
     startPreviewInvestigation(conversationId)
+    if (scenario === 'plan-detail-three-rounds' && conversationId === 'group:cadora') {
+      const result = finishPlanRewrite(db.tasks, Date.now())
+      if (result) push(result)
+    }
     const messages = db.messages.filter((m) => m.conversationId === conversationId).sort((a, b) => a.at - b.at)
     const fixtures = withDraftOutcomes(conversationId, withHistoricalPlan(withIncompleteInvestigation(messages)))
     return respond(withPmStreamFixture(conversationId, fixtures), [])
