@@ -78,23 +78,54 @@ func needsOf(f *store.RepoFacts) envNeeds {
 	return n
 }
 
+// envAgain is how long a failed item waits before it is tried once more: a busy machine can time out once.
+const envAgain = 20 * time.Second
+
 // envItems checks this machine for what the project needs, installing what it safely can.
 func (n *Node) envItems(ctx context.Context, f *store.RepoFacts) []store.CheckItem {
 	need := needsOf(f)
-	var items []store.CheckItem
+	var tries []func(context.Context) store.CheckItem
 	if need.Go {
-		items = append(items, toolItem(ctx, "go", "go", "version"))
+		tries = append(tries, func(ctx context.Context) store.CheckItem { return toolItem(ctx, "go", "go", "version") })
 	}
 	if need.Node || need.Browser {
-		items = append(items, toolItem(ctx, "node", "node", "--version"))
+		tries = append(tries, func(ctx context.Context) store.CheckItem { return toolItem(ctx, "node", "node", "--version") })
 	}
 	if need.Node && need.PackageManager != "npm" {
-		items = append(items, packageManagerItem(ctx, need.PackageManager))
+		tries = append(tries, func(ctx context.Context) store.CheckItem { return packageManagerItem(ctx, need.PackageManager) })
 	}
 	if need.Browser {
-		items = append(items, n.browserItem(ctx))
+		tries = append(tries, n.browserItem)
 	}
-	return append(items, n.hostItem())
+	tries = append(tries, func(context.Context) store.CheckItem { return n.hostItem() })
+	items := tryItems(ctx, tries, envAgain)
+	for _, it := range items {
+		if it.Key == "browser" && ctx.Err() == nil {
+			// One answer for the whole space: what this check found also opens or closes the way for runs that
+			// need a browser, instead of waiting for the space's own hourly try (browsercheck.go).
+			n.setBrowser(it)
+		}
+	}
+	return items
+}
+
+// tryItems runs the checks; those that failed are believed only after they failed again a little later.
+func tryItems(ctx context.Context, tries []func(context.Context) store.CheckItem, again time.Duration) []store.CheckItem {
+	items := make([]store.CheckItem, len(tries))
+	failed := false
+	for i, try := range tries {
+		items[i] = try(ctx)
+		failed = failed || !items[i].OK
+	}
+	if !failed || !sleepCtx(ctx, again) {
+		return items
+	}
+	for i, try := range tries {
+		if !items[i].OK {
+			items[i] = try(ctx)
+		}
+	}
+	return items
 }
 
 func toolItem(ctx context.Context, key, name string, args ...string) store.CheckItem {
@@ -276,13 +307,16 @@ func (n *Node) tempDir() string {
 
 // hostItem: the temporary directory lets programs run (go test builds its binaries there) and the data
 // directory has room for worktrees and builds.
-func (n *Node) hostItem() store.CheckItem {
+func (n *Node) hostItem() store.CheckItem { return n.hostItemWith(diskFree(n.Dir)) }
+
+// hostItemWith is hostItem with the free space (bytes, -1 unknown) given.
+func (n *Node) hostItemWith(free int64) store.CheckItem {
 	var problems []string
 	tmp := n.tempDir()
 	if err := tmpExec(tmp); err != nil {
 		problems = append(problems, fmt.Sprintf("临时目录 %s 不能执行程序（%v），go test 等会失败：请检查目录权限或挂载选项（noexec）", tmp, err))
 	}
-	if free := diskFree(n.Dir); free >= 0 && free < envMinDiskBytes {
+	if free >= 0 && free < envMinDiskBytes {
 		problems = append(problems, fmt.Sprintf("数据目录 %s 只剩 %.1f GB，低于 %d GB，工作区和构建会失败", n.Dir, float64(free)/(1<<30), envMinDiskBytes>>30))
 	}
 	if len(problems) > 0 {
