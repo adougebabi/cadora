@@ -129,9 +129,10 @@ checks:
     timeout: 180
   - id: go-test
     # GOTMPDIR: test binaries must be executable, and /tmp is noexec on some spaces.
-    run: mkdir -p "$HOME/.cache/cadora-gotmp" && timeout 180 env GOTMPDIR="$HOME/.cache/cadora-gotmp" go test ./...
+    # 时限只防卡死，不是性能要求：全套约要 260 秒 CPU，空间是 2 核还常常同时跑几个任务，180 秒会把好的改动也拦下（2027-01-01）。
+    run: mkdir -p "$HOME/.cache/cadora-gotmp" && GOTMPDIR="$HOME/.cache/cadora-gotmp" go test ./...
     paths: ["*.go", go.mod, go.sum, internal/, cmd/, examples/]
-    timeout: 180
+    timeout: 900
   - id: web-typecheck
     run: >-
       runtime=$(mktemp -d "$PWD/.cadora-pnpm.XXXXXX") &&
@@ -185,8 +186,8 @@ self_check: [gofmt, go-vet, web-typecheck, web-lint]
 # 验收在改动后跑（必须通过），再复制到改动前的代码上跑（必须失败，守护型除外）。{files} 是测试文件，{dirs} 是它们所在的目录。
 regression:
   - match: "**/*_test.go"
-    run: mkdir -p "$HOME/.cache/cadora-gotmp" && timeout 180 env GOTMPDIR="$HOME/.cache/cadora-gotmp" go test {dirs}
-    timeout: 360
+    run: mkdir -p "$HOME/.cache/cadora-gotmp" && GOTMPDIR="$HOME/.cache/cadora-gotmp" go test {dirs}
+    timeout: 600
   - match: "web/e2e/regression/*.mjs"
     run: for f in {files}; do timeout 180 node "$f" "$BASE_URL_PREVIEW" || { echo "脚本失败或超时：$f"; exit 1; }; done
     timeout: 360

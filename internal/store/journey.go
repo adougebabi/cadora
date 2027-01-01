@@ -232,6 +232,7 @@ func renderJourneyBrief(taskID, title, brief, target, lastReport, recipe string)
   }
 }
 `, target, OutPlaceholder, recipe)
+	b.WriteString(evidenceShape + stepsShape)
 	return b.String()
 }
 

@@ -229,6 +229,9 @@ func (n *Node) uploadEvidence(ctx context.Context, runID, out string, inv *model
 	}
 	for i := range inv.Evidence {
 		e := &inv.Evidence[i]
+		if strings.TrimSpace(e.File) == "" {
+			continue // a note or an earlier task, nothing to upload
+		}
 		rel := filepath.Clean(strings.TrimPrefix(e.File, out+"/"))
 		if filepath.IsAbs(rel) || strings.HasPrefix(rel, "..") {
 			rep.log("证据路径不在输出目录里，跳过：" + e.File)
