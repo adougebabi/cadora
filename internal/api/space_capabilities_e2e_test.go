@@ -172,9 +172,16 @@ func TestSpaceCapabilitiesEmptyManifestE2E(t *testing.T) {
 			wantOffer:    true,
 		},
 		{
-			name:         "empty_array_current_version_no_offer",
+			name:         "empty_array_equal_version_diff_build_no_offer",
 			spaceVersion: "v0.0.2",
-			build:        "new-build",
+			build:        "old-build",
+			featuresJSON: `"features":[]`,
+			wantOffer:    false,
+		},
+		{
+			name:         "empty_array_higher_version_diff_build_no_offer",
+			spaceVersion: "v0.0.3",
+			build:        "old-build",
 			featuresJSON: `"features":[]`,
 			wantOffer:    false,
 		},
