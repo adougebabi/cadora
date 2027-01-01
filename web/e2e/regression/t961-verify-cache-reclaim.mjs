@@ -3,6 +3,7 @@
 // Owner：T-961。原因：验收多次手工发现同一类误删——存活进程占着实例目录，巡检读它的描述符被拒，却当成没人用而删掉
 // （最近一次 R-4058：进程只是叫 sshd-session，只打开了 data 目录）。这里用真的 cadora server 和 space run 重做一遍。
 // 后来又发现：进程 mmap 了 data/control.db 再关掉描述符，描述符列表里没有它，也被误删。
+// 再后来：目录里先扫到一个 FIFO，检查就提前结束，后面开着的文件没查到；别的用户或组的进程只打开目录，也查不到。
 // 规则：读不到不等于没在用。只有系统能证明不是验收启动的进程才不算，进程名不算证明。
 //
 //   node web/e2e/regression/t961-verify-cache-reclaim.mjs
@@ -10,7 +11,7 @@
 // 不涉及界面，不开浏览器，也不用传入的预览地址。家目录换成临时目录，不碰真的验收缓存。需要 Go 和 Linux 的 /proc。
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, linkSync, mkdirSync, mkdtempSync, openSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -141,12 +142,13 @@ try {
     assert.match(lines(log, 'skip ', dir).join('\n'), new RegExp(`reason=${reason}$`, 'm'), `${what}：skip 的原因不对\n${log}`)
     console.log(`通过：${what}，目录保留并记了 skip`)
   }
+  let links = 0 // inode 会重复使用，不能拿来起名
   const isMapped = (pid, inode) => readFileSync(`/proc/${pid}/maps`, 'utf8').split('\n').some((l) => l.split(/ +/)[4] === String(inode))
   for (const [dir, file] of [[instance, files[1]], [build, files[2]]]) {
     seed()
     const inode = statSync(file).ino
     // 环境变量里写出目录也算占用，所以只给它一个链接。
-    const link = join(tmp, `link-${inode}`)
+    const link = join(tmp, `link-${links++}`)
     symlinkSync(file, link)
     const child = start(helper, ['-test.run=^TestT961MappedFile$'], { cwd: '/', env: { ...env, T961_MAPPED: link }, stdio: ['pipe', 'pipe', 'inherit'] })
     let out = ''
@@ -169,6 +171,47 @@ try {
   closeSync(fd)
   await keptBy('描述符还开着', instance, `in-use pid=${reader.pid}`)
   await stop(reader, 'SIGKILL')
+
+  // 硬链接打开的文件，前面先扫到一个 FIFO：连续两轮都要保留。
+  for (const [dir, file] of [[instance, files[1]], [build, files[2]]]) {
+    seed()
+    const link = join(tmp, `link-${links++}`)
+    linkSync(file, link)
+    const linked = openSync(link, 'r')
+    const holder = start('sleep', ['300'], { cwd: '/', env, stdio: [linked, 'ignore', 'ignore'] })
+    closeSync(linked)
+    execFileSync('mkfifo', [join(dir, '0-pipe')])
+    const old = Date.now() / 1000 - 2 * 3600
+    utimesSync(build, old, old)
+    for (const round of ['第一轮', '第二轮']) await keptBy(`通过硬链接开着 ${file.slice(home.length)}、目录里有 FIFO，${round}`, dir, `in-use pid=${holder.pid}`)
+    await stop(holder, 'SIGKILL')
+    rmSync(join(dir, '0-pipe'))
+  }
+
+  // 别的组的进程只打开目录：文件信息读不到，文件租约也查不出来。
+  const group = execFileSync('id', ['-Gn'], { encoding: 'utf8' }).trim().split(' ').find((g) => g !== execFileSync('id', ['-gn'], { encoding: 'utf8' }).trim())
+  if (group && existsSync('/usr/bin/sg')) {
+    for (const held of [join(instance, 'data'), join(build, 'b001')]) {
+      seed()
+      const dirFd = openSync(held, 'r')
+      const sg = start('sg', [group, '-c', 'echo $$; exec sleep 300'], { cwd: '/', env, stdio: [dirFd, 'pipe', 'inherit'], detached: true })
+      closeSync(dirFd)
+      let out = ''
+      sg.stdout.on('data', (b) => { out += b })
+      await until('别的组的进程就绪', () => out.includes('\n'))
+      const pid = out.trim()
+      for (const round of ['第一轮', '第二轮']) {
+        for (const dir of [instance, build]) {
+          await keptBy(`组 ${group} 的进程只打开着 ${held.slice(home.length)}，${round}`, dir, `unknown: .*pid=${pid}: [a-z/0-9]+ unreadable: permission denied.*`)
+        }
+      }
+      process.kill(-sg.pid, 'SIGKILL')
+      await stop(sg, 'SIGKILL')
+    }
+  } else {
+    console.log('跳过：没有 sg 或第二个组，别的组的进程由 TestVerifyCacheOutsider 覆盖')
+  }
+
   const listener = createServer()
   await new Promise((done) => listener.listen(0, '127.0.0.1', done))
   const listening = join(home, '.cache', 'cadora-verify', String(listener.address().port))

@@ -32,11 +32,13 @@ including explicit recipe overrides, are unmanaged.
 On startup, every 5 minutes and on a manual cleanup the space also removes what finished verifications left in
 `~/.cache`: `cadora-verify/<port>` (program and `data`) and `cadora-gotmp/go-build*` untouched for an hour. It first
 logs `cleanup verify-cache` with the path, size and reason. A directory stays, with a `cleanup skip verify-cache`
-line, while a process uses (open or memory-mapped files, working directory) or names it, its port answers, its verification has not ended, or its state cannot be
-determined (always the case without `/proc`, e.g. on macOS). What cannot be read of a process counts as unknown.
-Only for processes that cannot come from a verification (another user or group, a login session still attached to
-the system process that made it; a name alone proves nothing) and hide all their files does the space ask the kernel instead, with a file lease, whether anything has a file in the
-directory open. Any other process of this user that hides its files keeps the directories until it exits.
+line, while a process uses (open or memory-mapped files, working directory) or names it, its port answers, its
+verification has not ended, or its state cannot be determined (always the case without `/proc`, e.g. on macOS). What
+cannot be read of a process counts as unknown. The same goes for an entry whose use cannot be checked, such as a pipe
+or socket left in the directory. Only for processes that the system shows to be unrelated (system services, login
+sessions, and other users' processes older than the directory; a name or another user alone proves nothing) and hide
+all their files does the space ask the kernel instead, with a file lease, whether anything has a file in the directory
+open. Any other process of this user that hides its files keeps the directories until it exits.
 
 ## Space auto-update
 

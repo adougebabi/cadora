@@ -186,6 +186,10 @@ func dirUser(proc, root, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	t := target{root: root, dir: dir, mention: mention, files: files, inodes: map[uint64]bool{}, born: created(dir)}
+	for id := range files {
+		t.inodes[id.inode] = true
+	}
 	seen := false
 	var unknown []string
 	var hidden error
@@ -194,7 +198,7 @@ func dirUser(proc, root, name string) (string, error) {
 			continue
 		}
 		seen = true
-		look := func() (string, error) { return processUses(filepath.Join(proc, e.Name()), root, dir, mention, files) }
+		look := func() (string, error) { return processUses(filepath.Join(proc, e.Name()), t) }
 		used, err := look()
 		// A process that is just exiting hides its files for a moment before it is gone: look again.
 		for try := 0; err != nil && !errors.As(err, new(hiddenError)) && len(unknown) == 0 && try < 5; try++ {
@@ -222,15 +226,41 @@ func dirUser(proc, root, name string) (string, error) {
 	}
 	// Unreadable is never "not using it": the kernel has to confirm that nothing has the files open.
 	// Without hidden processes it is asked too: a file can be in use in ways that no process lists, such as a
-	// descriptor on its way through a socket. Then only a clear yes counts, as not every file can be asked about.
+	// descriptor on its way through a socket. No answer about even one file is no confirmation.
 	err = provenClosed(dir)
 	if hidden != nil && err != nil {
 		return "", fmt.Errorf("%w; %w", hidden, err)
 	}
-	if errors.Is(err, errFileOpen) {
-		return "", err
+	return "", err
+}
+
+// target is a directory that processes are checked against.
+type target struct {
+	root, dir string
+	mention   string          // how commands name it
+	files     map[fileID]bool // everything in it, directories and itself included
+	inodes    map[uint64]bool // the inodes of files
+	born      time.Time       // when it was created; zero when that is not known
+}
+
+// opened reports whether a descriptor of the process at p is a file of the directory opened under another name.
+func (t target) opened(p, fd string) (bool, error) {
+	info, err := os.ReadFile(filepath.Join(p, "fdinfo", fd))
+	if err != nil {
+		return false, err
 	}
-	return "", nil
+	_, ino, _ := strings.Cut(string(info), "\nino:")
+	ino, _, _ = strings.Cut(ino, "\n")
+	inode, err := strconv.ParseUint(strings.TrimSpace(ino), 10, 64)
+	if err != nil || !t.inodes[inode] {
+		return false, nil // older kernels do not tell the inode; provenClosed still does its part
+	}
+	// Asked only now: this can hang for a descriptor on a dead network mount.
+	st, err := os.Stat(filepath.Join(p, "fd", fd))
+	if err != nil {
+		return false, err
+	}
+	return t.files[idOf(st)], nil
 }
 
 // errFileOpen is the kernel's word that a file is open, mapped or running somewhere.
@@ -271,53 +301,100 @@ func readStatus(p string) (s processStatus, err error) {
 	return s, err
 }
 
-// outsider reports whether a process (at p, in /proc) cannot come from a verification. Its name alone says
-// nothing, any process can take one (T-961: a test process called sshd-session had an instance's data open).
-// What counts is what the system sets: whatever a verification starts has this space's user and group, and
-// the login programs that run with them are still attached to the system process that made them.
-func outsider(p string, s processStatus) bool {
-	all := func(ids []string, id int) bool {
-		return !slices.ContainsFunc(ids, func(v string) bool { return v != strconv.Itoa(id) })
-	}
-	if !all(s.uids, os.Getuid()) || !all(s.gids, os.Getgid()) {
-		return true
-	}
-	// A process whose parent ended is given to process 1, so that one being root's proves nothing.
-	if s.parent == "" || s.parent == "0" || s.parent == "1" {
-		return false
+// outsider reports whether the system shows that a process (at p, in /proc) has nothing to do with the
+// directory t. Its name says nothing, any process can take one (T-961: a test process called sshd-session had an
+// instance's data open), and nor do another user or group alone: sudo and sg start such processes from a
+// verification too.
+func outsider(p string, s processStatus, t target) bool {
+	if !allIDs(s.uids, os.Getuid()) || !allIDs(s.gids, os.Getgid()) {
+		// One that is older than the directory was not started by anything that used it.
+		return fromSystem(p, s, 0) || startedBefore(p, t.born)
 	}
 	up := filepath.Join(filepath.Dir(p), s.parent)
 	parent, err := readStatus(up)
-	if err != nil || len(parent.uids) != 4 {
+	// A process whose parent ended is given to process 1, so that one being the system's proves nothing.
+	if s.parent == "" || s.parent == "0" || s.parent == "1" || err != nil {
 		return false
 	}
 	switch s.comm {
 	case "sshd", "sshd-session": // the user's half of a connection, under root's half
-		return strings.HasPrefix(parent.comm, "sshd") && all(parent.uids, 0)
+		return strings.HasPrefix(parent.comm, "sshd") && allIDs(parent.uids, 0) && fromSystem(up, parent, 0)
 	case "(sd-pam)": // made by the user's service manager, in the manager's own session; adopted ones have another
-		sid := sessionOf(p)
-		return parent.comm == "systemd" && sid == s.parent && sid == sessionOf(up)
+		sid := statField(p, 6)
+		return parent.comm == "systemd" && sid == s.parent && sid == statField(up, 6)
 	}
 	return false
 }
 
-// sessionOf is the session id of the process at p, "" when it cannot be read.
-func sessionOf(p string) string {
+func allIDs(ids []string, id int) bool {
+	return len(ids) == 4 && !slices.ContainsFunc(ids, func(v string) bool { return v != strconv.Itoa(id) })
+}
+
+// fromSystem reports whether a process of another user was started by the system itself: it is process 1 or from
+// outside (the kernel, a container's host), it is in a system service other than this space's, or its parent is
+// such a process. What a user's session or this space starts keeps its place under them, whoever it runs as.
+func fromSystem(p string, s processStatus, depth int) bool {
+	if filepath.Base(p) == "1" || s.parent == "0" {
+		return true
+	}
+	if group := systemService(filepath.Join(p, "cgroup")); group != "" && group != systemService("/proc/self/cgroup") {
+		return true
+	}
+	if s.parent == "" || s.parent == "1" || depth > 50 {
+		return false
+	}
+	up := filepath.Join(filepath.Dir(p), s.parent)
+	parent, err := readStatus(up)
+	if err != nil || len(parent.uids) != 4 || allIDs(parent.uids, os.Getuid()) && allIDs(parent.gids, os.Getgid()) {
+		return false
+	}
+	return fromSystem(up, parent, depth+1)
+}
+
+// systemService is the cgroup of a system service in a /proc/<pid>/cgroup file, "" for any other.
+func systemService(file string) string {
+	raw, _ := os.ReadFile(file)
+	for line := range strings.Lines(string(raw)) {
+		f := strings.SplitN(strings.TrimSpace(line), ":", 3) // hierarchy:controllers:path
+		if len(f) == 3 && (f[1] == "" || f[1] == "name=systemd") && strings.HasPrefix(f[2], "/system.slice/") {
+			return f[2]
+		}
+	}
+	return ""
+}
+
+// startedBefore reports whether a process started clearly before t. Both times come from the kernel.
+func startedBefore(p string, t time.Time) bool {
+	raw, _ := os.ReadFile(filepath.Join(filepath.Dir(p), "stat"))
+	_, boot, ok := strings.Cut(string(raw), "\nbtime ")
+	boot, _, _ = strings.Cut(boot, "\n")
+	sec, err := strconv.ParseInt(boot, 10, 64)
+	ticks, err2 := strconv.ParseInt(statField(p, 22), 10, 64)
+	if !ok || err != nil || err2 != nil || t.IsZero() {
+		return false
+	}
+	// The boot time is in whole seconds and follows clock corrections.
+	return time.Unix(sec, 0).Add(time.Duration(ticks) * (time.Second / 100)).Before(t.Add(-10 * time.Second))
+}
+
+// statField is a field of /proc/<pid>/stat after the name, numbered as in proc(5); "" when it cannot be read.
+func statField(p string, n int) string {
 	raw, _ := os.ReadFile(filepath.Join(p, "stat"))
 	f := strings.Fields(string(raw[bytes.LastIndexByte(raw, ')')+1:])) // the name before it can hold spaces
-	if len(f) < 4 {
+	if len(f) < n-2 {
 		return ""
 	}
-	return f[3]
+	return f[n-3]
 }
 
 func ended(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH)
 }
 
-// processUses says how a process uses dir, as the end of an "in-use" reason; "" when it does not. Anything that cannot be read is an error, never a "no":
-// a hiddenError when it is an outsider that hides all of its files, so that only the files themselves can tell.
-func processUses(p, root, dir, mention string, files map[fileID]bool) (string, error) {
+// processUses says how a process uses a directory, as the end of an "in-use" reason; "" when it does not.
+// Anything that cannot be read is an error, never a "no": a hiddenError when it is an outsider that hides all of
+// its files, so that only the files themselves can tell.
+func processUses(p string, t target) (string, error) {
 	pid := " pid=" + filepath.Base(p)
 	status, err := readStatus(p)
 	if ended(err) {
@@ -345,12 +422,12 @@ func processUses(p, root, dir, mention string, files map[fileID]bool) (string, e
 		return "", unreadable("cmdline", cmdErr)
 	}
 	environ, envErr := os.ReadFile(filepath.Join(p, "environ"))
-	if mentions(cmdline, mention) || mentions(environ, mention) {
+	if mentions(cmdline, t.mention) || mentions(environ, t.mention) {
 		return pid, nil
 	}
 	// A go command names only GOTMPDIR, not the go-build directory it made there.
-	if comm == "go" && strings.HasPrefix(filepath.Base(dir), "go-build") &&
-		bytes.Contains(append([]byte{0}, environ...), []byte("\x00GOTMPDIR="+root+"\x00")) {
+	if comm == "go" && strings.HasPrefix(filepath.Base(t.dir), "go-build") &&
+		bytes.Contains(append([]byte{0}, environ...), []byte("\x00GOTMPDIR="+t.root+"\x00")) {
 		return pid, nil
 	}
 	var failed error // the first thing that could not be read
@@ -367,7 +444,7 @@ func processUses(p, root, dir, mention string, files map[fileID]bool) (string, e
 		target, err := os.Readlink(filepath.Join(p, what))
 		note(what, err)
 		hides = hides && errors.Is(err, fs.ErrPermission)
-		return err == nil && (target == dir || strings.HasPrefix(target, dir+"/"))
+		return err == nil && (target == t.dir || strings.HasPrefix(target, t.dir+"/"))
 	}
 	fds, err := os.ReadDir(filepath.Join(p, "fd"))
 	note("fd", err)
@@ -379,10 +456,15 @@ func processUses(p, root, dir, mention string, files map[fileID]bool) (string, e
 		if within("fd/" + fd.Name()) {
 			return pid, nil
 		}
+		same, err := t.opened(p, fd.Name())
+		if same {
+			return pid, nil
+		}
+		note("fd/"+fd.Name(), err)
 	}
 	// A mapped file stays in use after its descriptor is closed.
 	maps, err := os.ReadFile(filepath.Join(p, "maps"))
-	if mapped(maps, dir, files) {
+	if mapped(maps, t.dir, t.files) {
 		return ": mmap" + pid, nil
 	}
 	note("maps", err)
@@ -395,7 +477,7 @@ func processUses(p, root, dir, mention string, files map[fileID]bool) (string, e
 	}
 	// Any other process may be using the directory, even without a file open: it may have only the directory
 	// itself open or be working in it, and nothing outside the process can tell.
-	if hides && outsider(p, status) {
+	if hides && outsider(p, status, t) {
 		return "", hiddenError{failed}
 	}
 	return "", failed

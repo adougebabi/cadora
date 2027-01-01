@@ -2,8 +2,15 @@
 
 package space
 
-import "errors"
+import (
+	"errors"
+	"io/fs"
+	"time"
+)
 
-func filesIn(string) (map[fileID]bool, error) { return nil, nil }
+// Without /proc nothing gets this far: every directory is kept.
 
-func provenClosed(string) error { return errors.New("cannot tell whether its files are open") }
+func filesIn(string) (map[fileID]bool, error) { return nil, errors.New("not supported on this system") }
+func idOf(fs.FileInfo) fileID                 { return fileID{} }
+func created(string) time.Time                { return time.Time{} }
+func provenClosed(string) error               { return errors.New("not supported on this system") }

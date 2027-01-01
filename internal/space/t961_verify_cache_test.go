@@ -328,36 +328,63 @@ func TestVerifyCacheOutsider(t *testing.T) {
 	if uid == 0 {
 		t.Skip("root's own processes are not outsiders to root")
 	}
-	// Each process: name, parent, session, user, group.
+	// Each process: name, parent, session, user, group, cgroup, age relative to the directory.
 	type process struct {
 		comm                      string
 		parent, session, uid, gid int
+		cgroup                    string
+		older                     bool
 	}
-	sshd, manager := process{"sshd-session", 1, 10, 0, 0}, process{"systemd", 1, 10, uid, gid}
+	const service, login = "/system.slice/ssh.service", "/user.slice/user-1.slice/session-1.scope"
+	// The system process that a connection belongs to is itself under sshd, pid 5.
+	sshd := process{"sshd-session", 5, 10, 0, 0, login, false}
+	manager := process{"systemd", 1, 10, uid, gid, login, true}
+	shell := process{"bash", 1, 10, uid, gid, login, true}
+	sudo := process{"sudo", 30, 10, 0, 0, login, false} // pid 30 is a shell of this user
 	for _, c := range []struct {
 		name   string
 		parent process // pid 10
 		p      process // pid 20
 		want   bool
 	}{
-		{"login session", sshd, process{"sshd-session", 10, 10, uid, gid}, true},
-		{"only the name of one", process{"bash", 1, 10, uid, gid}, process{"sshd-session", 10, 10, uid, gid}, false},
-		{"only the names, parent too", process{"sshd-session", 1, 10, uid, gid}, process{"sshd-session", 10, 10, uid, gid}, false},
-		{"only the name, orphaned", sshd, process{"sshd-session", 1, 20, uid, gid}, false},
-		{"command of a login session", sshd, process{"holder", 10, 20, uid, gid}, false},
-		{"service manager's helper", manager, process{"(sd-pam)", 10, 10, uid, gid}, true},
-		{"only its name, adopted by the manager", manager, process{"(sd-pam)", 10, 20, uid, gid}, false},
-		{"another user", manager, process{"node", 1, 20, uid + 1, gid}, true},
-		{"a service with its own group", manager, process{"node", 1, 20, uid, gid + 1}, true},
-		{"key agent's name", manager, process{"ssh-agent", 10, 20, uid, gid}, false},
+		{"login session", sshd, process{"sshd-session", 10, 10, uid, gid, login, false}, true},
+		{"only the name of one", shell, process{"sshd-session", 10, 10, uid, gid, login, true}, false},
+		{"only the names, parent too", process{"sshd-session", 1, 10, uid, gid, login, true}, process{"sshd-session", 10, 10, uid, gid, login, false}, false},
+		{"only the names, parent with sudo", process{"sshd-session", 30, 10, 0, 0, login, false}, process{"sshd-session", 10, 10, uid, gid, login, false}, false},
+		{"only the name, orphaned", sshd, process{"sshd-session", 1, 20, uid, gid, login, false}, false},
+		{"command of a login session", sshd, process{"holder", 10, 20, uid, gid, login, true}, false},
+		{"service manager's helper", manager, process{"(sd-pam)", 10, 10, uid, gid, login, false}, true},
+		{"only its name, adopted by the manager", manager, process{"(sd-pam)", 10, 20, uid, gid, login, false}, false},
+		{"key agent's name", manager, process{"ssh-agent", 10, 20, uid, gid, login, true}, false},
+
+		{"system service of another user", manager, process{"node", 1, 20, uid + 1, gid, service, false}, true},
+		{"system service with its own group", manager, process{"node", 1, 20, uid, gid + 1, service, false}, true},
+		{"child of root's half of a connection", sshd, process{"sftp", 10, 20, 0, 0, login, false}, true},
+		{"from outside the container", manager, process{"init", 0, 20, 0, 0, "/", false}, true},
+		{"another user, started here", shell, process{"node", 10, 20, uid + 1, gid, login, false}, false},
+		{"another group, started here", shell, process{"node", 10, 20, uid, gid + 1, login, false}, false},
+		{"another user, through sudo", sudo, process{"node", 10, 20, uid + 1, gid + 1, login, false}, false},
+		{"another user, origin lost", shell, process{"node", 1, 20, uid + 1, gid, login, false}, false},
+		{"another user, no cgroups", shell, process{"node", 1, 20, uid + 1, gid, "/", false}, false},
+		{"another user, older than the directory", shell, process{"node", 1, 20, uid + 1, gid, login, true}, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			proc := t.TempDir()
-			for pid, p := range map[int]process{10: c.parent, 20: c.p} {
+			const boot = 1_700_000_000
+			born := time.Unix(boot+1000, 0)
+			if err := os.WriteFile(filepath.Join(proc, "stat"), []byte(fmt.Sprintf("cpu 1\nbtime %d\nprocesses 1\n", boot)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			for pid, p := range map[int]process{5: {"sshd", 1, 5, 0, 0, service, true}, 10: c.parent, 20: c.p, 30: shell} {
+				started := 1005 * 100 // ticks since boot
+				if p.older {
+					started = 500 * 100
+				}
 				cleanupFile(t, filepath.Join(proc, strconv.Itoa(pid), "status"), 0)
 				for name, text := range map[string]string{
 					"status": fmt.Sprintf("Name:\t%s\nState:\tS (sleeping)\nPPid:\t%d\nUid:\t%[3]d\t%[3]d\t%[3]d\t%[3]d\nGid:\t%[4]d\t%[4]d\t%[4]d\t%[4]d\n", p.comm, p.parent, p.uid, p.gid),
-					"stat":   fmt.Sprintf("%d (%s) S %d %d %d 0 -1", pid, p.comm, p.parent, p.session, p.session),
+					"stat":   fmt.Sprintf("%d (%s) S %d %d %d 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 %d 0", pid, p.comm, p.parent, p.session, p.session, started),
+					"cgroup": "0::" + p.cgroup + "\n",
 				} {
 					if err := os.WriteFile(filepath.Join(proc, strconv.Itoa(pid), name), []byte(text), 0o600); err != nil {
 						t.Fatal(err)
@@ -369,7 +396,7 @@ func TestVerifyCacheOutsider(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := outsider(p, status); got != c.want {
+			if got := outsider(p, status, target{born: born}); got != c.want {
 				t.Errorf("outsider = %v, want %v", got, c.want)
 			}
 		})

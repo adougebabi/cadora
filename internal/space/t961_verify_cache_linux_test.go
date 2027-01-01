@@ -11,7 +11,9 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -190,6 +192,132 @@ func TestVerifyCacheMappedFile(t *testing.T) {
 	}
 }
 
+// holdOpen starts a process whose input is path and returns its pid; stop ends it.
+func holdOpen(t *testing.T, path string, command ...string) (pid int, stop func()) {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	cmd := exec.Command(command[0], command[1:]...)
+	cmd.Stdin, cmd.Dir = f, "/"
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	out, _ := cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	stop = func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); cmd.Wait() }
+	t.Cleanup(stop)
+	if _, err := fmt.Fscan(out, &pid); err != nil {
+		stop()
+		t.Skipf("cannot start %v: %v", command, err)
+	}
+	return pid, stop
+}
+
+// A pipe is met before the file that is in use: it must not end the check, and is no confirmation itself
+// (acceptance found the instance removed after two passes that had kept it without the pipe).
+//
+// cadora: T-961 C2
+func TestVerifyCachePipeBeforeOpenFile(t *testing.T) {
+	for _, c := range []struct {
+		name, dir, file string
+		seen            bool // whether the process is in view, or only the kernel knows of it
+	}{
+		{"instance", "cadora-verify/1", "data/control.db", true},
+		{"instance, process unseen", "cadora-verify/1", "data/control.db", false},
+		{"go-build", "cadora-gotmp/go-build1", "b001/x.test", true},
+		{"go-build, process unseen", "cadora-gotmp/go-build1", "b001/x.test", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			n, out := verifyCacheNode(t)
+			seedInstance(t, n, 1)
+			seedGoBuild(t, n, "go-build1", 0)
+			dir := filepath.Join(n.CacheHome, c.dir)
+			file, pipe, link := filepath.Join(dir, c.file), filepath.Join(dir, "0-pipe"), filepath.Join(n.CacheHome, "linked")
+			if err := os.Link(file, link); err != nil {
+				t.Skip(err)
+			}
+			pid, stop := holdOpen(t, link, "sh", "-c", "echo $$; exec sleep 300")
+			reason := `unknown: ` + regexp.QuoteMeta(c.file) + ` is open in some process$`
+			n.proc = procView(t)
+			if c.seen {
+				n.proc, reason = procView(t, pid), inUse(pid)
+			}
+			old := time.Now().Add(-2 * time.Hour)
+			pass := func(reason string) {
+				t.Helper()
+				os.Chtimes(dir, old, old)
+				out.Reset()
+				(&cleanupPass{Node: n}).reclaimVerifyCache(t.Context(), n.proc)
+				if reason == "" {
+					checkCleanupPath(t, dir, false)
+					return
+				}
+				wantKept(t, out, dir, reason)
+				checkCleanupPath(t, file, true)
+				if strings.Contains(out.String(), fmt.Sprintf("cleanup verify-cache path=%q", dir)) {
+					t.Errorf("removal logged:\n%s", out.String())
+				}
+			}
+			pass(reason)
+			if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			pass(reason)
+			pass(reason)
+			stop()
+			// Nobody can say whether the pipe is in use.
+			pass(`unknown: cannot tell whether 0-pipe is open: not a regular file$`)
+			if err := os.Remove(pipe); err != nil {
+				t.Fatal(err)
+			}
+			pass("")
+		})
+	}
+}
+
+// A process with another group, which hides its files from this user, has only a directory open. No file lease
+// can tell, so it must count as unknown.
+//
+// cadora: T-961 C2
+func TestVerifyCacheOtherGroupHoldsDirectory(t *testing.T) {
+	group := ""
+	ids, _ := os.Getgroups()
+	for _, id := range ids {
+		if g, err := user.LookupGroupId(strconv.Itoa(id)); err == nil && id != os.Getgid() {
+			group = g.Name
+		}
+	}
+	if _, err := exec.LookPath("sg"); err != nil || group == "" || os.Getuid() == 0 {
+		t.Skip("needs sg and a second group; TestVerifyCacheOutsider covers the rule without them")
+	}
+	for _, holds := range []string{"cadora-verify/1/data", "cadora-gotmp/go-build1/b001"} {
+		t.Run(holds, func(t *testing.T) {
+			n, out := verifyCacheNode(t)
+			instance, build := seedInstance(t, n, 1), seedGoBuild(t, n, "go-build1", 2*time.Hour)
+			pid, stop := holdOpen(t, filepath.Join(n.CacheHome, holds), "sg", group, "-c", "echo $$; exec sleep 300")
+			if _, err := os.Readlink(fmt.Sprintf("/proc/%d/fd/0", pid)); !os.IsPermission(err) {
+				t.Skipf("the process does not hide its files: %v", err)
+			}
+			n.proc = procView(t, pid)
+			for _, round := range []string{"one", "two"} {
+				out.Reset()
+				n.housekeepWithReport(t.Context(), nil, round)
+				wantKept(t, out, instance, unreadableBy(pid))
+				wantKept(t, out, build, unreadableBy(pid))
+				checkCleanupPath(t, filepath.Join(instance, "data", "control.db"), true)
+				checkCleanupPath(t, filepath.Join(build, "b001", "x.test"), true)
+			}
+			stop()
+			n.housekeepWithReport(t.Context(), nil, "ended")
+			checkCleanupPath(t, instance, false)
+			checkCleanupPath(t, build, false)
+		})
+	}
+}
+
 // The kernel's answer also counts when no process in view uses the file.
 //
 // cadora: T-961 C2
@@ -258,7 +386,7 @@ func TestVerifyCacheOutsiderAsksKernel(t *testing.T) {
 	if _, err := os.Readlink("/proc/1/cwd"); !os.IsPermission(err) {
 		t.Skip("process 1 does not hide its files here")
 	}
-	if s, err := readStatus("/proc/1"); err != nil || !outsider("/proc/1", s) {
+	if s, err := readStatus("/proc/1"); err != nil || !outsider("/proc/1", s, target{}) {
 		t.Skip("process 1 belongs to this user")
 	}
 	n, out := verifyCacheNode(t)
