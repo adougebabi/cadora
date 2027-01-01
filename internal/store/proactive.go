@@ -477,9 +477,6 @@ func (stuck *queueStuck) explainStop(tx *sql.Tx, projectID string, st *ProjectSt
 	case strings.HasPrefix(stuck.key, "budget:"):
 		command = brand.Binary + " usage --project " + projectID
 		next = "核对用量后调整每日预算"
-	case strings.HasPrefix(stuck.key, "wip_cap:"):
-		stuck.summary = fmt.Sprintf("已到待处理上限（%d 件）", st.WaitingOnPerson.Count)
-		next = "查看待处理项，处理完我就继续"
 	case strings.HasPrefix(stuck.key, "dep:"):
 		stuck.summary = strings.TrimSuffix(stuck.text, "。")
 		return nil
@@ -625,20 +622,6 @@ func (s *Store) inspectQueueProgress(projectID string, st *ProjectStatus) (stuck
 			summary: "每日预算用完",
 		}, nil, nil
 
-	case strings.Contains(w, "等你处理的事"):
-		detail := qDetail
-		if len(st.WaitingOnPerson.Items) > 0 {
-			detail = "当前待处理项：\n" + bulletLines(st.WaitingOnPerson.Items) + "\n" + qDetail
-		}
-		return queueStuck{
-			key:     fmt.Sprintf("wip_cap:%d:%d", st.WaitingOnPerson.Count, st.WaitingOnPerson.Cap),
-			text:    fmt.Sprintf("队列卡在待处理上限了，我看了收件箱，还有 %d 件事等你确认或合并，建议先处理完再接着跑。", st.WaitingOnPerson.Count),
-			detail:  detail,
-			taskID:  lead.Task,
-			summary: "待处理项达到上限",
-			choices: queueChoices("先处理收件箱里的待办", "我去调高待处理上限"),
-		}, nil, nil
-
 	case strings.Contains(w, "还没有分配") || strings.Contains(w, "都不在线") || strings.HasSuffix(w, "："+dispatchSpaceOffline):
 		detail := qDetail
 		if sp := spaceDetailLines(st.Spaces); sp != "" {
@@ -772,14 +755,6 @@ func queuedDetailLines(items []StatusWaiting) string {
 	lines := make([]string, 0, len(items))
 	for _, q := range items {
 		lines = append(lines, fmt.Sprintf("- %s %s：%s", q.Task, q.Title, q.Waiting))
-	}
-	return strings.Join(lines, "\n")
-}
-
-func bulletLines(items []string) string {
-	lines := make([]string, 0, len(items))
-	for _, it := range items {
-		lines = append(lines, "- "+it)
 	}
 	return strings.Join(lines, "\n")
 }

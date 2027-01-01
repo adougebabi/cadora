@@ -272,7 +272,7 @@ func TestSerialMergeLockAndImmediateRelease(t *testing.T) {
 	}
 }
 
-// Conflict-repairing tasks do not block each other or fresh merges, and still bypass the person's WIP cap.
+// Conflict-repairing tasks do not block each other or fresh merges, and are not held up by the person's inbox.
 func TestRepairDoesNotBlockOthers(t *testing.T) {
 	sit := flow.Situation{DoneTasks: map[string]bool{}, Repairs: map[string]flow.Repair{
 		"T-1": {Since: 10, Files: []string{"a.ts"}},
@@ -294,7 +294,7 @@ func TestRepairDoesNotBlockOthers(t *testing.T) {
 	if ok, why := flow.Eligible(flow.Candidate{RunKind: "integrate", TaskID: "T-9", Files: []string{"a.ts"}}, sit); !ok {
 		t.Fatalf("a ready merge on the same files must not wait for conflict repairs: %q", why)
 	}
-	if ok, _ := flow.Eligible(flow.Candidate{RunKind: "dev", TaskID: "T-2"}, flow.Situation{HumanWipCap: 1, WaitingOnPerson: 5, Repairs: map[string]flow.Repair{"T-2": {Since: 1}}}); !ok {
+	if ok, _ := flow.Eligible(flow.Candidate{RunKind: "dev", TaskID: "T-2"}, flow.Situation{WaitingOnPerson: 5, Repairs: map[string]flow.Repair{"T-2": {Since: 1}}}); !ok {
 		t.Fatal("a repair is not held up by the person's inbox")
 	}
 }

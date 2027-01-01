@@ -1654,7 +1654,7 @@ func taskCompletion(tx *sql.Tx, projectID string) (map[string]bool, error) {
 
 // situation gathers what the scheduler needs to know about a project.
 func situation(tx *sql.Tx, projectID string, st model.ProjectSettings, now int64) (*flow.Situation, error) {
-	sit := &flow.Situation{RunningAreas: map[string][]string{}, HumanWipCap: st.HumanWipCap, Now: now}
+	sit := &flow.Situation{RunningAreas: map[string][]string{}, Now: now}
 	if err := tx.QueryRow("SELECT hotfix_until>? FROM projects WHERE id=?", now, projectID).Scan(&sit.Integrating); err != nil {
 		return nil, err
 	}
@@ -1710,8 +1710,8 @@ func situation(tx *sql.Tx, projectID string, st model.ProjectSettings, now int64
 		}
 	}
 	rows.Close()
-	// Conflict repairs in progress: used only to keep a task's own repair run exempt from WIP cap and
-	// landing waits. Repairing tasks do not hold the merge lock or occupy the merge queue.
+	// Conflict repairs in progress: used only to keep a task's own repair run exempt from overlap
+	// and landing waits. Repairing tasks do not hold the merge lock or occupy the merge queue.
 	sit.Repairs = map[string]flow.Repair{}
 	rows, err = tx.Query("SELECT id, merge_repair_at, changed_files, conflict_files FROM tasks WHERE project_id=? AND merge_repair_at>0 AND state NOT IN ('done','canceled','parked','paused')", projectID)
 	if err != nil {
