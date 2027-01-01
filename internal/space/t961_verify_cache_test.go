@@ -186,6 +186,7 @@ func TestVerifyCacheKeepsUnknownState(t *testing.T) {
 		name, comm, state, cmdline, environ string
 		status                              string // replaces the whole status file
 		denied                              bool
+		noCmdline                           bool   // cmdline exists but cannot be read
 		instance, build                     string // skip reason, "" when removed
 	}{
 		{name: "no process list", instance: "unknown", build: "unknown"},
@@ -197,6 +198,7 @@ func TestVerifyCacheKeepsUnknownState(t *testing.T) {
 		{name: "no name", status: "State:\tS (sleeping)\nUid:\t1\t1\t1\t1\n", comm: "node", cmdline: "node", instance: "unknown", build: "unknown"},
 		{name: "no uid", status: "Name:\tnode\nState:\tS (sleeping)\n", comm: "node", cmdline: "node", instance: "unknown", build: "unknown"},
 		{name: "empty status", status: "\n", comm: "node", cmdline: "node", instance: "unknown", build: "unknown"},
+		{name: "unreadable cmdline", comm: "node", state: "S", environ: "A=1\x00", noCmdline: true, instance: "unknown: pid=42: cmdline unreadable", build: "unknown: pid=42: cmdline unreadable"},
 		{name: "unrelated process", comm: "node", state: "S", cmdline: "node"},
 		{name: "login session", comm: "sshd-session", state: "S", cmdline: "sshd-session: me", denied: true},
 		{name: "zombie", comm: "cadora", state: "Z", denied: true},
@@ -222,6 +224,11 @@ func TestVerifyCacheKeepsUnknownState(t *testing.T) {
 					"status": status, "cmdline": c.cmdline, "environ": environ,
 				} {
 					if err := os.WriteFile(filepath.Join(p, name), []byte(text), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if c.noCmdline {
+					if err := os.Chmod(filepath.Join(p, "cmdline"), 0); err != nil {
 						t.Fatal(err)
 					}
 				}

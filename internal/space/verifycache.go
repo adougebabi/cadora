@@ -235,6 +235,10 @@ func processUses(p, root, dir, mention string) (bool, error) {
 		return false, fmt.Errorf("process status of %q has no valid uid (%q)", comm, uid)
 	}
 	cmdline, cmdErr := os.ReadFile(filepath.Join(p, "cmdline"))
+	if cmdErr != nil && !ended(cmdErr) {
+		// The command may be the only thing that names the directory (a start script still building).
+		return false, fmt.Errorf("cmdline unreadable: %w", cmdErr)
+	}
 	environ, envErr := os.ReadFile(filepath.Join(p, "environ"))
 	if mentions(cmdline, mention) || mentions(environ, mention) {
 		return true, nil
@@ -266,7 +270,7 @@ func processUses(p, root, dir, mention string) (bool, error) {
 	// Login sessions and key agents of this user always hide their files, and their command shows they are
 	// not an instance. One that could be an instance, or does not say what it is, leaves the answer open.
 	if denied && uid == strconv.Itoa(os.Getuid()) &&
-		(cmdErr != nil || len(cmdline) == 0 || comm == "cadora" || comm == "go" || strings.HasSuffix(comm, ".test")) {
+		(len(cmdline) == 0 || comm == "cadora" || comm == "go" || strings.HasSuffix(comm, ".test")) {
 		return false, fmt.Errorf("cannot read the open files of %q", comm)
 	}
 	return false, nil
