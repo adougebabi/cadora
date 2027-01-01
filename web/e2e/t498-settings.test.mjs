@@ -23,7 +23,7 @@ test('C1: both settings routes share group cards, rows and controlled preference
   assert.match(project, /<Segmented<DesignMode>\s+label=\{t\('settings\.designMode'\)\}\s+value=\{value\}\s+onChange=\{onChange\}[\s\S]*?options=\{DESIGN_MODES\.map/)
   assert.match(project, /<Segmented label=\{t\('settings\.mergeMode'\)\} value=\{s\.mergeMode\} onChange=\{\(v\) => set\(\{ mergeMode: v \}\)\}/)
   assert.match(project, /<Segmented\s+label=\{t\('settings\.approvalTimeout'\)\}\s+value=\{s\.approvalTimeout\}\s+onChange=\{\(v\) => set\(\{ approvalTimeout: v \}\)\}/)
-  for (const key of ['reworkCap', 'humanWip', 'botWip', 'taskMaxRuns']) {
+  for (const key of ['reworkCap', 'botWip', 'taskMaxRuns']) {
     assert.match(project, new RegExp(`<ListRow label=\\{t\\('settings\\.${key}'\\)\\} meta=\\{t\\('settings\\.${key}Hint'\\)\\}\\s+actions=\\{<Stepper`))
   }
   assert.match(project, /<SwitchField id="auto-merge"[^\n]+\n\s*checked=\{s\.autoMerge\} onCheckedChange=\{\(v\) => set\(\{ autoMerge: v \}\)\}/)

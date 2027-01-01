@@ -76,7 +76,6 @@ type StatusSpend struct {
 
 type StatusPile struct {
 	Count int      `json:"count"`
-	Cap   int      `json:"cap"` // new dev/design work pauses at this many
 	Items []string `json:"items"`
 }
 
@@ -167,7 +166,6 @@ func (s DBReader) Status(projectID string) (*ProjectStatus, error) {
 	if err != nil {
 		return nil, err
 	}
-	out.WaitingOnPerson.Cap = p.Settings.HumanWipCap
 	out.WaitingOnPerson.Items = []string{}
 	byQueue := map[int]StatusWaiting{}
 	var positions []int

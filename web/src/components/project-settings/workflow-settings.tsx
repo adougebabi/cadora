@@ -88,14 +88,14 @@ export function SettingRow({ label, value, children }: { label: string; value?: 
   )
 }
 
-type PolicyDraft = Pick<ProjectSettings, 'humanWipCap' | 'verifySpaces' | 'designMode' | 'approvalTimeout' | 'taskMaxRuns'>
+type PolicyDraft = Pick<ProjectSettings, 'verifySpaces' | 'designMode' | 'approvalTimeout' | 'taskMaxRuns'>
 
 /** Cadora Iris 其他策略 (G 20): the less-used policies are staged in a sheet and saved together with 保存策略. */
 function OtherPolicies({ project, spaces, spacesState }: { project: Project; spaces: Space[]; spacesState: string }) {
   const { t } = useTranslation()
   const save = useSaveSettings(project.id)
   const s = project.settings
-  const initial = (): PolicyDraft => ({ humanWipCap: s.humanWipCap, verifySpaces: s.verifySpaces, designMode: s.designMode, approvalTimeout: s.approvalTimeout, taskMaxRuns: s.taskMaxRuns || 8 })
+  const initial = (): PolicyDraft => ({ verifySpaces: s.verifySpaces, designMode: s.designMode, approvalTimeout: s.approvalTimeout, taskMaxRuns: s.taskMaxRuns || 8 })
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState<PolicyDraft>(initial)
   const set = (patch: Partial<PolicyDraft>) => setDraft(current => ({ ...current, ...patch }))
@@ -122,9 +122,6 @@ function OtherPolicies({ project, spaces, spacesState }: { project: Project; spa
           <Action variant="primary" busy={save.isPending} onClick={commit}>保存策略</Action>
         </>}>
         <div className="grid gap-(--ui-space-20)" data-testid="other-policies">
-          <PolicyRow label={t('settings.humanWip')}>
-            <Stepper hideLabel label={t('settings.humanWip')} value={draft.humanWipCap} onChange={v => set({ humanWipCap: v })} />
-          </PolicyRow>
           <SwitchField id="auto-dispatch" label="自动派工" hint="暂不可单独设置" checked={false} disabled onCheckedChange={() => {}} />
           <PolicyRow label={t('settings.verifySpaces')} hint={!draft.verifySpaces.length ? t('settings.sameAsDev') : undefined}>
             <SpacePicker spaces={spaces} selected={draft.verifySpaces} label={t('settings.verifySpaces')} empty={spacesState} onChange={ids => set({ verifySpaces: ids })} />
