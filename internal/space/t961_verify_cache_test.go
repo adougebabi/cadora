@@ -1,3 +1,6 @@
+// Owner: T-961. When a verification cache may be removed and when it must stay; see also
+// t961_verify_cache_linux_test.go.
+
 package space
 
 import (
@@ -50,6 +53,10 @@ func seedInstance(t *testing.T, n *Node, port int) string {
 	return dir
 }
 
+// unusedName is an instance number that no other process of the machine mentions in its command, for the tests
+// that look at all of them.
+func unusedName() int { return int(time.Now().UnixNano()) }
+
 func seedGoBuild(t *testing.T, n *Node, name string, age time.Duration) string {
 	dir := filepath.Join(n.CacheHome, "cadora-gotmp", name)
 	cleanupFile(t, filepath.Join(dir, "b001", "x.test"), 50)
@@ -79,15 +86,21 @@ func procView(t *testing.T, pids ...int) string {
 	return dir
 }
 
-// wantKept checks that the directory is still there and that its skip was logged, whichever reason came first:
-// any process of the machine whose files cannot be read makes it "unknown".
-func wantKept(t *testing.T, out *deletionLog, dir string) {
+// wantKept checks that the directory is still there and that its skip gives the reason of this scenario. Who is
+// named matters: another process of the machine must not make the test pass.
+func wantKept(t *testing.T, out *deletionLog, dir, reason string) {
 	t.Helper()
 	checkCleanupPath(t, dir, true)
-	line := regexp.MustCompile(`cleanup skip verify-cache path=` + regexp.QuoteMeta(strconv.Quote(dir)) + ` size_bytes=[0-9]+ reason=(in-use|unknown|port-in-use|verification-pending|recent)`)
+	line := regexp.MustCompile(`(?m)^cleanup skip verify-cache path=` + regexp.QuoteMeta(strconv.Quote(dir)) + ` size_bytes=[0-9]+ reason=` + reason)
 	if !line.MatchString(out.String()) {
-		t.Errorf("no skip of %s in log:\n%s", dir, out.String())
+		t.Errorf("no skip of %s with reason %q in log:\n%s", dir, reason, out.String())
 	}
+}
+
+// inUse and unreadableBy are the reasons of a skip because of one process.
+func inUse(pid int) string { return fmt.Sprintf(`in-use pid=%d$`, pid) }
+func unreadableBy(pid int) string {
+	return fmt.Sprintf(`unknown: (pid=[0-9]+: .*; )?pid=%d: (cwd|exe|fd|fd/[0-9]+) unreadable: permission denied`, pid)
 }
 
 func needProc(t *testing.T) {
@@ -145,9 +158,9 @@ func TestVerifyCacheKeepsUsedInstances(t *testing.T) {
 	needProc(t)
 	n, out := verifyCacheNode(t)
 	// Each process says it is ready, then waits for its input to close.
-	start := func(dir, script string, args ...string) {
+	start := func(dir, script string) (pid int) {
 		t.Helper()
-		cmd := exec.Command("sh", append([]string{"-c", script + "; echo ready; read x"}, args...)...)
+		cmd := exec.Command("sh", "-c", script+"; echo ready; read x")
 		cmd.Dir = dir
 		in, _ := cmd.StdinPipe()
 		stdout, _ := cmd.StdoutPipe()
@@ -158,29 +171,31 @@ func TestVerifyCacheKeepsUsedInstances(t *testing.T) {
 		if _, err := io.ReadFull(stdout, make([]byte, 6)); err != nil {
 			t.Fatal(err)
 		}
+		return cmd.Process.Pid
 	}
-	var kept []string
-	opened := seedInstance(t, n, 1)
+	want := map[string]string{}
+	opened := seedInstance(t, n, unusedName())
 	t.Setenv("T961_FILE", "control.db")
-	start(filepath.Join(opened, "data"), `exec 3<"$T961_FILE"; cd /`)
-	kept = append(kept, opened)
-	cwd := seedInstance(t, n, 2)
-	start(cwd, ":")
-	kept = append(kept, cwd)
-	building := seedInstance(t, n, 3)
-	start("/", `: "$HOME/.cache/cadora-verify/3"`)
-	kept = append(kept, building)
+	want[opened] = inUse(start(filepath.Join(opened, "data"), `exec 3<"$T961_FILE"; cd /`))
+	cwd := seedInstance(t, n, unusedName())
+	want[cwd] = inUse(start(cwd, ":"))
+	script := unusedName()
+	building := seedInstance(t, n, script)
+	want[building] = inUse(start("/", fmt.Sprintf(`: "$HOME/.cache/cadora-verify/%d"`, script)))
 
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer l.Close()
-	kept = append(kept, seedInstance(t, n, l.Addr().(*net.TCPAddr).Port), seedGoBuild(t, n, "go-build1", 0))
+	want[seedInstance(t, n, l.Addr().(*net.TCPAddr).Port)] = "port-in-use$"
+	want[seedGoBuild(t, n, "go-build1", 0)] = "recent$"
+	running := seedGoBuild(t, n, fmt.Sprintf("go-build%d", unusedName()), 2*time.Hour)
+	want[running] = inUse(start(filepath.Join(running, "b001"), "exec 3<x.test; cd /"))
 
 	n.housekeepWithReport(t.Context(), nil, "one")
-	for _, dir := range kept {
-		wantKept(t, out, dir)
+	for dir, reason := range want {
+		wantKept(t, out, dir, reason)
 	}
 	if strings.Contains(out.String(), "cleanup verify-cache path=") {
 		t.Errorf("removal logged:\n%s", out.String())
@@ -201,8 +216,7 @@ func TestVerifyCacheKeepsPendingVerification(t *testing.T) {
 	defer env.stop()
 	pending := seedInstance(t, n, env.ports["api"])
 	n.housekeepWithReport(t.Context(), nil, "one")
-	wantKept(t, out, pending)
-	wantLog(t, out, "reason=verification-pending")
+	wantKept(t, out, pending, "verification-pending$")
 
 	env.stop()
 	n.housekeepWithReport(t.Context(), nil, "two")
@@ -230,6 +244,7 @@ func TestVerifyCacheKeepsUnknownState(t *testing.T) {
 		{name: "invalid state", comm: "node", state: "?", cmdline: "node", instance: "unknown", build: "unknown"},
 		{name: "no name", status: "State:\tS (sleeping)\nUid:\t1\t1\t1\t1\n", comm: "node", cmdline: "node", instance: "unknown", build: "unknown"},
 		{name: "no uid", status: "Name:\tnode\nState:\tS (sleeping)\n", comm: "node", cmdline: "node", instance: "unknown", build: "unknown"},
+		{name: "no gid", status: "Name:\tnode\nState:\tS (sleeping)\nUid:\t1\t1\t1\t1\n", comm: "node", cmdline: "node", instance: "unknown", build: "unknown"},
 		{name: "empty status", status: "\n", comm: "node", cmdline: "node", instance: "unknown", build: "unknown"},
 		{name: "unreadable cmdline", comm: "node", state: "S", environ: "A=1\x00", noCmdline: true, instance: "unknown: pid=42: cmdline unreadable", build: "unknown: pid=42: cmdline unreadable"},
 		{name: "unrelated process", comm: "node", state: "S", cmdline: "node"},
@@ -254,7 +269,7 @@ func TestVerifyCacheKeepsUnknownState(t *testing.T) {
 				environ := strings.ReplaceAll(c.environ, "%s", filepath.Join(n.CacheHome, "cadora-gotmp"))
 				status := c.status
 				if status == "" {
-					status = fmt.Sprintf("Name:\t%s\nState:\t%s (x)\nUid:\t%d\t0\t0\t0\n", c.comm, c.state, os.Getuid())
+					status = fmt.Sprintf("Name:\t%[1]s\nState:\t%[2]s (x)\nUid:\t%[3]d\t%[3]d\t%[3]d\t%[3]d\nGid:\t%[4]d\t%[4]d\t%[4]d\t%[4]d\n", c.comm, c.state, os.Getuid(), os.Getgid())
 				}
 				for name, text := range map[string]string{
 					"status": status, "cmdline": c.cmdline, "environ": environ,
@@ -291,6 +306,60 @@ func TestVerifyCacheKeepsUnknownState(t *testing.T) {
 				if reason != "" {
 					wantLog(t, out, fmt.Sprintf("cleanup skip verify-cache path=%q size_bytes=%d reason=%s", dir, dirSize(dir), reason))
 				}
+			}
+		})
+	}
+}
+
+// cadora: T-961 C2
+func TestVerifyCacheOutsider(t *testing.T) {
+	uid, gid := os.Getuid(), os.Getgid()
+	if uid == 0 {
+		t.Skip("root's own processes are not outsiders to root")
+	}
+	// Each process: name, parent, session, user, group.
+	type process struct {
+		comm                      string
+		parent, session, uid, gid int
+	}
+	sshd, manager := process{"sshd-session", 1, 10, 0, 0}, process{"systemd", 1, 10, uid, gid}
+	for _, c := range []struct {
+		name   string
+		parent process // pid 10
+		p      process // pid 20
+		want   bool
+	}{
+		{"login session", sshd, process{"sshd-session", 10, 10, uid, gid}, true},
+		{"only the name of one", process{"bash", 1, 10, uid, gid}, process{"sshd-session", 10, 10, uid, gid}, false},
+		{"only the names, parent too", process{"sshd-session", 1, 10, uid, gid}, process{"sshd-session", 10, 10, uid, gid}, false},
+		{"only the name, orphaned", sshd, process{"sshd-session", 1, 20, uid, gid}, false},
+		{"command of a login session", sshd, process{"holder", 10, 20, uid, gid}, false},
+		{"service manager's helper", manager, process{"(sd-pam)", 10, 10, uid, gid}, true},
+		{"only its name, adopted by the manager", manager, process{"(sd-pam)", 10, 20, uid, gid}, false},
+		{"another user", manager, process{"node", 1, 20, uid + 1, gid}, true},
+		{"a service with its own group", manager, process{"node", 1, 20, uid, gid + 1}, true},
+		{"key agent's name", manager, process{"ssh-agent", 10, 20, uid, gid}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			proc := t.TempDir()
+			for pid, p := range map[int]process{10: c.parent, 20: c.p} {
+				cleanupFile(t, filepath.Join(proc, strconv.Itoa(pid), "status"), 0)
+				for name, text := range map[string]string{
+					"status": fmt.Sprintf("Name:\t%s\nState:\tS (sleeping)\nPPid:\t%d\nUid:\t%[3]d\t%[3]d\t%[3]d\t%[3]d\nGid:\t%[4]d\t%[4]d\t%[4]d\t%[4]d\n", p.comm, p.parent, p.uid, p.gid),
+					"stat":   fmt.Sprintf("%d (%s) S %d %d %d 0 -1", pid, p.comm, p.parent, p.session, p.session),
+				} {
+					if err := os.WriteFile(filepath.Join(proc, strconv.Itoa(pid), name), []byte(text), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			p := filepath.Join(proc, "20")
+			status, err := readStatus(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := outsider(p, status); got != c.want {
+				t.Errorf("outsider = %v, want %v", got, c.want)
 			}
 		})
 	}

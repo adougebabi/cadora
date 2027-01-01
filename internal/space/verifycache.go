@@ -126,6 +126,14 @@ func (n *cleanupPass) reclaimDir(proc, root, name string, age time.Duration) {
 			return
 		}
 	}
+	pending := func() bool { return port > 0 && heldPorts.ports[port] > 0 } // with heldPorts.mu
+	heldPorts.mu.Lock()
+	waiting := pending()
+	heldPorts.mu.Unlock()
+	if waiting {
+		skip("verification-pending")
+		return
+	}
 	// Last, so as little time as possible passes between this and the removal.
 	user, err := dirUser(proc, root, name)
 	if err != nil {
@@ -138,7 +146,7 @@ func (n *cleanupPass) reclaimDir(proc, root, name string, age time.Duration) {
 	}
 	// Renaming under the lock means an instance that gets this port next never loses files it just wrote.
 	heldPorts.mu.Lock()
-	if port > 0 && heldPorts.ports[port] > 0 {
+	if pending() { // since the first look
 		heldPorts.mu.Unlock()
 		skip("verification-pending")
 		return
@@ -175,6 +183,7 @@ func dirUser(proc, root, name string) (string, error) {
 	dir := filepath.Join(real, name)
 	mention := filepath.Base(root) + "/" + name // scripts write $HOME/.cache/… unexpanded
 	seen := false
+	var unknown []string
 	var hidden error
 	for _, e := range entries {
 		if _, err := strconv.Atoi(e.Name()); err != nil {
@@ -184,25 +193,28 @@ func dirUser(proc, root, name string) (string, error) {
 		look := func() (bool, error) { return processUses(filepath.Join(proc, e.Name()), root, dir, mention) }
 		used, err := look()
 		// A process that is just exiting hides its files for a moment before it is gone: look again.
-		for try := 0; err != nil && !errors.As(err, new(hiddenError)) && try < 5; try++ {
+		for try := 0; err != nil && !errors.As(err, new(hiddenError)) && len(unknown) == 0 && try < 5; try++ {
 			time.Sleep(20 * time.Millisecond)
 			used, err = look()
 		}
 		if used {
 			return "pid=" + e.Name(), nil
 		}
-		if err != nil {
-			err = fmt.Errorf("pid=%s: %w", e.Name(), err)
-			if !errors.As(err, new(hiddenError)) {
-				return "", err
-			}
-			if hidden == nil {
-				hidden = err
-			}
+		if err == nil {
+			continue
+		}
+		err = fmt.Errorf("pid=%s: %w", e.Name(), err)
+		if !errors.As(err, new(hiddenError)) {
+			unknown = append(unknown, err.Error()) // keep looking: a later process may be a certain user
+		} else if hidden == nil {
+			hidden = err
 		}
 	}
 	if !seen {
 		return "", fmt.Errorf("no processes listed in %s", proc)
+	}
+	if len(unknown) > 0 {
+		return "", errors.New(strings.Join(unknown, "; "))
 	}
 	// Unreadable is never "not using it": the kernel has to confirm that nothing has the files open.
 	if hidden != nil {
@@ -214,20 +226,78 @@ func dirUser(proc, root, name string) (string, error) {
 }
 
 // hiddenError is a process outside verification that shows none of its files. Every machine has some for
-// good: the system's services, login sessions and key agents. Keeping every directory because of them would
-// mean never removing any, so the files themselves are asked instead (provenClosed).
+// good: the system's services and login sessions. Keeping every directory because of them would mean never
+// removing any, so the files themselves are asked instead (provenClosed).
 type hiddenError struct{ error }
 
-// loginProcess are the programs that hide their files while running with this user's own credentials.
-var loginProcess = map[string]bool{"sshd": true, "sshd-session": true, "(sd-pam)": true, "ssh-agent": true, "gpg-agent": true}
+// processStatus is what /proc/<pid>/status says of a process, readable for every process.
+type processStatus struct {
+	comm, state, parent string
+	uids, gids          []string // real, effective, saved, file system
+}
 
-// outsider reports whether a process cannot come from a verification: whatever one starts has this space's
-// user and group, and only the system or another user starts something with different ones.
-func outsider(comm string, uids, gids []string) bool {
-	other := func(ids []string, own int) bool {
-		return len(ids) == 4 && slices.ContainsFunc(ids, func(id string) bool { return id != strconv.Itoa(own) })
+func readStatus(p string) (s processStatus, err error) {
+	raw, err := os.ReadFile(filepath.Join(p, "status"))
+	for _, line := range strings.Split(string(raw), "\n") {
+		key, value, _ := strings.Cut(line, ":")
+		f := strings.Fields(value)
+		if len(f) == 0 {
+			continue
+		}
+		switch key {
+		case "Name":
+			s.comm = f[0]
+		case "State":
+			s.state = f[0]
+		case "PPid":
+			s.parent = f[0]
+		case "Uid":
+			s.uids = f
+		case "Gid":
+			s.gids = f
+		}
 	}
-	return loginProcess[comm] || other(uids, os.Getuid()) || other(gids, os.Getgid())
+	return s, err
+}
+
+// outsider reports whether a process (at p, in /proc) cannot come from a verification. Its name alone says
+// nothing, any process can take one (T-961: a test process called sshd-session had an instance's data open).
+// What counts is what the system sets: whatever a verification starts has this space's user and group, and
+// the login programs that run with them are still attached to the system process that made them.
+func outsider(p string, s processStatus) bool {
+	all := func(ids []string, id int) bool {
+		return !slices.ContainsFunc(ids, func(v string) bool { return v != strconv.Itoa(id) })
+	}
+	if !all(s.uids, os.Getuid()) || !all(s.gids, os.Getgid()) {
+		return true
+	}
+	// A process whose parent ended is given to process 1, so that one being root's proves nothing.
+	if s.parent == "" || s.parent == "0" || s.parent == "1" {
+		return false
+	}
+	up := filepath.Join(filepath.Dir(p), s.parent)
+	parent, err := readStatus(up)
+	if err != nil || len(parent.uids) != 4 {
+		return false
+	}
+	switch s.comm {
+	case "sshd", "sshd-session": // the user's half of a connection, under root's half
+		return strings.HasPrefix(parent.comm, "sshd") && all(parent.uids, 0)
+	case "(sd-pam)": // made by the user's service manager, in the manager's own session; adopted ones have another
+		sid := sessionOf(p)
+		return parent.comm == "systemd" && sid == s.parent && sid == sessionOf(up)
+	}
+	return false
+}
+
+// sessionOf is the session id of the process at p, "" when it cannot be read.
+func sessionOf(p string) string {
+	raw, _ := os.ReadFile(filepath.Join(p, "stat"))
+	f := strings.Fields(string(raw[bytes.LastIndexByte(raw, ')')+1:])) // the name before it can hold spaces
+	if len(f) < 4 {
+		return ""
+	}
+	return f[3]
 }
 
 func ended(err error) bool {
@@ -237,32 +307,14 @@ func ended(err error) bool {
 // processUses reports whether a process uses dir. Anything that cannot be read is an error, never a "no":
 // a hiddenError when it is an outsider that hides all of its files, so that only the files themselves can tell.
 func processUses(p, root, dir, mention string) (bool, error) {
-	status, err := os.ReadFile(filepath.Join(p, "status"))
+	status, err := readStatus(p)
 	if ended(err) {
 		return false, nil
 	}
 	if err != nil {
 		return false, unreadable("status", err)
 	}
-	var comm, state, uid string
-	var uids, gids []string
-	for _, line := range strings.Split(string(status), "\n") {
-		key, value, _ := strings.Cut(line, ":")
-		f := strings.Fields(value)
-		if len(f) == 0 {
-			continue
-		}
-		switch key {
-		case "Name":
-			comm = f[0]
-		case "State":
-			state = f[0]
-		case "Uid":
-			uid, uids = f[0], f
-		case "Gid":
-			gids = f
-		}
-	}
+	comm, state := status.comm, status.state
 	if state == "Z" || state == "X" {
 		return false, nil // exited: holds no files
 	}
@@ -270,8 +322,10 @@ func processUses(p, root, dir, mention string) (bool, error) {
 	if comm == "" || len(state) != 1 || !strings.Contains("RSDTtKWPI", state) {
 		return false, fmt.Errorf("process status has no valid name or state (name %q, state %q)", comm, state)
 	}
-	if _, err := strconv.ParseUint(uid, 10, 32); err != nil {
-		return false, fmt.Errorf("process status of %q has no valid uid (%q)", comm, uid)
+	for _, ids := range [][]string{status.uids, status.gids} {
+		if len(ids) != 4 || slices.ContainsFunc(ids, func(id string) bool { _, err := strconv.ParseUint(id, 10, 32); return err != nil }) {
+			return false, fmt.Errorf("process status of %q has no valid uid or gid (%q)", comm, ids)
+		}
 	}
 	cmdline, cmdErr := os.ReadFile(filepath.Join(p, "cmdline"))
 	if cmdErr != nil && !ended(cmdErr) {
@@ -320,7 +374,7 @@ func processUses(p, root, dir, mention string) (bool, error) {
 	}
 	// Any other process may be using the directory, even without a file open: it may have only the directory
 	// itself open or be working in it, and nothing outside the process can tell.
-	if hides && outsider(comm, uids, gids) {
+	if hides && outsider(p, status) {
 		return false, hiddenError{failed}
 	}
 	return false, failed
