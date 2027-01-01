@@ -1259,7 +1259,7 @@ func (s *targetSync) run(ctx context.Context, fetch bool) *store.RunResult {
 		if s.repoLock != nil {
 			s.repoLock.Lock()
 		}
-		err := fetchOrigin(ctx, s.work, "origin")
+		err := fetchOrigin(ctx, s.work, s.rep, "origin")
 		if s.repoLock != nil {
 			s.repoLock.Unlock()
 		}
