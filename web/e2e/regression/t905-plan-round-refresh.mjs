@@ -9,6 +9,24 @@ async function paragraphTop(paragraph) {
   return paragraph.evaluate(element => element.getBoundingClientRect().top)
 }
 
+async function positionParagraph(paragraph, top) {
+  await paragraph.evaluate(async (element, target) => {
+    await document.fonts.ready
+    const main = element.closest('main')
+    main.scrollBy({ top: element.getBoundingClientRect().top - target, behavior: 'instant' })
+  }, top)
+  await expect(paragraph).toBeInViewport({ ratio: 0.5 })
+  const actual = await paragraphTop(paragraph)
+  expect(Math.abs(actual - top)).toBeLessThanOrEqual(8)
+  return actual
+}
+
+async function expectPosition(paragraph, before, message) {
+  await expect.poll(async () => Math.abs(await paragraphTop(paragraph) - before), { message }).toBeLessThanOrEqual(8)
+  await expect(paragraph).toBeInViewport({ ratio: 0.5 })
+  return paragraphTop(paragraph)
+}
+
 async function checkRefresh(page, entry, keep) {
   await page.goto(`${base}/#/p/cadora/task/T-60?mock-scenario=plan-detail-three-rounds#${entry}`)
   const section = page.locator('#technical-plan')
@@ -35,25 +53,15 @@ async function checkRefresh(page, entry, keep) {
 
   const paragraph = body(selected).locator('p').first()
   await expect(paragraph).toBeVisible()
-  await paragraph.evaluate(async element => {
-    await document.fonts.ready
-    const main = element.closest('main')
-    main.scrollBy({ top: element.getBoundingClientRect().top - window.innerHeight / 4, behavior: 'instant' })
-  })
-  await expect(paragraph).toBeInViewport({ ratio: 0.5 })
-  const before = await paragraphTop(paragraph)
-  expect(Math.abs(before - page.viewportSize().height / 4)).toBeLessThanOrEqual(8)
+  const { width, height } = page.viewportSize()
+  const before = await positionParagraph(paragraph, height / 4)
   const positions = [before]
   for (let reload = 1; reload <= 2; reload++) {
     await page.reload()
     await expect(section.locator('[data-plan-round="1"] h4')).toBeVisible({ timeout: 30_000 })
     await expect(page).toHaveURL(new RegExp(`#${entry}$`))
     await expect(toggle(selected, '收起')).toHaveAttribute('aria-expanded', 'true')
-    await expect(paragraph).toBeInViewport({ ratio: 0.5 })
-    await expect.poll(async () => Math.abs(await paragraphTop(paragraph) - before), {
-      message: `第 ${reload} 次刷新后 v${selected} 首段与初始位置 ${before}px 的偏差`,
-    }).toBeLessThanOrEqual(8)
-    const after = await paragraphTop(paragraph)
+    const after = await expectPosition(paragraph, before, `第 ${reload} 次刷新后 v${selected} 首段位置`)
     expect(Math.abs(after - positions.at(-1))).toBeLessThanOrEqual(8)
     positions.push(after)
     await expect(toggle(closed, '查看')).toHaveAttribute('aria-expanded', 'false')
@@ -65,12 +73,40 @@ async function checkRefresh(page, entry, keep) {
     '第 3 轮 · 方案 v3',
   ])
   await expect(section.locator('#plan-方案')).toContainText('游标由摘录时间和记录 ID 组成，按这两个字段倒序翻页。')
-  console.log(`${page.viewportSize().width}px #${entry} v${selected} 首段 top：${positions.join(' → ')} px`)
+  console.log(`${width}px #${entry} v${selected} 首段 top：${positions.join(' → ')} px`)
+
+  const departure = await positionParagraph(paragraph, 171)
+  await page.goto(`${base}/#/p/cadora/task/T-61?mock-scenario=plan-detail-three-rounds`)
+  await expect(section.locator('#plan-方案')).toContainText('复用现有归档查询接口')
+  await page.goBack()
+  await expect(page).toHaveURL(new RegExp(`#${entry}$`))
+  await expect(toggle(selected, '收起')).toHaveAttribute('aria-expanded', 'true')
+  await expect(toggle(closed, '查看')).toHaveAttribute('aria-expanded', 'false')
+  const returned = await expectPosition(paragraph, departure, '从 T-61 返回后恢复原轮次首段位置')
+  console.log(`${width}px #${entry} 往返任务：${departure} → ${returned} px`)
+
+  if (selected === 2) {
+    const paragraphs = body(2).locator('p')
+    const middle = paragraphs.nth(Math.floor(await paragraphs.count() / 2))
+    const middleText = await middle.innerText()
+    const span = await paragraphs.evaluateAll(elements =>
+      elements.at(-1).getBoundingClientRect().bottom - elements[0].getBoundingClientRect().top)
+    expect(span, '第二轮正文超过两屏').toBeGreaterThan(2 * height)
+    const midpoint = await positionParagraph(middle, height / 3)
+    await expect(paragraph).not.toBeInViewport()
+    await page.reload()
+    await expect(toggle(2, '收起')).toHaveAttribute('aria-expanded', 'true', { timeout: 30_000 })
+    await expect(middle).toHaveText(middleText)
+    const restored = await expectPosition(middle, midpoint, '刷新后保持长文中段阅读位置')
+    await expect(paragraph).not.toBeInViewport()
+    console.log(`${width}px #${entry} 正文 ${span}px，中段：${midpoint} → ${restored} px`)
+  }
 }
 
 try {
   for (const [index, width] of [375, 390, 500, 768, 1280, 1440].entries()) {
-    for (const entry of ['technical-plan', 'plan-feedback', 'plan-approve']) {
+    const entries = ['technical-plan', 'plan-feedback', 'plan-approve']
+    const results = await Promise.allSettled(entries.map(async entry => {
       const page = await browser.newPage({ viewport: { width, height: 900 }, serviceWorkers: 'block' })
       try {
         await checkRefresh(page, entry, index % 2 === 0 ? 2 : 1)
@@ -79,7 +115,8 @@ try {
       } finally {
         await page.close()
       }
-    }
+    }))
+    for (const result of results) if (result.status === 'rejected') throw result.reason
   }
 } finally {
   await browser.close()

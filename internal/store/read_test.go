@@ -14,22 +14,29 @@ import (
 
 func TestTaskDetailInterleavedPlanRounds(t *testing.T) {
 	s, sp := planRewriteSetup(t)
-	a1, b1, a2 := samplePlan(), samplePlan(), samplePlan()
+	a1, b1 := samplePlan(), samplePlan()
 	a1.Approach = "收藏按消息编号存储"
 	b1.Approach = "归档按时间分页"
-	a2.Approach = "收藏按用户和消息编号去重"
 
 	a, _ := deliverPlan(t, s, sp, "收藏", a1)
 	b, _ := deliverPlan(t, s, sp, "归档", b1)
-	const feedback = "按用户去重"
-	if _, err := s.RevisePlan(a, feedback); err != nil {
-		t.Fatal(err)
+	revise := func(id, feedback, approach string) {
+		t.Helper()
+		if _, err := s.RevisePlan(id, feedback); err != nil {
+			t.Fatal(err)
+		}
+		run := nextPlanRun(t, s, sp, id)
+		plan := samplePlan()
+		plan.Approach = approach
+		plan.AnswerOutcomes = []model.PlanAnswerOutcome{outcome(rewriteAnswerID(t, run.Brief, feedback), approach)}
+		if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "succeeded", Plan: plan}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	run := nextPlanRun(t, s, sp, a)
-	a2.AnswerOutcomes = []model.PlanAnswerOutcome{outcome(rewriteAnswerID(t, run.Brief, feedback), a2.Approach)}
-	if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "succeeded", Plan: a2}); err != nil {
-		t.Fatal(err)
-	}
+	const a2 = "收藏按用户和消息编号去重"
+	const b2 = "归档按时间和记录编号生成游标"
+	revise(a, "按用户去重", a2)
+	revise(b, "同一时间的记录按编号排序", b2)
 
 	check := func(id string, want ...string) {
 		t.Helper()
@@ -65,8 +72,8 @@ func TestTaskDetailInterleavedPlanRounds(t *testing.T) {
 		}
 	}
 	for range 3 {
-		check(a, a1.Approach, a2.Approach)
-		check(b, b1.Approach)
+		check(a, a1.Approach, a2)
+		check(b, b1.Approach, b2)
 	}
 }
 

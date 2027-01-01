@@ -1,5 +1,5 @@
 import { JourneyBlock } from '@/components/common/journey'
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import { useLocation } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -35,22 +35,26 @@ export function PlanSection({ task }: { task: Task }) {
   const { t } = useTranslation()
   const hash = useLocation({ select: location => location.hash })
   const v = task.plan
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (task.kind !== 'plan') return
-    // Read the final position on departure, including scrolls after the last toggle.
+    const section = document.getElementById('technical-plan')
     function savePosition() {
-      const body = document.querySelector(readingAnchor)
+      const body = section?.querySelector('[data-plan-reading-anchor]')
       const paragraph = body?.querySelector('p')
       if (!body || !paragraph) return
-      const { top, bottom } = paragraph.getBoundingClientRect()
+      const { top, bottom } = body.getBoundingClientRect()
+      if (bottom <= 0 || top >= window.innerHeight) return
       try {
-        const key = paragraphKey(task.id, body)
-        if (bottom > 0 && top < window.innerHeight) sessionStorage.setItem(key, String(top))
-        else sessionStorage.removeItem(key)
+        // The first paragraph can be far above the viewport when reading a long round.
+        sessionStorage.setItem(paragraphKey(task.id, body), String(paragraph.getBoundingClientRect().top))
       } catch { /* Storage may be blocked. */ }
     }
     window.addEventListener('pagehide', savePosition)
-    return () => window.removeEventListener('pagehide', savePosition)
+    return () => {
+      window.removeEventListener('pagehide', savePosition)
+      // Hash navigation keeps the document alive. Measure before React detaches the old task.
+      savePosition()
+    }
   }, [task.kind, task.id])
 
   useEffect(() => {
