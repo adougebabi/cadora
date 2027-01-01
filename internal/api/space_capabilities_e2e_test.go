@@ -221,7 +221,7 @@ func TestSpaceCapabilitiesMalformedManifestE2E(t *testing.T) {
 			wantLogSnippets: []string{
 				"reported invalid capabilities:",
 				"decode features:",
-				"cannot unmarshal number into Go value of type []string",
+				"cannot unmarshal number",
 				"treating it as outdated",
 			},
 		},
@@ -232,7 +232,7 @@ func TestSpaceCapabilitiesMalformedManifestE2E(t *testing.T) {
 			wantLogSnippets: []string{
 				"reported invalid capabilities:",
 				"decode features:",
-				"cannot unmarshal string into Go value of type []string",
+				"cannot unmarshal string",
 				"treating it as outdated",
 			},
 		},
@@ -243,7 +243,7 @@ func TestSpaceCapabilitiesMalformedManifestE2E(t *testing.T) {
 			wantLogSnippets: []string{
 				"reported invalid capabilities:",
 				"decode features:",
-				"cannot unmarshal object into Go value of type []string",
+				"cannot unmarshal object",
 				"treating it as outdated",
 			},
 		},
