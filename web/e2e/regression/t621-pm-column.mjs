@@ -27,18 +27,19 @@ try {
         return { left, right, inputLeft: input.left, inputRight: input.right, inputTop: input.top }
       }
       scrollport.scrollTop = scrollport.scrollHeight
-      const bottom = sample()
+      await new Promise(requestAnimationFrame)
+      const bottom = { ...sample(), lastBottom: [...list.querySelectorAll('[data-message-id]')].at(-1).getBoundingClientRect().bottom }
       scrollport.scrollTop = 0
       await new Promise(requestAnimationFrame)
-      return { bottom, top: sample(), scrollportBottom: scrollport.getBoundingClientRect().bottom }
+      return { bottom, top: sample() }
     })
 
     for (const [position, edges] of [['start', geometry.top], ['end', geometry.bottom]]) {
       expect(edges.inputLeft, `${width}px ${position}: composer and feed left edges`).toBe(edges.left)
       expect(edges.inputRight, `${width}px ${position}: composer and feed right edges`).toBe(edges.right)
-      expect(edges.inputTop, `${width}px ${position}: the composer sits below the aligned message viewport`)
-        .toBeGreaterThanOrEqual(geometry.scrollportBottom)
     }
+    // The composer floats over the feed, which keeps enough room at its end for the last message.
+    expect(geometry.bottom.lastBottom, `${width}px: the last message ends above the composer`).toBeLessThanOrEqual(geometry.bottom.inputTop + 1)
     await page.close()
   }
 } finally {

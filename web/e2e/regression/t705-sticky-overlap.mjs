@@ -8,6 +8,11 @@ const browser = await chromium.launch()
 
 async function revealText(target, scroller, bars = []) {
   await expect(target).toBeVisible()
+  // The header height reaches the scroll margin one frame after a resize, so scroll again until it has.
+  await expect(() => revealOnce(target, scroller, bars)).toPass({ timeout: 5_000 })
+}
+
+async function revealOnce(target, scroller, bars) {
   await target.evaluate(el => el.scrollIntoView({ block: 'start', inline: 'nearest' }))
   const bounds = await scroller.boundingBox()
   const barBottoms = await Promise.all(bars.map(async bar => {
@@ -53,11 +58,11 @@ try {
       const secondary = page.locator('[data-scroll-header="secondary"]')
 
       await page.goto(`${base}/#/projects/new`)
-      const merge = page.locator('#np-merge')
+      const merge = page.getByRole('radiogroup', { name: '合并方式' })
       await expect(merge).toBeVisible()
       await checkShortScrollport(page, main, [primary])
       await revealText(merge, main, [primary])
-      await revealText(page.locator('#np-merge-hint'), main, [primary])
+      await revealText(page.getByRole('button', { name: '建好，去检查' }), main, [primary])
 
       await page.setViewportSize({ width, height: 600 })
       await page.goto(`${base}/#/p/cadora/group?tab=board`)
@@ -74,17 +79,20 @@ try {
       const messages = log.locator('[data-message-id]')
       await expect(messages.last()).toBeInViewport()
       const header = main.locator('header:has(h1)').first()
-      const bars = width <= 768 ? [header] : [header, page.getByRole('group', { name: '筛选群聊' })]
-      // The center of a short viewport can land on a scrollable block inside a message.
+      const bars = [header]
+      // The center of a short viewport can land on a scrollable block inside a message, so look for a point beside them.
       const gutter = await log.evaluate(el => {
         const viewport = el.getBoundingClientRect()
-        const column = el.querySelector('[role="log"]').getBoundingClientRect()
-        const clientLeft = viewport.left + el.clientLeft
-        const x = (clientLeft + column.left) / 2
         const y = viewport.top + el.clientTop + el.clientHeight / 2
-        return { x, y, hitsLog: document.elementFromPoint(x, y) === el }
+        for (let x = viewport.left + el.clientLeft + 2; x < viewport.left + el.clientWidth; x += 4) {
+          let hit = document.elementFromPoint(x, y)
+          if (!hit || !el.contains(hit)) continue
+          while (hit !== el && !/(auto|scroll)/.test(getComputedStyle(hit).overflowY)) hit = hit.parentElement
+          if (hit === el) return { x, y }
+        }
+        return null
       })
-      assert.ok(gutter.hitsLog, `${width}px: the wheel must target the chat scrollport outside the message column`)
+      assert.ok(gutter, `${width}px: no point in the chat scrolls the chat itself`)
       await page.mouse.move(gutter.x, gutter.y)
       await page.mouse.wheel(0, -100_000)
       await expect.poll(() => log.evaluate(el => el.scrollTop), { message: `${width}px: the chat scrollport should reach the start` }).toBe(0)

@@ -102,3 +102,29 @@ test('PM 阅读对照保留消息顺序和来源，只把短期重复提醒的�
     assert.deepEqual(pmReadingMessages(pair), pair)
   }
 })
+
+test('阅读目标样本只对明确选项生成决策，私聊与群聊都能从简述回到对应任务', async () => {
+  const { readingDrafts } = await import('./pm-density.ts')
+  for (const channel of ['pm', 'group']) {
+    const { messages, tasks } = take('pm-density', channel)
+    const original = structuredClone(messages)
+    const rendered = readingDrafts(messages)
+    assert.deepEqual(messages, original)
+    assert.deepEqual(take('pm-turns', channel).messages, rendered)
+    const choices = rendered.filter((m) => m.kind === 'decision')
+    assert.equal(choices.length, 1)
+    assert.equal(choices[0].taskId, 'T-96105')
+    assert.equal(choices[0].options.length, 3)
+    assert.equal(choices[0].options.filter((o) => o.recommended).length, 1)
+    assert.equal(choices[0].chosen, undefined)
+    assert.ok(rendered.every((m) => m.conversationId === channel + ':cadora'))
+    const text = rendered
+      .filter((m) => m.kind === 'text')
+      .map((m) => m.text)
+      .join('\n')
+    assert.match(text, /T-96104/)
+    assert.doesNotMatch(text, /rendering chunks|regress-C1/)
+    assert.match(tasks.find((t) => t.id === 'T-96105').brief, /rendering chunks/)
+    assert.ok((text.match(/T-\d+/g) ?? []).every((id) => tasks.some((t) => t.id === id)))
+  }
+})

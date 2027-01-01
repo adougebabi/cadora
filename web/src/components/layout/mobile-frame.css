@@ -41,7 +41,7 @@
 .m-trail-project .frame-project-mark[data-size=sm] > svg { width: 14px; height: 14px; }
 .m-trail-sep { color: var(--iris-muted); }
 .m-trail-title { flex: 1; min-width: 0; overflow: hidden; font-size: var(--ui-text-chat); font-weight: 700; color: var(--ui-ink-1); text-overflow: ellipsis; white-space: nowrap; }
-.m-trail-actions { display: flex; flex: none; align-items: center; }
+.m-trail-actions { display: flex; flex: none; align-items: center; gap: var(--ui-space-10); }
 
 /* 历史任务 (M20, and the PC entry under the project column) */
 .task-history { display: grid; gap: var(--ui-space-24); padding: var(--ui-space-24) var(--ui-space-16) var(--ui-space-40); }

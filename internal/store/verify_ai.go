@@ -59,7 +59,7 @@ func renderVerifyBrief(taskID, title, brief, target, branch string, criteria []m
   - 界面：在 %[2]s/ 下写 Playwright 脚本。按验收配方和应用路由使用实际数据中的 ID，保留 URL 的 hash。打开页面并操作到指定状态，等待能证明该场景已就绪的目标 DOM 可见，再判断标准并截图到 %[2]s/evidence/。
   - 就绪条件要按宽度判断：验收配方里写的就绪元素在某个宽度本来就不存在时（比如只在桌面显示的侧栏），改用页面主体内容判断就绪，不要因此把标准判成 unverified。
   - 导航前监听 Playwright 的 response 和 requestfailed 事件，记录加载失败的资源完整 URL、HTTP 状态码（没有 HTTP 响应时记录网络错误）。如果导航文档返回 200 但入口 JS 返回 404，或等待超时仍无法确认场景已就绪，将受影响的视觉标准标为 unverified，并在 reason 和证据里写明页面、失败资源及状态码或未出现的就绪元素。
-- 只读代码就能确认的（比如纯重构、文案、配置），可以靠读代码判断，但在 reason 里写清楚依据（文件和行）。
+- 用户能看到、用到的行为必须真的操作一遍，**不能靠读代码判 pass**。只有不改变行为的（纯重构、文案、配置）才可以读代码判断，并在 reason 里写清楚依据（文件和行）。
 - 不要改仓库里的文件，不要提交，不要停止或重启服务。临时文件只写在 %[2]s/ 下。
 
 ## 判断标准
@@ -96,7 +96,8 @@ const verifyRulesNote = "上面的规则也算验收的一部分：改动违反�
 // the checks and the dev bot the tests, so a weak one used to prove a criterion nobody had looked at.
 // recheck (recheck.go): only the criteria that did not pass last round are judged.
 func aiVerifySpec(sp *RunSpec, title, brief string, criteria []model.Criterion, custom func(string) (engine.CustomDef, bool), recheck ...bool) {
-	todo := slices.Clone(criteria)
+	// The use case is proved by its script, not by the bot.
+	todo := slices.DeleteFunc(slices.Clone(criteria), func(c model.Criterion) bool { return sp.Usecase != nil && c.ID == UsecaseCriterion })
 	if len(recheck) > 0 && recheck[0] {
 		kept := reusedAIPasses(criteria)
 		todo = slices.DeleteFunc(todo, func(c model.Criterion) bool {
@@ -113,6 +114,9 @@ func aiVerifySpec(sp *RunSpec, title, brief string, criteria []model.Criterion, 
 	sp.Engine.ReadOnly = true
 	sp.Engine.MaxMinutes = max(sp.Engine.MaxMinutes, VerifyAIMinutes)
 	sp.Brief = renderVerifyBrief(sp.TaskID, title, brief, sp.Repo.Target, sp.Repo.Branch, todo)
+	if sp.Usecase != nil && len(sp.Usecase.Files) == 0 {
+		sp.Brief += usecaseVerifySection(sp.Usecase.Text)
+	}
 	if !engine.Builtin(sp.Engine.Key) {
 		if d, ok := custom(sp.Engine.Key); ok {
 			sp.Engine.Custom = &d

@@ -68,6 +68,34 @@ try {
   assert.equal(await p.locator('iframe').count(), 1)
   await p.locator('.review-notes summary').click()
   assert.equal(await p.getByLabel('反馈', { exact: true }).inputValue(), '')
+  // Exercise the real detail route as well as the lab's in-place decision flow.
+  for (const width of [390, 1360]) {
+    const detail = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: width === 390 })
+    detail.setDefaultTimeout(7000)
+    detail.on('pageerror', (e) => errors.push(e.message))
+    detail.on('console', (m) => {
+      if (m.type() === 'error') console.warn('详情页控制台', detail.url(), m.text().split('\n')[0])
+    })
+    for (const chat of ['pm', 'group']) {
+      const url = base + 'frame.html?scene=pm-turns&mode=rules&chat=' + chat + '#/p/cadora/' + chat
+      for (const [id, title] of [
+        ['T-96105', '复用预览缓存'],
+        ['T-96104', '核对导出样例'],
+      ]) {
+        await detail.goto(url)
+        const link = detail.locator('[data-slot=message-bubble] [data-task-chip="' + id + '"]').first()
+        await link.waitFor()
+        await detail.evaluate(() => window.dispatchEvent(new Event('chat-release-follow')))
+        await link.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+        if (width === 390) await link.tap()
+        else await link.click()
+        await detail.waitForURL('**/task/' + id)
+        await detail.getByText(title, { exact: true }).first().waitFor({ state: 'attached' })
+      }
+    }
+    await detail.close()
+  }
+  console.log('通过：PM 和群聊的正文链接在手机轻触、桌面点击时均进入对应任务详情')
   assert.deepEqual(errors, [])
   console.log(prototypes.length, '组页面，双端预览、独立空状态、评审持久化、导出及切回会话均通过')
 } finally {

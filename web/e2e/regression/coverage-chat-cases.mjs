@@ -17,12 +17,8 @@ const content = {
   designProgressUnknown: contains(mist, 'g-design-progress', '版本未知'),
   groupPrototypeNumericLimits: contains(mist, 'g10', /第 ?1024 ?版/),
   groupPrototypeUnknown: contains(mist, 'g10', /分支未知.*提交未知/s),
-  groupInvestigationError: contains(group, 'cad-filter-investigation', '调查结论已保存，但工作区关闭后无法派发复查任务。'),
-  groupInvestigationNumericLimits: contains(group, 'cad-filter-investigation', /已记录待办：1 项.*256/s),
-  groupQuotaEmpty: contains(mist, 'g9', '受影响挂起任务 (0)'),
+  groupInvestigationError: contains(group, 'cad-filter-investigation', '部分调查结果未能记录，见完整报告'),
   groupQuotaLongText: contains(mist, 'g9', /先核对切换工作区前.*再从归档索引/s),
-  groupQuotaNumericLimits: contains(mist, 'g9', '剩余0 次 / 上限 120000 次'),
-  groupQuotaUnknown: contains(mist, 'g9', '剩余未知'),
   retryCardNumericLimits: contains(group, 'cad-g5', '第 1024 次重试'),
   pmDraftUnknown: contains(pm, 'cad-draft', '派发至 未知'),
   pmPlanSuccess: contains(pm, 'cad-pm-plan-current', '已确认并创建任务'),
@@ -43,16 +39,32 @@ function busy(route, id, name) {
 function planCount(route, id, count) {
   return [route, async page => {
     const card = message(page, id)
-    await expect(card.getByText('待确认', { exact: true })).toBeVisible()
-    const summary = card.locator('[data-plan-point="change"]')
-    await expect(summary).toContainText(count ? '按历史交付批次重建摘录索引' : '无需新增开发任务')
-    await expect(card.getByRole('link', { name: '查看完整方案文档' })).toBeVisible()
-    await expect(card.getByRole('link', { name: '确认方案并开任务' })).toBeVisible()
-    await expect(card.getByText(`确认后自动创建 ${count} 个开发任务`, { exact: true })).toBeVisible()
+    await expect(card.locator('[data-plan-state]')).toHaveText('v2 · 待确认')
+    await expect(card).toContainText(count ? '按历史交付批次重建摘录索引' : '无需新增开发任务')
+    await expect(card.getByRole('link', { name: '消息摘录后端技术方案' })).toBeVisible()
+    await expect(card.getByRole('link', { name: '确认方案', exact: true })).toBeVisible()
+    await expect(card.getByText(`确认后创建 ${count} 个任务`, { exact: true })).toBeVisible()
+  }]
+}
+
+// Quota figures and the waiting tasks sit in the 额度限制 sheet (Cadora Iris 07).
+function quotaSheet(text) {
+  return [mist, async page => {
+    await quota(page).getByRole('button', { name: '查看详情' }).click()
+    await expect(page.getByRole('dialog', { name: '额度限制' })).toContainText(text)
   }]
 }
 
 export const extraChatCases = [
+  ['groupQuotaEmpty', ...quotaSheet('没有挂起的任务')],
+  ['groupQuotaNumericLimits', ...quotaSheet('剩余0 次 / 上限 120000 次')],
+  ['groupQuotaUnknown', ...quotaSheet('剩余未知')],
+  ['groupInvestigationNumericLimits', group, async page => {
+    const card = message(page, 'cad-filter-investigation')
+    await expect(card).toContainText('已记录待办：1 项')
+    await card.getByRole('button', { name: '查看完整报告' }).click()
+    await expect(page.getByRole('dialog', { name: '调查报告' })).toContainText('256 项等你决定')
+  }],
   ['groupPlanNumericLimits', ...planCount(group, 'cad-plan-ready', 2048)],
   ['pmPlanEmpty', ...planCount(pm, 'cad-pm-plan-current', 0)],
   ['pmPlanNumericLimits', ...planCount(pm, 'cad-pm-plan-current', 2048)],
@@ -77,15 +89,15 @@ export const extraChatCases = [
   }],
   ['composerLongText', group, page => expect(composer(page)).toHaveValue(composerLongText)],
   ['composerNumericLimits', group, async page => {
-    const input = page.locator('main input[type="file"]')
+    const input = page.locator('[data-testid="image-input"]')
     const file = fileURLToPath(new URL('../../public/icon-192.png', import.meta.url))
     const attach = count => input.setInputFiles(Array.from({ length: count }, () => file))
     await attach(1)
-    await expect(page.getByText(`1 / ${composerNumericLimits} 张`, { exact: true })).toBeVisible()
+    await expect(page.getByText(`1 / ${composerNumericLimits} 张`)).toBeVisible()
     await attach(composerNumericLimits - 1)
-    await expect(page.getByText(`${composerNumericLimits} / ${composerNumericLimits} 张`, { exact: true })).toBeVisible()
+    await expect(page.getByText(`${composerNumericLimits} / ${composerNumericLimits} 张`)).toBeVisible()
     await attach(1)
-    await expect(page.getByText(new RegExp(`最多 ${composerNumericLimits} 张`)).first()).toBeVisible()
+    await expect(page.getByRole('alert').getByText(new RegExp(`一条消息最多 ${composerNumericLimits} 张`))).toBeVisible()
   }],
   ...[['mentionLongText', /跨工作区切换复核/], ['mentionUnknown', /未知/]].map(([name, text]) =>
     [name, group, async page => {
