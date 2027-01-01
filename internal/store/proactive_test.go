@@ -1,7 +1,6 @@
 package store_test
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -208,38 +207,6 @@ func TestProactiveQueueStuckOnStalledRunAndRecovery(t *testing.T) {
 	rec := after[len(after)-1]
 	if !strings.Contains(msgText(rec), "恢复") || !strings.Contains(msgText(rec), task.ID) {
 		t.Fatalf("recovery after stalled run = %q", msgText(rec))
-	}
-}
-
-// T-157 C2: queue stuck on human WIP cap and recovered once the cap is raised.
-func TestProactiveQueueStuckOnWipCapAndRecovery(t *testing.T) {
-	s, _, sp, _ := spaceSetup(t)
-	s.AssignSpace("demo", sp)
-	s.SaveSettings("demo", json.RawMessage(`{"humanWipCap":1}`))
-	a, _ := s.CreateTask("demo", store.NewTask{Title: "等合并任务", Bot: "demo-dev-1"})
-	ver := devToVerify(t, s, sp, a.ID)
-	s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "succeeded", NoRecipe: true})
-	b, _ := s.CreateTask("demo", store.NewTask{Title: "后面排队任务", Bot: "demo-dev-1"})
-
-	if err := s.ReportQueueProgress(); err != nil {
-		t.Fatal(err)
-	}
-	ms := pmMessages(t, s, "pm:demo")
-	last := ms[len(ms)-1]
-	if !strings.Contains(msgText(last), "待处理上限") || !strings.Contains(msgText(last), "处理完") {
-		t.Fatalf("wip cap notice = %q", msgText(last))
-	}
-	if !strings.Contains(msgDetail(last), b.ID) {
-		t.Fatalf("wip cap detail missing queued task: %q", msgDetail(last))
-	}
-
-	s.SaveSettings("demo", json.RawMessage(`{"humanWipCap":5}`))
-	if err := s.ReportQueueProgress(); err != nil {
-		t.Fatal(err)
-	}
-	after := pmMessages(t, s, "pm:demo")
-	if rec := after[len(after)-1]; !strings.Contains(msgText(rec), "恢复") || !strings.Contains(msgText(rec), b.ID) {
-		t.Fatalf("wip cap recovery = %q", msgText(rec))
 	}
 }
 

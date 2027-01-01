@@ -30,7 +30,7 @@ type ProjectSettings struct {
 	// (he hears afterwards and can have it rolled back); "me": it waits for his merge click.
 	MergeApprover     string  `json:"mergeApprover"`
 	ReworkCap         int     `json:"reworkCap"`
-	HumanWipCap       int     `json:"humanWipCap"`
+	HumanWipCap       int     `json:"humanWipCap"` // no longer used (T-954): kept so saved settings still read and save
 	ApprovalTimeout   string  `json:"approvalTimeout"`
 	DailyBudget       float64 `json:"dailyBudget"`       // USD per day for agent runs and PM; 0 = no limit
 	TaskMaxRuns       int     `json:"taskMaxRuns"`       // dev/design runs a small or medium task may use before asking; 0 = default (8). Large tasks get 4 more (store.LargeTaskExtraRuns)

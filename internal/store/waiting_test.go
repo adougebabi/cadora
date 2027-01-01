@@ -1,7 +1,6 @@
 package store_test
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -69,8 +68,7 @@ func TestWaitReasons(t *testing.T) {
 		t.Fatalf("ready: %q", got)
 	}
 
-	// The person has too much to look at: open flow decisions count, PM's own questions do not.
-	s.SaveSettings("demo", json.RawMessage(`{"humanWipCap":1}`))
+	// What waits for the person, a PM question or a merge, is never a reason to wait.
 	if _, err := s.AskDecision("demo", "", "只查询还是建任务？", nil2()); err != nil {
 		t.Fatal(err)
 	}
@@ -79,16 +77,9 @@ func TestWaitReasons(t *testing.T) {
 	}
 	ver := devToVerify(t, s, sp, task.ID)
 	s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "succeeded", NoRecipe: true}) // A awaits merge
-	blocker, _ := s.CreateTask("demo", store.NewTask{Title: "C", Bot: "demo-dev-1"})
-	if got := waiting(t, s, blocker.ID); !strings.Contains(got, "等你处理的事已有 1 件") || !strings.Contains(got, "上限 1") {
-		t.Fatalf("wip cap: %q", got)
-	}
-	if run, _ := s.NextRun(sp); run != nil {
-		t.Fatalf("started despite the cap: %+v", run)
-	}
-	s.SaveSettings("demo", json.RawMessage(`{"humanWipCap":4}`))
-	if got := waiting(t, s, blocker.ID); got != "马上开始" {
-		t.Fatalf("cap raised: %q", got)
+	next, _ := s.CreateTask("demo", store.NewTask{Title: "C", Bot: "demo-dev-1"})
+	if got := waiting(t, s, next.ID); got != "马上开始" {
+		t.Fatalf("a merge waiting for the person held up the work: %q", got)
 	}
 }
 

@@ -132,12 +132,11 @@ func TestVerifyPassWithoutRecipeLeavesDebts(t *testing.T) {
 func TestSchedulingRules(t *testing.T) {
 	s, _, sp, _ := spaceSetup(t)
 	s.AssignSpace("demo", sp)
-	s.SaveSettings("demo", json.RawMessage(`{"humanWipCap":1}`))
 	a, _ := s.CreateTask("demo", store.NewTask{Title: "A", Bot: "demo-dev-1"})
 	b, _ := s.CreateTask("demo", store.NewTask{Title: "B", Bot: "demo-dev-1", Deps: []string{a.ID}})
 	ver := devToVerify(t, s, sp, a.ID)
 	s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "succeeded", NoRecipe: true})
-	// A waits for the person; the WIP cap (1) pauses new dev work, and B also depends on A.
+	// A waits for the person, and B depends on A.
 	if next, _ := s.NextRun(sp); next != nil {
 		t.Fatalf("nothing may start: %+v", next)
 	}

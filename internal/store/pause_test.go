@@ -1,7 +1,6 @@
 package store_test
 
 import (
-	"encoding/json"
 	"testing"
 	"time"
 
@@ -12,16 +11,12 @@ import (
 func TestPauseAndResume(t *testing.T) {
 	s, _, sp, _ := spaceSetup(t)
 	s.AssignSpace("demo", sp)
-	s.SaveSettings("demo", json.RawMessage(`{"humanWipCap":1}`))
 	a, _ := s.CreateTask("demo", store.NewTask{Title: "A", Bot: "demo-dev-1"})
 	ver := devToVerify(t, s, sp, a.ID)
-	s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "succeeded", NoRecipe: true}) // A awaits merge: the cap is full
+	s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "succeeded", NoRecipe: true}) // A awaits merge
 	b, _ := s.CreateTask("demo", store.NewTask{Title: "B", Bot: "demo-dev-1"})
-	if run, _ := s.NextRun(sp); run != nil {
-		t.Fatalf("cap full, but %s started", run.TaskID)
-	}
 
-	// Pausing A (awaiting merge) frees the cap; B starts.
+	// Pausing A (awaiting merge) does not touch B, which starts.
 	if got, err := s.TaskAction(a.ID, "pause"); err != nil || got.State != "paused" {
 		t.Fatalf("pause A: %v %+v", err, got)
 	}
@@ -55,8 +50,8 @@ func TestPauseAndResume(t *testing.T) {
 	if got, err := s.TaskAction(a.ID, "resume"); err != nil || got.State != "awaiting_merge" {
 		t.Fatalf("resume A: %v %+v", err, got)
 	}
-	if run, _ := s.NextRun(sp); run != nil {
-		t.Fatalf("A waits on the person again, so the cap holds B: %+v", run)
+	if run, _ := s.NextRun(sp); run == nil || run.TaskID != b.ID {
+		t.Fatalf("B should start again while A waits on the person: %+v", run)
 	}
 	if _, err := s.TaskAction(b.ID, "resume"); err == nil {
 		t.Fatal("resumed a task that is not paused")
