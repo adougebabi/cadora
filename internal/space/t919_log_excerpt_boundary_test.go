@@ -21,6 +21,11 @@ import (
 
 func assertNoExcerptForUnreadableLog(t *testing.T, mode os.FileMode) {
 	t.Helper()
+	staleLog := filepath.Join(t.TempDir(), "stale-api.log")
+	if err := os.WriteFile(staleLog, []byte("space stale reported invalid capabilities: old process record\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CADORA_API_LOG", staleLog)
 	logPath := filepath.Join(t.TempDir(), "api.log")
 	if err := os.WriteFile(logPath, nil, 0600); err != nil {
 		t.Fatal(err)
