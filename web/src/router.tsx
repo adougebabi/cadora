@@ -81,13 +81,34 @@ const protoRoute = createRoute({ getParentRoute: () => rootRoute, path: '/proto/
 
 const routeTree = rootRoute.addChildren([homeRoute, inboxRoute, legacyInboxRoute, spacesRoute, settingsRoute, pmRoute, groupRoute, taskRoute, projectSettingsRoute, knowledgeRoute, automationsRoute, historyRoute, newProjectRoute, setupRoute, protoRoute])
 
+function withMockScenario<T extends ReturnType<typeof createHashHistory>>(history: T): T {
+  const preserve = (path: string) => {
+    const scenario = new URLSearchParams(history.location.search).get('mock-scenario')
+    if (!scenario) return path
+    const hashIndex = path.indexOf('#')
+    const base = hashIndex >= 0 ? path.slice(0, hashIndex) : path
+    const hash = hashIndex >= 0 ? path.slice(hashIndex) : ''
+    const queryIndex = base.indexOf('?')
+    const pathname = queryIndex >= 0 ? base.slice(0, queryIndex) : base
+    const params = new URLSearchParams(queryIndex >= 0 ? base.slice(queryIndex + 1) : '')
+    if (params.has('mock-scenario')) return path
+    params.set('mock-scenario', scenario)
+    return `${pathname}?${params.toString()}${hash}`
+  }
+  const push = history.push.bind(history)
+  const replace = history.replace.bind(history)
+  history.push = (path, ...rest) => push(preserve(path), ...rest)
+  history.replace = (path, ...rest) => replace(preserve(path), ...rest)
+  return history
+}
+
 function createAppHistory() {
   try {
-    return createHashHistory()
+    return withMockScenario(createHashHistory())
   } catch {
     // Sandboxed prototype previews lack allow-same-origin, so Safari/WebKit blocks history.replaceState.
     const initial = typeof window !== 'undefined' && window.location.hash.startsWith('#') ? window.location.hash.slice(1) || '/' : '/'
-    return createMemoryHistory({ initialEntries: [initial] })
+    return withMockScenario(createMemoryHistory({ initialEntries: [initial] }))
   }
 }
 

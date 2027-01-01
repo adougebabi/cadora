@@ -4,12 +4,9 @@ import { launchBrowser, previewUrl } from './support/preview-url.mjs'
 
 const base = previewUrl()
 const browser = await launchBrowser()
+const position = page => page.locator('main').evaluate(main => ({ top: main.scrollTop, max: main.scrollHeight - main.clientHeight }))
 
-try {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce', serviceWorkers: 'block' })
-  page.setDefaultTimeout(15_000)
-  await page.goto(`${base}/#/p/cadora/task/T-89701?mock-scenario=plan-detail-rounds`)
-
+async function checkRounds(page, width) {
   const section = page.locator('#technical-plan')
   await expect(section).toBeVisible({ timeout: 30_000 })
 
@@ -29,7 +26,27 @@ try {
   await expect(second.locator('[data-plan-round-notes]')).toContainText('对上一版的补充：已采纳单独建表，落在数据变更与迁移任务。')
   await expect(section).toContainText('第二轮重写后的正文：新增 plan_clips 表，并补充幂等写入说明。')
 
-  await page.close()
+  const p = await position(page)
+  if (p.max <= 0) throw new Error(`${width}px 内容不可滚动 (max=${p.max})`)
+}
+
+try {
+  for (const [width, height] of [[375, 812], [768, 1024], [1280, 800]]) {
+    const page = await browser.newPage({ viewport: { width, height }, hasTouch: width <= 768, reducedMotion: 'reduce', serviceWorkers: 'block' })
+    page.setDefaultTimeout(15_000)
+
+    await page.goto(`${base}/#/p/cadora/group?tab=board&mock-scenario=plan-detail-rounds`)
+    const card = page.locator('.task-card').filter({ hasText: 'T-89701' })
+    await expect(card).toBeVisible({ timeout: 30_000 })
+    await card.click()
+
+    await expect(page).toHaveURL(/mock-scenario=plan-detail-rounds/)
+    await checkRounds(page, width)
+
+    await page.reload()
+    await checkRounds(page, width)
+    await page.close()
+  }
 } finally {
   await browser.close()
 }

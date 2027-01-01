@@ -241,10 +241,20 @@ export function injectScenario(data: ScenarioData & CoverageData, now: number) {
           plan: {
             summary: '第二轮重写后的方案摘要：已采纳第一轮答复并补充迁移细节。',
             goal: '验证多轮方案详情按轮次完整展示',
-            approach: '第二轮重写后的正文：新增 plan_clips 表，并补充幂等写入说明。',
+            non_goals: ['不做跨项目同步', '不修改旧版历史表结构'],
+            approach: '第二轮重写后的正文：新增 plan_clips 表，并补充幂等写入说明。\n接口统一走 /api/v1/plan-clips，沿用现有会话鉴权与错误格式。',
+            alternatives: [{ title: '复用现有主表并追加 JSON 字段', why_not: '高频写入会放大主表锁竞争，也不便于单独建唯一索引。' }],
+            api: [
+              { method: 'POST', path: '/api/v1/plan-clips', change: 'add', detail: '写入一条摘录记录，重复写入返回已有记录' },
+              { method: 'GET', path: '/api/v1/plan-clips', change: 'add', detail: '按创建时间倒序分页返回摘录列表' },
+            ],
+            data: [{ entity: 'plan_clips', change: '新表', migration: 'plan_clips_v1.sql 建表与唯一索引', rollback: 'DROP TABLE plan_clips' }],
+            areas: ['internal/store/', 'internal/api/'],
+            risks: [{ risk: '历史数据回填需幂等执行', level: 'medium' }],
             tasks: [
               { title: '新增 plan_clips 表迁移', brief: '建表与索引', size: 'small', criteria: ['迁移可重复执行'] },
               { title: '实现写入与查询接口', brief: '支持幂等写入', size: 'medium', deps: ['新增 plan_clips 表迁移'], criteria: ['接口返回 200'] },
+              { title: '补充接口回归用例', brief: '覆盖重复写入与分页', size: 'small', deps: ['实现写入与查询接口'], criteria: ['回归测试通过'] },
             ],
             questions: [
               {
