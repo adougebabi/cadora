@@ -484,6 +484,7 @@ func (a *Agent) engineeringTriageNote(r *store.Report, t *model.Task, kind strin
 		"merge_conflict_cap": "合并冲突交回开发处理到上限了，还是合不进去",
 		"merge_check":        "合并前的检查没过，空间不会自己重试",
 		"merge_failed":       "合并连续几次都没成功",
+		"merge_network":      "合并连续多次连不上 GitHub，是网络问题，不是代码的问题，不用交回开发；网络恢复后重试合并就行",
 		"verify_failed":      "验收还没执行就中断了（多半是验收环境的问题，不是代码的问题）",
 		"verify_env":         "验收跑了，但验收环境或检查脚本出了问题（浏览器起不来、服务挂了、检查命令报错或超时），这一轮结果不可信，没有交回开发。看日志判断：是环境坏了就告诉他要修什么，或者用 start_investigation 派人查；查明其实是任务自己的问题（比如脚本一直在等页面上不存在的元素）就用 task_action back_to_dev 交回开发",
 		"knowledge_failed":   "知识更新没能写进仓库",

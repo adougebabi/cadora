@@ -3,14 +3,26 @@ package store
 import (
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
 
 	"cadora/internal/engine"
 )
 
+// MergePrepareFailed starts the summary of an integrate run that failed before it had a worktree to merge in.
+const MergePrepareFailed = "准备合并失败："
+
+// stopMergeNetwork: the merge stopped because the git host could not be reached several times in a row.
+const stopMergeNetwork = "merge_network"
+
 var legacyDevTimeout = regexp.MustCompile(`^超过 \d+ 分钟没做完，已停止$`)
 
-var networkDNSError = regexp.MustCompile(`(?i)\b(EAI_AGAIN|EAI_NODATA|EAI_NONAME|EAI_FAIL|ETIMEDOUT|ESOCKETTIMEDOUT|` +
+// gitNetworkError: a git transfer that lost its connection (T-958). "signal: killed" alone is not one: git
+// kills its helper after any failure, so it only counts next to one of these.
+const gitNetworkError = `early EOF|RPC failed|GnuTLS recv error|TLS connection was non-properly terminated|` +
+	`HTTP/2 stream( \d+)? was not closed cleanly|`
+
+var networkDNSError = regexp.MustCompile(`(?i)\b(` + gitNetworkError + `EAI_AGAIN|EAI_NODATA|EAI_NONAME|EAI_FAIL|ETIMEDOUT|ESOCKETTIMEDOUT|` +
 	`ECONNRESET|ECONNREFUSED|ECONNABORTED|ENOTFOUND|ENETUNREACH|EHOSTUNREACH|EHOSTDOWN|ENETDOWN|EPIPE|` +
 	`getaddrinfo|no such host|name or service not known|server misbehaving|temporary failure in name resolution|` +
 	`dns (lookup |resolution )?(failed|failure|error|timeout)|` +
@@ -20,7 +32,7 @@ var networkDNSError = regexp.MustCompile(`(?i)\b(EAI_AGAIN|EAI_NODATA|EAI_NONAME
 	`stream disconnected|broken pipe|error sending request|unexpected EOF|i/o timeout|tls handshake timeout)\b|` +
 	`网络(连接)?(断开|中断|异常|错误|不可达|波动|抖动|故障|超时)|连接(断开|中断|重置|失败|超时)|DNS.*(失败|错误|超时|异常)|域名解析(失败|错误|超时)`)
 
-var transientError = regexp.MustCompile(`(?i)\b(EAI_AGAIN|EAI_NODATA|EAI_NONAME|EAI_FAIL|ETIMEDOUT|ESOCKETTIMEDOUT|` +
+var transientError = regexp.MustCompile(`(?i)\b(` + gitNetworkError + `EAI_AGAIN|EAI_NODATA|EAI_NONAME|EAI_FAIL|ETIMEDOUT|ESOCKETTIMEDOUT|` +
 	`ECONNRESET|ECONNREFUSED|ECONNABORTED|ENOTFOUND|ENETUNREACH|EHOSTUNREACH|EHOSTDOWN|ENETDOWN|EPIPE|` +
 	`getaddrinfo|timeout|timed out|deadline exceeded|` +
 	`no such host|name or service not known|server misbehaving|temporary failure in name resolution|` +
@@ -74,6 +86,14 @@ func (f *flowTx) requeueDevTimeout(runID, botID string, r RunResult, summary str
 	return f.say(f.by, chatLine{Text: text, Detail: summary})
 }
 
+// mergeNetworkFailure: an integrate run lost its connection while preparing (fetching the repository), before
+// anything was merged or pushed. Later steps keep their own handling: a push may have gone through. The full
+// summary is read, since git's own words come last.
+func mergeNetworkFailure(kind string, r RunResult) bool {
+	return kind == "integrate" && r.Outcome == "failed" && !r.NoBranch && !r.NoRetry && !r.Conflict && len(r.Checks) == 0 &&
+		strings.HasPrefix(r.Summary, MergePrepareFailed) && networkDNSError.MatchString(r.Summary)
+}
+
 // Structured provider reports take precedence over incidental words in logs.
 func classifyFailure(r *RunResult) bool {
 	if r.Outcome != "failed" && r.Outcome != "quota" {
@@ -109,7 +129,11 @@ func (f *flowTx) retryTransient(id, runKind, bot, summary, failure string, count
 			return err
 		}
 	}
+	merge := runKind == "integrate" // no bot and no model behind it: the only thing to reach is the git host
 	if count >= MaxAttempts {
+		if merge {
+			return f.park(summary, stopMergeNetwork)
+		}
 		if failure == engine.FailureNetwork {
 			devRunID := ""
 			if runKind == "dev" {
@@ -137,6 +161,10 @@ func (f *flowTx) retryTransient(id, runKind, bot, summary, failure string, count
 		kind = "网络或 DNS 临时错误"
 	}
 	label := fmt.Sprintf("%s（不计失败、不换 bot），等待 %d 秒，将于 %s 后由原 bot 自动重试", kind, int(delay.Seconds()), when)
+	if merge {
+		kind = "网络临时错误（连不上 GitHub）"
+		label = fmt.Sprintf("%s，不占用合并的尝试次数，等待 %d 秒，将于 %s 后自动重试合并", kind, int(delay.Seconds()), when)
+	}
 	next, err := nextFreeID(f.tx, "run", "R-", "runs")
 	if err != nil {
 		return err
