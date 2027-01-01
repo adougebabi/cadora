@@ -422,6 +422,7 @@ func (n *Node) Run(ctx context.Context) error {
 	if n.Log == nil {
 		n.Log = log.Default()
 	}
+	n.useTools()
 	n.running = map[string]context.CancelFunc{}
 	n.reportReady = make(chan struct{}, 1)
 	n.gone = make(chan struct{})
