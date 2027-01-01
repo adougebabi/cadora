@@ -6,10 +6,13 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
+	"cadora/internal/flow"
 	"cadora/internal/model"
+	"cadora/internal/store"
 )
 
 // t938Check is the go-test check of the project's own recipe, with replacements (old, new, ...) applied to its script.
@@ -92,6 +95,8 @@ func TestT938GoTestCheckGivesEveryPackageAVerdict(t *testing.T) {
 	env = t938Module(t, map[string]string{
 		"a/a_test.go": "package a\n\nimport \"testing\"\n\nfunc TestA1(t *testing.T) { t.Fatal(\"no\") }\nfunc TestA2(t *testing.T) { t.Fatal(\"no\") }\nfunc TestA3(t *testing.T) {}\n",
 		"b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestB1(t *testing.T) { missing() }\nfunc TestB2(t *testing.T) {}\n",
+		"fine/f.go":   "package fine\n",
+		"bare/b.go":   "package bare\n\nfunc F() { missing() }\n", // no test file, and it does not compile
 	})
 	res = env.check(context.Background(), t938Check(t, split...), &reporter{})
 	if res.Status != "fail" || res.TimedOut {
@@ -101,11 +106,12 @@ func TestT938GoTestCheckGivesEveryPackageAVerdict(t *testing.T) {
 	for _, it := range res.Items {
 		items[it]++
 	}
-	want := map[string]int{"demo/a TestA1": 1, "demo/a TestA2": 1, "demo/a": 1, "b/b_test.go: undefined: missing": 1, "demo/b [build failed]": 1}
+	want := map[string]int{"demo/a TestA1": 1, "demo/a TestA2": 1, "demo/a": 1, "b/b_test.go: undefined: missing": 1, "demo/b [build failed]": 1,
+		"bare/b.go: undefined: missing": 1, "demo/bare [build failed]": 1}
 	if !reflect.DeepEqual(items, want) {
 		t.Fatalf("failed items = %v, want %v\n%s", items, want, res.Output)
 	}
-	if !strings.Contains(res.Summary, "测试失败的包：demo/a ") || !strings.Contains(res.Summary, "demo/b ") || strings.Contains(res.Summary, "超时") {
+	if !strings.Contains(res.Summary, "测试失败的包：demo/a ") || !strings.Contains(res.Summary, "编译失败的包：demo/b、demo/bare。") || strings.Contains(res.Summary, "超时") {
 		t.Fatalf("summary = %q", res.Summary)
 	}
 }
@@ -175,7 +181,78 @@ func TestT938GoTestCheckNeverDownloadsAToolchain(t *testing.T) {
 	}
 	env = t938Module(t, map[string]string{"go.mod": "module demo\n\ngo 1.99.0\n"})
 	res := env.check(context.Background(), t938Check(t), &reporter{})
-	if res.Status != "fail" || !strings.Contains(res.Summary, "go.mod 要求 Go 1.99.0") || strings.Contains(res.Output, "downloading") {
+	if res.Status != "fail" || !strings.Contains(res.Summary, "Go 工具链不可用，不是测试失败。go.mod 要求 Go 1.99.0") || flow.FailureCause(res) != flow.CauseEnv {
 		t.Fatalf("expected the missing version to be named, without a download: %+v", res)
+	}
+}
+
+// A package with no test file that does not compile fails the check by itself.
+func TestT938GoTestCheckCompilesPackagesWithoutTests(t *testing.T) {
+	env := t938Module(t, map[string]string{"bare/b.go": "package bare\n\nfunc F() { missing() }\n"})
+	res := env.check(context.Background(), t938Check(t), &reporter{})
+	if res.Status != "fail" || !strings.Contains(res.Summary, "编译失败的包：demo/bare。") || strings.Contains(res.Summary, "测试失败") {
+		t.Fatalf("a package that does not compile got through: %+v", res)
+	}
+}
+
+// Reading the test files blocks (a pipe nobody writes to, which go itself ignores for its name): the step is
+// stopped and named, and the packages still get their verdict. When go cannot even list them, that is said.
+func TestT938GoTestCheckSurvivesABlockedScan(t *testing.T) {
+	env := t938Module(t, nil)
+	if err := syscall.Mkfifo(filepath.Join(env.work, "b", "_pipe_test.go"), 0o644); err != nil {
+		t.Skip(err)
+	}
+	start := time.Now()
+	res := env.check(context.Background(), t938Check(t, "timeout -k 2 20 sh", "timeout -k 2 3 sh"), &reporter{})
+	if res.Status != "fail" || res.TimedOut || time.Since(start) > 2*time.Minute {
+		t.Fatalf("expected the check to end by itself with a failure: %+v", res)
+	}
+	if !strings.Contains(res.Summary, "超时的步骤：扫描测试文件 ") || !strings.Contains(res.Summary, "停在 demo/b") || !strings.Contains(res.Output, "最慢的：") {
+		t.Fatalf("the summary does not name the step: %q\n%s", res.Summary, res.Output)
+	}
+	if !strings.Contains(res.Output, "demo/a 通过") {
+		t.Fatalf("the other packages got no verdict: %s", res.Output)
+	}
+
+	if err := os.Rename(filepath.Join(env.work, "b", "_pipe_test.go"), filepath.Join(env.work, "b", "pipe_test.go")); err != nil {
+		t.Fatal(err)
+	}
+	res = env.check(context.Background(), t938Check(t, "timeout -k 2 30 go list", "timeout -k 2 3 go list"), &reporter{})
+	if res.Status != "fail" || res.TimedOut || !strings.Contains(res.Summary, "超时的步骤：列出 Go 包") {
+		t.Fatalf("expected the blocked listing to be named: %+v", res)
+	}
+}
+
+// What this run found stays in the summary when the target branch fails too, next to how it went there.
+func TestT938BaselineDoesNotReplaceTheRunsOwnSummary(t *testing.T) {
+	f := newPrepareFixture(t)
+	f.commit(map[string]string{
+		".cadora/recipes/verify.yaml": "checks:\n  - id: groups\n    run: cat out.txt; exit 1\n",
+		"out.txt":                     "FAIL\tdemo/old\t3s\n没通过。测试失败的包：demo/old 3s。\n",
+	})
+	verify := func(id, out string) flow.CheckResult {
+		t.Helper()
+		f.sh(f.origin, "git checkout -q -B cadora/"+id+" main && printf '"+out+"' > out.txt && echo "+id+" > other && git add -A && git commit -qm "+id+" && git checkout -q main")
+		res := f.n.do(context.Background(), store.RunSpec{RunID: "R-" + id, TaskID: id, Kind: "verify",
+			Repo: store.RepoSpec{URL: f.origin, Target: "main", Branch: "cadora/" + id}}, newReporter(f.n, "R-"+id, nil))
+		if len(res.Checks) != 1 {
+			t.Fatalf("%s: %+v", id, res)
+		}
+		return res.Checks[0]
+	}
+	// Twice: the second time from the baseline cache.
+	for _, id := range []string{"T-1", "T-2"} {
+		c := verify(id, `FAIL\tdemo/old\t3s\nFAIL\tdemo/slow [超时]\n没通过。超时的包组：demo/slow 175s。测试失败的包：demo/old 3s。\n`)
+		if c.Status != "fail" || !strings.HasPrefix(c.Summary, "没通过。超时的包组：demo/slow 175s。") ||
+			!strings.Contains(c.Summary, "目标分支上也没通过（1 项失败）") || !strings.Contains(c.Summary, "这次新出现的：demo/slow [超时]") {
+			t.Fatalf("%s: the run's own result or the comparison is missing: %q", id, c.Summary)
+		}
+		if !strings.Contains(c.Output, "目标分支上这项检查的结论：没通过。测试失败的包：demo/old 3s。") {
+			t.Fatalf("%s: what the target branch said is missing: %q", id, c.Output)
+		}
+	}
+	c := verify("T-3", `FAIL\tdemo/old\t4s\n没通过。测试失败的包：demo/old 4s。\n`)
+	if c.Status != "baseline_fail" || !strings.HasPrefix(c.Summary, "没通过。测试失败的包：demo/old 4s。") || !strings.Contains(c.Summary, "这次没有新的失败") {
+		t.Fatalf("an old failure: %+v", c)
 	}
 }

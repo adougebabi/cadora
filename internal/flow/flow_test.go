@@ -257,6 +257,9 @@ func TestFailureCause(t *testing.T) {
 		{CheckResult{Status: "fail", Output: "locator('.lane-todo').waitFor: Timeout 5000ms exceeded"}, ""},
 		{CheckResult{Status: "fail", Cause: CauseMock}, CauseMock},
 		{CheckResult{Status: "fail", Output: "waiting for .lane-todo\n（超过 10m0s " + TimedOutMark + "）"}, CauseEnv},
+		{CheckResult{Status: "fail", Output: "go: downloading go1.24 (linux/arm64)\ngo: download go1.24 for linux/arm64: toolchain not available\nFAIL"}, CauseEnv},
+		{CheckResult{Status: "fail", Output: "go: go.mod requires go >= 1.99 (running go 1.26.11; GOTOOLCHAIN=local)"}, CauseEnv},
+		{CheckResult{Status: "fail", Output: "a.go:3:1: undefined: toolchain\nFAIL\tdemo [build failed]"}, ""},
 	} {
 		if got := FailureCause(c.r); got != c.want {
 			t.Errorf("%+v: %q, want %q", c.r, got, c.want)

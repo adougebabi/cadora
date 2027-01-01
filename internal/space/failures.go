@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"cadora/internal/flow"
 )
 
 // What exactly failed in a check, so the baseline can compare item by item. A check that fails on the target
@@ -89,6 +91,8 @@ func newFailures(after, before []string) []string {
 type baselineRun struct {
 	Pass  bool     `json:"pass,omitempty"`
 	Items []string `json:"items,omitempty"`
+	// Summary is what the check said about itself there, first line only.
+	Summary string `json:"summary,omitempty"`
 }
 
 func (b baselineRun) encode() string {
@@ -122,4 +126,29 @@ func compareBaseline(items []string, timedOut bool, base baselineRun) (waived bo
 		shown, more = shown[:10], fmt.Sprintf(" 等 %d 项", len(fresh))
 	}
 	return false, "目标分支上本来就有失败，但这些是这次新出现的：" + strings.Join(shown, "；") + more
+}
+
+// besideBaseline adds how the check went on the target branch to a failed result. The result's own summary
+// stays first: what this run found (which groups timed out, after how long) is what the failure is about.
+func besideBaseline(res flow.CheckResult, base baselineRun) flow.CheckResult {
+	waived, note := compareBaseline(res.Items, res.TimedOut, base)
+	there := "通过"
+	if !base.Pass {
+		there = "也没通过"
+		if len(base.Items) > 0 {
+			there += fmt.Sprintf("（%d 项失败）", len(base.Items))
+		}
+	}
+	switch {
+	case waived:
+		res.Status = "baseline_fail"
+		note = "这次没有新的失败"
+	case note == "":
+		note = "这次的失败都是新出现的"
+	}
+	res.Summary = strings.TrimSpace(res.Summary + "\n和目标分支比较：目标分支上" + there + "；" + note)
+	if base.Summary != "" {
+		res.Output += "\n目标分支上这项检查的结论：" + base.Summary
+	}
+	return res
 }

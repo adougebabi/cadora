@@ -586,6 +586,9 @@ func (e *verifyEnv) checkOnce(ctx context.Context, c model.Check, rep *reporter)
 		case r.timedOut || r.exit != 0:
 			res.Status, res.Summary, res.Output = "fail", lastLine(r.tail), r.tail
 			res.TimedOut, res.Items = r.timedOut, r.items
+			if why := flow.GoToolchainMissing(r.tail); why != "" && !strings.Contains(res.Summary, "Go 工具链不可用") {
+				res.Summary = "Go 工具链不可用，不是测试失败：" + why + "\n" + res.Summary
+			}
 		default:
 			res.Summary = checkMetric(c.ID, r.tail)
 		}
@@ -860,12 +863,11 @@ func (n *Node) markBaseline(ctx context.Context, spec store.RunSpec, r *Recipe, 
 		recipeChecks[c.ID] = c
 	}
 	settle := func(i int, base baselineRun) {
-		waived, note := compareBaseline(results[i].Items, results[i].TimedOut, base)
-		if waived {
-			results[i].Status = "baseline_fail"
-		} else if note != "" {
-			results[i].Summary = note
-		}
+		results[i] = besideBaseline(results[i], base)
+	}
+	// unknown: there is no result there to compare with, so this run's stands.
+	unknown := func(i int, why string) {
+		results[i].Summary = strings.TrimSpace(results[i].Summary + "\n和目标分支比较：" + why + "，没法比较，以这次的结果为准")
 	}
 	var todo []int
 	for i, res := range results {
@@ -904,6 +906,9 @@ func (n *Node) markBaseline(ctx context.Context, spec store.RunSpec, r *Recipe, 
 	defer env.stop()
 	if broken != nil {
 		rep.log("目标分支上的服务起不来，没法比较，失败的检查照算：" + broken.Summary)
+		for _, i := range todo {
+			unknown(i, "目标分支上的服务起不来")
+		}
 		return
 	}
 	env.changed = changed
@@ -912,9 +917,13 @@ func (n *Node) markBaseline(ctx context.Context, spec store.RunSpec, r *Recipe, 
 		res := env.check(ctx, c, rep)
 		if res.Status == "error" || res.TimedOut {
 			rep.log("检查 " + c.ID + " 在目标分支上没跑完，没法比较，失败照算")
+			unknown(i, "目标分支上没跑完")
 			continue
 		}
 		base := baselineRun{Pass: res.Status == "pass", Items: res.Items}
+		if !base.Pass {
+			base.Summary, _, _ = strings.Cut(res.Summary, "\n")
+		}
 		cache.put(baselineKey(targetSHA, r, c, changed), base.encode())
 		settle(i, base)
 	}

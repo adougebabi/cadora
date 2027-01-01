@@ -127,6 +127,16 @@ const StatusGap = "gap"
 // browserBroken matches output of a browser that could not be started, as opposed to a page that is wrong.
 var browserBroken = regexp.MustCompile(`(?i)failed to launch|browsertype\.launch: |no usable sandbox|executable doesn't exist|host system is missing dependencies to run browsers`)
 
+// goToolchainMissing matches what the go command prints when the Go version a module asks for is not on the
+// machine (and could not be downloaded), and how the go-test recipe check says so.
+var goToolchainMissing = regexp.MustCompile(`(?m)^\s*go: .*(?:toolchain not available|not a toolchain version|GOTOOLCHAIN=local\)).*$|^.*Go 工具链不可用.*$`)
+
+// GoToolchainMissing is the line of a failed check's output that says the Go toolchain is not available; "" when
+// none does.
+func GoToolchainMissing(output string) string {
+	return strings.TrimSpace(goToolchainMissing.FindString(output))
+}
+
 // FailureCause is who a failed check belongs to: CauseEnv for PM, "" (or CauseMock) for the task's dev bot.
 func FailureCause(r CheckResult) string {
 	if r.Cause != "" {
@@ -137,6 +147,9 @@ func FailureCause(r CheckResult) string {
 		return CauseEnv
 	case "fail":
 		if browserBroken.MatchString(r.Output) || browserBroken.MatchString(r.Summary) {
+			return CauseEnv
+		}
+		if GoToolchainMissing(r.Output) != "" {
 			return CauseEnv
 		}
 		if strings.Contains(r.Output, TimedOutMark) {
