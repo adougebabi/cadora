@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -92,6 +93,83 @@ func TestVerifyServerVersionEnvOverride(t *testing.T) {
 				}
 			} else if reply.Update != nil {
 				t.Fatalf("space %s: update = %+v, want nil", tc.spaceVersion, reply.Update)
+			}
+		})
+	}
+}
+
+// cadora: T-932 C2
+func TestVerifyInvalidServerVersion(t *testing.T) {
+	t.Setenv("CADORA_SPACE_AUTO_UPDATE", "")
+
+	serverVersions := []struct {
+		name    string
+		version string
+	}{
+		{name: "empty", version: ""},
+		{name: "non_numeric", version: "abc"},
+		{name: "describe_suffix", version: "v0.3.0-5-gabc1234"},
+		{name: "prerelease_suffix", version: "v1.0.0-alpha.1"},
+	}
+
+	for _, sv := range serverVersions {
+		t.Run(sv.name, func(t *testing.T) {
+			st, err := store.Open(filepath.Join(t.TempDir(), "data.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = st.Close() })
+
+			invite, err := st.CreateInvite()
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, token, err := st.JoinSpace(invite, "invalid-server-version-space", 1, nil, store.Detected{})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			dir := t.TempDir()
+			releases := filepath.Join(dir, "releases")
+			if err := os.MkdirAll(releases, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(releases, "cadora-"+runtime.GOOS+"-"+runtime.GOARCH), []byte("test binary"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+
+			handler := (&api.Server{
+				Store:      st,
+				Events:     events.New(),
+				DataDir:    dir,
+				Version:    sv.version,
+				SpaceBuild: "server-build",
+			}).Handler(nil)
+
+			body := fmt.Sprintf(
+				`{"version":"v0.0.1","detected":{"os":%q,"arch":%q,"build":"space-build","revision":%d,"features":[]}}`,
+				runtime.GOOS, runtime.GOARCH, store.SpaceRevision,
+			)
+
+			callHello := func() store.HelloReply {
+				req := httptest.NewRequest(http.MethodPost, "/space/v1/hello", strings.NewReader(body))
+				req.Header.Set("Authorization", "Bearer "+token)
+				res := httptest.NewRecorder()
+				handler.ServeHTTP(res, req)
+				if res.Code == http.StatusInternalServerError || res.Code != http.StatusOK {
+					t.Fatalf("serverVersion=%q: status = %d, body = %s", sv.version, res.Code, res.Body.String())
+				}
+				var reply store.HelloReply
+				if err := json.Unmarshal(res.Body.Bytes(), &reply); err != nil {
+					t.Fatalf("serverVersion=%q: unmarshal hello reply: %v", sv.version, err)
+				}
+				return reply
+			}
+
+			first := callHello()
+			second := callHello()
+			if !reflect.DeepEqual(first.Update, second.Update) {
+				t.Fatalf("serverVersion=%q: non-deterministic update reply: first=%+v second=%+v", sv.version, first.Update, second.Update)
 			}
 		})
 	}
