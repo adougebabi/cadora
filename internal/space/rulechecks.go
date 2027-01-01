@@ -96,7 +96,7 @@ func selectRuleChecks(docs []knowledge.Doc, changed []string, target string, rec
 		if d.Pack != "" {
 			id = ruleCheckPrefix + d.Pack + "-" + d.RuleName()
 		}
-		out = append(out, model.Check{ID: id, Run: run})
+		out = append(out, model.Check{ID: id, Run: run, Timeout: 180})
 	}
 	return out
 }
