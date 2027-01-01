@@ -199,7 +199,7 @@ type verifyEnv struct {
 	ports      map[string]int
 	names      []string // service names in recipe order
 	logs       map[string]string
-	logOffsets map[string]int64
+	logOffsets map[string]int64 // size of each log when its service started: logs are appended to across restarts
 	procs      []*serviceProc
 	extraEnv   []string
 	// changed: the files the change touches, for checks that run only what it affects
@@ -612,12 +612,7 @@ func (e *verifyEnv) checkOnce(ctx context.Context, c model.Check, rep *reporter)
 		}
 	}
 	if res.Status == "fail" || res.Status == "error" {
-		logPath := envValue(e.environ(ctx), "CADORA_API_LOG")
-		var offset int64
-		if logPath != "" && logPath == e.logs["api"] {
-			offset = e.logOffsets["api"]
-		}
-		if excerpt := apiLogExcerptFrom(logPath, offset); excerpt != "" {
+		if excerpt := e.apiLogExcerpt(); excerpt != "" {
 			const heading = "API 服务进程日志关键行：\n"
 			res.Summary += "\n" + heading + excerpt
 			res.Output += "\n" + heading + excerpt
@@ -627,21 +622,17 @@ func (e *verifyEnv) checkOnce(ctx context.Context, c model.Check, rep *reporter)
 	return res
 }
 
-func envValue(env []string, key string) string {
-	prefix := key + "="
-	for _, item := range env {
-		if strings.HasPrefix(item, prefix) {
-			return strings.TrimPrefix(item, prefix)
-		}
+// apiLogExcerpt returns the relevant lines this run's API process logged, for failed checks. The path comes
+// from the run itself, not from $CADORA_API_LOG: when this code runs inside another verification (its own
+// tests do), the inherited variable names the outer run's log.
+func (e *verifyEnv) apiLogExcerpt() string {
+	if e.down["api"] {
+		return ""
 	}
-	return ""
+	return apiLogExcerptFrom(e.logs["api"], e.logOffsets["api"])
 }
 
-// apiLogExcerpt returns relevant lines from the API process log for failed checks.
-func apiLogExcerpt(path string) string {
-	return apiLogExcerptFrom(path, 0)
-}
-
+// apiLogExcerptFrom reads from offset, where this run's records start; what is before it was left by an earlier run.
 func apiLogExcerptFrom(path string, offset int64) string {
 	if path == "" {
 		return ""

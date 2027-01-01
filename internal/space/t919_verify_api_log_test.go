@@ -51,6 +51,14 @@ func TestT919APILogPersistenceAndRepeatedReports(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
+	// Verification runs these tests with its own CADORA_API_LOG exported; that log is not this run's.
+	outerLog := filepath.Join(temp, "outer-api.log")
+	const outerRecord = "space space-outer reported invalid capabilities: outer run"
+	if err := os.WriteFile(outerLog, []byte(outerRecord+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CADORA_API_LOG", outerLog)
+
 	logPath := filepath.Join(temp, "cadora-api-{{port:api}}.log")
 	rep := newReporter(nil, "T-919", nil)
 	start := "CADORA_T919_HELPER=1 " + strconv.Quote(exe) + " -test.run=^TestT919HelperServer$"
@@ -92,12 +100,11 @@ func TestT919APILogPersistenceAndRepeatedReports(t *testing.T) {
 
 	// Run 2: restart API on the same port and log path; verify C1 (old record kept) and C2.
 	e2 := &verifyEnv{
-		work:       temp,
-		port:       port,
-		ports:      map[string]int{"api": port},
-		names:      []string{"api"},
-		logs:       map[string]string{"api": expandedLog},
-		logOffsets: map[string]int64{},
+		work:  temp,
+		port:  port,
+		ports: map[string]int{"api": port},
+		names: []string{"api"},
+		logs:  map[string]string{"api": expandedLog},
 	}
 	if failed := e2.startService(ctx, recipe.Services[0], rep); failed != nil {
 		t.Fatalf("restart API service (run 2): %+v", failed)
@@ -128,6 +135,16 @@ func TestT919APILogPersistenceAndRepeatedReports(t *testing.T) {
 		reportInvalidCapabilities(port, "space-run2")
 	}
 	want2 := "space space-run2 reported invalid capabilities:"
+	// The service's output reaches the file through a pipe, so wait for the last record before checking.
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		raw, err := os.ReadFile(expandedLog)
+		if err == nil && strings.Count(string(raw), want2) == repeatCount {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("log never received all %d records: err=%v log=%q", repeatCount, err, raw)
+		}
+	}
 	repeated := e2.checkOnce(ctx, model.Check{ID: "repeated-cap", Run: "exit 1"}, rep)
 	if repeated.Status != "fail" {
 		t.Fatalf("expected fail status, got %q", repeated.Status)
@@ -138,8 +155,10 @@ func TestT919APILogPersistenceAndRepeatedReports(t *testing.T) {
 	if gotCount := strings.Count(repeated.Output, want2); gotCount != repeatCount {
 		t.Fatalf("C2 failed: expected %d occurrences of %q in Output, got %d; output=%q", repeatCount, want2, gotCount, repeated.Output)
 	}
-	if strings.Contains(repeated.Summary, want1) {
-		t.Fatalf("C2 failed: old run1 record %q leaked into run2 excerpt: %q", want1, repeated.Summary)
+	for _, stale := range []string{want1, outerRecord} {
+		if strings.Contains(repeated.Summary, stale) || strings.Contains(repeated.Output, stale) {
+			t.Fatalf("C2 failed: record %q from another run leaked into run2 excerpt: %q", stale, repeated.Summary)
+		}
 	}
 
 	// C2 (unreadable/missing log): verification continues without empty/broken excerpt.
