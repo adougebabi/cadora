@@ -24,10 +24,36 @@ function Block({ title, children }: { title: string; children: React.ReactNode }
 
 const levelTone = { high: 'danger', medium: 'warning', low: 'neutral' } as const
 
-const readingAnchor = '#technical-plan [data-plan-reading-anchor]'
+const openRoundBodies = '[data-plan-round] [data-motion-fold][data-open="true"]'
 
 function paragraphKey(taskId: string, body: Element) {
   return `cadora:plan-paragraph:${taskId}:${body.closest('[data-plan-round]')?.getAttribute('data-plan-round')}`
+}
+
+function restoreReadingPosition(taskId: string, bodies: Element[]) {
+  const main = bodies[0].closest('main')
+  if (!main) return
+  // All rounds share one scroller. Align it once, using the round most visible on departure.
+  let mostVisible = 0
+  let delta = 0
+  try {
+    for (const body of bodies) {
+      const key = paragraphKey(taskId, body)
+      const saved = sessionStorage.getItem(key)
+      sessionStorage.removeItem(key)
+      const paragraph = body.querySelector('p')
+      if (!paragraph || saved === null || !Number.isFinite(Number(saved))) continue
+      const offset = paragraph.getBoundingClientRect().top - Number(saved)
+      const { top, bottom } = body.getBoundingClientRect()
+      const visible = Math.min(window.innerHeight, bottom - offset) - Math.max(0, top - offset)
+      if (visible > mostVisible) {
+        mostVisible = visible
+        delta = offset
+      }
+    }
+  } catch { /* Fall back to the last expanded round if storage is unavailable. */ }
+  if (mostVisible > 0) main.scrollBy({ top: delta, behavior: 'instant' })
+  else bodies.find(body => body.hasAttribute('data-plan-reading-anchor'))?.scrollIntoView({ block: 'center', behavior: 'instant' })
 }
 
 export function PlanSection({ task }: { task: Task }) {
@@ -39,14 +65,14 @@ export function PlanSection({ task }: { task: Task }) {
     if (task.kind !== 'plan') return
     const section = document.getElementById('technical-plan')
     function savePosition() {
-      const body = section?.querySelector('[data-plan-reading-anchor]')
-      const paragraph = body?.querySelector('p')
-      if (!body || !paragraph) return
-      const { top, bottom } = body.getBoundingClientRect()
-      if (bottom <= 0 || top >= window.innerHeight) return
+      if (!section) return
       try {
-        // The first paragraph can be far above the viewport when reading a long round.
-        sessionStorage.setItem(paragraphKey(task.id, body), String(paragraph.getBoundingClientRect().top))
+        for (const body of section.querySelectorAll(openRoundBodies)) {
+          const paragraph = body.querySelector('p')
+          if (!paragraph) continue
+          // Preserve signed offsets even when reading below the first paragraph.
+          sessionStorage.setItem(paragraphKey(task.id, body), String(paragraph.getBoundingClientRect().top))
+        }
       } catch { /* Storage may be blocked. */ }
     }
     window.addEventListener('pagehide', savePosition)
@@ -60,29 +86,18 @@ export function PlanSection({ task }: { task: Task }) {
   useEffect(() => {
     if (task.kind !== 'plan') return
     if (hash && !['technical-plan', 'plan-feedback', 'plan-approve'].includes(hash)) return
-    const body = document.querySelector(readingAnchor)
-    if (body) {
-      // Wait for the fold to reach its full height before measuring the same paragraph.
+    const bodies = Array.from(document.querySelectorAll(`#technical-plan ${openRoundBodies}`))
+    if (bodies.length) {
+      // Earlier folds determine the position of later ones. Wait for all of them.
       const observer = new ResizeObserver(() => {
-        const content = body.firstElementChild
-        if (!content || !content.clientHeight || content.clientHeight < content.scrollHeight) return
-        observer.disconnect()
-        const paragraph = body.querySelector('p')
-        const main = body.closest('main')
-        if (paragraph && main) {
-          try {
-            const key = paragraphKey(task.id, body)
-            const saved = sessionStorage.getItem(key)
-            sessionStorage.removeItem(key)
-            if (saved !== null && Number.isFinite(Number(saved))) {
-              main.scrollBy({ top: paragraph.getBoundingClientRect().top - Number(saved), behavior: 'instant' })
-              return
-            }
-          } catch { /* Fall back to the expanded body when storage is unavailable. */ }
+        for (const body of bodies) {
+          const content = body.firstElementChild
+          if (!content || !content.clientHeight || content.clientHeight < content.scrollHeight) return
         }
-        body.scrollIntoView({ block: 'center', behavior: 'instant' })
+        observer.disconnect()
+        restoreReadingPosition(task.id, bodies)
       })
-      observer.observe(body)
+      for (const body of bodies) observer.observe(body)
       return () => observer.disconnect()
     }
     if (!hash) return

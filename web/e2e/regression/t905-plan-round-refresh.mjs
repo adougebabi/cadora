@@ -47,6 +47,17 @@ async function checkRefresh(page, entry, keep) {
     await expect(body(2)).toContainText('唯一索引保证幂等')
     await expect(toggle(1, '收起')).toHaveAttribute('aria-expanded', 'true')
     await expect(toggle(2, '收起')).toHaveAttribute('aria-expanded', 'true')
+
+    const firstParagraph = body(1).locator('p').first()
+    const original = await positionParagraph(firstParagraph, 244)
+    await expect(body(2).locator('p').first()).not.toBeInViewport()
+    await page.reload()
+    await expect(page).toHaveURL(new RegExp(`#${entry}$`))
+    await expect(toggle(1, '收起')).toHaveAttribute('aria-expanded', 'true', { timeout: 30_000 })
+    await expect(toggle(2, '收起')).toHaveAttribute('aria-expanded', 'true')
+    const restored = await expectPosition(firstParagraph, original, '双开刷新后仍在 v1 首段')
+    console.log(`${page.viewportSize().width}px #${entry} 双开 v1、v2，刷新后 v1：${original} → ${restored} px`)
+
     await toggle(closed, '收起').click()
     await expect(body(closed).locator('p')).toHaveCount(0)
   }
@@ -104,11 +115,14 @@ async function checkRefresh(page, entry, keep) {
 }
 
 try {
+  // Tabs have independent session storage but share the browser's cached preview assets.
+  const context = await browser.newContext({ serviceWorkers: 'block' })
   for (const [index, width] of [375, 390, 500, 768, 1280, 1440].entries()) {
     const entries = ['technical-plan', 'plan-feedback', 'plan-approve']
     const results = await Promise.allSettled(entries.map(async entry => {
-      const page = await browser.newPage({ viewport: { width, height: 900 }, serviceWorkers: 'block' })
+      const page = await context.newPage()
       try {
+        await page.setViewportSize({ width, height: 900 })
         await checkRefresh(page, entry, index % 2 === 0 ? 2 : 1)
       } catch (error) {
         throw new Error(`${width}px #${entry} ${error.message}`, { cause: error })
