@@ -1,8 +1,11 @@
 package space
 
 import (
+	"context"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"cadora/internal/store"
 )
@@ -56,7 +59,31 @@ func TestNodeTempDir(t *testing.T) {
 	if got != want {
 		t.Fatalf("tempDir() = %q, want %q", got, want)
 	}
-	if item := n.hostItem(); !item.OK {
-		t.Fatalf("hostItem() = %+v, want OK", item)
+	// The free space is given: on a machine that is short of it, this test failed and took every
+	// verification's go-test with it (2027-01-01).
+	if item := n.hostItemWith(envMinDiskBytes); !item.OK {
+		t.Fatalf("enough space: %+v, want OK", item)
+	}
+	if item := n.hostItemWith(envMinDiskBytes - 1); item.OK || !strings.Contains(item.Detail, "只剩") {
+		t.Fatalf("short of space: %+v", item)
+	}
+}
+
+// A check that fails once on a busy machine is not reported; one that fails twice is. What passed is not
+// run again.
+func TestTryItems(t *testing.T) {
+	runs := map[string]int{}
+	try := func(key string, failures int) func(context.Context) store.CheckItem {
+		return func(context.Context) store.CheckItem {
+			runs[key]++
+			return store.CheckItem{Key: key, OK: runs[key] > failures}
+		}
+	}
+	items := tryItems(t.Context(), []func(context.Context) store.CheckItem{try("go", 0), try("pm", 1), try("browser", 9)}, time.Millisecond)
+	if len(items) != 3 || !items[0].OK || !items[1].OK || items[2].OK {
+		t.Fatalf("items: %+v", items)
+	}
+	if runs["go"] != 1 || runs["pm"] != 2 || runs["browser"] != 2 {
+		t.Fatalf("runs: %v", runs)
 	}
 }
