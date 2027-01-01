@@ -144,6 +144,12 @@ checks:
       unset CADORA_API_LOG
       # GOTMPDIR: test binaries must be executable, and /tmp is noexec on some spaces.
       export d GOTMPDIR="$d" end=$((began + 345))
+      # 用本机已有的、满足 go.mod 的 Go（装好的或缓存过的），之后都锁定它；不在运行时下载。
+      root=$(GOTOOLCHAIN=auto GOPROXY=off timeout 30 go env GOROOT 2> /dev/null) && [ -x "$root/bin/go" ] || {
+        echo "go-test 没通过：go.mod 要求 Go $(sed -n 's/^go //p' go.mod)，这台机器没有（现有 $(GOTOOLCHAIN=local go env GOVERSION 2>&1 | tail -n 1)）。检查不会联网下载，请先在空间装好"
+        exit 1
+      }
+      export PATH="$root/bin:$PATH" GOTOOLCHAIN=local
       tab=$(printf '\t')
       timeout 30 go list -e -f '{{if or .TestGoFiles .XTestGoFiles .Error}}{{.ImportPath}}{{"\t"}}{{.Dir}}{{end}}' ./... > "$d/packages" && [ -s "$d/packages" ] ||
         { echo "go-test 没通过：列不出 Go 包"; exit 1; }

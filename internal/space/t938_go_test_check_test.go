@@ -44,7 +44,7 @@ func t938Module(t *testing.T, files map[string]string) *verifyEnv {
 	t.Helper()
 	dir := t.TempDir()
 	all := map[string]string{
-		"go.mod":      "module demo\n\ngo 1.24\n",
+		"go.mod":      "module demo\n\ngo 1.20\n",
 		"a/a_test.go": "package a\n\nimport \"testing\"\n\nfunc TestA1(t *testing.T) {}\nfunc TestA2(t *testing.T) {}\nfunc TestA3(t *testing.T) {}\n",
 		"b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n",
 	}
@@ -162,5 +162,20 @@ func TestT938EnvironmentDoesNotInheritTheOuterAPILog(t *testing.T) {
 	e.names, e.ports, e.logs = []string{"api"}, map[string]int{"api": 1}, map[string]string{"api": "/own/api.log"}
 	if got := envValue(e.environ(context.Background()), apiLogEnv); got != "/own/api.log" {
 		t.Fatalf("api log = %q, want this environment's own", got)
+	}
+}
+
+// The check uses a Go this machine has, whatever GOTOOLCHAIN it inherits, and never downloads one: a version
+// that is missing is named.
+func TestT938GoTestCheckNeverDownloadsAToolchain(t *testing.T) {
+	t.Setenv("GOTOOLCHAIN", "go1.24") // not a release: using it means a download that fails
+	env := t938Module(t, nil)
+	if res := env.check(context.Background(), t938Check(t), &reporter{}); res.Status != "pass" {
+		t.Fatalf("expected the local Go to be used: %+v", res)
+	}
+	env = t938Module(t, map[string]string{"go.mod": "module demo\n\ngo 1.99.0\n"})
+	res := env.check(context.Background(), t938Check(t), &reporter{})
+	if res.Status != "fail" || !strings.Contains(res.Summary, "go.mod 要求 Go 1.99.0") || strings.Contains(res.Output, "downloading") {
+		t.Fatalf("expected the missing version to be named, without a download: %+v", res)
 	}
 }
