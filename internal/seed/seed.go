@@ -65,6 +65,12 @@ func Demo(s *store.Store, dataDir string) error {
 	}
 	for i := range d.Tasks {
 		d.Tasks[i].UpdatedAt = at(d.Tasks[i].UpdatedAt)
+		if p := d.Tasks[i].Plan; p != nil {
+			p.Created = at(p.Created)
+			for j := range p.History {
+				p.History[j].Created = at(p.History[j].Created)
+			}
+		}
 	}
 	for i := range d.Runs {
 		d.Runs[i].StartedAt = at(d.Runs[i].StartedAt)

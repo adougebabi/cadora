@@ -44,10 +44,10 @@
 .iris-reorder { display: grid; }
 .iris-reorder > li { display: flex; align-items: center; gap: var(--ui-space-8); min-block-size: var(--ui-row-h-lg); font-size: var(--ui-text-2); color: var(--ui-ink-1); border-radius: var(--ui-radius-control); }
 .iris-reorder > li[data-lifted] { background: var(--ui-surface-2); box-shadow: var(--ui-shadow-lift); }
-.iris-reorder-grip { display: grid; place-items: center; inline-size: var(--ui-space-32); block-size: var(--ui-space-40); color: var(--ui-ink-3); touch-action: none; cursor: grab; border-radius: var(--ui-radius-control); }
+.iris-reorder-grip { display: grid; place-items: center; inline-size: var(--ui-control-h-touch); block-size: var(--ui-control-h-touch); color: var(--ui-ink-3); touch-action: none; cursor: grab; border-radius: var(--ui-radius-control); }
 .iris-reorder-grip svg { inline-size: var(--ui-icon-sm); block-size: var(--ui-icon-sm); }
 .iris-reorder-grip:focus-visible, .iris-reorder-top:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
-.iris-reorder-top { padding-inline: var(--ui-space-8); min-block-size: var(--ui-space-40); font-size: var(--ui-text-3); color: var(--ui-primary-ink); border-radius: var(--ui-radius-control); }
+.iris-reorder-top { padding-inline: var(--ui-space-8); min-inline-size: var(--ui-control-h-touch); min-block-size: var(--ui-control-h-touch); font-size: var(--ui-text-3); color: var(--ui-primary-ink); border-radius: var(--ui-radius-control); }
 .iris-reorder-top:disabled { color: var(--ui-ink-3); opacity: 0.5; }
 @media (hover: hover) and (pointer: fine) {
   .iris-reorder-grip:hover { background: var(--press-bg-subtle); color: var(--ui-ink-1); }
@@ -89,7 +89,7 @@
 [data-task-layout=flat] [data-subtask-section] > li { border-block-end: 1px solid var(--ui-border-card); border-radius: 0; }
 [data-task-layout=flat] [data-subtask-section] > li > * { border-radius: 0; padding-inline: 0; }
 /* W02: the plan reads as one document; sections are headings, not boxes. */
-[data-task-layout=flat] #technical-plan { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+[data-task-layout=flat] #technical-plan { scroll-margin-block-start: calc(var(--ui-view-header-h) + var(--ui-space-24)); padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 [data-task-layout=flat] #technical-plan [data-plan-block] { gap: var(--ui-space-8); padding: 0; background: transparent; scroll-margin-block-start: var(--ui-space-24); }
 [data-task-layout=flat] #technical-plan [data-plan-block] > h3 { font-size: var(--ui-text-card); line-height: 26px; font-weight: 700; color: var(--ui-ink-1); }
 [data-task-layout=flat] #technical-plan [data-plan-block] { font-size: var(--ui-text-chat); line-height: 26px; color: var(--ui-ink-1); }

@@ -13,8 +13,8 @@ const dir = dirname(fileURLToPath(import.meta.url))
 const first = 't847-page-headers-and-scroll.mjs'
 // Source checks that open no page, and modules other scripts import.
 const withoutPreview = new Set([
-  't520-color-scope.mjs', 't520-ui-tokens.mjs', 't669-header-constraints.mjs', 't788-reconnect-notice.mjs',
-  'coverage-chat-cases.mjs', 'coverage-page-cases.mjs', 'mock-coverage-preview.mjs', 't850-preview-url.mjs',
+  't520-ui-tokens.mjs',
+  'coverage-chat-cases.mjs', 'coverage-chat-scenarios.mjs', 'coverage-page-cases.mjs', 'coverage-pages-scenarios.mjs', 'mock-coverage-preview.mjs', 't850-preview-url.mjs',
 ])
 
 const stub = 'data:text/javascript,' + encodeURIComponent(`

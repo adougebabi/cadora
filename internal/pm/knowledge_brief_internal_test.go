@@ -72,19 +72,43 @@ func TestRuleFile(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	bounded := ruleInput{Roles: []string{"dev"}, Domain: "web/layout", Assert: "手机顶栏高度 ≤ 48px", Check: "todo"}
+	bounded := ruleInput{Roles: []string{"dev"}, Domain: "web/layout", Assert: "手机顶栏高度 ≤ 48px", Check: "scripts/top.sh"}
 	if _, err := ruleFile("rules/top.md", "# 顶栏\n\n用 token。", bounded, base); err != nil {
 		t.Errorf("a bound is fine: %v", err)
 	}
 
 	// A new rule in a domain that has rules: look at them first.
-	mig := ruleInput{Roles: []string{"dev"}, Domain: "db/migration", Assert: "迁移可以重复执行", Check: "todo"}
+	mig := ruleInput{Roles: []string{"dev"}, Domain: "db/migration", Assert: "迁移可以重复执行", Check: "scripts/again.sh"}
 	if _, err := ruleFile("rules/again.md", "# 幂等\n\n先判断再建。", mig, base); err == nil || !strings.Contains(err.Error(), "rule/mig") {
 		t.Fatalf("same-domain rules not shown: %v", err)
 	}
 	mig.Nearest = []string{"rule/mig"}
 	if _, err := ruleFile("rules/again.md", "# 幂等\n\n先判断再建。", mig, base); err != nil {
 		t.Fatalf("looked at the neighbours, still refused: %v", err)
+	}
+
+	// A lesson does not end as a rule nobody checks, and the rules have a limit; changing one is always possible.
+	mig.Check = "todo"
+	if _, err := ruleFile("rules/again.md", "# 幂等\n\n先判断再建。", mig, base); err == nil {
+		t.Error("a new rule without a check was accepted")
+	}
+	mig.Check = "scripts/again.sh"
+	files := fstest.MapFS{}
+	for i := range rulesMax {
+		files[fmt.Sprintf(".cadora/rules/r%d.md", i)] = &fstest.MapFile{Data: []byte("---\nroles: [dev]\ndomain: ops/release\nassert: 断言\ncheck: x.sh\n---\n# 规则\n\n做法。")}
+	}
+	full, err := knowledge.LoadFS(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ruleFile("rules/again.md", "# 幂等\n\n先判断再建。", mig, full); err == nil || !strings.Contains(err.Error(), "上限") {
+		t.Errorf("one more rule over the limit: %v", err)
+	}
+	if _, err := ruleFile("rules/r1.md", "# 规则\n\n换个说法。", ruleInput{}, full); err != nil {
+		t.Errorf("at the limit a rule can still change: %v", err)
+	}
+	if !ruleSettled("rules/r1.md", full) || ruleSettled("rules/again.md", full) || ruleSettled("specs/api.md", full) {
+		t.Error("only changes to existing rules settle without the person")
 	}
 
 	// Changing a rule keeps what is not restated and adds the task to its origin.

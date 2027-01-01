@@ -1,5 +1,6 @@
 // cadora: T-683 C6
-// @ panel at 390 / 768 / 1280: sits above the composer frame without covering it or the send button, no page-level
+// @ on a phone (390 / 768): the members open as a bottom sheet with finger-sized rows; picking one closes it and leaves a removable capsule.
+// @ panel at 1280: sits above the composer frame without covering it or the send button, no page-level
 // horizontal overflow, tap targets big enough; keyboard works and IME composition (isComposing) does not drive it.
 // Usage: node web/e2e/regression/t665-mention-layout.mjs <preview url>
 import assert from 'node:assert/strict'
@@ -15,9 +16,35 @@ mkdirSync(shots, { recursive: true })
 
 const browser = await chromium.launch()
 try {
-  for (const width of [390, 768, 1280]) {
-    const mobile = width <= 768
-    const context = await browser.newContext({ viewport: { width, height: width < 768 ? 844 : 1000 }, hasTouch: width < 768, reducedMotion: 'reduce' })
+  for (const width of [390, 768]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: true, reducedMotion: 'reduce' })
+    await page.goto(`${base}/#/p/cadora/group`)
+    await page.locator('[data-message-id]').first().waitFor({ state: 'visible', timeout: 15000 })
+    const frame = page.getByTestId('composer-frame')
+    const box = frame.locator('textarea')
+    await box.click()
+    await box.pressSequentially('@')
+    const sheet = page.getByRole('dialog', { name: '提及成员' })
+    const options = sheet.getByRole('option')
+    await expect(options.first()).toBeVisible()
+    for (const option of await options.all()) {
+      const r = await option.boundingBox()
+      assert.ok(r.height >= 43.5 && r.x >= 0 && r.x + r.width <= width, `${width}: option ${JSON.stringify(r)} is too small or off screen`)
+    }
+    assert.ok(await page.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth), `${width}: horizontal overflow`)
+    await sheet.getByRole('option', { name: /^折纸 Bot/ }).tap()
+    await expect(sheet).toHaveCount(0)
+    const capsule = page.getByTestId('mention-selected')
+    await expect(capsule).toContainText('@折纸 Bot')
+    await expect(box).toHaveValue('')
+    const remove = await capsule.getByRole('button').boundingBox()
+    assert.ok(remove.width >= 43.5 && remove.height >= 43.5, `${width}: remove target ${remove.width}x${remove.height} < 44`)
+    await capsule.getByRole('button').tap()
+    await expect(capsule).toBeHidden()
+    await page.close()
+  }
+  for (const width of [1280]) {
+    const context = await browser.newContext({ viewport: { width, height: 1000 }, reducedMotion: 'reduce' })
     const page = await context.newPage()
     await page.goto(`${base}/#/p/cadora/group`)
     await page.locator('[data-message-id]').first().waitFor({ state: 'visible', timeout: 15000 })
@@ -51,7 +78,7 @@ try {
     assert.ok(Math.abs(m.panel.left - m.frame.left) < 1 && Math.abs(m.panel.width - m.frame.width) < 1, `${width}: panel should line up with the composer frame`)
     assert.ok(m.sendHit, `${width}: the send button must stay visible and clickable with the panel open`)
     assert.ok(m.overflow <= 0, `${width}: horizontal overflow ${m.overflow}px`)
-    const minTap = mobile ? 44 : 32
+    const minTap = 32
     for (const h of m.optionHeights) assert.ok(h >= minTap - 0.5, `${width}: option height ${h} < ${minTap}`)
 
     // Keyboard: ↓ moves, Enter picks, Esc closes without clearing the text.

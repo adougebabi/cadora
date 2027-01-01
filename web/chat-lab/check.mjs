@@ -69,3 +69,62 @@ test('完整样本中同一任务的多轮报告独立，且同时存在跨任�
   assert.equal(tasks.find((t) => t.id === 'T-846').queueWait, 'dependency')
   assert.ok(messages.some((m) => m.replyToMessageId && messages.find((x) => x.id === m.replyToMessageId)))
 })
+
+test('PM 阅读对照保留消息顺序和来源，只把短期重复提醒的处理入口移到最后一次', async () => {
+  const { pmReadingMessages } = await import('../src/components/chat/pm-reading.ts')
+  const { messages } = take('pm-reading', 'pm')
+  const raw = structuredClone(messages)
+  const next = pmReadingMessages(messages)
+  assert.deepEqual(messages, raw)
+  assert.deepEqual(
+    next.map(({ id, author, at }) => [id, author, at]),
+    raw.map(({ id, author, at }) => [id, author, at]),
+  )
+  assert.equal(next.filter((m) => m.level === 'abnormal').length, 2)
+  assert.match(next.at(-1).statusSummary, /2 次/)
+  const warning = messages.at(-1)
+  assert.ok(next.some((m) => m.level === 'process' && m.detail?.includes(warning.text)))
+  const recovered = { ...warning, id: 'recovered', level: 'milestone', author: 'system', text: '已恢复' }
+  const repeat = { ...warning, id: 'repeat', at: warning.at + 1000 }
+  const fresh = [warning, recovered, repeat]
+  assert.deepEqual(pmReadingMessages(fresh), fresh)
+  const group = [warning, repeat].map((m) => ({ ...m, conversationId: 'group:cadora' }))
+  assert.deepEqual(pmReadingMessages(group), group)
+  for (const change of [
+    { author: 'system' },
+    { anomaly: { title: '冲突', summary: '需要处理' } },
+    { taskId: 'T-96485' },
+    { text: '验收通过' },
+    { detail: '出现新原因' },
+    { at: warning.at + 16 * 60000 },
+  ]) {
+    const pair = [warning, { ...warning, ...change, id: 'different' }]
+    assert.deepEqual(pmReadingMessages(pair), pair)
+  }
+})
+
+test('阅读目标样本只对明确选项生成决策，私聊与群聊都能从简述回到对应任务', async () => {
+  const { readingDrafts } = await import('./pm-density.ts')
+  for (const channel of ['pm', 'group']) {
+    const { messages, tasks } = take('pm-density', channel)
+    const original = structuredClone(messages)
+    const rendered = readingDrafts(messages)
+    assert.deepEqual(messages, original)
+    assert.deepEqual(take('pm-turns', channel).messages, rendered)
+    const choices = rendered.filter((m) => m.kind === 'decision')
+    assert.equal(choices.length, 1)
+    assert.equal(choices[0].taskId, 'T-96105')
+    assert.equal(choices[0].options.length, 3)
+    assert.equal(choices[0].options.filter((o) => o.recommended).length, 1)
+    assert.equal(choices[0].chosen, undefined)
+    assert.ok(rendered.every((m) => m.conversationId === channel + ':cadora'))
+    const text = rendered
+      .filter((m) => m.kind === 'text')
+      .map((m) => m.text)
+      .join('\n')
+    assert.match(text, /T-96104/)
+    assert.doesNotMatch(text, /rendering chunks|regress-C1/)
+    assert.match(tasks.find((t) => t.id === 'T-96105').brief, /rendering chunks/)
+    assert.ok((text.match(/T-\d+/g) ?? []).every((id) => tasks.some((t) => t.id === id)))
+  }
+})

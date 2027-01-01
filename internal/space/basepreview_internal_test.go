@@ -55,16 +55,23 @@ func TestBasePreview(t *testing.T) {
 		Start: `echo x >> ` + builds + ` && mkdir -p out && cp page.html out/index.html && cd out && exec python3 -m http.server {{port}} --bind 127.0.0.1`}}}
 	spec := store.RunSpec{Repo: store.RepoSpec{URL: url, Target: "main"}}
 	t.Run("setup-failures", func(t *testing.T) {
+		// Packages go to the repository's persistent store, which outlives the build.
+		deps := filepath.Join(tmp, "deps")
+		os.MkdirAll(filepath.Join(deps, "pnpm"), 0o755)
+		ctx := context.WithValue(context.Background(), dependencyContextKey{}, deps)
 		for _, raw := range []string{"Permission denied", "ERR_PNPM_STORE_DIR_OPEN_OPERATION_LOCK", "ETIMEDOUT"} {
 			setup := `test -d "$XDG_RUNTIME_DIR" && touch "$npm_config_store_dir/probe" && printf '%s\n' '` + raw + `' >&2; exit 1`
 			broken := &Recipe{Setup: []string{setup}, Services: recipe.Services}
-			addr, stop, err := n.basePreview(context.Background(), spec, broken, &reporter{})
+			addr, stop, err := n.basePreview(ctx, spec, broken, &reporter{})
 			stop()
 			if addr != "" || err == nil || !strings.Contains(err.Error(), raw) {
 				t.Fatalf("setup failure: addr=%q err=%v, want %q", addr, err, raw)
 			}
-			if stores, _ := filepath.Glob(filepath.Join(n.basePreviewRoot(), ".cadora-pnpm.*")); len(stores) != 0 {
-				t.Fatalf("temporary baseline store was not cleaned up: %v", stores)
+			if stores, _ := filepath.Glob(filepath.Join(n.basePreviewRoot(), ".cadora-run.*")); len(stores) != 0 {
+				t.Fatalf("temporary runtime directory was not cleaned up: %v", stores)
+			}
+			if _, err := os.Stat(filepath.Join(deps, "pnpm", "probe")); err != nil {
+				t.Fatalf("setup did not use the persistent store: %v", err)
 			}
 		}
 		badRef := spec

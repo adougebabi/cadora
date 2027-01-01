@@ -93,9 +93,11 @@ export function ChatCardEyebrow({ icon: Icon, tone = 'neutral', children }: {
   )
 }
 
-export function ReportCard({ children }: { children: ReactNode }) {
+export function ReportCard({ children, quoted = false }: { children: ReactNode; quoted?: boolean }) {
+  const group = useGroupChatLayout()
+  if (quoted) return <article className="pm-source-report">{children}</article>
   return (
-    <ChatCard className={useGroupChatLayout() ? 'gap-(--ui-space-12)!' : '[max-inline-size:var(--ui-card-w-report)]! gap-(--ui-space-12)! p-(--ui-space-16)!'}>
+    <ChatCard className={group ? 'gap-(--ui-space-12)!' : '[max-inline-size:var(--ui-card-w-report)]! gap-(--ui-space-12)! p-(--ui-space-16)!'}>
       {children}
     </ChatCard>
   )

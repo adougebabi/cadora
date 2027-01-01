@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { pmReadingMode } from '@/components/chat/presentation'
 import { EvidenceImage } from '@/components/common/evidence-image'
 import { Action, SideSheet, Text } from '@/components/patterns'
 import { CardActions } from './card-actions'
@@ -42,7 +43,7 @@ export function InvestigationCard({ m, taskById, onTaskClick, onReply }: CardPro
 function DiscussionCard({ m, taskById, onTaskClick, onReply }: CardProps) {
   const title = m.title?.trim() || '讨论'
   return (
-    <ReportCard>
+    <ReportCard quoted={pmReadingMode === 'full' && m.conversationId.startsWith('pm:')}>
       <ChatCardText>
         <ChatCardEyebrow icon={MessagesSquare} tone="primary">
           <SourceTaskRef id={m.taskId} task={taskById.get(m.taskId)} title={title} onClick={onTaskClick} />{' · 讨论'}
@@ -68,7 +69,8 @@ function ReportedInvestigation({ m, taskById, onTaskClick, group }: Omit<CardPro
   const needed = r?.need_evidence ?? []
   const routed = m.routed
   const taskIds = routed?.tasks ?? []
-  const routingErrors = group ? routed?.errors?.map(error => error.trim()).filter(Boolean) ?? [] : []
+  const quoted = pmReadingMode === 'full' && m.conversationId.startsWith('pm:')
+  const routingErrors = group || quoted ? routed?.errors?.map(error => error.trim()).filter(Boolean) ?? [] : []
   const title = m.title?.trim() || (m.taskId && taskById.get(m.taskId)?.title) || '调查任务未提供标题'
   const level = r?.evidence_level && t(`investigation.level.${r.evidence_level}`, {
     defaultValue: '证据来源：结论未注明证据类型',
@@ -80,13 +82,13 @@ function ReportedInvestigation({ m, taskById, onTaskClick, group }: Omit<CardPro
 
   // Cadora Iris 调查建议 (04 / 12): status, conclusion, an evidence summary, and the next step.
   // The full report (every source, reproduction, routing notes) opens in a side panel.
-  const summary = (r?.conclusion ?? '').replace(/[#>*`_-]+/g, ' ').split(/\n\s*\n/)[0]?.replace(/\s+/g, ' ').trim()
+  const summary = (r?.conclusion ?? '').replace(quoted ? /[#>*`]+/g : /[#>*`_-]+/g, ' ').split(/\n\s*\n/)[0]?.replace(/\s+/g, ' ').trim()
   const points = [
     ...evidence.slice(0, 2).map(e => e.note?.trim() || e.file?.trim() || (e.task_id ? `关联任务 ${e.task_id}` : '调查附件')),
     ...(reproduction ? [`复现：${reproduction.split('\n')[0]}`] : []),
   ].slice(0, 3)
   return (
-    <ReportCard>
+    <ReportCard quoted={quoted}>
       <ChatCardText>
         <div className="flex min-w-0 items-center gap-(--ui-space-8)">
           <ChatCardEyebrow icon={CircleHelp} tone={status.tone === 'warning' ? 'warning' : status.tone === 'success' ? 'success' : 'primary'}>
@@ -96,10 +98,10 @@ function ReportedInvestigation({ m, taskById, onTaskClick, group }: Omit<CardPro
             {' · '}{r?.journey ? '走通验收' : t('investigation.title')} · <span data-investigation-status="">{status.label}</span>
           </ChatCardEyebrow>
         </div>
-        <ChatCardTitle>{title}</ChatCardTitle>
+        {(!quoted || !summary) && <ChatCardTitle>{title}</ChatCardTitle>}
         <ChatCardBody className="line-clamp-3">{summary || '本次调查未提供结论摘要。'}</ChatCardBody>
       </ChatCardText>
-      {(points.length > 0 || needed.length > 0) && (
+      {!quoted && (points.length > 0 || needed.length > 0) && (
         <ChatCardInset>
           <ul className="grid gap-(--ui-space-8)" aria-label="证据摘要">
             {points.map((point, index) => (
@@ -119,12 +121,12 @@ function ReportedInvestigation({ m, taskById, onTaskClick, group }: Omit<CardPro
         <p className="flex items-center gap-(--ui-space-6) text-(length:--ui-text-3) text-(--ui-warning-ink)"><TriangleAlert className="size-(--ui-icon-sm) shrink-0" aria-hidden />部分调查结果未能记录，见完整报告</p>
       )}
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-(--ui-space-8)">
-        <Text kind="meta" data-slot="investigation-recorded">
+        {(!quoted || taskIds.length > 0 || !!routed?.decisions?.length) && <Text kind="meta" data-slot="investigation-recorded">
           {taskIds.length > 0 ? (group ? `已记录待办：${taskIds.length} 项` : `已记录主线任务：${taskIds.join('、')}`)
             : routed?.decisions?.length ? t('investigation.decisions', { count: routed.decisions.length })
             : r?.journey ? '按真实用法走过一遍，每一步见完整报告。'
             : routed ? '本次调查未记录主线任务。' : group && !r ? '这条消息未附调查报告。' : '等待分流'}
-        </Text>
+        </Text>}
         <CardActions actions={[
           { key: 'report', label: '查看完整报告', onClick: () => setReportOpen(true) },
           ...(taskIds[0] ? [{ key: 'task', label: taskIds.length > 1 ? `查看 ${taskIds.length} 个任务` : '查看任务', tone: 'primary' as const, onClick: () => onTaskClick?.(taskIds[0]) }] : []),

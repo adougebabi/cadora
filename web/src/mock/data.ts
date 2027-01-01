@@ -281,6 +281,18 @@ export const tasks: Task[] = [
         { id: 1, version: 1, question: 1, questionText: '摘录记录放在哪张表', text: '单独建表，不动 messages' },
         { id: 2, version: 2, question: 1, questionText: '摘录册要不要分页？', text: '要，每页 50 条' },
       ],
+      history: [{
+        version: 1, runId: 'R-60-1', model: 'opus', effort: 'high', costUSD: 1.2, created: min(50),
+        plan: {
+          summary: '记录消息摘录，存放位置待定，新增 1 个写接口。',
+          goal: '消息可以摘录、撤下摘录，摘录册按时间倒序列出',
+          non_goals: ['不做摘录分组'],
+          approach: '摘录记录的存放位置等拍板：单独建表，或在 messages 表加 starred 字段。\n接口放在 demo/notes/cue_clips.go，复用现有会话鉴权。',
+          api: [{ method: 'POST', path: '/api/v1/cue_clips', change: 'add', detail: '摘录一条记录，重复摘录返回原记录' }],
+          tasks: [{ title: '摘录接口', brief: 'POST 接口', size: 'medium', criteria: ['当 POST 摘录时，应返回 201'] }],
+          questions: [{ question: '摘录记录放在哪张表', options: [{ label: '单独建表', recommended: true }, { label: '在 messages 表加字段' }] }],
+        },
+      }],
     },
   },
   {

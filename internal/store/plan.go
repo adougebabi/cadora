@@ -302,17 +302,43 @@ func decodePlanDraft(raw []byte) (*model.TechPlan, error) {
 	return &p, nil
 }
 
-func latestPlan(q queryer, taskID string) *model.PlanVersion {
+const planVersionCols = "version, run_id, content, model, effort, cost, feedback, tasks, created"
+
+func scanPlanVersion(scan func(...any) error) (*model.PlanVersion, error) {
 	var v model.PlanVersion
 	var content, tasks string
-	err := q.QueryRow("SELECT version, run_id, content, model, effort, cost, feedback, tasks, created FROM plans WHERE task_id=? ORDER BY version DESC LIMIT 1", taskID).
-		Scan(&v.Version, &v.RunID, &content, &v.Model, &v.Effort, &v.CostUSD, &v.Feedback, &tasks, &v.Created)
-	if err != nil {
-		return nil
+	if err := scan(&v.Version, &v.RunID, &content, &v.Model, &v.Effort, &v.CostUSD, &v.Feedback, &tasks, &v.Created); err != nil {
+		return nil, err
 	}
 	decodeJSON(content, &v.Plan)
 	decodeJSON(tasks, &v.Tasks)
-	return &v
+	return &v, nil
+}
+
+func latestPlan(q queryer, taskID string) *model.PlanVersion {
+	v, err := scanPlanVersion(q.QueryRow("SELECT "+planVersionCols+" FROM plans WHERE task_id=? ORDER BY version DESC LIMIT 1", taskID).Scan)
+	if err != nil {
+		return nil
+	}
+	return v
+}
+
+// earlierPlans lists a task's plan versions before the given one, oldest first.
+func earlierPlans(tx *sql.Tx, taskID string, before int) ([]model.PlanVersion, error) {
+	rows, err := tx.Query("SELECT "+planVersionCols+" FROM plans WHERE task_id=? AND version<? ORDER BY version", taskID, before)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.PlanVersion
+	for rows.Next() {
+		v, err := scanPlanVersion(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *v)
+	}
+	return out, rows.Err()
 }
 
 // recordPlan stores a plan run's plan and asks him to look at it.
@@ -610,7 +636,8 @@ func (s *Store) approvePlan(id string, expectedVersion *int) (*model.Task, error
 	return s.Task(id)
 }
 
-// RevisePlan sends a plan back to the plan bot with optional free-form feedback.
+// RevisePlan sends a plan back to the plan bot with free-form feedback, which may be blank only when
+// earlier answers still wait to be processed.
 func (s *Store) RevisePlan(id, feedback string) (*model.Task, error) {
 	return s.RevisePlanWithAnswers(id, 0, feedback, nil)
 }
@@ -643,18 +670,26 @@ func (s *Store) revisePlan(id string, version int, feedback string, answers []Pl
 		}
 		v, err := waitingPlan(tx, id, version)
 		if err != nil {
+			// A double click or a retried request: everything in it is already with the plan bot.
+			repeated, checkErr := planSubmissionRepeated(tx, id, version, feedback, answers)
+			if checkErr != nil {
+				return checkErr
+			}
+			if repeated {
+				return nil
+			}
 			return err
 		}
 		if err := savePlanCardAnswers(tx, id, v, answers); err != nil {
 			return err
 		}
+		stored, err := planAnswers(tx, id)
+		if err != nil {
+			return err
+		}
+		approval := planApproval(v, stored)
 		note := fmt.Sprintf("%s 我把方案 v%d 退回修改。", id, v.Version)
 		if refine {
-			stored, err := planAnswers(tx, id)
-			if err != nil {
-				return err
-			}
-			approval := planApproval(v, stored)
 			if approval.PendingAnswers == 0 {
 				return fail(400, "INVALID", "还没有待处理的答复，请先回答至少一个问题或在聊天中回复方案")
 			}
@@ -664,6 +699,8 @@ func (s *Store) revisePlan(id string, version int, feedback string, answers []Pl
 			} else {
 				note = fmt.Sprintf("%s 我把 %d 条答复交给方案 bot 完善方案 v%d。", id, approval.PendingAnswers, v.Version)
 			}
+		} else if approval.PendingAnswers == 0 && strings.TrimSpace(feedback) == "" {
+			return fail(400, "EMPTY_ANSWER", "答复内容为空，没有提交。请至少回答一个问题或填写修改意见")
 		}
 		if strings.TrimSpace(feedback) != "" {
 			if _, err := tx.Exec("INSERT INTO plan_answers(task_id,version,text) VALUES(?,?,?)", id, v.Version, feedback); err != nil {
