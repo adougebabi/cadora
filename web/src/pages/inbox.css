@@ -652,7 +652,8 @@
 .inbox-page:not([data-split]) .inbox-group > h2 > span { font: inherit; color: inherit; margin-inline-start: var(--ui-space-6); }
 .inbox-page:not([data-split]) .inbox-group > ul:not(.inbox-history) { gap: var(--ui-space-6); }
 .inbox-page:not([data-split]) .inbox-filter-rail { padding: 0 var(--ui-space-20); border-bottom: 1px solid var(--ui-border-card); background: var(--iris-header-bg); }
-.inbox-page:not([data-split]) .inbox-filter-rail [role=tab] { height: var(--ui-space-36); }
+/* On short screens the rail is lower than a tab: the tab shrinks with it instead of reaching under the title row. */
+.inbox-page:not([data-split]) .inbox-filter-rail [role=tab] { height: min(var(--ui-space-36), var(--inbox-filter-row) - 1px); }
 .inbox-sheet { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; overflow-y: auto; background: var(--ui-surface-1); }
 .inbox-sheet .inbox-detail { flex: 1; padding: var(--ui-space-24) var(--ui-space-20) 0; }
 .inbox-sheet .inbox-detail-source { font-size: var(--ui-text-detail); line-height: 20px; }
