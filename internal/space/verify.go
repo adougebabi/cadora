@@ -14,7 +14,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -115,7 +117,8 @@ func loadRecipe(ctx context.Context, work, target string) (*Recipe, bool, error)
 }
 
 // branchRecipe is the task branch's own recipe when the task changes it; ok=false when it does not. It is
-// used only where the target branch's recipe cannot be: malformed, or its environment does not start. (With
+// used only where the target branch's recipe cannot be: malformed, its environment does not start, or the
+// check the task changes does not finish. (With
 // none there, the task's own checks run without services: T-797.) Otherwise the task that repairs the recipe is judged by the broken one and can never land.
 func branchRecipe(ctx context.Context, work, target string) (r *Recipe, ok bool, err error) {
 	if strings.TrimSpace(gitOr(ctx, work, "diff", "--name-only", "--diff-filter=d", "origin/"+target+"...HEAD", "--", flow.RecipePath)) == "" {
@@ -127,6 +130,17 @@ func branchRecipe(ctx context.Context, work, target string) (r *Recipe, ok bool,
 	}
 	r, err = parseRecipe([]byte(out))
 	return r, true, err
+}
+
+// changedCheck is the task branch's version of a check of the target's recipe; ok=false when the task leaves
+// that check alone.
+func changedCheck(c model.Check, target, own *Recipe) (model.Check, bool) {
+	same := func(x model.Check) bool { return x.ID == c.ID }
+	i, j := slices.IndexFunc(target.Checks, same), slices.IndexFunc(own.Checks, same)
+	if i < 0 || j < 0 || reflect.DeepEqual(target.Checks[i], own.Checks[j]) {
+		return c, false
+	}
+	return own.Checks[j], true
 }
 
 // startedBy is r with the setup, services and regression runners of own: the target's checks stay, since
@@ -1011,6 +1025,19 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 				continue
 			}
 			res := env.check(ctx, c, rep)
+			if res.TimedOut && changesRecipe && ctx.Err() == nil {
+				if mine, ok := changedCheck(c, recipe, own); ok {
+					// The target's version says nothing about the work, and this task is what repairs it.
+					why := "目标分支的检查 " + c.ID + " 跑不完（" + res.Summary + "）"
+					rep.log(why + "，这个任务正是来改它的：换成任务自己的写法再跑，合并要人确认")
+					if ownRecipe != "" {
+						why = ownRecipe + "；" + why
+					}
+					ownRecipe = why
+					results = append(results, env.check(ctx, mine, rep))
+					continue
+				}
+			}
 			n.rememberPass(base, recipe, c, res)
 			results = append(results, res)
 		}
@@ -1319,7 +1346,13 @@ func (s *targetSync) run(ctx context.Context, fetch bool) *store.RunResult {
 			checks = append(checks, *broken)
 		} else {
 			for _, c := range todo {
-				checks = append(checks, env.check(ctx, c, s.rep))
+				res := env.check(ctx, c, s.rep)
+				if res.TimedOut && changesRecipe && ctx.Err() == nil {
+					if mine, ok := changedCheck(c, recipe, own); ok { // as verify did
+						res = env.check(ctx, mine, s.rep)
+					}
+				}
+				checks = append(checks, res)
 			}
 		}
 		env.stop()

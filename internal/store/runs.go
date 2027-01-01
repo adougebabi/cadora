@@ -2519,7 +2519,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 					return err
 				}
 			}
-			if err := f.reportGaps(runID, v.Gaps); err != nil {
+			if err := f.reportGaps(v.Gaps); err != nil {
 				return err
 			}
 			outcomeTone := "pass"
