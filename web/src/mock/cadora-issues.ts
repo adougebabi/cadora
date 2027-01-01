@@ -1,5 +1,5 @@
 import type { CadoraIssue, CadoraIssueAuth, CadoraIssueDevicePrompt, CadoraIssueRetryResponse, CadoraIssuesResponse, CadoraIssueSettings, CadoraIssueTestResponse } from '@/lib/types'
-import { ApiError } from '@/lib/http'
+import { ApiError, httpApi } from '@/lib/http'
 
 const repo = 'adougebabi/cadora'
 const repoUrl = `https://github.com/${repo}`
@@ -17,6 +17,9 @@ function readScenario(): string {
 // Navigation drops the parameter from the URL; the scenario the page was opened with stays in force.
 const opened = readScenario()
 const scenario = () => readScenario() || opened
+// Let a regression fixture handle the auth HTTP routes while the rest of the app uses mock data.
+// The fixture owns the device session, so a reload or a new browser does not recreate it.
+const injectedAuth = opened === 'auth-edge-upstream'
 
 const newDevicePrompt = (lifetime = 15 * minute): CadoraIssueDevicePrompt => ({
   userCode: 'R7KD-4Q9M',
@@ -159,8 +162,9 @@ export const cadoraIssuesMock = {
     if (!['failed', 'manual'].includes(find(projectId, id).state)) throw new ApiError(409, 'STATE', '只能删除还没有提交的记录')
     byProject.set(projectId, seed(projectId).filter(item => item.id !== id))
   },
-  async getSettings() { return settings() },
+  async getSettings() { return injectedAuth ? httpApi.cadoraIssueSettings() : settings() },
   async connect(onChange: () => void) {
+    if (injectedAuth) return httpApi.connectCadoraGitHub()
     if (!available) throw new ApiError(409, 'GITHUB_APP_NOT_CONFIGURED', '此版本未配置 GitHub App')
     const current = settings()
     if (current.auth.state === 'pending') return current
@@ -175,6 +179,7 @@ export const cadoraIssuesMock = {
     return settings()
   },
   async cancelConnect() {
+    if (injectedAuth) return httpApi.cancelCadoraGitHubConnect()
     clearDevice()
     if (auth.state !== 'reauth') auth = { ...auth, error: '' }
     return settings()
