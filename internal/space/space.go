@@ -150,6 +150,8 @@ type Node struct {
 	Executable string
 	// CacheHome is the ~/.cache that verification recipes write to; empty leaves it alone (verifycache.go).
 	CacheHome string
+	// proc replaces /proc in tests, where other processes of the machine must not decide the result.
+	proc string
 	// runTimeout overrides a run's execution deadline in tests; nil uses spec.Engine.MaxMinutes.
 	runTimeout func(store.RunSpec) time.Duration
 

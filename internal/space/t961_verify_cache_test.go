@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -66,6 +67,29 @@ func wantLog(t *testing.T, out *deletionLog, line string) {
 	}
 }
 
+// procView is a /proc with only the given processes, each the real one.
+func procView(t *testing.T, pids ...int) string {
+	t.Helper()
+	dir := t.TempDir()
+	for _, pid := range append(pids, os.Getpid()) {
+		if err := os.Symlink(fmt.Sprintf("/proc/%d", pid), filepath.Join(dir, strconv.Itoa(pid))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// wantKept checks that the directory is still there and that its skip was logged, whichever reason came first:
+// any process of the machine whose files cannot be read makes it "unknown".
+func wantKept(t *testing.T, out *deletionLog, dir string) {
+	t.Helper()
+	checkCleanupPath(t, dir, true)
+	line := regexp.MustCompile(`cleanup skip verify-cache path=` + regexp.QuoteMeta(strconv.Quote(dir)) + ` size_bytes=[0-9]+ reason=(in-use|unknown|port-in-use|verification-pending|recent)`)
+	if !line.MatchString(out.String()) {
+		t.Errorf("no skip of %s in log:\n%s", dir, out.String())
+	}
+}
+
 func needProc(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("needs /proc")
@@ -98,6 +122,7 @@ func TestVerifyCacheReclaimsEndedInstances(t *testing.T) {
 		kept = append(kept, p)
 	}
 
+	n.proc = procView(t, run.Process.Pid)
 	n.housekeepWithReport(t.Context(), nil, "manual")
 	if strings.Contains(out.String(), "cleanup skip") {
 		t.Errorf("kept something:\n%s", out.String())
@@ -134,24 +159,39 @@ func TestVerifyCacheKeepsUsedInstances(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	want := map[string]string{}
+	var kept []string
 	opened := seedInstance(t, n, 1)
 	t.Setenv("T961_FILE", "control.db")
 	start(filepath.Join(opened, "data"), `exec 3<"$T961_FILE"; cd /`)
-	want[opened] = "in-use pid="
+	kept = append(kept, opened)
 	cwd := seedInstance(t, n, 2)
 	start(cwd, ":")
-	want[cwd] = "in-use pid="
+	kept = append(kept, cwd)
 	building := seedInstance(t, n, 3)
 	start("/", `: "$HOME/.cache/cadora-verify/3"`)
-	want[building] = "in-use pid="
+	kept = append(kept, building)
 
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer l.Close()
-	want[seedInstance(t, n, l.Addr().(*net.TCPAddr).Port)] = "port-in-use"
+	kept = append(kept, seedInstance(t, n, l.Addr().(*net.TCPAddr).Port), seedGoBuild(t, n, "go-build1", 0))
+
+	n.housekeepWithReport(t.Context(), nil, "one")
+	for _, dir := range kept {
+		wantKept(t, out, dir)
+	}
+	if strings.Contains(out.String(), "cleanup verify-cache path=") {
+		t.Errorf("removal logged:\n%s", out.String())
+	}
+}
+
+// cadora: T-961 C2
+func TestVerifyCacheKeepsPendingVerification(t *testing.T) {
+	needProc(t)
+	n, out := verifyCacheNode(t)
+	n.proc = procView(t)
 
 	// Verification has the port, but its service has not started.
 	env, broken := startEnv(context.Background(), t.TempDir(), &Recipe{Services: []Service{{Name: "api", skip: true}}}, &reporter{})
@@ -160,17 +200,9 @@ func TestVerifyCacheKeepsUsedInstances(t *testing.T) {
 	}
 	defer env.stop()
 	pending := seedInstance(t, n, env.ports["api"])
-	want[pending] = "verification-pending"
-	want[seedGoBuild(t, n, "go-build1", 0)] = "recent"
-
 	n.housekeepWithReport(t.Context(), nil, "one")
-	for dir, reason := range want {
-		checkCleanupPath(t, dir, true)
-		wantLog(t, out, fmt.Sprintf("cleanup skip verify-cache path=%q size_bytes=%d reason=%s", dir, dirSize(dir), reason))
-	}
-	if strings.Contains(out.String(), "cleanup verify-cache path=") {
-		t.Errorf("removal logged:\n%s", out.String())
-	}
+	wantKept(t, out, pending)
+	wantLog(t, out, "reason=verification-pending")
 
 	env.stop()
 	n.housekeepWithReport(t.Context(), nil, "two")

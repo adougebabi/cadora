@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -195,9 +196,7 @@ func dirUser(proc, root, name string) (string, error) {
 			if !errors.As(err, new(hiddenError)) {
 				return "", err
 			}
-			// Name this user's own process rather than a system service: it is the likelier user.
-			var old, now hiddenError
-			if errors.As(err, &now); !errors.As(hidden, &old) || now.own || !old.own {
+			if hidden == nil {
 				hidden = err
 			}
 		}
@@ -214,11 +213,21 @@ func dirUser(proc, root, name string) (string, error) {
 	return "", nil
 }
 
-// hiddenError is a process that shows its command but none of its files. Every machine has some for good:
-// other users' services, and this user's login sessions and key agents.
-type hiddenError struct {
-	error
-	own bool // it runs as this user
+// hiddenError is a process outside verification that shows none of its files. Every machine has some for
+// good: the system's services, login sessions and key agents. Keeping every directory because of them would
+// mean never removing any, so the files themselves are asked instead (provenClosed).
+type hiddenError struct{ error }
+
+// loginProcess are the programs that hide their files while running with this user's own credentials.
+var loginProcess = map[string]bool{"sshd": true, "sshd-session": true, "(sd-pam)": true, "ssh-agent": true, "gpg-agent": true}
+
+// outsider reports whether a process cannot come from a verification: whatever one starts has this space's
+// user and group, and only the system or another user starts something with different ones.
+func outsider(comm string, uids, gids []string) bool {
+	other := func(ids []string, own int) bool {
+		return len(ids) == 4 && slices.ContainsFunc(ids, func(id string) bool { return id != strconv.Itoa(own) })
+	}
+	return loginProcess[comm] || other(uids, os.Getuid()) || other(gids, os.Getgid())
 }
 
 func ended(err error) bool {
@@ -226,7 +235,7 @@ func ended(err error) bool {
 }
 
 // processUses reports whether a process uses dir. Anything that cannot be read is an error, never a "no":
-// a hiddenError when the process hides all of its files, so that only the files themselves can tell.
+// a hiddenError when it is an outsider that hides all of its files, so that only the files themselves can tell.
 func processUses(p, root, dir, mention string) (bool, error) {
 	status, err := os.ReadFile(filepath.Join(p, "status"))
 	if ended(err) {
@@ -236,6 +245,7 @@ func processUses(p, root, dir, mention string) (bool, error) {
 		return false, unreadable("status", err)
 	}
 	var comm, state, uid string
+	var uids, gids []string
 	for _, line := range strings.Split(string(status), "\n") {
 		key, value, _ := strings.Cut(line, ":")
 		f := strings.Fields(value)
@@ -248,7 +258,9 @@ func processUses(p, root, dir, mention string) (bool, error) {
 		case "State":
 			state = f[0]
 		case "Uid":
-			uid = f[0]
+			uid, uids = f[0], f
+		case "Gid":
+			gids = f
 		}
 	}
 	if state == "Z" || state == "X" {
@@ -306,12 +318,10 @@ func processUses(p, root, dir, mention string) (bool, error) {
 	if failed == nil {
 		return false, nil
 	}
-	own := uid == strconv.Itoa(os.Getuid())
-	// One of this user's that could be an instance, or does not say what it is, may also be using the
-	// directory without an open file.
-	suspect := own && (len(cmdline) == 0 || comm == "cadora" || comm == "go" || strings.HasSuffix(comm, ".test"))
-	if hides && !suspect {
-		return false, hiddenError{failed, own}
+	// Any other process may be using the directory, even without a file open: it may have only the directory
+	// itself open or be working in it, and nothing outside the process can tell.
+	if hides && outsider(comm, uids, gids) {
+		return false, hiddenError{failed}
 	}
 	return false, failed
 }
