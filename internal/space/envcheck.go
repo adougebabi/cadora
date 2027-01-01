@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -92,7 +93,7 @@ func (n *Node) envItems(ctx context.Context, f *store.RepoFacts) []store.CheckIt
 		tries = append(tries, func(ctx context.Context) store.CheckItem { return toolItem(ctx, "node", "node", "--version") })
 	}
 	if need.Node && need.PackageManager != "npm" {
-		tries = append(tries, func(ctx context.Context) store.CheckItem { return packageManagerItem(ctx, need.PackageManager) })
+		tries = append(tries, func(ctx context.Context) store.CheckItem { return n.packageManagerItem(ctx, need.PackageManager) })
 	}
 	if need.Browser {
 		tries = append(tries, n.browserItem)
@@ -191,46 +192,138 @@ func checkExecutables(parent context.Context, searchPath string) []string {
 	return out
 }
 
-// packageManagerItem: pnpm, yarn or bun on the PATH. pnpm and yarn come with Node's corepack, which can put
-// them in ~/.local/bin without root when that directory is on the PATH.
-func packageManagerItem(ctx context.Context, pm string) store.CheckItem {
-	if _, err := exec.LookPath(pm); err == nil {
-		return toolItem(ctx, "pm", pm, "--version")
+// packageManagerItem: a pnpm, yarn or bun that really runs. The first one on the PATH may be broken (a pnpm
+// launcher whose program is gone, oracle-vps 2027-01-01): then another one on the PATH is used, or pnpm and
+// yarn are installed for the space alone. Either goes into toolDir, which is first on the PATH of everything
+// the space runs, so development and verification use the one that was checked.
+func (n *Node) packageManagerItem(ctx context.Context, pm string) store.CheckItem {
+	var broken []string
+	for i, file := range executablesOnPath(pm) {
+		it := toolItem(ctx, "pm", file, "--version")
+		if !it.OK {
+			broken = append(broken, file+" 不能运行："+it.Detail)
+			continue
+		}
+		if i == 0 {
+			return it
+		}
+		if err := n.pinTool(pm, file); err != nil {
+			broken = append(broken, "改用 "+file+" 失败："+err.Error())
+			break
+		}
+		it.Detail = "PATH 里排在前面的 " + pm + " 不能运行，已改用 " + file
+		return it
 	}
-	missing := store.CheckItem{Key: "pm", Detail: "项目用 " + pm + " 装依赖，这台机器上没有 " + pm + " 命令"}
+	bad := store.CheckItem{Key: "pm", Detail: "项目用 " + pm + " 装依赖，这台机器上没有 " + pm + " 命令"}
+	if len(broken) > 0 {
+		bad.Detail = strings.Join(broken, "；")
+	}
 	if pm != "pnpm" && pm != "yarn" {
-		return missing
+		return bad
 	}
-	if _, err := exec.LookPath("corepack"); err != nil {
-		return missing
+	how, err := n.installPackageManager(ctx, pm)
+	if err != nil {
+		bad.Detail += "；自动安装失败：" + err.Error()
+		return bad
 	}
-	home, _ := os.UserHomeDir()
-	bin := filepath.Join(home, ".local", "bin")
-	if !onPath(bin) {
-		missing.Detail += "（可以用 corepack 装，但 " + bin + " 不在 PATH 里，没有自动装）"
-		return missing
-	}
-	os.MkdirAll(bin, 0o755)
-	cctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-	defer cancel()
-	if out, err := exec.CommandContext(cctx, "corepack", "enable", "--install-directory", bin, pm).CombinedOutput(); err != nil {
-		missing.Detail += "；用 corepack 自动安装失败：" + onboard.LastLines(string(out), err)
-		return missing
-	}
-	item := toolItem(ctx, "pm", pm, "--version")
-	if item.OK {
-		item.Detail = "已用 corepack 自动安装到 " + bin
-	}
-	return item
+	return store.CheckItem{Key: "pm", OK: true, Detail: "已用 " + how + " 给空间自动安装 " + pm}
 }
 
-func onPath(dir string) bool {
-	for _, p := range filepath.SplitList(os.Getenv("PATH")) {
-		if filepath.Clean(p) == filepath.Clean(dir) {
-			return true
+// installPackageManager puts a working pm into toolDir, without root: through corepack, or npm where corepack
+// is missing or does not work.
+func (n *Node) installPackageManager(ctx context.Context, pm string) (how string, err error) {
+	dir, err := n.toolDir()
+	if err != nil {
+		return "", err
+	}
+	// Apart from toolDir, so that only an installation that works gets onto the PATH.
+	root := filepath.Join(filepath.Dir(dir), "tools")
+	shims := filepath.Join(root, "corepack")
+	if err := os.MkdirAll(shims, 0o755); err != nil {
+		return "", err
+	}
+	var failed []string
+	for _, w := range []struct {
+		how, file string
+		args      []string
+	}{
+		{"corepack", filepath.Join(shims, pm), []string{"enable", "--install-directory", shims, pm}},
+		{"npm", filepath.Join(root, "node_modules", ".bin", pm), []string{"install", "--prefix", root, "--no-audit", "--no-fund", pm}},
+	} {
+		if _, err := exec.LookPath(w.how); err != nil {
+			failed = append(failed, "没有 "+w.how)
+			continue
+		}
+		if out, err := runIn(ctx, root, 3*time.Minute, w.how, w.args...); err != nil {
+			failed = append(failed, w.how+"："+onboard.LastLines(out, err))
+			continue
+		}
+		// The first start through corepack downloads the package manager.
+		if out, err := runIn(ctx, root, 2*time.Minute, w.file, "--version"); err != nil {
+			failed = append(failed, w.how+" 装的 "+pm+" 不能运行："+onboard.LastLines(out, err))
+			continue
+		}
+		if err := n.pinTool(pm, w.file); err != nil {
+			return "", err
+		}
+		return w.how, nil
+	}
+	return "", fmt.Errorf("%s", strings.Join(failed, "；"))
+}
+
+// executablesOnPath lists every executable called name, in PATH order.
+func executablesOnPath(name string) []string {
+	var out []string
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		if !filepath.IsAbs(dir) {
+			continue
+		}
+		file := filepath.Join(dir, name)
+		if info, err := os.Stat(file); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 && !slices.Contains(out, file) {
+			out = append(out, file)
 		}
 	}
-	return false
+	return out
+}
+
+// toolDir holds the commands the space chose over those on the machine's PATH.
+func (n *Node) toolDir() (string, error) {
+	return filepath.Abs(filepath.Join(n.Dir, "space", "bin"))
+}
+
+// pinTool makes name run file in everything the space starts from now on. A launcher rather than a link:
+// pnpm's own launcher finds its program relative to where it was called from.
+func (n *Node) pinTool(name, file string) error {
+	dir, err := n.toolDir()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	tmp := filepath.Join(dir, "."+name+".new")
+	script := "#!/bin/sh\nexec '" + strings.ReplaceAll(file, "'", `'\''`) + "' \"$@\"\n"
+	if err := os.WriteFile(tmp, []byte(script), 0o755); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, filepath.Join(dir, name)); err != nil {
+		return err
+	}
+	n.useTools()
+	return nil
+}
+
+// useTools puts toolDir first on this process's PATH, which its runs inherit, once it exists.
+func (n *Node) useTools() {
+	dir, err := n.toolDir()
+	if err != nil || !realDir(dir) {
+		return
+	}
+	path := os.Getenv("PATH")
+	if list := filepath.SplitList(path); len(list) > 0 && list[0] == dir {
+		return
+	}
+	os.Setenv("PATH", dir+string(os.PathListSeparator)+path)
 }
 
 // browserItem takes a real screenshot with the same Playwright the verifier uses. A missing browser is
