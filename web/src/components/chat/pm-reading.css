@@ -36,7 +36,7 @@ html [data-chat-layout='pm'][data-pm-reading] .quote-log {
     box-shadow: none;
     border-radius: 0;
     font-size: var(--ui-text-chat);
-    line-height: 1.8;
+    line-height: var(--chat-reading-leading, 1.8);
     overflow: visible;
   }
   [data-pm-row]:has([data-slot='message-head'] time) [data-bot-bubble] + div:has(> time:only-child) {
@@ -48,13 +48,13 @@ html [data-chat-layout='pm'][data-pm-reading] .quote-log {
     border: none;
     border-radius: 0;
     box-shadow: none;
-    line-height: 1.8;
+    line-height: var(--chat-reading-leading, 1.8);
   }
   [data-pm-row] [data-slot='message-bubble'] > div {
     padding: 0;
   }
   [data-pm-row] [data-slot='message-bubble'] p {
-    line-height: 1.8;
+    line-height: var(--chat-reading-leading, 1.8);
     color: var(--ui-ink-1);
   }
   [data-pm-row] [data-slot='message-bubble'] [data-task-chip] {

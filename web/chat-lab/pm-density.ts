@@ -38,7 +38,7 @@ export function readingDrafts(messages: Message[]): Message[] {
     const reply = { ...m, text: draft.summary }
     if (draft !== denseReplies[1]) return [reply]
     return [
-      reply,
+      { ...reply, taskId: 'T-96105' },
       {
         id: 'lab-export-choice',
         decisionId: 'D-lab-export-choice',

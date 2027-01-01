@@ -1,0 +1,52 @@
+/* Use the same reading rhythm at both sizes. The composer and the PM log
+   share the outer column, while long replies have a shorter measure. */
+html [data-chat-layout='pm'][data-pm-reading] {
+  --ui-layout-chat: 51rem;
+
+  .quote-log {
+    --pm-gap: var(--ui-space-10);
+    --pm-question-gap: var(--ui-space-20);
+    --pm-answer-gap: var(--ui-space-12);
+
+    [data-pm-row='reply'] [data-slot='message-head'] {
+      margin-block-end: var(--ui-space-6);
+    }
+
+    [data-pm-row='reply'] [data-slot='message-bubble'] {
+      max-inline-size: min(100%, 39rem);
+      font-size: var(--ui-text-chat);
+    }
+
+    /* Opposite sides leave room for the previous row's actions. Keep the
+       full toolbar clearance for adjacent messages on the same side. */
+    > li:has(.quote-own-lane) + li:has([data-pm-row='reply']) {
+      padding-block-start: var(--pm-answer-gap);
+    }
+    > li:has([data-pm-row='reply']) + li:has(.quote-own-lane) {
+      padding-block-start: var(--pm-question-gap);
+    }
+    .quote-own-lane [data-slot='message-bubble'] > div {
+      padding-block: var(--ui-space-10);
+    }
+  }
+}
+
+@media (min-width: 769px) {
+  html [data-chat-layout='pm'][data-pm-reading] .quote-log .quote-own-lane > div {
+    max-inline-size: min(70%, 32rem);
+  }
+}
+
+@media (min-width: 64rem) and (hover: hover) and (pointer: fine) {
+  html [data-chat-layout='pm'][data-pm-reading] .quote-log .quote-own-lane .quote-toolbar {
+    inset-inline: auto 0;
+  }
+}
+
+@media (max-width: 768px) {
+  html [data-chat-layout='pm'][data-pm-reading] .quote-log {
+    --pm-gap: 9px;
+    --pm-answer-gap: 9px;
+    --pm-question-gap: 15px;
+  }
+}

@@ -3,7 +3,7 @@ html[data-lab] [data-chat-layout='pm'][data-pm-reading] .quote-log [data-pm-row=
     margin-bottom: 9px;
   }
   [data-slot='message-bubble'] {
-    max-inline-size: 39rem;
+    max-inline-size: min(100%, 39rem);
     font-size: 16px;
     color: var(--ui-ink-1);
   }

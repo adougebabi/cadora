@@ -1,0 +1,100 @@
+@import './reading-spacing.css';
+
+html [data-chat-layout] .quote-log {
+  --chat-reading-leading: 1.72;
+  [data-slot='message-head']::after {
+    content: '';
+    flex: 1;
+    block-size: 1px;
+    margin-inline-start: var(--ui-space-4);
+    background: linear-gradient(to right, var(--ui-seam), transparent);
+  }
+
+  [data-slot='message-bubble'] [data-chat-markdown] {
+    gap: var(--ui-space-10);
+    line-height: var(--chat-reading-leading);
+    text-wrap: pretty;
+    > :is(ol, ul) {
+      gap: var(--ui-space-8);
+    }
+  }
+
+  /* Only references in prose become links. Standalone task chips still
+     expose status, and the original button retains its tooltip and hit area. */
+  [data-message-id] [data-slot='message-bubble'] button[data-task-link][data-chip] {
+    padding-inline: 1px;
+    margin-inline: 0.1em;
+    border: 0;
+    border-radius: 3px;
+    box-shadow: none;
+    background: transparent;
+    font-family: inherit;
+    font-weight: 500;
+    font-size: 0.94em;
+    line-height: inherit;
+    vertical-align: baseline;
+    translate: none;
+    block-size: auto;
+    color: color-mix(in srgb, var(--ui-primary-ink) 28%, var(--ui-ink-2));
+    font-variant-numeric: tabular-nums;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-decoration-color: color-mix(in srgb, currentColor 54%, transparent);
+    text-underline-offset: 3px;
+    white-space: nowrap;
+    cursor: pointer;
+    > span[aria-hidden] {
+      display: none;
+    }
+    &:is(:hover, :focus-visible, :active) {
+      color: var(--ui-primary-ink);
+      text-decoration-color: currentColor;
+      background: color-mix(in srgb, var(--ui-primary-ink) 8%, transparent);
+    }
+    &:focus-visible {
+      outline: var(--ui-focus-width) solid var(--ui-focus);
+      outline-offset: var(--ui-space-2);
+    }
+  }
+
+  > li[data-decision-followup] {
+    padding-block-start: max(var(--ui-space-8), calc(var(--quote-action-size, 0px) - var(--ui-space-4)));
+    [data-decision-card] {
+      gap: 9px;
+    }
+    [data-chat-choice] {
+      padding-block: 9px;
+    }
+  }
+}
+
+html [data-chat-layout='group'] .quote-log {
+  [data-slot='message-head'] {
+    margin-block-end: 5px;
+  }
+  > li + li:has(.quote-own-lane),
+  > li:has(.quote-own-lane) + li:has([data-slot='message-head']) {
+    padding-block-start: var(--ui-space-8);
+  }
+  > li:has(.quote-own-lane) + li:has(.quote-own-lane) {
+    padding-block-start: max(var(--ui-space-8), calc(var(--quote-action-size, 0px) - var(--ui-space-4)));
+  }
+  @media (min-width: 769px) {
+    [data-slot='message-bubble'] {
+      max-inline-size: min(100%, 42rem);
+    }
+  }
+}
+
+@container quote-log (max-width: 305px) {
+  html [data-chat-layout] .quote-log > li[data-decision-followup] {
+    [data-decision-card] {
+      gap: var(--ui-space-6);
+      padding: var(--ui-space-10) var(--ui-space-12);
+    }
+    [data-chat-choice] {
+      min-height: var(--ui-control-h-touch);
+      padding-block: 7px;
+    }
+  }
+}

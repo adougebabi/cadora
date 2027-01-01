@@ -127,7 +127,11 @@ try {
     const linkStyles = []
     for (const channel of ['pm', 'group']) {
       await open('pm-turns', channel, width, width === 320 ? '&dark=1' : '')
-      const card = msg('lab-export-choice').locator('[data-decision-card]')
+      const followup = msg('lab-export-choice')
+      await followup.locator('[data-decision-card]').waitFor()
+      assert.equal(await followup.getAttribute('data-decision-followup'), 'true')
+      assert.equal(await followup.locator('[data-slot=message-head]').count(), 0)
+      const card = followup.locator('[data-decision-card]')
       const row = msg('lab-pm-density-5')
       const link = row.locator('[data-task-chip="T-96105"]')
       await card.getByRole('button', { name: /先合并配置/ }).waitFor()
@@ -169,6 +173,17 @@ try {
     assert.deepEqual(linkStyles[0], linkStyles[1], width + 'px 下跨会话任务编号样式应一致')
   }
   console.log('通过：跨端任务链接、触控高度、悬浮工具条和模拟决策')
+  for (const width of [320, 390, 768]) {
+    await open('edge', 'pm', width)
+    const long = msg('lab-markdown').locator('[data-slot=message-bubble]')
+    await long.waitFor()
+    assert.ok(
+      await long.evaluate(
+        (el) => el.getBoundingClientRect().width <= el.closest('.quote-bot-lane').clientWidth + 1,
+      ),
+      width + 'px 长路径和代码块不得撑宽消息',
+    )
+  }
   const cases = ['media', 'dispatch', 'plans', 'cards', 'verify', 'status', 'dev', 'review']
   for (const scene of cases)
     for (const chat of ['group', 'pm']) {
