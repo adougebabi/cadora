@@ -128,72 +128,158 @@ checks:
     paths: ["*.go", go.mod, go.sum, internal/, cmd/, examples/]
     timeout: 180
   - id: go-test
-    # 按包组跑：每个包一组，没有测试文件的包也跑（go test 会编译它，编译不过就算失败）；测试多的包按测试名再分（每 25 个一组，最多 8 组）。各包的第 1 组先跑，再跑第 2 组……
-    # 同一个包的几组尽量不挤在一起：internal/space 的一组单独跑 66s，4 组同时跑要 175s。
-    # 同时跑的组数等于 CPU 数，不要再加：4 核上跑 6 组实测反而更慢，还把看时间的测试挤失败。
-    # 每组最多 175s，准备步骤各有时限，整项 350s 内自己结束。最后一行是结论：哪几个步骤、包组超时，哪几个包编译或
-    # 测试失败，各多少秒。Go 工具链不可用单独写明，不算测试失败；这里没有、也不要加下载工具链的步骤。
+    # 编译一次，再把测试分组并行跑，150s 内自己结束；不要靠调大时限来过。
+    # - 分成两条检查：全套测试约要 260s 的 CPU，空间的配额是 2 核，一条里最快也要 130s 以上，机器稍忙就跑不完。
+    #   go-test 跑 heavy 以外的所有包（新加的包自动算在这里），go-test-heavy 跑 heavy 里的，它一个包占将近一半。
+    #   两条的脚本除了 batch= 那一行完全相同，改一处要改两处（internal/space 有测试核对）。
+    # - 每个包都编译，没有测试文件的也一样。测试多的包按测试名分组（每 25 个一组，最多 8 组），各组直接运行编译好的
+    #   测试程序，不重复编译链接；go vet 由上面的 go-vet 检查跑。
+    # - 测试的临时文件放内存盘（要能执行程序、够大；没有就放磁盘）：数据库测试大半时间在等磁盘同步。
+    #   heavy 里的包留在磁盘上：internal/space 的测试要求数据目录所在的盘至少空 5GB。
+    # - 同时跑的组数按容器的 CPU 配额算，不按机器的核数（配额 2 核时 getconf 报 4）：每核 2 组（heavy 每核 1 组：它自己还起很多
+    #   子进程，再挤就会把时限写死成几秒的测试挤失败），每个测试进程
+    #   GOMAXPROCS=1，配额内实测省 15% CPU。各包的第 1 组先跑，再跑第 2 组……
+    # - 最后一行是结论：哪几个步骤、包组超时，哪几个包编译或测试失败，各多少秒；被外层停止时也打印，并写明是被停止的。
+    # - Go 工具链不可用单独写明，不算测试失败；这里没有、也不要加下载工具链的步骤。
     # - 写在配方里而不是仓库脚本里：配方从目标分支读，工作区可能是还没有那个脚本的旧分支或基线。
     # - 一个包的最后一组用 -skip 跑「其余全部」，名字数漏了也不会漏跑。
     # - 「FAIL 包名」每个包只打印一行、不带组号，和目标分支逐项比较时（internal/space/failures.go）分组变了也对得上。
     run: |
+      batch=rest
+      heavy="cadora/internal/space"
       began=$(date +%s)
       mkdir -p "$HOME/.cache/cadora-gotmp" && d=$(mktemp -d "$HOME/.cache/cadora-gotmp/go-test.XXXXXX") || exit
-      trap 'rm -rf "$d"' EXIT
-      trap 'exit 1' HUP INT TERM
+      mkdir "$d/bin" "$d/tmp"
+      # 内存盘：要能写、能执行程序、至少空 600MB。被强杀的轮次留下的目录在这里顺手清掉。
+      mem= runtime="/run/user/$(id -u)"
+      for m in "$runtime" /dev/shm /tmp; do
+        [ -w "$m" ] && [ "$(stat -f -c %T "$m" 2>/dev/null)" = tmpfs ] || continue
+        [ "$(df -Pm "$m" | awk 'NR == 2 { print $4 }')" -ge 600 ] || continue
+        mem=$(mktemp -d "$m/cadora-go-test.XXXXXX") || continue
+        printf '#!/bin/sh\n' > "$mem/x" && chmod +x "$mem/x" && "$mem/x" 2>/dev/null && break
+        rm -rf "$mem"
+        mem=
+      done
+      find "$HOME/.cache/cadora-gotmp" "$runtime" -maxdepth 1 -user "$(id -u)" \( -name 'go-test.??????' -o -name 'cadora-go-test.??????' \) -mmin +30 -exec rm -rf {} + 2>/dev/null
+      : > "$d/packages"
+      # GOTMPDIR: test binaries must be executable, and /tmp is noexec on some spaces.
+      export d GOTMPDIR="$d" testtmp="${mem:-$d/tmp}" end=$((began + 140))
       # 这是本轮验收的 api 日志；Go 测试自己起的验收环境不能读到它。
       unset CADORA_API_LOG
-      # GOTMPDIR: test binaries must be executable, and /tmp is noexec on some spaces.
-      export d GOTMPDIR="$d" end=$((began + 345))
-      # 用本机已有的、满足 go.mod 的 Go（装好的或缓存过的），之后都锁定它；不在运行时下载。
-      root=$(GOTOOLCHAIN=auto GOPROXY=off timeout 30 go env GOROOT 2> "$d/err") && [ -x "$root/bin/go" ] || {
-        have=$(GOTOOLCHAIN=local timeout 10 go env GOVERSION 2> /dev/null)
-        cat "$d/err"
-        echo "go-test 没跑成：Go 工具链不可用，不是测试失败。go.mod 要求 Go $(sed -n 's/^go //p' go.mod)，这台机器没有（现有 ${have:-没有装 Go}）。检查不会联网下载，请先在空间装好"
+      export batch
+      tab=$(printf '\t') n=0 steps= stopped= child= doing=准备
+      clean() { chmod -R u+w "$d" ${mem:+"$mem"} 2>/dev/null; rm -rf "$d" ${mem:+"$mem"}; }
+      # 汇总：没通过的包，各组输出合在一起打印（超时的去掉 goroutine 堆栈），再给一行 FAIL；最后一行是结论。
+      finish() {
+        trap '' HUP INT TERM
+        # 被外层停止时，还在跑的步骤和包组不一定也收到了信号。
+        [ -z "$stopped" ] || : > "$d/stopped"
+        [ -z "$stopped" ] || kill $child $(cat "$d"/g*/pid 2>/dev/null) 2>/dev/null
+        now=$(date +%s) late= failed= build= tools=
+        grep -vE '^(ok  |\?   |FAIL$)' "$d/compile" 2>/dev/null
+        while IFS="$tab" read -r pkg dir; do
+          bad= total=0 i=1
+          : > "$d/out"
+          ! grep -qF "FAIL$tab$pkg [" "$d/compile" 2>/dev/null || { build="$build${build:+、}$pkg"; continue; }
+          while [ "$i" -le "$n" ]; do
+            g="$d/g$i" i=$((i + 1)) state= secs=
+            read -r own < "$g/pkg"
+            [ "$own" = "$pkg" ] || continue
+            read -r name < "$g/name"
+            [ ! -f "$g/state" ] || read -r state secs < "$g/state"
+            if [ -z "$state" ] && [ -f "$g/from" ]; then
+              read -r from < "$g/from"
+              state=timeout secs=$((now - from))
+              echo "$state $secs" > "$g/state"
+            fi
+            total=$((total + ${secs:-0}))
+            case $state in
+              pass) ;;
+              fail | toolchain) bad=${bad:-$state}; cat "$g/log" >> "$d/out" ;;
+              timeout)
+                bad=timeout
+                sed '/^goroutine [0-9]/,$d' "$g/log" >> "$d/out"
+                running=$(sed -n '/^[[:space:]]*running tests:/,/^$/s/^[[:space:]]*\([A-Z][^ ]*\) (.*/\1/p' "$g/log" | tail -n 1)
+                late="$late${late:+、}$name ${secs}s${running:+（正在跑 $running）}" ;;
+              *) bad=timeout late="$late${late:+、}$name 没轮到" ;;
+            esac
+          done
+          [ -n "$bad" ] || continue
+          grep -vE '^(FAIL|PASS)$' "$d/out"
+          case $bad in
+            timeout) printf 'FAIL\t%s [超时]\n' "$pkg" ;;
+            toolchain) printf 'FAIL\t%s [Go 工具链不可用]\n' "$pkg"; tools="$tools${tools:+、}$pkg" ;;
+            *) printf 'FAIL\t%s\t%ss\n' "$pkg" "$total"; failed="$failed${failed:+、}$pkg ${total}s" ;;
+          esac
+        done < "$d/packages"
+        slow=$(i=1; while [ "$i" -le "$n" ]; do g="$d/g$i" i=$((i + 1)); [ ! -f "$g/state" ] || echo "$(cut -d' ' -f2 "$g/state") $(cat "$g/name")"; done |
+          sort -rn | head -n 5 | awk '{ s = $1; sub(/^[0-9]+ /, ""); printf "%s%s %ss", sep, $0, s; sep = "、" }')
+        passed=$(cat "$d"/g*/state 2>/dev/null | grep -c '^pass ')
+        [ -z "$steps" ] || printf 'FAIL\t准备步骤 [超时]\n'
+        echo "go-test：$n 个包组，通过 $passed 个，共 $(($(date +%s) - began))s；最慢的：${slow:-无}"
+        if [ -z "$stopped$steps$late$failed$build$tools" ]; then clean; exit 0; fi
+        echo "go-test 没通过。${stopped:+被外层停止（已跑 $((now - began))s，停在：$doing），不是自己结束的。}${steps:+超时的步骤：$steps。}${build:+编译失败的包：$build。}${tools:+Go 工具链不可用（不是测试失败，检查不会联网下载，请先在空间装好）：$tools。}${late:+超时的包组：$late。}${failed:+测试失败的包：$failed。}"
+        clean
         exit 1
       }
-      export PATH="$root/bin:$PATH" GOTOOLCHAIN=local
-      tab=$(printf '\t')
+      trap 'stopped=1; finish' HUP INT TERM
+      # 在后台跑一步并等它，这样被外层停止时上面的汇总马上就能打印。
+      step() {
+        doing=$1 from=$(date +%s)
+        shift
+        "$@" &
+        child=$!
+        wait "$child"
+        code=$? took=$(($(date +%s) - from))
+        if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then steps="$steps${steps:+、}$doing ${took}s"; fi
+      }
       # Go 命令的输出说的是工具链的问题（依赖要求更高的版本等），而不是代码的问题。
       cat > "$d/toolchain.sh" <<'TOOLCHAIN'
       grep -qE '^[[:space:]]*go: .*(toolchain not available|not a toolchain version|GOTOOLCHAIN=local\))' "$1"
       TOOLCHAIN
-      timeout -k 2 30 go list -e -f '{{.ImportPath}}{{"\t"}}{{.Dir}}' ./... > "$d/packages" 2> "$d/err"
-      code=$?
-      if [ "$code" -ne 0 ] || [ ! -s "$d/packages" ]; then
+      no_toolchain() {
         cat "$d/err"
-        if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then
-          printf 'FAIL\t列出Go包 [超时]\n'
-          echo "go-test 没通过。超时的步骤：列出 Go 包 30s，没能开始跑测试。"
-        elif sh "$d/toolchain.sh" "$d/err"; then
-          echo "go-test 没跑成：Go 工具链不可用，不是测试失败。检查不会联网下载，请先在空间装好上面要求的版本"
-        else
-          echo "go-test 没通过：列不出 Go 包"
-        fi
+        echo "go-test 没跑成：Go 工具链不可用，不是测试失败。$1检查不会联网下载，请先在空间装好"
+        clean
+        exit 1
+      }
+      # 用本机已有的、满足 go.mod 的 Go（装好的或缓存过的），之后都锁定它；不在运行时下载。
+      root=$(GOTOOLCHAIN=auto GOPROXY=off timeout 10 go env GOROOT 2> "$d/err") && [ -x "$root/bin/go" ] || {
+        have=$(GOTOOLCHAIN=local timeout 10 go env GOVERSION 2> /dev/null)
+        no_toolchain "go.mod 要求 Go $(sed -n 's/^go //p' go.mod)，这台机器没有（现有 ${have:-没有装 Go}）。"
+      }
+      export PATH="$root/bin:$PATH" GOTOOLCHAIN=local
+      step "列出 Go 包" timeout -k 2 20 go list -e -f '{{.ImportPath}}{{"\t"}}{{.Dir}}' ./... > "$d/packages" 2> "$d/err"
+      [ -z "$steps" ] || finish
+      if [ "$code" -ne 0 ] || [ ! -s "$d/packages" ]; then
+        ! sh "$d/toolchain.sh" "$d/err" || no_toolchain
+        cat "$d/err"
+        echo "go-test 没通过：列不出 Go 包"
+        clean
         exit 1
       fi
-      # 先编译一遍（不运行），各组就不用重复编译同一个包；编译错误由各组自己报。
-      timeout -k 5 100 go test -exec true -run '^$' ./... > /dev/null 2>&1
-      echo "go-test：编译 $(($(date +%s) - began))s"
-      # 每个包的测试名（第 k 个包在 names.k）。这一步超时也接着跑：没扫到的包不拆，整包一组。
-      k=0 steps=
-      while IFS="$tab" read -r pkg dir; do k=$((k + 1)); printf '%s\t%s\n' "$k" "$dir"; done < "$d/packages" > "$d/dirs"
-      from=$(date +%s)
-      timeout -k 2 20 sh -c 'while IFS="$1" read -r k dir; do
-        cat "$dir"/*_test.go 2>/dev/null < /dev/null | sed -nE "s/^func ((Test|Example|Fuzz)[A-Za-z0-9_]*)\(.*/\1/p" | sort -u > "$d/names.tmp"
-        mv "$d/names.tmp" "$d/names.$k"
-      done < "$d/dirs"' scan "$tab"
-      case $? in
-        0) ;;
-        124 | 137) steps="扫描测试文件 $(($(date +%s) - from))s（停在 $(sed -n "$(($(ls "$d" | grep -c '^names\.[0-9]') + 1))p" "$d/packages" | cut -f1)）" ;;
-        *) steps="扫描测试文件 出错" ;;
-      esac
-      [ -z "$steps" ] || echo "go-test：$steps 没做完，没扫到的包不拆组"
-      # 每组一个目录：pkg、name（显示名）、flag 和 names（-run 或 -skip 的测试名）。
-      n=0 k=0
+      # 只留这一条检查要跑的包。
+      awk -F "$tab" -v heavy=" $heavy " -v batch="$batch" '(index(heavy, " " $1 " ") > 0) == (batch == "heavy")' "$d/packages" > "$d/mine"
+      mv "$d/mine" "$d/packages"
+      [ -s "$d/packages" ] || { echo "go-test：没有要在这条检查里跑的包"; clean; exit 0; }
+      # 编译每个包。-exec：go 在包目录里把编译好的测试程序交给这个脚本，只留下程序和测试名单，不在这里跑测试。
+      cat > "$d/keep.sh" <<'KEEP'
+      b="$d/bin/$(pwd -P | cksum | tr ' ' -)"
+      ln "$1" "$b" || cp "$1" "$b" || exit
+      timeout -k 2 10 "$b" -test.list . > "$b.list" 2> /dev/null
+      case $? in 124 | 137) : > "$b.slow" ;; esac
+      exit 0
+      KEEP
+      step 编译 timeout -k 3 70 go test -vet=off -count=1 -exec "sh $d/keep.sh" $(cut -f1 "$d/packages") > "$d/compile" 2>&1
+      echo "go-test：编译 ${took}s"
+      if sh "$d/toolchain.sh" "$d/compile"; then cp "$d/compile" "$d/err"; no_toolchain; fi
+      # 每组一个目录：pkg、name（显示名）、dir、bin、flag 和 names（-run 或 -skip 的测试名）。
+      doing=分组
       while IFS="$tab" read -r pkg dir; do
-        k=$((k + 1))
-        cat "$d/names.$k" 2>/dev/null > "$d/tests"
+        ! grep -qF "FAIL$tab$pkg [" "$d/compile" || continue
+        b="$d/bin/$(cd "$dir" && pwd -P | cksum | tr ' ' -)"
+        [ ! -f "$b.slow" ] || steps="$steps${steps:+、}列出 $pkg 的测试 10s"
+        grep -E '^(Test|Example|Fuzz)' "$b.list" 2>/dev/null > "$d/tests"
         count=$(wc -l < "$d/tests")
         parts=$(((count + 24) / 25))
         [ "$parts" -ge 1 ] || parts=1
@@ -204,91 +290,270 @@ checks:
           mkdir "$g"
           echo "$pkg" > "$g/pkg"
           echo "$pkg" > "$g/name"
+          echo "$dir" > "$g/dir"
+          echo "$b" > "$g/bin"
           if [ "$parts" -gt 1 ]; then
             echo "$pkg（第 $part/$parts 组）" > "$g/name"
-            if [ "$part" -lt "$parts" ]; then echo -run; else echo -skip; fi > "$g/flag"
+            if [ "$part" -lt "$parts" ]; then echo -test.run; else echo -test.skip; fi > "$g/flag"
             awk -v p="$part" -v n="$parts" 'p < n ? NR % n == p : NR % n != 0 { printf "%s%s", s, $0; s = "|" }' "$d/tests" > "$g/names"
           fi
-          echo "$part $parts $n" >> "$d/order"
+          if [ -x "$b" ]; then
+            echo "$part $parts $n" >> "$d/order"
+          elif grep -qF "?   $tab$pkg$tab[no test files]" "$d/compile"; then
+            echo "pass 0" > "$g/state"
+            echo "go-test：$pkg 编译通过（没有测试）"
+          fi
           part=$((part + 1))
         done
       done < "$d/packages"
       cat > "$d/group.sh" <<'GROUP'
       g="$d/g$1" from=$(date +%s)
+      read -r name < "$g/name"
       limit=$((end - from))
-      [ "$limit" -le 175 ] || limit=175
-      if [ "$limit" -lt 15 ]; then
-        echo 0 > "$g/secs"; echo late > "$g/state"
-        echo "go-test：$(cat "$g/name") 没轮到"
-        exit 0
-      fi
-      set -- "$(cat "$g/pkg")"
-      [ ! -f "$g/flag" ] || set -- "$(cat "$g/flag")" "^($(cat "$g/names"))\$" "$1"
-      # go 自己的时限先到，会写出正在跑的是哪个测试；外面的 timeout 兜底。
-      timeout -k 3 "$limit" go test -timeout "$((limit - 8))s" "$@" > "$g/log" 2>&1
+      [ ! -f "$d/stopped" ] && [ -d "$g" ] || exit 0
+      if [ "$limit" -lt 10 ]; then echo "go-test：$name 没轮到"; exit 0; fi
+      [ "$limit" -le 120 ] || limit=120
+      echo "$from" > "$g/from"
+      read -r bin < "$g/bin"
+      read -r dir < "$g/dir"
+      set --
+      [ ! -f "$g/flag" ] || set -- "$(cat "$g/flag")" "^($(cat "$g/names"))\$"
+      cd "$dir" || exit 0
+      # 测试程序自己的时限先到，会写出正在跑的是哪个测试；外面的 timeout 兜底。
+      [ "$batch" != heavy ] || testtmp="$d/tmp"
+      GOMAXPROCS=1 TMPDIR="$testtmp" GOTMPDIR="$testtmp" timeout -k 2 "$limit" "$bin" -test.paniconexit0 -test.timeout "$((limit - 4))s" "$@" > "$g/log" 2>&1 &
+      echo $! > "$g/pid"
+      wait $!
       code=$?
-      secs=$(($(date +%s) - from)) state=pass
-      [ "$code" -eq 0 ] || state=fail
+      rm -f "$g/pid"
+      [ ! -f "$d/stopped" ] || exit 0
+      secs=$(($(date +%s) - from)) state=pass word=通过
       if [ "$code" -eq 124 ] || [ "$code" -eq 137 ] || grep -q '^panic: test timed out after' "$g/log"; then
-        state=timeout
-      elif [ "$state" = fail ] && sh "$d/toolchain.sh" "$g/log"; then
-        state=toolchain
+        state=timeout word=超时
+      elif [ "$code" -ne 0 ] && sh "$d/toolchain.sh" "$g/log"; then
+        state=toolchain word="Go 工具链不可用"
+      elif [ "$code" -ne 0 ]; then
+        state=fail word=没通过
       fi
-      echo "$secs" > "$g/secs"; echo "$state" > "$g/state"
-      case $state in pass) word=通过 ;; fail) word=没通过 ;; toolchain) word="Go 工具链不可用" ;; *) word=超时 ;; esac
-      ! grep -q '^?.*\[no test files\]$' "$g/log" || word="编译通过（没有测试）"
-      echo "go-test：$(cat "$g/name") $word ${secs}s"
+      echo "$state $secs" > "$g/state"
+      echo "go-test：$name $word ${secs}s"
       GROUP
       cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || cpus=2
-      sort -k1,1n -k2,2nr -k3,3n "$d/order" | cut -d' ' -f3 | xargs -P "$cpus" -n 1 sh "$d/group.sh"
-      # 汇总：没通过的包，各组输出合在一起打印（超时的去掉 goroutine 堆栈），再给一行 FAIL。
-      late= failed= build= tools=
-      while IFS="$tab" read -r pkg dir; do
-        bad= total=0
-        : > "$d/out"
-        i=1
-        while [ "$i" -le "$n" ]; do
-          g="$d/g$i" i=$((i + 1))
-          read -r own < "$g/pkg"
-          [ "$own" = "$pkg" ] || continue
-          state=$(cat "$g/state" 2>/dev/null) secs=$(cat "$g/secs" 2>/dev/null)
-          total=$((total + ${secs:-0}))
-          case $state in
-            pass) ;;
-            fail) bad=${bad:-fail}; cat "$g/log" >> "$d/out" ;;
-            toolchain) bad=${bad:-toolchain}; cat "$g/log" >> "$d/out" ;;
-            timeout)
-              bad=timeout
-              sed '/^goroutine [0-9]/,$d' "$g/log" >> "$d/out"
-              running=$(sed -n '/^[[:space:]]*running tests:/,/^$/s/^[[:space:]]*\([A-Z][^ ]*\) (.*/\1/p' "$g/log" | tail -n 1)
-              late="$late${late:+、}$(cat "$g/name") ${secs}s${running:+（正在跑 $running）}" ;;
-            *) bad=timeout late="$late${late:+、}$(cat "$g/name") 没轮到" ;;
-          esac
-        done
-        [ -n "$bad" ] || continue
-        # 几组重复的编译错误只留一份；go 每组打印的「FAIL 包名 秒数」去掉，换成下面整个包的一行。
-        awk '/^FAIL\t[^\t]+\t[0-9.]+s$/ || $0 == "FAIL" { next } /^[[:space:]]/ || !seen[$0]++' "$d/out"
-        if [ "$bad" = timeout ]; then
-          printf 'FAIL\t%s [超时]\n' "$pkg"
-        elif [ "$bad" = toolchain ]; then
-          printf 'FAIL\t%s [Go 工具链不可用]\n' "$pkg"
-          tools="$tools${tools:+、}$pkg"
-        elif grep -q '^FAIL.*\[.* failed\]$' "$d/out"; then
-          build="$build${build:+、}$pkg"
-        else
-          printf 'FAIL\t%s\t%ss\n' "$pkg" "$total"
-          failed="$failed${failed:+、}$pkg ${total}s"
-        fi
-      done < "$d/packages"
-      slow=$(i=1; while [ "$i" -le "$n" ]; do echo "$(cat "$d/g$i/secs" 2>/dev/null || echo 0) $(cat "$d/g$i/name")"; i=$((i + 1)); done |
-        sort -rn | head -n 5 | awk '{ s = $1; sub(/^[0-9]+ /, ""); printf "%s%s %ss", sep, $0, s; sep = "、" }')
-      echo "go-test：$n 个包组，共 $(($(date +%s) - began))s；最慢的：$slow"
-      [ -n "$steps$late$failed$build$tools" ] || exit 0
-      [ -z "$steps" ] || printf 'FAIL\t扫描测试文件 [超时]\n'
-      echo "go-test 没通过。${steps:+超时的步骤：$steps。}${build:+编译失败的包：$build。}${tools:+Go 工具链不可用（不是测试失败，检查不会联网下载，请先在空间装好）：$tools。}${late:+超时的包组：$late。}${failed:+测试失败的包：$failed。}"
-      exit 1
+      read -r quota period 2>/dev/null < /sys/fs/cgroup/cpu.max || quota=max
+      [ "${quota:-max}" = max ] || [ "$((quota / period))" -ge "$cpus" ] || cpus=$(((quota + period - 1) / period))
+      [ ! -f "$d/order" ] || sort -k1,1n -k2,2nr -k3,3n "$d/order" | cut -d' ' -f3 > "$d/queue"
+      jobs=$((cpus * 2))
+      [ "$batch" != heavy ] || jobs=$cpus
+      [ ! -f "$d/queue" ] || step 跑测试 sh -c 'xargs -P "$1" -n 1 sh "$d/group.sh" < "$d/queue"' run "$jobs"
+      finish
     paths: ["*.go", go.mod, go.sum, internal/, cmd/, examples/]
-    timeout: 360
+    timeout: 180
+  - id: go-test-heavy
+    # 见 go-test。
+    run: |
+      batch=heavy
+      heavy="cadora/internal/space"
+      began=$(date +%s)
+      mkdir -p "$HOME/.cache/cadora-gotmp" && d=$(mktemp -d "$HOME/.cache/cadora-gotmp/go-test.XXXXXX") || exit
+      mkdir "$d/bin" "$d/tmp"
+      # 内存盘：要能写、能执行程序、至少空 600MB。被强杀的轮次留下的目录在这里顺手清掉。
+      mem= runtime="/run/user/$(id -u)"
+      for m in "$runtime" /dev/shm /tmp; do
+        [ -w "$m" ] && [ "$(stat -f -c %T "$m" 2>/dev/null)" = tmpfs ] || continue
+        [ "$(df -Pm "$m" | awk 'NR == 2 { print $4 }')" -ge 600 ] || continue
+        mem=$(mktemp -d "$m/cadora-go-test.XXXXXX") || continue
+        printf '#!/bin/sh\n' > "$mem/x" && chmod +x "$mem/x" && "$mem/x" 2>/dev/null && break
+        rm -rf "$mem"
+        mem=
+      done
+      find "$HOME/.cache/cadora-gotmp" "$runtime" -maxdepth 1 -user "$(id -u)" \( -name 'go-test.??????' -o -name 'cadora-go-test.??????' \) -mmin +30 -exec rm -rf {} + 2>/dev/null
+      : > "$d/packages"
+      # GOTMPDIR: test binaries must be executable, and /tmp is noexec on some spaces.
+      export d GOTMPDIR="$d" testtmp="${mem:-$d/tmp}" end=$((began + 140))
+      # 这是本轮验收的 api 日志；Go 测试自己起的验收环境不能读到它。
+      unset CADORA_API_LOG
+      export batch
+      tab=$(printf '\t') n=0 steps= stopped= child= doing=准备
+      clean() { chmod -R u+w "$d" ${mem:+"$mem"} 2>/dev/null; rm -rf "$d" ${mem:+"$mem"}; }
+      # 汇总：没通过的包，各组输出合在一起打印（超时的去掉 goroutine 堆栈），再给一行 FAIL；最后一行是结论。
+      finish() {
+        trap '' HUP INT TERM
+        # 被外层停止时，还在跑的步骤和包组不一定也收到了信号。
+        [ -z "$stopped" ] || : > "$d/stopped"
+        [ -z "$stopped" ] || kill $child $(cat "$d"/g*/pid 2>/dev/null) 2>/dev/null
+        now=$(date +%s) late= failed= build= tools=
+        grep -vE '^(ok  |\?   |FAIL$)' "$d/compile" 2>/dev/null
+        while IFS="$tab" read -r pkg dir; do
+          bad= total=0 i=1
+          : > "$d/out"
+          ! grep -qF "FAIL$tab$pkg [" "$d/compile" 2>/dev/null || { build="$build${build:+、}$pkg"; continue; }
+          while [ "$i" -le "$n" ]; do
+            g="$d/g$i" i=$((i + 1)) state= secs=
+            read -r own < "$g/pkg"
+            [ "$own" = "$pkg" ] || continue
+            read -r name < "$g/name"
+            [ ! -f "$g/state" ] || read -r state secs < "$g/state"
+            if [ -z "$state" ] && [ -f "$g/from" ]; then
+              read -r from < "$g/from"
+              state=timeout secs=$((now - from))
+              echo "$state $secs" > "$g/state"
+            fi
+            total=$((total + ${secs:-0}))
+            case $state in
+              pass) ;;
+              fail | toolchain) bad=${bad:-$state}; cat "$g/log" >> "$d/out" ;;
+              timeout)
+                bad=timeout
+                sed '/^goroutine [0-9]/,$d' "$g/log" >> "$d/out"
+                running=$(sed -n '/^[[:space:]]*running tests:/,/^$/s/^[[:space:]]*\([A-Z][^ ]*\) (.*/\1/p' "$g/log" | tail -n 1)
+                late="$late${late:+、}$name ${secs}s${running:+（正在跑 $running）}" ;;
+              *) bad=timeout late="$late${late:+、}$name 没轮到" ;;
+            esac
+          done
+          [ -n "$bad" ] || continue
+          grep -vE '^(FAIL|PASS)$' "$d/out"
+          case $bad in
+            timeout) printf 'FAIL\t%s [超时]\n' "$pkg" ;;
+            toolchain) printf 'FAIL\t%s [Go 工具链不可用]\n' "$pkg"; tools="$tools${tools:+、}$pkg" ;;
+            *) printf 'FAIL\t%s\t%ss\n' "$pkg" "$total"; failed="$failed${failed:+、}$pkg ${total}s" ;;
+          esac
+        done < "$d/packages"
+        slow=$(i=1; while [ "$i" -le "$n" ]; do g="$d/g$i" i=$((i + 1)); [ ! -f "$g/state" ] || echo "$(cut -d' ' -f2 "$g/state") $(cat "$g/name")"; done |
+          sort -rn | head -n 5 | awk '{ s = $1; sub(/^[0-9]+ /, ""); printf "%s%s %ss", sep, $0, s; sep = "、" }')
+        passed=$(cat "$d"/g*/state 2>/dev/null | grep -c '^pass ')
+        [ -z "$steps" ] || printf 'FAIL\t准备步骤 [超时]\n'
+        echo "go-test：$n 个包组，通过 $passed 个，共 $(($(date +%s) - began))s；最慢的：${slow:-无}"
+        if [ -z "$stopped$steps$late$failed$build$tools" ]; then clean; exit 0; fi
+        echo "go-test 没通过。${stopped:+被外层停止（已跑 $((now - began))s，停在：$doing），不是自己结束的。}${steps:+超时的步骤：$steps。}${build:+编译失败的包：$build。}${tools:+Go 工具链不可用（不是测试失败，检查不会联网下载，请先在空间装好）：$tools。}${late:+超时的包组：$late。}${failed:+测试失败的包：$failed。}"
+        clean
+        exit 1
+      }
+      trap 'stopped=1; finish' HUP INT TERM
+      # 在后台跑一步并等它，这样被外层停止时上面的汇总马上就能打印。
+      step() {
+        doing=$1 from=$(date +%s)
+        shift
+        "$@" &
+        child=$!
+        wait "$child"
+        code=$? took=$(($(date +%s) - from))
+        if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then steps="$steps${steps:+、}$doing ${took}s"; fi
+      }
+      # Go 命令的输出说的是工具链的问题（依赖要求更高的版本等），而不是代码的问题。
+      cat > "$d/toolchain.sh" <<'TOOLCHAIN'
+      grep -qE '^[[:space:]]*go: .*(toolchain not available|not a toolchain version|GOTOOLCHAIN=local\))' "$1"
+      TOOLCHAIN
+      no_toolchain() {
+        cat "$d/err"
+        echo "go-test 没跑成：Go 工具链不可用，不是测试失败。$1检查不会联网下载，请先在空间装好"
+        clean
+        exit 1
+      }
+      # 用本机已有的、满足 go.mod 的 Go（装好的或缓存过的），之后都锁定它；不在运行时下载。
+      root=$(GOTOOLCHAIN=auto GOPROXY=off timeout 10 go env GOROOT 2> "$d/err") && [ -x "$root/bin/go" ] || {
+        have=$(GOTOOLCHAIN=local timeout 10 go env GOVERSION 2> /dev/null)
+        no_toolchain "go.mod 要求 Go $(sed -n 's/^go //p' go.mod)，这台机器没有（现有 ${have:-没有装 Go}）。"
+      }
+      export PATH="$root/bin:$PATH" GOTOOLCHAIN=local
+      step "列出 Go 包" timeout -k 2 20 go list -e -f '{{.ImportPath}}{{"\t"}}{{.Dir}}' ./... > "$d/packages" 2> "$d/err"
+      [ -z "$steps" ] || finish
+      if [ "$code" -ne 0 ] || [ ! -s "$d/packages" ]; then
+        ! sh "$d/toolchain.sh" "$d/err" || no_toolchain
+        cat "$d/err"
+        echo "go-test 没通过：列不出 Go 包"
+        clean
+        exit 1
+      fi
+      # 只留这一条检查要跑的包。
+      awk -F "$tab" -v heavy=" $heavy " -v batch="$batch" '(index(heavy, " " $1 " ") > 0) == (batch == "heavy")' "$d/packages" > "$d/mine"
+      mv "$d/mine" "$d/packages"
+      [ -s "$d/packages" ] || { echo "go-test：没有要在这条检查里跑的包"; clean; exit 0; }
+      # 编译每个包。-exec：go 在包目录里把编译好的测试程序交给这个脚本，只留下程序和测试名单，不在这里跑测试。
+      cat > "$d/keep.sh" <<'KEEP'
+      b="$d/bin/$(pwd -P | cksum | tr ' ' -)"
+      ln "$1" "$b" || cp "$1" "$b" || exit
+      timeout -k 2 10 "$b" -test.list . > "$b.list" 2> /dev/null
+      case $? in 124 | 137) : > "$b.slow" ;; esac
+      exit 0
+      KEEP
+      step 编译 timeout -k 3 70 go test -vet=off -count=1 -exec "sh $d/keep.sh" $(cut -f1 "$d/packages") > "$d/compile" 2>&1
+      echo "go-test：编译 ${took}s"
+      if sh "$d/toolchain.sh" "$d/compile"; then cp "$d/compile" "$d/err"; no_toolchain; fi
+      # 每组一个目录：pkg、name（显示名）、dir、bin、flag 和 names（-run 或 -skip 的测试名）。
+      doing=分组
+      while IFS="$tab" read -r pkg dir; do
+        ! grep -qF "FAIL$tab$pkg [" "$d/compile" || continue
+        b="$d/bin/$(cd "$dir" && pwd -P | cksum | tr ' ' -)"
+        [ ! -f "$b.slow" ] || steps="$steps${steps:+、}列出 $pkg 的测试 10s"
+        grep -E '^(Test|Example|Fuzz)' "$b.list" 2>/dev/null > "$d/tests"
+        count=$(wc -l < "$d/tests")
+        parts=$(((count + 24) / 25))
+        [ "$parts" -ge 1 ] || parts=1
+        [ "$parts" -le 8 ] || parts=8
+        part=1
+        while [ "$part" -le "$parts" ]; do
+          n=$((n + 1)) g="$d/g$n"
+          mkdir "$g"
+          echo "$pkg" > "$g/pkg"
+          echo "$pkg" > "$g/name"
+          echo "$dir" > "$g/dir"
+          echo "$b" > "$g/bin"
+          if [ "$parts" -gt 1 ]; then
+            echo "$pkg（第 $part/$parts 组）" > "$g/name"
+            if [ "$part" -lt "$parts" ]; then echo -test.run; else echo -test.skip; fi > "$g/flag"
+            awk -v p="$part" -v n="$parts" 'p < n ? NR % n == p : NR % n != 0 { printf "%s%s", s, $0; s = "|" }' "$d/tests" > "$g/names"
+          fi
+          if [ -x "$b" ]; then
+            echo "$part $parts $n" >> "$d/order"
+          elif grep -qF "?   $tab$pkg$tab[no test files]" "$d/compile"; then
+            echo "pass 0" > "$g/state"
+            echo "go-test：$pkg 编译通过（没有测试）"
+          fi
+          part=$((part + 1))
+        done
+      done < "$d/packages"
+      cat > "$d/group.sh" <<'GROUP'
+      g="$d/g$1" from=$(date +%s)
+      read -r name < "$g/name"
+      limit=$((end - from))
+      [ ! -f "$d/stopped" ] && [ -d "$g" ] || exit 0
+      if [ "$limit" -lt 10 ]; then echo "go-test：$name 没轮到"; exit 0; fi
+      [ "$limit" -le 120 ] || limit=120
+      echo "$from" > "$g/from"
+      read -r bin < "$g/bin"
+      read -r dir < "$g/dir"
+      set --
+      [ ! -f "$g/flag" ] || set -- "$(cat "$g/flag")" "^($(cat "$g/names"))\$"
+      cd "$dir" || exit 0
+      # 测试程序自己的时限先到，会写出正在跑的是哪个测试；外面的 timeout 兜底。
+      [ "$batch" != heavy ] || testtmp="$d/tmp"
+      GOMAXPROCS=1 TMPDIR="$testtmp" GOTMPDIR="$testtmp" timeout -k 2 "$limit" "$bin" -test.paniconexit0 -test.timeout "$((limit - 4))s" "$@" > "$g/log" 2>&1 &
+      echo $! > "$g/pid"
+      wait $!
+      code=$?
+      rm -f "$g/pid"
+      [ ! -f "$d/stopped" ] || exit 0
+      secs=$(($(date +%s) - from)) state=pass word=通过
+      if [ "$code" -eq 124 ] || [ "$code" -eq 137 ] || grep -q '^panic: test timed out after' "$g/log"; then
+        state=timeout word=超时
+      elif [ "$code" -ne 0 ] && sh "$d/toolchain.sh" "$g/log"; then
+        state=toolchain word="Go 工具链不可用"
+      elif [ "$code" -ne 0 ]; then
+        state=fail word=没通过
+      fi
+      echo "$state $secs" > "$g/state"
+      echo "go-test：$name $word ${secs}s"
+      GROUP
+      cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || cpus=2
+      read -r quota period 2>/dev/null < /sys/fs/cgroup/cpu.max || quota=max
+      [ "${quota:-max}" = max ] || [ "$((quota / period))" -ge "$cpus" ] || cpus=$(((quota + period - 1) / period))
+      [ ! -f "$d/order" ] || sort -k1,1n -k2,2nr -k3,3n "$d/order" | cut -d' ' -f3 > "$d/queue"
+      jobs=$((cpus * 2))
+      [ "$batch" != heavy ] || jobs=$cpus
+      [ ! -f "$d/queue" ] || step 跑测试 sh -c 'xargs -P "$1" -n 1 sh "$d/group.sh" < "$d/queue"' run "$jobs"
+      finish
+    paths: ["*.go", go.mod, go.sum, internal/, cmd/, examples/]
+    timeout: 180
   - id: web-typecheck
     run: >-
       runtime=$(mktemp -d "$PWD/.cadora-pnpm.XXXXXX") &&
@@ -333,7 +598,7 @@ checks:
   # 其他任务留下的前端回归测试不在这里跑，只在每日巡检里全量跑（audit.regression）：它在验收里几乎每次都跑到时限，
   # 结果说明不了问题（2026-12-31）。这个任务自己留的回归测试仍然在验收里跑（下面的 regression 一节）。
 
-pre_merge: [gofmt, go-vet, go-test, web-typecheck]
+pre_merge: [gofmt, go-vet, go-test, go-test-heavy, web-typecheck]
 
 # 开发交付前自检（internal/space/selfcheck.go）也跑的项目检查：便宜、又是 CI 和合并前重跑常挂的那几项。只在改动碰到它们的 paths 时跑。
 self_check: [gofmt, go-vet, web-typecheck, web-lint]

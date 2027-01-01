@@ -1,8 +1,10 @@
 package space
 
 import (
+	"bytes"
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -121,16 +123,17 @@ func TestT938GoTestCheckGivesEveryPackageAVerdict(t *testing.T) {
 func TestT938GoTestCheckNamesTheGroupsThatTimeOut(t *testing.T) {
 	env := t938Module(t, map[string]string{
 		"b/b_test.go": "package b\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestFine(t *testing.T) {}\nfunc TestHangs(t *testing.T) { time.Sleep(time.Hour) }\n",
+		"d/d_test.go": "package d\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc init() { time.Sleep(time.Hour) }\n\nfunc TestD(t *testing.T) {}\n",
 		"c/c_test.go": "package c\n\nimport \"testing\"\n\nfunc TestC(t *testing.T) { t.Fatal(\"no\") }\n",
 	})
-	c := t938Check(t, `[ "$limit" -le 175 ] || limit=175`, `[ "$limit" -le 30 ] || limit=30`)
+	c := t938Check(t, `[ "$limit" -le 120 ] || limit=120`, `[ "$limit" -le 8 ] || limit=8`, "timeout -k 2 10 \"$b\"", "timeout -k 2 1 \"$b\"")
 	start := time.Now()
 	res := env.check(context.Background(), c, &reporter{})
 	if res.Status != "fail" || res.TimedOut || time.Since(start) > 3*time.Minute {
 		t.Fatalf("expected the check to end by itself with a failure: %+v", res)
 	}
 	first, _, _ := strings.Cut(res.Summary, "\n")
-	for _, want := range []string{"超时的包组：demo/b ", "s（正在跑 TestHangs）", "测试失败的包：demo/c "} {
+	for _, want := range []string{"超时的包组：demo/b ", "s（正在跑 TestHangs）", "测试失败的包：demo/c ", "超时的步骤：列出 demo/d 的测试", "、demo/d "} {
 		if !strings.Contains(first, want) {
 			t.Fatalf("summary %q lacks %q\n%s", first, want, res.Output)
 		}
@@ -149,12 +152,12 @@ func TestT938GoTestCheckNamesTheGroupsThatTimeOut(t *testing.T) {
 // Out of time before a group starts: the check still ends, and says which groups did not run.
 func TestT938GoTestCheckEndsWithinItsBudget(t *testing.T) {
 	env := t938Module(t, nil)
-	res := env.check(context.Background(), t938Check(t, "end=$((began + 345))", "end=$began"), &reporter{})
+	res := env.check(context.Background(), t938Check(t, "end=$((began + 140))", "end=$began"), &reporter{})
 	if res.Status != "fail" || res.TimedOut || !strings.Contains(res.Summary, "demo/a 没轮到") || !strings.Contains(res.Summary, "demo/b 没轮到") {
 		t.Fatalf("expected the groups that did not run to be named: %+v", res)
 	}
-	if c := t938Check(t); c.Timeout != 360 {
-		t.Fatalf("the check must end within six minutes, its timeout is %ds", c.Timeout)
+	if c := t938Check(t); c.Timeout != 180 {
+		t.Fatalf("the check ends by itself before 150s and is stopped at 180s, not %ds", c.Timeout)
 	}
 }
 
@@ -175,9 +178,10 @@ func TestT938EnvironmentDoesNotInheritTheOuterAPILog(t *testing.T) {
 // that is missing is named.
 func TestT938GoTestCheckNeverDownloadsAToolchain(t *testing.T) {
 	t.Setenv("GOTOOLCHAIN", "go1.24") // not a release: using it means a download that fails
-	env := t938Module(t, nil)
-	if res := env.check(context.Background(), t938Check(t), &reporter{}); res.Status != "pass" {
-		t.Fatalf("expected the local Go to be used: %+v", res)
+	// The only thing wrong is a package with no test file that does not compile: that alone fails the check.
+	env := t938Module(t, map[string]string{"bare/b.go": "package bare\n\nfunc F() { missing() }\n"})
+	if res := env.check(context.Background(), t938Check(t), &reporter{}); res.Status != "fail" || !strings.HasSuffix(res.Summary, "没通过。编译失败的包：demo/bare。") {
+		t.Fatalf("expected the local Go to be used and only demo/bare to fail: %+v", res)
 	}
 	env = t938Module(t, map[string]string{"go.mod": "module demo\n\ngo 1.99.0\n"})
 	res := env.check(context.Background(), t938Check(t), &reporter{})
@@ -186,40 +190,43 @@ func TestT938GoTestCheckNeverDownloadsAToolchain(t *testing.T) {
 	}
 }
 
-// A package with no test file that does not compile fails the check by itself.
-func TestT938GoTestCheckCompilesPackagesWithoutTests(t *testing.T) {
-	env := t938Module(t, map[string]string{"bare/b.go": "package bare\n\nfunc F() { missing() }\n"})
-	res := env.check(context.Background(), t938Check(t), &reporter{})
-	if res.Status != "fail" || !strings.Contains(res.Summary, "编译失败的包：demo/bare。") || strings.Contains(res.Summary, "测试失败") {
-		t.Fatalf("a package that does not compile got through: %+v", res)
+// Listing the packages blocks (a test file that is a pipe nobody writes to): the step is stopped and named.
+func TestT938GoTestCheckSurvivesABlockedListing(t *testing.T) {
+	env := t938Module(t, nil)
+	if err := syscall.Mkfifo(filepath.Join(env.work, "b", "pipe_test.go"), 0o644); err != nil {
+		t.Skip(err)
+	}
+	res := env.check(context.Background(), t938Check(t, "timeout -k 2 20 go list", "timeout -k 2 1 go list"), &reporter{})
+	if res.Status != "fail" || res.TimedOut || !strings.Contains(res.Summary, "超时的步骤：列出 Go 包 ") {
+		t.Fatalf("expected the blocked listing to be named: %+v", res)
 	}
 }
 
-// Reading the test files blocks (a pipe nobody writes to, which go itself ignores for its name): the step is
-// stopped and named, and the packages still get their verdict. When go cannot even list them, that is said.
-func TestT938GoTestCheckSurvivesABlockedScan(t *testing.T) {
-	env := t938Module(t, nil)
-	if err := syscall.Mkfifo(filepath.Join(env.work, "b", "_pipe_test.go"), 0o644); err != nil {
-		t.Skip(err)
-	}
-	start := time.Now()
-	res := env.check(context.Background(), t938Check(t, "timeout -k 2 20 sh", "timeout -k 2 3 sh"), &reporter{})
-	if res.Status != "fail" || res.TimedOut || time.Since(start) > 2*time.Minute {
-		t.Fatalf("expected the check to end by itself with a failure: %+v", res)
-	}
-	if !strings.Contains(res.Summary, "超时的步骤：扫描测试文件 ") || !strings.Contains(res.Summary, "停在 demo/b") || !strings.Contains(res.Output, "最慢的：") {
-		t.Fatalf("the summary does not name the step: %q\n%s", res.Summary, res.Output)
-	}
-	if !strings.Contains(res.Output, "demo/a 通过") {
-		t.Fatalf("the other packages got no verdict: %s", res.Output)
-	}
-
-	if err := os.Rename(filepath.Join(env.work, "b", "_pipe_test.go"), filepath.Join(env.work, "b", "pipe_test.go")); err != nil {
+// Stopped from outside (a cancelled run, a limit set elsewhere): the check says so, and names what was running.
+func TestT938GoTestCheckReportsBeingStopped(t *testing.T) {
+	env := t938Module(t, map[string]string{
+		"b/b_test.go": "package b\n\nimport (\n\t\"os\"\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestHangs(t *testing.T) {\n\tos.WriteFile(os.Getenv(\"T938_RAN\"), nil, 0o644)\n\ttime.Sleep(time.Hour)\n}\n",
+	})
+	ran := filepath.Join(t.TempDir(), "ran")
+	cmd := exec.Command("sh", "-c", t938Check(t).Run)
+	cmd.Dir, cmd.Env = env.work, append(os.Environ(), "T938_RAN="+ran)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	res = env.check(context.Background(), t938Check(t, "timeout -k 2 30 go list", "timeout -k 2 3 go list"), &reporter{})
-	if res.Status != "fail" || res.TimedOut || !strings.Contains(res.Summary, "超时的步骤：列出 Go 包") {
-		t.Fatalf("expected the blocked listing to be named: %+v", res)
+	for start := time.Now(); ; time.Sleep(50 * time.Millisecond) {
+		if _, err := os.Stat(ran); err == nil || time.Since(start) > time.Minute {
+			break
+		}
+	}
+	cmd.Process.Signal(syscall.SIGTERM)
+	err := cmd.Wait()
+	syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	last := lastLine(out.String())
+	if err == nil || !strings.Contains(last, "被外层停止（已跑 ") || !strings.Contains(last, "停在：跑测试") || !strings.Contains(last, "demo/b ") {
+		t.Fatalf("err = %v, last line %q\n%s", err, last, out.String())
 	}
 }
 
@@ -254,5 +261,48 @@ func TestT938BaselineDoesNotReplaceTheRunsOwnSummary(t *testing.T) {
 	c := verify("T-3", `FAIL\tdemo/old\t4s\n没通过。测试失败的包：demo/old 4s。\n`)
 	if c.Status != "baseline_fail" || !strings.HasPrefix(c.Summary, "没通过。测试失败的包：demo/old 4s。") || !strings.Contains(c.Summary, "这次没有新的失败") {
 		t.Fatalf("an old failure: %+v", c)
+	}
+}
+
+// The suite is split over two checks, which run the same script on complementary packages.
+func TestT938GoTestChecksCoverEveryPackageBetweenThem(t *testing.T) {
+	raw, err := os.ReadFile("../../.cadora/recipes/verify.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := parseRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]model.Check{}
+	for _, c := range r.Checks {
+		byID[c.ID] = c
+	}
+	rest, heavy := byID["go-test"], byID["go-test-heavy"]
+	if heavy.Run != strings.Replace(rest.Run, "batch=rest\n", "batch=heavy\n", 1) || heavy.Run == rest.Run ||
+		heavy.Timeout != rest.Timeout || !reflect.DeepEqual(heavy.Paths, rest.Paths) {
+		t.Fatal("go-test and go-test-heavy must differ in their batch only")
+	}
+	for _, id := range []string{"go-test", "go-test-heavy"} {
+		if !containsStr(r.PreMerge, id) {
+			t.Fatalf("%s is not rerun before a merge", id)
+		}
+	}
+	env := t938Module(t, nil)
+	pick := func(c model.Check) string {
+		c.Run = strings.Replace(c.Run, `heavy="cadora/internal/space"`, `heavy="demo/b"`, 1)
+		var log strings.Builder
+		cmd := exec.Command("sh", "-c", c.Run)
+		cmd.Dir, cmd.Stdout, cmd.Stderr = env.work, &log, &log
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("%v\n%s", err, log.String())
+		}
+		return log.String()
+	}
+	if got := pick(rest); !strings.Contains(got, "demo/a 通过") || strings.Contains(got, "demo/b") {
+		t.Fatalf("go-test: %s", got)
+	}
+	if got := pick(heavy); !strings.Contains(got, "demo/b 通过") || strings.Contains(got, "demo/a") {
+		t.Fatalf("go-test-heavy: %s", got)
 	}
 }
