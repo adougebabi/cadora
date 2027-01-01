@@ -98,7 +98,8 @@ func wantKept(t *testing.T, out *deletionLog, dir, reason string) {
 }
 
 // inUse and unreadableBy are the reasons of a skip because of one process.
-func inUse(pid int) string { return fmt.Sprintf(`in-use pid=%d$`, pid) }
+func mmapped(pid int) string { return fmt.Sprintf(`in-use: mmap pid=%d$`, pid) }
+func inUse(pid int) string   { return fmt.Sprintf(`in-use pid=%d$`, pid) }
 func unreadableBy(pid int) string {
 	return fmt.Sprintf(`unknown: (pid=[0-9]+: .*; )?pid=%d: (cwd|exe|fd|fd/[0-9]+) unreadable: permission denied`, pid)
 }
@@ -233,6 +234,7 @@ func TestVerifyCacheKeepsUnknownState(t *testing.T) {
 		status                              string // replaces the whole status file
 		denied                              bool
 		badLink                             string // an entry whose target cannot be read
+		maps                                string // the file; "-": missing, "!": cannot be read
 		noCmdline                           bool   // cmdline exists but cannot be read
 		instance, build                     string // skip reason, "" when removed
 	}{
@@ -251,6 +253,9 @@ func TestVerifyCacheKeepsUnknownState(t *testing.T) {
 		{name: "unreadable fd list", comm: "node", state: "S", cmdline: "node", denied: true, instance: "unknown: pid=42: fd unreadable: permission denied", build: "unknown: pid=42: fd unreadable: permission denied"},
 		{name: "unreadable descriptor", comm: "node", state: "S", cmdline: "node", badLink: "fd/3", instance: "unknown: pid=42: fd/3 unreadable", build: "unknown: pid=42: fd/3 unreadable"},
 		{name: "unreadable cwd", comm: "node", state: "S", cmdline: "node", badLink: "cwd", instance: "unknown: pid=42: cwd unreadable", build: "unknown: pid=42: cwd unreadable"},
+		{name: "unreadable maps", comm: "node", state: "S", cmdline: "node", maps: "!", instance: "unknown: pid=42: maps unreadable: permission denied", build: "unknown: pid=42: maps unreadable: permission denied"},
+		{name: "missing maps", comm: "node", state: "S", cmdline: "node", maps: "-", instance: "unknown: pid=42: maps unreadable", build: "unknown: pid=42: maps unreadable"},
+		{name: "other files mapped", comm: "node", state: "S", cmdline: "node", maps: "7f00-7f01 r--p 00000000 00:1f 7 /usr/lib/x.so\n7f02-7f03 rw-p 00000000 00:00 0 [heap]\n"},
 		{name: "unreadable exe", comm: "node", state: "S", cmdline: "node", badLink: "exe", instance: "unknown: pid=42: exe unreadable", build: "unknown: pid=42: exe unreadable"},
 		{name: "zombie", comm: "cadora", state: "Z", denied: true},
 		{name: "go command", comm: "go", state: "S", cmdline: "go\x00test", environ: "A=1\x00GOTMPDIR=%s\x00", build: "in-use"},
@@ -272,7 +277,7 @@ func TestVerifyCacheKeepsUnknownState(t *testing.T) {
 					status = fmt.Sprintf("Name:\t%[1]s\nState:\t%[2]s (x)\nUid:\t%[3]d\t%[3]d\t%[3]d\t%[3]d\nGid:\t%[4]d\t%[4]d\t%[4]d\t%[4]d\n", c.comm, c.state, os.Getuid(), os.Getgid())
 				}
 				for name, text := range map[string]string{
-					"status": status, "cmdline": c.cmdline, "environ": environ,
+					"status": status, "cmdline": c.cmdline, "environ": environ, "maps": c.maps,
 				} {
 					if err := os.WriteFile(filepath.Join(p, name), []byte(text), 0o600); err != nil {
 						t.Fatal(err)
@@ -286,6 +291,12 @@ func TestVerifyCacheKeepsUnknownState(t *testing.T) {
 					if err := os.WriteFile(filepath.Join(p, c.badLink), nil, 0o600); err != nil {
 						t.Fatal(err)
 					}
+				}
+				switch c.maps {
+				case "-":
+					os.Remove(filepath.Join(p, "maps"))
+				case "!":
+					os.Chmod(filepath.Join(p, "maps"), 0)
 				}
 				if c.noCmdline {
 					if err := os.Chmod(filepath.Join(p, "cmdline"), 0); err != nil {

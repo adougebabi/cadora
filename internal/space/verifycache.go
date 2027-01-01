@@ -141,7 +141,7 @@ func (n *cleanupPass) reclaimDir(proc, root, name string, age time.Duration) {
 		return
 	}
 	if user != "" {
-		skip("in-use " + user)
+		skip("in-use" + user)
 		return
 	}
 	// Renaming under the lock means an instance that gets this port next never loses files it just wrote.
@@ -168,7 +168,7 @@ func (n *cleanupPass) reclaimDir(proc, root, name string, age time.Duration) {
 	n.record("", store.CleanupTotals{Caches: 1, Bytes: size})
 }
 
-// dirUser names a process that uses root/name: by an open file, its program or working directory, or by
+// dirUser names a process that uses root/name: by an open or mapped file, its program or working directory, or by
 // naming the directory in its command or environment (a start script that is still building). "" means
 // none; an error means it cannot be told.
 func dirUser(proc, root, name string) (string, error) {
@@ -182,6 +182,10 @@ func dirUser(proc, root, name string) (string, error) {
 	}
 	dir := filepath.Join(real, name)
 	mention := filepath.Base(root) + "/" + name // scripts write $HOME/.cache/… unexpanded
+	files, err := filesIn(dir)
+	if err != nil {
+		return "", err
+	}
 	seen := false
 	var unknown []string
 	var hidden error
@@ -190,15 +194,15 @@ func dirUser(proc, root, name string) (string, error) {
 			continue
 		}
 		seen = true
-		look := func() (bool, error) { return processUses(filepath.Join(proc, e.Name()), root, dir, mention) }
+		look := func() (string, error) { return processUses(filepath.Join(proc, e.Name()), root, dir, mention, files) }
 		used, err := look()
 		// A process that is just exiting hides its files for a moment before it is gone: look again.
 		for try := 0; err != nil && !errors.As(err, new(hiddenError)) && len(unknown) == 0 && try < 5; try++ {
 			time.Sleep(20 * time.Millisecond)
 			used, err = look()
 		}
-		if used {
-			return "pid=" + e.Name(), nil
+		if used != "" {
+			return used, nil
 		}
 		if err == nil {
 			continue
@@ -217,13 +221,20 @@ func dirUser(proc, root, name string) (string, error) {
 		return "", errors.New(strings.Join(unknown, "; "))
 	}
 	// Unreadable is never "not using it": the kernel has to confirm that nothing has the files open.
-	if hidden != nil {
-		if err := provenClosed(dir); err != nil {
-			return "", fmt.Errorf("%w; %w", hidden, err)
-		}
+	// Without hidden processes it is asked too: a file can be in use in ways that no process lists, such as a
+	// descriptor on its way through a socket. Then only a clear yes counts, as not every file can be asked about.
+	err = provenClosed(dir)
+	if hidden != nil && err != nil {
+		return "", fmt.Errorf("%w; %w", hidden, err)
+	}
+	if errors.Is(err, errFileOpen) {
+		return "", err
 	}
 	return "", nil
 }
+
+// errFileOpen is the kernel's word that a file is open, mapped or running somewhere.
+var errFileOpen = errors.New("is open in some process")
 
 // hiddenError is a process outside verification that shows none of its files. Every machine has some for
 // good: the system's services and login sessions. Keeping every directory because of them would mean never
@@ -304,42 +315,43 @@ func ended(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH)
 }
 
-// processUses reports whether a process uses dir. Anything that cannot be read is an error, never a "no":
+// processUses says how a process uses dir, as the end of an "in-use" reason; "" when it does not. Anything that cannot be read is an error, never a "no":
 // a hiddenError when it is an outsider that hides all of its files, so that only the files themselves can tell.
-func processUses(p, root, dir, mention string) (bool, error) {
+func processUses(p, root, dir, mention string, files map[fileID]bool) (string, error) {
+	pid := " pid=" + filepath.Base(p)
 	status, err := readStatus(p)
 	if ended(err) {
-		return false, nil
+		return "", nil
 	}
 	if err != nil {
-		return false, unreadable("status", err)
+		return "", unreadable("status", err)
 	}
 	comm, state := status.comm, status.state
 	if state == "Z" || state == "X" {
-		return false, nil // exited: holds no files
+		return "", nil // exited: holds no files
 	}
 	// Without these the rest cannot be interpreted: who it belongs to, or whether it runs at all.
 	if comm == "" || len(state) != 1 || !strings.Contains("RSDTtKWPI", state) {
-		return false, fmt.Errorf("process status has no valid name or state (name %q, state %q)", comm, state)
+		return "", fmt.Errorf("process status has no valid name or state (name %q, state %q)", comm, state)
 	}
 	for _, ids := range [][]string{status.uids, status.gids} {
 		if len(ids) != 4 || slices.ContainsFunc(ids, func(id string) bool { _, err := strconv.ParseUint(id, 10, 32); return err != nil }) {
-			return false, fmt.Errorf("process status of %q has no valid uid or gid (%q)", comm, ids)
+			return "", fmt.Errorf("process status of %q has no valid uid or gid (%q)", comm, ids)
 		}
 	}
 	cmdline, cmdErr := os.ReadFile(filepath.Join(p, "cmdline"))
 	if cmdErr != nil && !ended(cmdErr) {
 		// The command may be the only thing that names the directory (a start script still building).
-		return false, unreadable("cmdline", cmdErr)
+		return "", unreadable("cmdline", cmdErr)
 	}
 	environ, envErr := os.ReadFile(filepath.Join(p, "environ"))
 	if mentions(cmdline, mention) || mentions(environ, mention) {
-		return true, nil
+		return pid, nil
 	}
 	// A go command names only GOTMPDIR, not the go-build directory it made there.
 	if comm == "go" && strings.HasPrefix(filepath.Base(dir), "go-build") &&
 		bytes.Contains(append([]byte{0}, environ...), []byte("\x00GOTMPDIR="+root+"\x00")) {
-		return true, nil
+		return pid, nil
 	}
 	var failed error // the first thing that could not be read
 	var hides bool   // every look at its files is refused: cwd, exe and each descriptor
@@ -361,23 +373,61 @@ func processUses(p, root, dir, mention string) (bool, error) {
 	note("fd", err)
 	hides = err == nil || errors.Is(err, fs.ErrPermission) // some may be listed and still not be shown
 	if within("cwd") || within("exe") {
-		return true, nil
+		return pid, nil
 	}
 	for _, fd := range fds {
 		if within("fd/" + fd.Name()) {
-			return true, nil
+			return pid, nil
 		}
+	}
+	// A mapped file stays in use after its descriptor is closed.
+	maps, err := os.ReadFile(filepath.Join(p, "maps"))
+	if mapped(maps, dir, files) {
+		return ": mmap" + pid, nil
+	}
+	note("maps", err)
+	if ended(err) && !hides && failed == nil {
+		failed = unreadable("maps", err) // it is exiting, or only seems to be: the caller looks again
 	}
 	note("environ", envErr)
 	if failed == nil {
-		return false, nil
+		return "", nil
 	}
 	// Any other process may be using the directory, even without a file open: it may have only the directory
 	// itself open or be working in it, and nothing outside the process can tell.
 	if hides && outsider(p, status) {
-		return false, hiddenError{failed}
+		return "", hiddenError{failed}
 	}
-	return false, failed
+	return "", failed
+}
+
+// fileID is a file as /proc/<pid>/maps identifies it: device and inode, which hold when the file is mapped
+// under another name.
+type fileID struct{ major, minor, inode uint64 }
+
+// mapped reports whether maps (/proc/<pid>/maps) has a file under dir: one of files, or one removed since,
+// which only its old path still tells.
+func mapped(maps []byte, dir string, files map[fileID]bool) bool {
+	for line := range strings.Lines(string(maps)) {
+		// address perms offset major:minor inode path
+		f := strings.Fields(line)
+		if len(f) < 5 || f[4] == "0" {
+			continue // not a file
+		}
+		major, minor, _ := strings.Cut(f[3], ":")
+		var id fileID
+		var errs [3]error
+		id.major, errs[0] = strconv.ParseUint(major, 16, 64)
+		id.minor, errs[1] = strconv.ParseUint(minor, 16, 64)
+		id.inode, errs[2] = strconv.ParseUint(f[4], 10, 64)
+		if errors.Join(errs[:]...) == nil && files[id] {
+			return true
+		}
+		if strings.Contains(line, " "+dir+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 func unreadable(what string, err error) error {

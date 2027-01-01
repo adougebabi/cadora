@@ -2,6 +2,7 @@
 // cadora: T-961 C2
 // Owner：T-961。原因：验收多次手工发现同一类误删——存活进程占着实例目录，巡检读它的描述符被拒，却当成没人用而删掉
 // （最近一次 R-4058：进程只是叫 sshd-session，只打开了 data 目录）。这里用真的 cadora server 和 space run 重做一遍。
+// 后来又发现：进程 mmap 了 data/control.db 再关掉描述符，描述符列表里没有它，也被误删。
 // 规则：读不到不等于没在用。只有系统能证明不是验收启动的进程才不算，进程名不算证明。
 //
 //   node web/e2e/regression/t961-verify-cache-reclaim.mjs
@@ -9,7 +10,7 @@
 // 不涉及界面，不开浏览器，也不用传入的预览地址。家目录换成临时目录，不碰真的验收缓存。需要 Go 和 Linux 的 /proc。
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readlinkSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -131,6 +132,52 @@ try {
     await stop(child, 'SIGKILL')
     console.log(`通过：${what}，目录保留并记了 skip`)
   }
+
+  // 看得到的占用：要写明是哪个进程、怎么占用的。
+  const keptBy = async (what, dir, reason) => {
+    const log = await patrol()
+    for (const file of files.filter((f) => f.startsWith(`${dir}/`))) assert.ok(existsSync(file), `${what}：误删了 ${file}\n${log}`)
+    assert.equal(lines(log, '', dir).length, 0, `${what}：记了删除\n${log}`)
+    assert.match(lines(log, 'skip ', dir).join('\n'), new RegExp(`reason=${reason}$`, 'm'), `${what}：skip 的原因不对\n${log}`)
+    console.log(`通过：${what}，目录保留并记了 skip`)
+  }
+  const isMapped = (pid, inode) => readFileSync(`/proc/${pid}/maps`, 'utf8').split('\n').some((l) => l.split(/ +/)[4] === String(inode))
+  for (const [dir, file] of [[instance, files[1]], [build, files[2]]]) {
+    seed()
+    const inode = statSync(file).ino
+    // 环境变量里写出目录也算占用，所以只给它一个链接。
+    const link = join(tmp, `link-${inode}`)
+    symlinkSync(file, link)
+    const child = start(helper, ['-test.run=^TestT961MappedFile$'], { cwd: '/', env: { ...env, T961_MAPPED: link }, stdio: ['pipe', 'pipe', 'inherit'] })
+    let out = ''
+    child.stdout.on('data', (b) => { out += b })
+    await until('映射就绪', () => out.includes('ready'))
+    assert.ok(isMapped(child.pid, inode), '文件应该映射着')
+    await keptBy(`mmap 着 ${file.slice(home.length)}、描述符已关`, dir, `in-use: mmap pid=${child.pid}`)
+    child.stdin.write('\n')
+    await until('解除映射', () => out.includes('unmap'))
+    const log = await patrol()
+    assert.ok(!isMapped(child.pid, inode), '解除后不该再有映射')
+    assert.ok(!lines(log, 'skip ', dir).some((l) => l.includes(`pid=${child.pid}`)), `解除映射后还算在用：\n${log}`)
+    await stop(child, 'SIGKILL')
+  }
+
+  // 对照：描述符开着、端口在监听。
+  seed()
+  const fd = openSync(files[1], 'r')
+  const reader = start('sleep', ['300'], { cwd: '/', env, stdio: ['ignore', 'ignore', 'ignore', fd] })
+  closeSync(fd)
+  await keptBy('描述符还开着', instance, `in-use pid=${reader.pid}`)
+  await stop(reader, 'SIGKILL')
+  const listener = createServer()
+  await new Promise((done) => listener.listen(0, '127.0.0.1', done))
+  const listening = join(home, '.cache', 'cadora-verify', String(listener.address().port))
+  mkdirSync(join(listening, 'data'), { recursive: true })
+  files.push(join(listening, 'data', 'control.db'))
+  writeFileSync(files.at(-1), 'x')
+  await keptBy('端口还在监听', listening, 'port-in-use')
+  files.pop()
+  await new Promise((done) => listener.close(done))
 
   // 进程都退出后，记录并删除。机器上另有读不到的进程时按规则仍要保留，那时只核对不是因为上面的进程。
   seed()
