@@ -333,6 +333,9 @@ func (s DBReader) Task(id string) (_ *model.Task, err error) {
 			if t.Plan.Answers, err = planAnswers(tx, t.ID); err != nil {
 				return nil, err
 			}
+			if t.Plan.History, err = earlierPlans(tx, t.ID, t.Plan.Version); err != nil {
+				return nil, err
+			}
 			if t.State == "awaiting_approval" {
 				t.Plan.Approval = planApproval(t.Plan, t.Plan.Answers)
 			}

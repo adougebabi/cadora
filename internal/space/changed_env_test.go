@@ -14,6 +14,7 @@ import (
 // A check learns which files the change touches; the baseline rerun on the target branch is cached per
 // change, since such a check runs a different part of the suite for each change.
 func TestChecksGetTheChangedFiles(t *testing.T) {
+	t.Setenv(ChangedFilesEnv, "stale/inherited/path")
 	e := &verifyEnv{changed: []string{"web/src/pages/space.tsx", "README.md"}}
 	if !slices.Contains(e.environ(context.Background()), ChangedFilesEnv+"=web/src/pages/space.tsx\nREADME.md") {
 		t.Fatalf("env: %v", e.environ(context.Background()))

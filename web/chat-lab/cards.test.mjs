@@ -49,7 +49,8 @@ try {
     await open('dispatch', chat)
     const assignment = msg('lab-edge-5')
     assert.equal(await assignment.locator('.lc-assignment').count(), 2)
-    assert.match(await assignment.locator('.lc-owner').first().innerText(), /折纸/)
+    // The message can arrive before the member directory. Wait for the resolved name.
+    await assignment.locator('.lc-owner').first().getByText(/折纸/).waitFor()
     await assignment.getByRole('button', { name: '分工与依赖' }).click()
     await assignment.locator('.iris-dispatch-details').waitFor()
     await assignment.getByRole('button', { name: '收起详情' }).click()
@@ -81,6 +82,93 @@ try {
     await author.evaluate((el) => el.clientHeight < 30 && el.scrollWidth <= el.clientWidth + 1),
     '方案师名称应完整且单行',
   )
+  for (const width of [1360, 390, 320]) {
+    await open('pm-reading', 'pm', width, width === 320 ? '&dark=1' : '')
+    const report = msg('lab-pm-reading-11')
+    await report.locator('.pm-source-report').waitFor()
+    await report.locator('[data-slot=message-head]').getByText(/浮标/).waitFor()
+    assert.equal(await report.locator('[data-slot=message-avatar]').count(), 1)
+    assert.match(await report.locator('[data-slot=message-head]').innerText(), /浮标/)
+    const background = async (locator) => locator.evaluate((el) => getComputedStyle(el).backgroundColor)
+    const pm = msg('lab-pm-reading-6')
+    assert.equal(await background(pm.locator('[data-slot=message-bubble]')), 'rgba(0, 0, 0, 0)')
+    assert.notEqual(
+      await background(msg('lab-pm-reading-5').locator('[data-slot=message-bubble]')),
+      'rgba(0, 0, 0, 0)',
+    )
+    assert.equal(await pm.locator('time:visible').count(), 1)
+    assert.equal(await report.getByLabel('证据摘要').count(), 0)
+    await report.getByRole('button', { name: '查看完整报告' }).click()
+    await page.getByRole('dialog').getByText('复用缓存后对比启动耗时').waitFor()
+    await page.keyboard.press('Escape')
+    const alerts = page.locator('[data-core-card=anomaly]')
+    assert.equal(await alerts.count(), 2)
+    await alerts
+      .last()
+      .getByText(/相同提醒共 2 次/)
+      .waitFor()
+    await alerts.last().getByRole('button', { name: '查看详情' }).click()
+    await page
+      .getByRole('dialog')
+      .getByText(/两项任务都依赖/)
+      .waitFor()
+    await page.keyboard.press('Escape')
+    await alerts.last().getByRole('button', { name: '我知道了' }).click()
+    await alerts
+      .last()
+      .getByText(/已知悉/)
+      .waitFor()
+  }
+  await open('pm-reading', 'group')
+  await msg('lab-pm-reading-11').getByLabel('证据摘要').waitFor()
+  assert.equal(await page.locator('[data-pm-row]').count(), 0)
+  console.log('通过：PM 无气泡回复、成员署名、报告、告警与群聊隔离')
+  for (const width of [320, 390, 768, 1360]) {
+    const linkStyles = []
+    for (const channel of ['pm', 'group']) {
+      await open('pm-turns', channel, width, width === 320 ? '&dark=1' : '')
+      const card = msg('lab-export-choice').locator('[data-decision-card]')
+      const row = msg('lab-pm-density-5')
+      const link = row.locator('[data-task-chip="T-96105"]')
+      await card.getByRole('button', { name: /先合并配置/ }).waitFor()
+      await page.evaluate(() => document.fonts.ready)
+      await page.mouse.move(0, 0)
+      await page.waitForFunction(() => {
+        const el = document.querySelector('[data-slot=message-bubble] button[data-task-chip]')
+        return el && getComputedStyle(el).textDecorationLine === 'underline'
+      })
+      linkStyles.push(
+        await link.evaluate((el) => {
+          const css = getComputedStyle(el)
+          return [css.color, css.textDecorationLine, css.textUnderlineOffset]
+        }),
+      )
+      assert.equal(await card.locator('[data-chat-choice]').count(), 3)
+      if (width <= 768) {
+        assert.ok(
+          await card
+            .locator('[data-chat-choice]')
+            .evaluateAll((items) => items.every((item) => item.getBoundingClientRect().height >= 44)),
+        )
+      } else {
+        await row.locator('[data-quote-content]').hover()
+        const toolbar = row.locator('[data-quote-toolbar]')
+        await toolbar.getByRole('button', { name: '引用', exact: true }).hover()
+        const box = await toolbar.boundingBox()
+        assert.ok(box.y + box.height <= (await card.boundingBox()).y + 1, '引用工具条不能盖住决策卡')
+      }
+      if (width === 390 || width === 1360) {
+        await card.getByRole('button', { name: /先合并配置/ }).click()
+        await card
+          .getByText(/已选择/)
+          .first()
+          .waitFor()
+        await link.waitFor({ state: 'visible' })
+      }
+    }
+    assert.deepEqual(linkStyles[0], linkStyles[1], width + 'px 下跨会话任务编号样式应一致')
+  }
+  console.log('通过：跨端任务链接、触控高度、悬浮工具条和模拟决策')
   const cases = ['media', 'dispatch', 'plans', 'cards', 'verify', 'status', 'dev', 'review']
   for (const scene of cases)
     for (const chat of ['group', 'pm']) {

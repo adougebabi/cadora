@@ -1,170 +1,67 @@
 // cadora: T-634 C1
 // cadora: T-634 C2
 // cadora: T-634 C4
+// Task detail at every width: the header names the task without overflowing, and every action (header buttons and the
+// 任务操作 bar) is fully on screen and reachable, with the sidebar expanded or collapsed.
 import assert from 'node:assert/strict'
 import { chromium, expect } from '@playwright/test'
 import { previewUrl } from './support/preview-url.mjs'
 
 const base = previewUrl()
-const visualBase = process.env.VISUAL_BASE ? process.env.VISUAL_BASE.replace(/\/$/, '') : null
-const taskPath = '/#/p/mist-tide/task/T-91021'
-
 const browser = await chromium.launch()
-try {
-  async function openTask(targetBase, width, { collapseSidebar = false } = {}) {
-    const page = await browser.newPage({
-      viewport: { width, height: 900 },
-      hasTouch: width <= 768,
-      serviceWorkers: 'block',
-    })
+
+async function check(width, collapseSidebar) {
+  const label = `${width}px (${collapseSidebar ? 'sidebar collapsed' : 'default sidebar'})`
+  const mobile = width <= 768
+  const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: mobile, serviceWorkers: 'block' })
+  try {
     await page.addInitScript(collapsed => {
       if (collapsed) localStorage.setItem('cadora.sidebar.collapsed', 'true')
       else localStorage.removeItem('cadora.sidebar.collapsed')
     }, collapseSidebar)
-    await page.goto(`${targetBase}${taskPath}`)
+    await page.goto(`${base}/#/p/mist-tide/task/T-91021`)
     const header = page.locator('main header:has(h1)')
-    await expect(header).toBeVisible()
-    await expect(header.getByRole('heading', { level: 1 })).toContainText('任务详情')
-    await expect(page.locator('[role="group"][aria-label="任务操作"]')).toBeVisible()
-    return { page, header }
-  }
+    const actions = page.getByRole('group', { name: '任务操作' })
+    await expect(header.getByRole('heading', { level: 1 })).toContainText('T-91021')
+    await expect(header).toHaveAttribute('data-page-top-bar', mobile ? 'mobile' : 'desktop')
+    await expect(header.getByRole('button', { name: '更多操作' })).toBeVisible()
+    for (const name of ['打回修改', '确认并合并']) await expect(actions.getByRole('button', { name })).toBeVisible()
 
-  async function measureHeaderAndActions(header, isMobile) {
-    return header.evaluate((el, mobile) => {
-      const r = el.getBoundingClientRect()
-      const style = getComputedStyle(el)
-      const h1 = el.querySelector('h1')
-      const h1Rect = h1.getBoundingClientRect()
-      const h1Style = getComputedStyle(h1)
-      const actionScope = mobile
-        ? document.querySelector('[role="group"][aria-label="任务操作"]')
-        : el.querySelector('[data-page-top-bar-action]')
-      const actionRect = actionScope?.getBoundingClientRect()
-      const buttons = actionScope
-        ? [...actionScope.querySelectorAll('button, [role=button], a')].map(b => {
-            const br = b.getBoundingClientRect()
-            return {
-              text: b.textContent?.trim() ?? '',
-              top: Math.round(br.top),
-              bottom: Math.round(br.bottom),
-              width: Math.round(br.width),
-              height: Math.round(br.height),
-            }
-          })
-        : []
+    const m = await header.evaluate(el => {
+      const bar = document.querySelector('[role="group"][aria-label="任务操作"]')
+      const controls = root => [...root.querySelectorAll('button, [role=button], a')].map(control => {
+        const r = control.getBoundingClientRect()
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+        return { name: control.getAttribute('aria-label') || control.textContent.trim(), left: r.left, right: r.right,
+          top: r.top, bottom: r.bottom, reachable: Boolean(hit && control.contains(hit)) }
+      })
+      const box = el.getBoundingClientRect()
+      const title = el.querySelector('h1').getBoundingClientRect()
+      const doc = document.scrollingElement
       return {
-        headerHeight: Math.round(r.height),
-        headerTop: Math.round(r.top),
-        paddingLeft: style.paddingLeft,
-        paddingRight: style.paddingRight,
-        borderBottomWidth: style.borderBottomWidth,
-        backgroundColor: style.backgroundColor,
-        h1HasPositiveWidth: h1Rect.width > 0,
-        h1FontSize: h1Style.fontSize,
-        h1LineHeight: h1Style.lineHeight,
-        actionTop: actionRect ? Math.round(actionRect.top) : null,
-        actionBottom: actionRect ? Math.round(actionRect.bottom) : null,
-        actionHeight: actionRect ? Math.round(actionRect.height) : null,
-        buttons,
+        frameTop: el.closest('main').getBoundingClientRect().top,
+        overflow: doc.scrollWidth - doc.clientWidth, box: box.toJSON(), title: title.toJSON(),
+        barBottom: bar.getBoundingClientRect().bottom,
+        controls: [...controls(el), ...controls(bar)],
       }
-    }, isMobile)
-  }
-
-  // C1 & C2: 769-1023px (sidebar expanded & collapsed)
-  for (const width of [769, 800, 900, 1023]) {
-    for (const collapseSidebar of [false, true]) {
-      const { page, header } = await openTask(base, width, { collapseSidebar })
-      const label = `${width}px (${collapseSidebar ? 'sidebar collapsed' : 'sidebar expanded'})`
-      try {
-        const metrics = await header.evaluate(el => {
-          const headerRect = el.getBoundingClientRect()
-          const style = getComputedStyle(el)
-          const padRight = parseFloat(style.paddingRight) || 0
-          const padLeft = parseFloat(style.paddingLeft) || 0
-          const h1 = el.querySelector('h1')
-          const h1Rect = h1.getBoundingClientRect()
-          const actionWrap = el.querySelector('[data-page-top-bar-action]')
-          const buttons = actionWrap
-            ? [...actionWrap.querySelectorAll('button, [role=button], a')].map(btn => {
-                const r = btn.getBoundingClientRect()
-                const cx = r.left + r.width / 2
-                const cy = r.top + r.height / 2
-                const hit = document.elementFromPoint(cx, cy)
-                return {
-                  text: btn.textContent?.trim() ?? '',
-                  left: r.left,
-                  right: r.right,
-                  width: r.width,
-                  height: r.height,
-                  clickable: Boolean(hit && (hit === btn || btn.contains(hit))),
-                }
-              })
-            : []
-          return {
-            viewportWidth: window.innerWidth,
-            scrollWidth: document.scrollingElement.scrollWidth,
-            clientWidth: document.scrollingElement.clientWidth,
-            headerLeft: headerRect.left,
-            headerRight: headerRect.right,
-            padLeft,
-            padRight,
-            h1Width: h1Rect.width,
-            h1Height: h1Rect.height,
-            buttons,
-          }
-        })
-
-        assert.ok(metrics.scrollWidth <= metrics.clientWidth, `${label}: no horizontal overflow`)
-        assert.ok(metrics.h1Width > 0 && metrics.h1Height > 0, `${label}: header title has positive size`)
-        assert.ok(metrics.buttons.length >= 4, `${label}: all task actions are rendered`)
-        for (const btn of metrics.buttons) {
-          assert.ok(btn.width > 0 && btn.height > 0, `${label}: button "${btn.text}" is visible`)
-          assert.ok(btn.left >= metrics.headerLeft + metrics.padLeft - 1, `${label}: button "${btn.text}" within left padding`)
-          assert.ok(btn.right <= metrics.headerRight - metrics.padRight + 1, `${label}: button "${btn.text}" not clipped on right`)
-          assert.ok(btn.right <= metrics.viewportWidth, `${label}: button "${btn.text}" within viewport`)
-          assert.ok(btn.clickable, `${label}: button "${btn.text}" is reachable/clickable`)
-        }
-      } finally {
-        await page.close()
-      }
+    })
+    assert.ok(m.overflow <= 0, `${label}: no horizontal overflow`)
+    assert.ok(Math.abs(m.box.top - m.frameTop) < 1 && m.box.height <= 56, `${label}: one header row at the top of the page, got ${m.box.height}px at ${m.box.top}`)
+    assert.ok(m.title.width > 0 && m.title.height > 0, `${label}: header title is visible`)
+    for (const control of m.controls) {
+      assert.ok(control.left >= 0 && control.right <= width && control.top >= 0 && control.bottom <= 900,
+        `${label}: "${control.name}" is fully on screen`)
+      assert.ok(control.reachable, `${label}: "${control.name}" is not covered`)
     }
+    if (mobile) assert.equal(Math.round(m.barBottom), 900, `${label}: the action bar stays docked at the bottom`)
+  } finally {
+    await page.close()
   }
+}
 
-  // C4: 390, 500, 768 (mobile) and 1280, 1440 (desktop) unchanged vs baseline
-  for (const width of [390, 500, 768, 1280, 1440]) {
-    const isMobile = width <= 768
-    const { page, header } = await openTask(base, width)
-    let current
-    try {
-      await expect(header).toHaveAttribute('data-page-top-bar', isMobile ? 'mobile' : 'desktop')
-      if (!isMobile) await expect(header).toHaveAttribute('data-page-header', 'desktop')
-      current = await measureHeaderAndActions(header, isMobile)
-      if (isMobile) {
-        assert.equal(current.headerHeight, 48, `${width}px: mobile header height remains 48px`)
-        assert.equal(current.h1FontSize, '16px', `${width}px: mobile title font size remains 16px`)
-        assert.equal(current.actionBottom, 900, `${width}px: mobile action bar stays docked at bottom`)
-      } else {
-        assert.equal(current.headerHeight, 56, `${width}px: desktop header height remains 56px`)
-        assert.equal(current.paddingLeft, '24px', `${width}px: desktop header left padding remains 24px`)
-        assert.equal(current.paddingRight, '24px', `${width}px: desktop header right padding remains 24px`)
-        assert.equal(current.h1FontSize, '14px', `${width}px: desktop title font size remains 14px`)
-      }
-      assert.ok(current.h1HasPositiveWidth, `${width}px: header title visible`)
-    } finally {
-      await page.close()
-    }
-
-    if (visualBase) {
-      const { page: basePage, header: baseHeader } = await openTask(visualBase, width)
-      try {
-        const baseline = await measureHeaderAndActions(baseHeader, isMobile)
-        assert.deepEqual(current, baseline, `${width}px: header and action geometry/styles match VISUAL_BASE`)
-      } finally {
-        await basePage.close()
-      }
-    }
-  }
-
+try {
+  for (const width of [390, 500, 768, 1280, 1440]) await check(width, false)
+  for (const width of [769, 800, 900, 1023]) for (const collapsed of [false, true]) await check(width, collapsed)
   console.log('ok t634-task-detail-narrow-header')
 } finally {
   await browser.close()

@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { useId, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { ExternalLink } from 'lucide-react'
@@ -12,6 +12,7 @@ import { api } from '@/lib/backend'
 import { previewPages, previewSrc } from '@/lib/preview'
 import { usePrototype, usePrototypeInfo, useTaskAction } from '@/lib/queries'
 import type { PrototypeCardMessage, PrototypeInfo, Task } from '@/lib/types'
+import { PreviewFrames } from '@/components/design/preview-frame'
 import { DetailCard } from './detail'
 
 // Each design delivery records its P-id in the project conversation. Only read
@@ -32,7 +33,6 @@ async function earlierVersions(task: Task, latest: number, signal: AbortSignal) 
   return [...versions.values()].sort((a, b) => a.version - b.version)
 }
 
-const previewWidths = ['375', '768', '1280'].map(value => ({ value, label: value }))
 const loading = <Skeleton className="w-full rounded-lg" />
 
 export function TaskPrototype({ task, currentId }: { task: Task; currentId: string }) {
@@ -51,6 +51,7 @@ export function TaskPrototype({ task, currentId }: { task: Task; currentId: stri
   const id = previous?.prototypeId ?? currentId
   const old = usePrototypeInfo(previous?.prototypeId)
   const [width, setWidth] = useState('375')
+  const previewWidths = [...['375', '768', '1280'].map(value => ({ value, label: value })), { value: 'pair', label: t('proto.pair') }]
 
   const selectedVersion = String(previous?.version ?? latest)
   const versions = [...(history.data ?? []).map(m => m.version), latest]
@@ -89,7 +90,7 @@ export function TaskPrototype({ task, currentId }: { task: Task; currentId: stri
             const record = previous && previous.version !== info.version
               ? { ...previous, id, screenshots: previous.screenshots ?? [] }
               : info
-            return <Revision key={record.version} info={record} width={Number(width)} task={task} current={!previous} />
+            return <Revision key={record.version} info={record} widths={width === 'pair' ? [1280, 375] : [Number(width)]} task={task} current={!previous} />
           }}
         </QueryView>
       </div>
@@ -97,7 +98,7 @@ export function TaskPrototype({ task, currentId }: { task: Task; currentId: stri
   )
 }
 
-function Revision({ info, width, task, current }: { info: PrototypeInfo; width: number; task: Task; current: boolean }) {
+function Revision({ info, widths, task, current }: { info: PrototypeInfo; widths: number[]; task: Task; current: boolean }) {
   const { t } = useTranslation()
   const [page, setPage] = useState<string>()
   const pagePanelId = useId()
@@ -124,7 +125,7 @@ function Revision({ info, width, task, current }: { info: PrototypeInfo; width: 
       )}
       {live ? (
         <div id={pagePanelId} role="tabpanel" aria-labelledby={`${pagePanelId}-${pages.findIndex(p => p.path === path)}`}>
-          {site ? <Frame key={site} src={site} width={width} /> : <HtmlPrototype id={info.id} path={path} width={width} />}
+          {site ? <PreviewFrames key={site} src={site} widths={widths} /> : <HtmlPrototype id={info.id} path={path} widths={widths} />}
         </div>
       ) : <p className="text-sm text-muted-foreground">此版本没有可交互的预览</p>}
       {waiting ? <Review version={info.version} taskId={task.id} /> : (
@@ -142,33 +143,13 @@ function Revision({ info, width, task, current }: { info: PrototypeInfo; width: 
   )
 }
 
-function HtmlPrototype({ id, path, width }: { id: string; path: string; width: number }) {
+function HtmlPrototype({ id, path, widths }: { id: string; path: string; widths: number[] }) {
   const { t } = useTranslation()
   const proto = usePrototype(id)
   return (
     <QueryView query={proto} loading={loading} isEmpty={x => !x.url && !x.html} empty={<EmptyState scope="section" reason="new" title={t('proto.missing')} />}>
-      {x => <Frame key={path} src={x.url && previewSrc(x.url, path)} html={x.html} width={width} />}
+      {x => <PreviewFrames key={path} src={x.url && previewSrc(x.url, path)} html={x.html} widths={widths} />}
     </QueryView>
-  )
-}
-
-// Keep the iframe's actual CSS viewport at the chosen breakpoint, even on a phone.
-function Frame({ src, html, width }: { src?: string; html?: string; width: number }) {
-  const container = useRef<HTMLDivElement>(null)
-  const [available, setAvailable] = useState(0)
-  useLayoutEffect(() => {
-    const node = container.current!
-    setAvailable(node.clientWidth)
-    const observer = new ResizeObserver(([entry]) => setAvailable(entry.contentRect.width))
-    observer.observe(node)
-    return () => observer.disconnect()
-  }, [])
-  const scale = Math.min(1, available / width)
-  return (
-    <div ref={container} className="flex h-[clamp(20rem,50svh,40rem)] w-full justify-center overflow-hidden rounded-lg bg-muted">
-      {scale > 0 && <iframe title="内嵌原型" sandbox="allow-scripts" src={src} srcDoc={src ? undefined : html}
-        className="shrink-0 origin-top bg-background" style={{ width, height: `${100 / scale}%`, transform: `scale(${scale})` }} />}
-    </div>
   )
 }
 

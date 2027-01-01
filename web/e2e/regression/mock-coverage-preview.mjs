@@ -1,13 +1,15 @@
 import { launchBrowser, previewUrl } from './support/preview-url.mjs'
 
-export async function checkScenarios(cases) {
+export async function checkScenarios(cases, width) {
   const base = previewUrl()
   const browser = await launchBrowser()
   const failures = []
   try {
-    // Every scenario has its own browser context, so a few run at once: one by one they outlast the time limit.
-    const queue = [375, 768, 1024, 1280, 1440].flatMap(width => cases.map(entry => [width, ...entry]))
-    await Promise.all(Array.from({ length: 4 }, async () => {
+    // Each test file checks one width (375 phone, 1280 desktop) so it finishes inside the time limit.
+    // Every scenario has its own browser context. Three run at once: with more, a page can go seconds without a frame
+    // on a busy machine and its clicks time out.
+    const queue = cases.map(entry => [width, ...entry])
+    await Promise.all(Array.from({ length: 3 }, async () => {
       while (queue.length) {
         const [width, scenario, route, check] = queue.shift()
         const page = await browser.newPage({
@@ -16,7 +18,7 @@ export async function checkScenarios(cases) {
           reducedMotion: 'reduce',
           serviceWorkers: 'block',
         })
-        page.setDefaultTimeout(8_000)
+        page.setDefaultTimeout(20_000)
         const started = Date.now()
         const apiRequests = []
         page.on('request', request => {

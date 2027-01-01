@@ -1,42 +1,40 @@
 // cadora: T-748 C1
 // cadora: T-748 C2
 // cadora: T-748 C3
-// Every text inside a pressed chip (the inbox 「全部」 chip's 「含已处理」 note included) must read at ≥ 4.5:1
-// against the chip's actual background, in light and dark themes, at five widths.
+// Every text inside a selected choice (inbox tab with its count, chosen space, merge mode) must read at ≥ 4.5:1
+// against the background actually painted under it, in light and dark themes, at five widths.
 import { launchBrowser, previewUrl } from './support/preview-url.mjs'
 
 const base = previewUrl()
 
 const WIDTHS = [375, 390, 768, 1280, 1440]
-// The inbox shows 「含已处理」 only below its 768px desktop query (useIsDesktop("(min-width: 768px)")).
-const NOTE_BELOW = 768
 const MIN_RATIO = 4.5
 
 const PAGES = [
   {
-    name: '公共收件箱',
-    // Mock scene with unread items waiting on the person; 「全部」 is selected and carries its 「含已处理」 note on phones.
+    name: '收件箱',
+    // Mock scene with unread items waiting on the person; 「待处理」 is selected and carries its count.
     path: '/#/inbox?mock-scenario=inbox-unread',
-    ready: '.inbox-card',
+    ready: '.inbox-group article',
     groups: [{
       name: '筛选收件箱',
-      chips: page => page.getByRole('group', { name: '筛选收件箱' }).locator('[aria-pressed="true"]'),
-      expect: width => ({ label: '全部', note: width < NOTE_BELOW ? '含已处理' : null }),
+      chips: page => page.getByRole('tablist', { name: '筛选收件箱' }).getByRole('tab', { selected: true }),
+      expect: () => ({ label: '待处理', note: /^\d+$/ }),
     }],
   },
   {
-    name: '新建项目（在哪些空间上干活 / 合并方式）',
+    name: '接入新项目（选择在线空间 / 合并方式）',
     path: '/#/projects/new',
     ready: '#np-spaces',
     groups: [
       {
-        name: '在哪些空间上干活',
-        chips: page => page.locator('section[aria-labelledby="np-spaces"] [aria-pressed="true"]'),
-        expect: () => ({}),
+        name: '选择在线空间',
+        chips: page => page.getByRole('region', { name: '选择在线空间' }).getByRole('checkbox', { checked: true }),
+        expect: () => ({ note: /^已选$/ }),
       },
       {
         name: '合并方式',
-        chips: page => page.getByRole('group', { name: '合并方式' }).locator('[aria-pressed="true"]'),
+        chips: page => page.getByRole('radiogroup', { name: '合并方式' }).getByRole('radio', { checked: true }),
         expect: () => ({ label: '开 PR' }),
       },
     ],
@@ -130,25 +128,23 @@ try {
             try {
               await chips.first().waitFor({ state: 'visible', timeout: 10000 })
             } catch {
-              failures.push(`${where} 「${group.name}」: 没命中选中的胶囊（[aria-pressed="true"]）`)
+              failures.push(`${where} 「${group.name}」: 没命中选中项`)
               continue
             }
-            const want = group.expect(width)
+            const want = group.expect()
             for (const chip of await chips.all()) {
               if (!await chip.isVisible()) continue
-              const capsule = chip.locator('[data-ui-chip-capsule]')
-              const root = await capsule.count() ? capsule.first() : chip
-              const { label, runs } = await root.evaluate(measureChip)
+              const { label, runs } = await chip.evaluate(measureChip)
               if (!runs.length) {
-                failures.push(`${where} 「${group.name}」 选中胶囊「${label}」: 没有取到可见文字元素`)
+                failures.push(`${where} 「${group.name}」 选中项「${label}」: 没有取到可见文字元素`)
                 continue
               }
-              if (want.label && !label.startsWith(want.label)) failures.push(`${where} 「${group.name}」: 选中胶囊是「${label}」，应为「${want.label}」`)
-              if (want.note && !runs.some(run => run.text === want.note)) {
-                failures.push(`${where} 「${group.name}」 选中胶囊「${label}」: 没命中次要说明文字「${want.note}」`)
+              if (want.label && !label.startsWith(want.label)) failures.push(`${where} 「${group.name}」: 选中项是「${label}」，应为「${want.label}」`)
+              if (want.note && !runs.some(run => want.note.test(run.text))) {
+                failures.push(`${where} 「${group.name}」 选中项「${label}」: 没命中次要说明文字「${want.note}」`)
               }
               for (const run of runs) {
-                const line = `${where} 「${group.name}」 选中胶囊「${label}」 文字「${run.text}」 ${run.color} on ${run.background} = ${run.ratio}:1`
+                const line = `${where} 「${group.name}」 选中项「${label}」 文字「${run.text}」 ${run.color} on ${run.background} = ${run.ratio}:1`
                 if (run.ratio < MIN_RATIO) failures.push(`${line} < ${MIN_RATIO}:1`)
                 else console.log(`ok  ${line}`)
               }
@@ -165,8 +161,8 @@ try {
 }
 
 if (failures.length) {
-  console.error(`\n${failures.length} 处选中胶囊文字对比度不达标或没命中：`)
+  console.error(`\n${failures.length} 处选中项文字对比度不达标或没命中：`)
   for (const failure of failures) console.error(`FAIL ${failure}`)
   process.exit(1)
 }
-console.log('\n所有选中胶囊文字对比度 ≥ 4.5:1')
+console.log('\n所有选中项文字对比度 ≥ 4.5:1')
