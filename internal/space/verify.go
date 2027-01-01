@@ -14,7 +14,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -115,7 +117,8 @@ func loadRecipe(ctx context.Context, work, target string) (*Recipe, bool, error)
 }
 
 // branchRecipe is the task branch's own recipe when the task changes it; ok=false when it does not. It is
-// used only where the target branch's recipe cannot be: malformed, or its environment does not start. (With
+// used only where the target branch's recipe cannot be: malformed, its environment does not start, or the
+// check the task changes does not finish. (With
 // none there, the task's own checks run without services: T-797.) Otherwise the task that repairs the recipe is judged by the broken one and can never land.
 func branchRecipe(ctx context.Context, work, target string) (r *Recipe, ok bool, err error) {
 	if strings.TrimSpace(gitOr(ctx, work, "diff", "--name-only", "--diff-filter=d", "origin/"+target+"...HEAD", "--", flow.RecipePath)) == "" {
@@ -127,6 +130,17 @@ func branchRecipe(ctx context.Context, work, target string) (r *Recipe, ok bool,
 	}
 	r, err = parseRecipe([]byte(out))
 	return r, true, err
+}
+
+// changedCheck is the task branch's version of a check of the target's recipe; ok=false when the task leaves
+// that check alone.
+func changedCheck(c model.Check, target, own *Recipe) (model.Check, bool) {
+	same := func(x model.Check) bool { return x.ID == c.ID }
+	i, j := slices.IndexFunc(target.Checks, same), slices.IndexFunc(own.Checks, same)
+	if i < 0 || j < 0 || reflect.DeepEqual(target.Checks[i], own.Checks[j]) {
+		return c, false
+	}
+	return own.Checks[j], true
 }
 
 // startedBy is r with the setup, services and regression runners of own: the target's checks stay, since
@@ -588,7 +602,9 @@ func (e *verifyEnv) checkOnce(ctx context.Context, c model.Check, rep *reporter)
 		}
 	}
 	if res.Status == "fail" || res.Status == "error" {
-		if excerpt := apiLogExcerpt(envValue(e.environ(ctx), "CADORA_API_LOG")); excerpt != "" {
+		// This run's own service only: when verification runs inside another one (the suite as a check), the
+		// process environment already carries the outer API's log.
+		if excerpt := apiLogExcerpt(e.serviceVars()["CADORA_API_LOG"]); excerpt != "" {
 			const heading = "API 服务进程日志关键行：\n"
 			res.Summary += "\n" + heading + excerpt
 			res.Output += "\n" + heading + excerpt
@@ -596,16 +612,6 @@ func (e *verifyEnv) checkOnce(ctx context.Context, c model.Check, rep *reporter)
 	}
 	rep.log(fmt.Sprintf("检查 %s：%s", c.ID, res.Status))
 	return res
-}
-
-func envValue(env []string, key string) string {
-	prefix := key + "="
-	for _, item := range env {
-		if strings.HasPrefix(item, prefix) {
-			return strings.TrimPrefix(item, prefix)
-		}
-	}
-	return ""
 }
 
 // apiLogExcerpt returns relevant lines from the API process log for failed checks.
@@ -1019,6 +1025,19 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 				continue
 			}
 			res := env.check(ctx, c, rep)
+			if res.TimedOut && changesRecipe && ctx.Err() == nil {
+				if mine, ok := changedCheck(c, recipe, own); ok {
+					// The target's version says nothing about the work, and this task is what repairs it.
+					why := "目标分支的检查 " + c.ID + " 跑不完（" + res.Summary + "）"
+					rep.log(why + "，这个任务正是来改它的：换成任务自己的写法再跑，合并要人确认")
+					if ownRecipe != "" {
+						why = ownRecipe + "；" + why
+					}
+					ownRecipe = why
+					results = append(results, env.check(ctx, mine, rep))
+					continue
+				}
+			}
 			n.rememberPass(base, recipe, c, res)
 			results = append(results, res)
 		}
@@ -1096,7 +1115,7 @@ func (n *Node) integrate(ctx context.Context, spec store.RunSpec, rep *reporter)
 	rep.activity("准备合并")
 	work, base, err := n.prepare(ctx, spec, rep, true)
 	if err != nil {
-		r := failed("准备合并失败：%v", err)
+		r := failed(store.MergePrepareFailed+"%v", err)
 		r.NoBranch = errors.Is(err, errNoBranch)
 		return r
 	}
@@ -1240,7 +1259,7 @@ func (s *targetSync) run(ctx context.Context, fetch bool) *store.RunResult {
 		if s.repoLock != nil {
 			s.repoLock.Lock()
 		}
-		err := fetchOrigin(ctx, s.work, "origin")
+		err := fetchOrigin(ctx, s.work, s.rep, "origin")
 		if s.repoLock != nil {
 			s.repoLock.Unlock()
 		}
@@ -1327,7 +1346,13 @@ func (s *targetSync) run(ctx context.Context, fetch bool) *store.RunResult {
 			checks = append(checks, *broken)
 		} else {
 			for _, c := range todo {
-				checks = append(checks, env.check(ctx, c, s.rep))
+				res := env.check(ctx, c, s.rep)
+				if res.TimedOut && changesRecipe && ctx.Err() == nil {
+					if mine, ok := changedCheck(c, recipe, own); ok { // as verify did
+						res = env.check(ctx, mine, s.rep)
+					}
+				}
+				checks = append(checks, res)
 			}
 		}
 		env.stop()

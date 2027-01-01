@@ -224,7 +224,7 @@ func renderReproBrief(taskID, title, brief, recipe, lastReport string) string {
 ## 交付
 最后写 ` + OutPlaceholder + `/report.json（UTF-8，严格 JSON）：
 {"conclusion": "一两句话：怎么操作、看到了什么", "evidence_level": "external", "evidence": [], "journey": {"status": "pass 或 blocked", "steps": [], "missing": []}}
-`)
+` + evidenceShape + stepsShape)
 	return b.String()
 }
 

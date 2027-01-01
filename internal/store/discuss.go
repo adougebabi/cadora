@@ -58,7 +58,7 @@ const discussRules = `
 ## 交付
 写 ` + OutPlaceholder + `/report.json（UTF-8，严格 JSON）：
 {"conclusion": "给他的完整回答（Markdown）", "evidence_level": "code", "evidence": [{"task_id": "T-123", "note": "这条说明了什么"}]}
-`
+` + evidenceShape
 
 func renderDiscussBrief(tx *sql.Tx, taskID, projectID, title, transcript string) string {
 	return fmt.Sprintf("# %s %s\n\n你是方案 bot，在和项目的负责人讨论。当前目录是目标分支的只读副本。\n\n%s\n%s%s",
@@ -67,7 +67,7 @@ func renderDiscussBrief(tx *sql.Tx, taskID, projectID, title, transcript string)
 
 func discussResumePrompt(said string) string {
 	return "他接着说：\n" + strings.TrimSpace(strings.TrimPrefix(said, followUpHeading)) +
-		"\n\n继续讨论。需要就再查，他反驳的地方重新核实。把这次的回答写进 " + OutPlaceholder + "/report.json（格式和之前一样，只写这次的回答）。"
+		"\n\n继续讨论。需要就再查，他反驳的地方重新核实。把这次的回答写进 " + OutPlaceholder + "/report.json（格式和之前一样，只写这次的回答）。" + evidenceShape
 }
 
 // discussMaterial is what the code cannot show: how recent tasks went, and what was said about them.

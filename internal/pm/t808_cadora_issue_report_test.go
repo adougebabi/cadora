@@ -380,7 +380,7 @@ func TestCadoraProjectNotesUnchanged(t *testing.T) {
 
 	st, sp, _, _ := t808Setup(t, "git@github.com:adougebabi/cadora.git")
 	task, brief := t808Investigate(t, st, sp)
-	if strings.Contains(brief, "cadora_issue") || !strings.HasSuffix(brief, "proposals 只写有证据支撑的改动；confidence=high 的会直接建成任务，拿不准的写 low，会先问他。没有就给空数组。\n") {
+	if strings.Contains(brief, "cadora_issue") || !strings.Contains(brief, "proposals 只写有证据支撑的改动；confidence=high 的会直接建成任务，拿不准的写 low，会先问他。没有就给空数组。\n") {
 		t.Errorf("brief = %s", brief)
 	}
 	reps, err := st.PendingReports()

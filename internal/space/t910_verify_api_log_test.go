@@ -27,6 +27,8 @@ func TestT910FailedCheckIncludesCurrentRealAPIProcessLog(t *testing.T) {
 	}
 	root := filepath.Clean(filepath.Join(filepath.Dir(source), "../.."))
 	temp := t.TempDir()
+	// As in acceptance, where the suite itself runs next to an outer API service with its own log (T-958).
+	t.Setenv("CADORA_API_LOG", filepath.Join(temp, "outer-api.log"))
 	binary := filepath.Join(temp, "cadora")
 	build := exec.Command("go", "build", "-buildvcs=false", "-o", binary, "./cmd/cadora")
 	build.Dir = root
@@ -119,8 +121,15 @@ func TestT910FailedCheckIncludesCurrentRealAPIProcessLog(t *testing.T) {
 		t.Fatalf("abnormal capability hello returned %d", response.StatusCode)
 	}
 
-	got := e.checkOnce(ctx, model.Check{ID: "capability-report", Run: "exit 1"}, rep)
 	want := fmt.Sprintf("space %s reported invalid capabilities:", joined.SpaceID)
+	// The service log reaches the file through tee, so it can land after the HTTP response (T-958). The
+	// assertion below still fails when the record never arrives.
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if raw, _ := os.ReadFile(logPath); strings.Contains(string(raw), want) {
+			break
+		}
+	}
+	got := e.checkOnce(ctx, model.Check{ID: "capability-report", Run: "exit 1"}, rep)
 	if got.Status != "fail" || !strings.Contains(got.Summary, want) || !strings.Contains(got.Output, want) {
 		t.Fatalf("failed check omitted the real API process record %q: status=%q summary=%q output=%q", want, got.Status, got.Summary, got.Output)
 	}

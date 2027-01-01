@@ -76,7 +76,7 @@ func createTasksParams(extra map[string]any, required ...string) map[string]any 
 			"text":  map[string]any{"type": "string", "description": "用他听得懂的话写一件事：做什么，应该看到什么；有时间或次数要求就写上。例：「服务端升级后，2 分钟内空间应该变成新版本」。只写他原话里要的，不写实现、不写脚本，也不替他加要求"},
 			"needs": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "照着做一遍时要用、只有他能给的东西（测试账号、授权、密钥）。涉及外部服务就必须有，建任务前先跟他要"},
 		}, "kind", "text"),
-		"no_usecase_reason": map[string]any{"type": "string", "description": "只有用户看不出任何变化的任务（重构、文案、配置、文档）才不写 usecase，在这里一句话说明"},
+		"no_usecase_reason": map[string]any{"type": "string", "description": "只有用户看不出任何变化的任务（重构、文案、配置、文档、只补测试）才不写 usecase，在这里一句话说明"},
 		"keep":              map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "哪几条验收标准（从 1 开始）以后要一直成立：开发 bot 要为它在仓库里留一个回归测试，以后的改动都会跑到。功能行为、修过的 bug、他打回过的回归标；一次性的（删旧接口、迁数据、改文案）不标。写了 usecase 就不用标：用例脚本会每天重放"},
 		"guard":             map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "keep 里属于守护型的几条（改动前也成立，比如「另一端不变」「其他页面不受影响」）：它们的测试不要求在改动前失败"},
 		"module":            map[string]any{"type": "string", "description": "子任务涉及的模块名，同一模块统一命名，不列文件"},
