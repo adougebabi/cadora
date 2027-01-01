@@ -63,6 +63,7 @@ export function TaskChip({ id, task, bot, onClick, onOpenChange, plain }: { plai
           <button
             type="button"
             data-task-chip={id}
+            data-task-link={onClick ? '' : undefined}
             data-chip={plain ? undefined : ''}
             aria-label={label}
             onClick={() => onClick?.(id)}

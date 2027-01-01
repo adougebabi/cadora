@@ -474,12 +474,19 @@ export function MessageList({
         const isGroupBubble = (msg?: Message) => msg?.kind === 'text' || msg?.kind === 'event'
         const sameBot = group && isGroupBubble(m) && isGroupBubble(prev) && prev.author !== m.author &&
           !!lookup(m.author) && lookup(m.author) === lookup(prev.author)
+        // Only join a decision to an immediately preceding explanation for the same task.
+        const followup = compactCards && m.kind === 'decision' && !m.draft && !m.draftId &&
+          prev?.kind === 'text' && !previousUpdate && !prev.retry && !prev.streaming &&
+          prev.conversationId === m.conversationId && prev.author === m.author &&
+          !!m.taskId && prev.taskId === m.taskId && m.at >= prev.at && m.at - prev.at < 60_000 &&
+          new Date(m.at).toDateString() === new Date(prev.at).toDateString()
         const firstOfRun = !!acceptanceHead || (m.kind === 'decision' && m.conversationId?.startsWith('pm:')) || !prev || (group ? !!previousUpdate : sameUpdates(messages[i - 2], prev)) || newDay || (prev.author !== m.author && !sameBot) || prev.kind === 'progress' ||
           (!compact && !group && (m.kind === 'dispatch' || prev.kind === 'event' || m.at - prev.at > 10 * 60_000))
         return (
           <li
             key={m.id}
             data-message-id={m.id}
+            data-decision-followup={followup || undefined}
             data-send-status={m.kind === 'text' ? m.localStatus : undefined}
             className={firstOfRun && i > 0 && !isUpdate(prev) ? 'pt-3' : undefined}
           >
@@ -493,7 +500,7 @@ export function MessageList({
                   message={message}
                   taskById={taskById}
                   lookup={lookup}
-                  showHead={firstOfRun}
+                  showHead={firstOfRun && !followup}
                   onTaskClick={onTaskClick}
                   onQuote={canQuote(message) ? () => quoteMessage(message) : undefined}
                   onDecisionClick={jumpToDecision}

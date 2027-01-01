@@ -47,8 +47,13 @@ async function start() {
   if (pmDensity || pmReading || params.get('mode') !== 'original')
     await import('../src/components/chat/conversation.css')
   if (compactCards) await import('../src/components/chat/cards.css')
-  if (pmDensity && (pmTurns || params.get('mode') !== 'original')) await import('./pm-density.css')
-  if (pmTurns && params.get('mode') !== 'original') await import('./pm-turns.css')
+  const mode = params.get('mode')
+  if (mode === 'rules' && (pmTurns || !pmDensity)) {
+    await import('../src/components/chat/reading.css')
+  } else if (pmTurns || (pmDensity && mode !== 'original')) {
+    await import('./pm-density.css')
+    if (pmTurns && mode === 'style') await import('../src/components/chat/reading-spacing.css')
+  }
 }
 start().catch((e) => {
   send('lab-error', { error: String(e) })

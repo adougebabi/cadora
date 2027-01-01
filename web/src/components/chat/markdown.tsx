@@ -19,7 +19,7 @@ export function Markdown({ text, streaming, tone = 'card', lead, trail }: { text
   const blocks = useMemo(() => parseBlocks(text), [text])
   const last = blocks.length - 1
   return (
-    <div className={cn('flex min-w-0 flex-col gap-2 leading-[1.6] [overflow-wrap:anywhere]', toneClass[tone])}>
+    <div data-chat-markdown="" className={cn('flex min-w-0 flex-col gap-2 leading-[1.6] [overflow-wrap:anywhere]', toneClass[tone])}>
       {lead && blocks[0]?.t !== 'p' && <div>{lead}</div>}
       {blocks.map((b, i) => (
         // Keys by position: while streaming only the last block changes, earlier ones keep their DOM (C4).

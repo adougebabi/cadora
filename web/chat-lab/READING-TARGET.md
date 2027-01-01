@@ -1,6 +1,6 @@
 # PM 私聊与群聊的阅读目标
 
-这是本地实验室的设计目标。[跨端统一版](http://127.0.0.1:5186/chat-lab/?scene=pm-turns&chat=pm&mode=rules&slim=1) 固定简述和选项，单独比较视觉差异。用 [390px 私聊](http://127.0.0.1:5186/chat-lab/?scene=pm-density&chat=pm&mode=rules&device=390&slim=1)、[320px 群聊](http://127.0.0.1:5186/chat-lab/?scene=pm-density&chat=group&mode=rules&device=320&dark=1&slim=1) 和 [桌面对照](http://127.0.0.1:5186/chat-lab/?scene=pm-density&chat=pm&mode=rules&pair=1&slim=1) 验证。简述、选项和详细记录由样本预先提供。
+正式 Web 与实验室的双端统一版共用正文样式。简述生成和决策分流仍是设计目标。[跨端统一版](http://127.0.0.1:5186/chat-lab/?scene=pm-turns&chat=pm&mode=rules&slim=1) 固定简述和选项，单独比较视觉差异。用 [390px 私聊](http://127.0.0.1:5186/chat-lab/?scene=pm-density&chat=pm&mode=rules&device=390&slim=1)、[320px 群聊](http://127.0.0.1:5186/chat-lab/?scene=pm-density&chat=group&mode=rules&device=320&dark=1&slim=1) 和 [桌面对照](http://127.0.0.1:5186/chat-lab/?scene=pm-density&chat=pm&mode=rules&pair=1&slim=1) 验证。简述、选项和详细记录由样本预先提供。
 
 ## 一条消息要让用户知道什么
 
