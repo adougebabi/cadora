@@ -1522,7 +1522,7 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
             {criteria.length > 0 && <Action variant="ghost" className="self-start" aria-expanded={showCriteria} onClick={() => setShowCriteria(!showCriteria)}>
               {showCriteria ? '收起' : '展开'}验收标准明细（{criteria.length} 条）<ChevronDown className={cn('size-4', showCriteria && 'rotate-180')} />
             </Action>}
-            {criteria.length > 0 && <MotionFold open={showCriteria} gap="var(--ui-space-8)">
+            {criteria.length > 0 && <MotionFold open={showCriteria} gap="var(--ui-space-4)">
               <ol className="list-decimal space-y-1 ps-5 pb-3 text-(length:--ui-text-detail) text-muted-foreground">{criteria.map((line, i) => <li key={i}>{line}</li>)}</ol>
             </MotionFold>}
           </ChatCardInset>

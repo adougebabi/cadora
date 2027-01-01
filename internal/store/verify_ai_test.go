@@ -152,3 +152,25 @@ func TestVerifyRunCarriesRules(t *testing.T) {
 		t.Fatalf("knowledge use not recorded: %+v", ver.Knowledge)
 	}
 }
+
+// A task verified with the recipe it changed itself set its own terms: neither auto-merge nor PM's sign-off
+// lands it, the person does.
+func TestOwnRecipeWaitsForThePerson(t *testing.T) {
+	for _, settings := range []string{`{"autoMerge":true}`, `{"autoMerge":false}`} {
+		s, _, sp, _ := spaceSetup(t)
+		s.AssignSpace("demo", sp)
+		s.SaveSettings("demo", []byte(settings))
+		task, _ := s.CreateTask("demo", store.NewTask{Title: "修配方", Bot: "demo-dev-1", Criteria: []model.Criterion{{Text: "当验收时，应能起服务"}}})
+		ver := devToVerify(t, s, sp, task.ID)
+		s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "succeeded", OwnRecipe: "目标分支的配方起不来服务",
+			Checks: []flow.CheckResult{{ID: "c1", Status: "pass", Criteria: []string{"C1"}}}})
+		got, _ := s.Task(task.ID)
+		if got.State != "awaiting_merge" || !strings.Contains(got.Summary, "按任务自己改的配方验收") {
+			t.Fatalf("%s: state = %s, summary = %q", settings, got.State, got.Summary)
+		}
+		msgs, _ := s.Messages("pm:demo")
+		if len(msgs) == 0 || msgs[len(msgs)-1].Body["actions"] == nil {
+			t.Fatalf("%s: the person got no merge card", settings)
+		}
+	}
+}

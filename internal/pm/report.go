@@ -488,6 +488,7 @@ func (a *Agent) engineeringTriageNote(r *store.Report, t *model.Task, kind strin
 		"verify_env":         "验收跑了，但验收环境或检查脚本出了问题（浏览器起不来、服务挂了、检查命令报错或超时），这一轮结果不可信，没有交回开发。看日志判断：是环境坏了就告诉他要修什么，或者用 start_investigation 派人查；查明其实是任务自己的问题（比如脚本一直在等页面上不存在的元素）就用 task_action back_to_dev 交回开发",
 		"knowledge_failed":   "知识更新没能写进仓库",
 		"plan_failed":        "技术方案没写出来",
+		"repro":              "开发前要先复现问题，但照用例做没有复现，或者用例说得不清楚",
 		"journey_failed":     "各个任务都合并了，但按真实用法把整个功能走一遍没走通",
 		"design_failed":      "设计停下来了，不能自动重试",
 		"repeat_failure":     "连续两次因为同一个原因失败，系统没有再重试",
@@ -503,6 +504,15 @@ func (a *Agent) engineeringTriageNote(r *store.Report, t *model.Task, kind strin
 		fmt.Fprintf(&b, "\n最近的报告：\n%s\n", truncate(t.LastReport, 1200))
 	}
 	b.WriteString(a.runsDigest(t.ID))
+	if kind == "repro" {
+		b.WriteString(`
+怎么做：对照他的原话看报告。
+- 用例写得含糊或写偏了：用 revise_usecase 改 text，会重新复现。只能说得更清楚，不能改掉他的要求。
+- 照用例做本来就是好的：先想是不是条件没说全（什么版本、什么数据、多久之后），补进 text 再试；你也不知道就去问他是怎么遇到的，不要硬派开发。
+- 这件事没法用脚本演示：revise_usecase 填 skip 和 reason。
+回复：一句话告诉他现在能不能复现、你打算怎么办。`)
+		return b.String()
+	}
 	if kind == "journey_failed" {
 		fmt.Fprintf(&b, `
 怎么做：报告里写了走到哪一步、看到了什么。

@@ -99,7 +99,8 @@ func (n *Node) judgeCriteria(ctx context.Context, spec store.RunSpec, work strin
 		}
 		return out
 	}
-	if (!visual && len(spec.Criteria) == 0) || strings.TrimSpace(spec.Brief) == "" {
+	script := spec.Usecase != nil && len(spec.Usecase.Files) == 0 // it also writes the use case
+	if (!visual && len(spec.Criteria) == 0 && !script) || strings.TrimSpace(spec.Brief) == "" {
 		return out
 	}
 	eng, ok := n.engineFor(spec)
@@ -180,8 +181,8 @@ func (n *Node) judgeCriteria(ctx context.Context, spec store.RunSpec, work strin
 			out.shots = append(out.shots, n.uploadVerdictEvidence(ctx, spec.RunID, dir, c.ID, v.Evidence, !visual, rep)...)
 		}
 		r := aiCheck(c.ID, v)
-		if v != nil && r.Status == "pass" && !proven(dir, *v) {
-			r.Status, r.Summary = "unverified", "判断为通过但没有留下证据："+r.Summary
+		if v != nil && r.Status == "pass" && !proven(dir, *v, spec.CodeProof) {
+			r.Status, r.Summary = "unverified", "判断为通过但没有实际操作的证据："+r.Summary
 		}
 		rep.log(fmt.Sprintf("验收标准 %s：%s — %s", c.ID, r.Status, r.Summary))
 		out.checks = append(out.checks, r)
@@ -211,9 +212,10 @@ func readVerdict(dir string) (*aiVerdict, error) {
 // codeRef is a "file:line" a reason may rest on when only reading the code can settle a criterion.
 var codeRef = regexp.MustCompile(`[\w./-]+\.\w+[:：]\s*(L|第)?\d+`)
 
-// proven: the verdict leaves something to check it by — a non-empty evidence file, or the code it read.
-func proven(dir string, v aiCriterion) bool {
-	if codeRef.MatchString(v.Reason) {
+// proven: the verdict leaves something to check it by — a non-empty evidence file, or (codeProof) the code
+// it read. Reading the code does not prove behaviour (2026-12-31): it counts only where RunSpec.CodeProof says so.
+func proven(dir string, v aiCriterion, codeProof bool) bool {
+	if codeProof && codeRef.MatchString(v.Reason) {
 		return true
 	}
 	for _, f := range v.Evidence {

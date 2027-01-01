@@ -8,9 +8,11 @@ const base = previewUrl()
 
 async function openFromInbox(page, url, cardText) {
   await page.goto(url)
-  const card = page.locator('.inbox-card').filter({ hasText: cardText }).first()
-  await card.waitFor({ state: 'visible', timeout: 15000 })
-  await card.getByRole('button', { name: '查看详情' }).click()
+  const entry = page.locator('.inbox-group article').filter({ hasText: cardText }).first()
+  await entry.waitFor({ state: 'visible', timeout: 15000 })
+  await entry.locator('.inbox-card-select').click()
+  // The entry opens beside the list on a PC and as a full-screen dialog on a phone.
+  await page.locator('.inbox-pane, .inbox-sheet').getByRole('button', { name: '查看详情' }).click()
 }
 
 async function assertLanded(page, { path, messageId, label }) {
@@ -25,7 +27,7 @@ async function assertLanded(page, { path, messageId, label }) {
     return r.bottom > 0 && r.top < window.innerHeight && r.height > 0
   })
   assert.ok(inView, `${label}: message ${messageId} is in the viewport`)
-  assert.equal(await page.locator('.inbox-card').count(), 0, `${label}: left the inbox`)
+  assert.equal(await page.locator('.inbox-page').count(), 0, `${label}: left the inbox`)
 }
 
 const browser = await chromium.launch()

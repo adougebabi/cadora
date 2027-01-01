@@ -19,8 +19,8 @@ for (const [width, height] of [[390, 700], [1280, 720]]) {
     })
     try {
       await page.goto(base + '/#/settings?section=engines')
-      await page.getByRole('button', { name: '添加 API 引擎', exact: true }).click()
-      const dialog = page.getByRole('dialog', { name: '添加 API 引擎' })
+      await page.getByRole('button', { name: '添加引擎', exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: '添加引擎' })
       const body = dialog.locator('.form-popup-body')
       const prices = dialog.getByRole('group', { name: /单价/ })
       const save = dialog.getByRole('button', { name: '保存', exact: true })
@@ -37,7 +37,8 @@ for (const [width, height] of [[390, 700], [1280, 720]]) {
       })
       assert.ok(scroll.max > 0 && scroll.end > scroll.start, '表单内容本身可滚动')
       assert.ok(Math.abs(scroll.max - scroll.end) <= 1, '已滚动至内容底部')
-      await expect(prices).toBeInViewport({ ratio: 1 })
+      // Sub-pixel rounding at the end of the scroll can hide a fraction of a pixel; the boxes below are compared to 1px.
+      await expect(prices).toBeInViewport({ ratio: 0.99 })
 
       const [bodyBox, priceBox, saveBox] = await Promise.all([body.boundingBox(), prices.boundingBox(), save.boundingBox()])
       assert.ok(priceBox.y >= bodyBox.y && priceBox.y + priceBox.height <= bodyBox.y + bodyBox.height + 1,

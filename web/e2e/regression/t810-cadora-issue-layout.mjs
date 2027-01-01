@@ -10,7 +10,7 @@ let page
 
 const url = (project, scenario) => `${base}/#/p/${project}/settings?tab=feedback${scenario ? `&mock-scenario=${scenario}` : ''}`
 const tabs = {
-  phone: ['成员', '流程策略', '仓库接入', '额度用量', '反馈'],
+  phone: ['成员', '流程策略', /^仓库接入\d*$/, '额度用量', '反馈'],
   desktop: [/^成员与 Bot/, '流程与策略', /^仓库与接入检查/, '额度与用量', '问题反馈'],
   directory: ['成员与 Bot', '流程与策略', '仓库与接入', '额度与用量', '问题反馈'],
 }

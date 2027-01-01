@@ -197,6 +197,13 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 		}
 		return map[string]bool{"ok": true}, s.Store.SaveSiteAudit(id, r.PathValue("p"), in)
 	}))
+	mux.Handle("POST /space/v1/projects/{p}/usecases", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
+		var in store.UsecaseReport
+		if err := decode(r, &in, 1<<20); err != nil {
+			return nil, err
+		}
+		return map[string]bool{"ok": true}, s.Store.SaveUsecases(id, r.PathValue("p"), in)
+	}))
 	mux.Handle("POST /space/v1/projects/{p}/knowledge", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
 		var in struct {
 			SHA       string            `json:"sha"`
@@ -644,13 +651,13 @@ func (s *Server) releasePath(name string) string {
 	return path
 }
 
-// spaceUpdate offers this server's binary when the space version is strictly below the server version,
-// the space revision or advertised capabilities are behind the current space protocol, and this server
-// has a binary for its platform. Builds without a version ("dev", from source) are left alone, and
+// spaceUpdate offers this server's binary when the space side of the space's program differs from this
+// server's (store.Detected.Build) and this server has a binary for its platform. A space running a newer
+// release is not taken back. Builds without a version ("dev", from source) are left alone, and
 // $CADORA_SPACE_AUTO_UPDATE=off turns it off.
 func (s *Server) spaceUpdate(version string, det store.Detected) *store.SpaceUpdate {
-	if s.Version == "" || s.Version == "dev" || version == "" || version == "dev" || !isVersionBelow(version, s.Version) ||
-		(det.Revision >= store.SpaceRevision && hasCurrentSpaceCapabilities(det.Features)) {
+	if s.Version == "" || s.Version == "dev" || version == "" || version == "dev" || version == s.Version ||
+		isNewerRelease(version, s.Version) || (det.Build != "" && det.Build == s.SpaceBuild) {
 		return nil
 	}
 	if os.Getenv(brand.EnvPrefix+"SPACE_AUTO_UPDATE") == "off" {
@@ -664,12 +671,22 @@ func (s *Server) spaceUpdate(version string, det store.Detected) *store.SpaceUpd
 	if err != nil {
 		return nil
 	}
-	return &store.SpaceUpdate{Version: s.Version, Revision: store.SpaceRevision, URL: "/download/" + name, SHA256: sum, Size: size}
+	return &store.SpaceUpdate{Version: s.Version, Revision: store.SpaceRevision, Build: s.SpaceBuild, URL: "/download/" + name, SHA256: sum, Size: size}
 }
 
-func isVersionBelow(spaceVersion, serverVersion string) bool {
+// describeSuffix is what git describe adds to the last tag for later commits: a build after that release,
+// which a semantic version comparison would call a pre-release before it.
+var describeSuffix = regexp.MustCompile(`-\d+-g[0-9a-f]+(-dirty)?$`)
+
+// isNewerRelease: both are release versions and the space's is the same or higher. Images built from a
+// branch ("dev-<commit>") have no order; taking them for "not lower" once left every space on the dev
+// channel without updates (T-909).
+func isNewerRelease(spaceVersion, serverVersion string) bool {
+	if describeSuffix.MatchString(spaceVersion) || describeSuffix.MatchString(serverVersion) {
+		return false
+	}
 	cmp, ok := compareVersions(spaceVersion, serverVersion)
-	return ok && cmp < 0
+	return ok && cmp >= 0
 }
 
 func compareVersions(a, b string) (int, bool) {
@@ -822,25 +839,6 @@ func decodeSpaceDetected(raw json.RawMessage) (store.Detected, error) {
 		return detected, fmt.Errorf("decode features: %w", err)
 	}
 	return detected, nil
-}
-
-func hasCurrentSpaceCapabilities(features []string) bool {
-	for _, required := range []string{
-		store.FeatureAutoUpdate, store.FeatureDesignCode, store.FeatureInvestigate, store.FeatureJourney,
-		store.FeaturePlan, store.FeatureProbe, store.FeatureResolve, store.FeatureSiteAudit, store.FeatureSync,
-	} {
-		found := false
-		for _, feature := range features {
-			if feature == required {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return false
-		}
-	}
-	return true
 }
 
 // sumCache remembers binaries' SHA-256 by path, size and modification time: spaces say hello every 30s.
