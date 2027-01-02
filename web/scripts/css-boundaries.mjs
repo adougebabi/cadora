@@ -138,7 +138,7 @@ function componentHooks(selector) {
       if (identifies && !SHARED_ATTRIBUTES.has(attribute)) hooks.push(`[${attribute}]`)
       return ''
     })
-  for (const [hook, kind, name] of rest.matchAll(/([.#])((?:\\.|[\w-]|[^\x00-\x7f])+)/g)) {
+  for (const [hook, kind, name] of rest.matchAll(/([.#])((?:\\.|[\w-]|[\u0080-\uffff])+)/g)) {
     if (kind === '#' || !SHARED_CLASSES.has(name)) hooks.push(hook)
   }
   return hooks
