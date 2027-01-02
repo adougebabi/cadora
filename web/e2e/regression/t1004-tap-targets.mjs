@@ -1,5 +1,6 @@
 // cadora: T-1004 C1, C3
 // 自动化「每周」的星期选项和步进器按钮：点击区在所有宽度都够 44×44px 且互不重叠，按钮看得见的尺寸不变。
+// 步进器已启用按钮的边框对按钮底色和面板底色都 ≥ 3:1，亮暗两套主题都测。
 import assert from 'node:assert/strict'
 import { expect as baseExpect } from '@playwright/test'
 import { launchBrowser, previewUrl } from './support/preview-url.mjs'
@@ -39,6 +40,32 @@ async function checkTargets(buttons, drawn, label) {
     assert.ok(hit.every(length => length >= TARGET - 0.5), `${label} ${name} 的点击区只有 ${hit.join('×')}px`)
     assert.equal(sideways, false, `${label} ${name} 把面板撑出了横向滚动`)
   }
+}
+
+/** Border of each enabled button against its own fill and against the panel, painted on a canvas so any color format compares. */
+async function checkBorders(buttons, label) {
+  await expect.poll(() => buttons.evaluateAll(elements => elements.flatMap(el => el.getAnimations()).length)).toBe(0)
+  const found = await buttons.evaluateAll(elements => elements.map(el => {
+    const ctx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })
+    const luminance = colors => {
+      for (const color of ['white', ...colors]) { ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1) }
+      const [r, g, b] = [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3).map(v => v / 255)
+        .map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    const contrast = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+    const panel = []
+    for (let node = el.parentElement; node; node = node.parentElement) panel.unshift(getComputedStyle(node).backgroundColor)
+    const s = getComputedStyle(el), fill = [...panel, s.backgroundColor]
+    const border = luminance([...fill, s.borderTopColor])
+    return { name: el.getAttribute('aria-label'), width: s.borderTopWidth, ratios: [contrast(border, luminance(fill)), contrast(border, luminance(panel))] }
+  }))
+  assert.ok(found.length > 0, `${label} 没有已启用的步进器按钮`)
+  for (const { name, width, ratios } of found) {
+    assert.equal(width, '1px', `${label} ${name} 边框宽度`)
+    assert.ok(ratios.every(ratio => ratio >= 3), `${label} ${name} 边框对比度（按钮底色 / 面板底色）只有 ${ratios.map(r => r.toFixed(2)).join(' / ')}`)
+  }
+  return found.flatMap(({ ratios }) => ratios)
 }
 
 async function weekdays(page, label) {
@@ -92,15 +119,28 @@ async function stepper(page, label) {
   if (shots) await page.screenshot({ path: `${shots}/t1004-slots-${label}.png` })
 }
 
+const measured = { light: [], dark: [] }
+const stepperBorder = colorScheme => async function stepperBorder(page, label) {
+  await page.goto(`${base}/#/spaces?mock-scenario=spacesSingle`)
+  await page.getByRole('button', { name: /^并发设置/ }).click()
+  const panel = page.getByRole('dialog', { name: '调整并发' })
+  await expect(panel.getByRole('group', { name: 'Bot 槽位' })).toBeVisible()
+  assert.equal(await page.evaluate(() => document.documentElement.classList.contains('dark')), colorScheme === 'dark', `${label} 主题`)
+  measured[colorScheme].push(...await checkBorders(panel.locator('.iris-stepper button:enabled'), `${label} ${colorScheme === 'dark' ? '暗色' : '亮色'}`))
+}
+
 const jobs = WIDTHS.flatMap(width => [[weekdays, width], [stepper, width]])
+for (const colorScheme of ['light', 'dark']) {
+  for (const width of [375, 768, 1024, 1280, 1440]) jobs.push([stepperBorder(colorScheme), width, colorScheme])
+}
 const total = jobs.length
 const browser = await launchBrowser()
 const failures = []
 try {
   await Promise.all(Array.from({ length: 4 }, async () => {
     for (let job = jobs.shift(); job; job = jobs.shift()) {
-      const [scene, width] = job
-      const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' })
+      const [scene, width, colorScheme = 'light'] = job
+      const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme, reducedMotion: 'reduce', serviceWorkers: 'block' })
       try {
         await scene(await context.newPage(), `${width}px`)
       } catch (error) {
@@ -117,4 +157,4 @@ if (failures.length) {
   console.error(failures.join('\n'))
   process.exit(1)
 }
-console.log(`通过 C1 C3：星期选项和步进器按钮的点击区，共 ${total} 个场景`)
+console.log(`通过 C1 C3：星期选项和步进器按钮的点击区、步进器边框对比度（最低亮色 ${Math.min(...measured.light).toFixed(2)}、暗色 ${Math.min(...measured.dark).toFixed(2)}），共 ${total} 个场景`)
