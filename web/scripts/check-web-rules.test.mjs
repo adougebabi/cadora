@@ -83,7 +83,7 @@ test('C1: the reported line is the line of the selector', () => {
 })
 
 test('C1: wrapped, combined and nested spellings do not get past the check', () => {
-  for (const css of [
+  const samples = [
     '@media (width < 48rem) { .demo-card { color: var(--ui-ink-1); } }',
     ':root .demo-card { color: var(--ui-ink-1); }',
     'main:has(.demo-card) { color: var(--ui-ink-1); }',
@@ -93,7 +93,12 @@ test('C1: wrapped, combined and nested spellings do not get past the check', () 
     '#demo-card { color: var(--ui-ink-1); }',
     '@utility demo-card { color: var(--ui-ink-1); }',
     '@scope (.demo-card) { color: var(--ui-ink-1); }',
-  ]) blocks(() => append(SHELL, `\n${css}\n`), SHELL)
+  ]
+  const start = readFileSync(join(src, 'styles/iris-shell.css'), 'utf8').split('\n').length
+  const { code, lines } = check(() => append(SHELL, samples.join('\n')))
+  assert.equal(code, 1)
+  // One sample per line, and each line is reported exactly once.
+  assert.deepEqual(lines.map(line => line.split(' ')[0]).sort(), samples.map((_, n) => `${SHELL}:${start + n}`).sort(), lines.join('\n'))
 })
 
 test('C1: another rule for an existing component selector is new; a component sheet cannot be made global', () => {
