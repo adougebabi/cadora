@@ -157,8 +157,8 @@
 /* Touch contract (Cadora Mobile: 44px targets). Hand-written icon and text actions keep their small visual size
    but take the same 44px hit area as a standard Action on phones and coarse pointers. */
 @media (max-width: 768px), (pointer: coarse) {
-  :is(.iris-icon-btn, .iris-answer-link, .iris-profile-close, .board-m-filter, .board-m-status > button, .m-trail button, .frame-view-toggle) { position: relative; }
-  :is(.iris-icon-btn, .iris-answer-link, .iris-profile-close, .board-m-filter, .board-m-status > button, .m-trail button, .frame-view-toggle)::after {
+  :is(.iris-icon-btn, .iris-answer-link, .iris-profile-close, .board-m-filter, .board-m-status > button, .m-trail button) { position: relative; }
+  :is(.iris-icon-btn, .iris-answer-link, .iris-profile-close, .board-m-filter, .board-m-status > button, .m-trail button)::after {
     content: ""; position: absolute; inset: min(0px, calc((100% - var(--ui-control-h-touch)) / 2));
   }
 }

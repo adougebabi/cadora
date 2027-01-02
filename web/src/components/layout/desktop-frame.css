@@ -65,7 +65,10 @@
 
 /* 当前视图标题 (48px). */
 .frame-view-header { display: flex; align-items: center; gap: var(--ui-space-10); height: var(--ui-view-header-h); flex: none; padding-inline: var(--ui-space-16) var(--ui-space-20); background: var(--ui-frame-content); border-bottom: 1px solid var(--ui-border-card); min-width: 0; }
-.frame-view-toggle { display: grid; place-items: center; width: var(--ui-space-32); height: var(--ui-space-32); border-radius: var(--ui-radius-control); color: var(--iris-muted); flex: none; }
+.frame-view-toggle { position: relative; display: grid; place-items: center; width: var(--ui-space-32); height: var(--ui-space-32); border-radius: var(--ui-radius-control); color: var(--iris-muted); flex: none; }
+@media (max-width: 768px), (pointer: coarse) {
+  .frame-view-toggle::after { content: ""; position: absolute; inset: min(0px, calc((100% - var(--ui-control-h-touch)) / 2)); }
+}
 .frame-view-toggle > svg { width: var(--ui-icon-sm); height: var(--ui-icon-sm); stroke-width: 1.75; }
 .frame-view-icon { display: grid; place-items: center; color: var(--ui-ink-2); flex: none; }
 .frame-view-icon > svg { width: 18px; height: 18px; stroke-width: 1.6; }
