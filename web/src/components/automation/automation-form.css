@@ -2,7 +2,17 @@
 
 /* Cadora Iris G 16 每周自动化: weekdays as quiet text chips, the chosen ones on a soft primary pill. */
 .iris-weekday { position: relative; min-inline-size: var(--ui-space-40); min-block-size: var(--ui-space-32); padding-inline: var(--ui-space-6); border-radius: var(--ui-radius-control); font-size: var(--ui-text-3); color: var(--ui-ink-2); }
-/* Transparent 44px hit area at every width. With the picker's gaps the areas touch but never overlap, also when the row wraps. */
-.iris-weekday::after { content: ""; position: absolute; inset: min(0px, calc((100% - var(--ui-control-h-touch)) / 2)); }
+/* Transparent hit areas around the pills. Browsers hit-test in whole pixels, so areas that touch would both take a click on
+   their shared edge: they stay at least 1px apart. With a mouse the pills keep their 4px gap and the area gives up that 1px. */
+[data-weekday-picker] { gap: var(--ui-space-14) var(--ui-space-4); }
+.iris-weekday::after {
+  content: ""; position: absolute;
+  inset: min(0px, calc((100% - var(--ui-control-h-touch)) / 2)) min(0px, calc((100% - var(--ui-control-h-touch) + 1px) / 2));
+}
+/* Touch contract: the full 44px, with the pills 6px apart so the areas keep a 2px gap. Seven still fit one row at 375px. */
+@media (max-width: 768px), (pointer: coarse) {
+  [data-weekday-picker] { column-gap: var(--ui-space-6); }
+  .iris-weekday::after { inset-inline: min(0px, calc((100% - var(--ui-control-h-touch)) / 2)); }
+}
 .iris-weekday[aria-pressed=true] { background: color-mix(in oklab, var(--ui-primary) 12%, transparent); color: var(--ui-primary-ink); font-weight: 600; }
 .iris-weekday[aria-invalid=true] { box-shadow: inset 0 0 0 1px var(--ui-danger-ink); }
