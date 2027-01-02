@@ -117,14 +117,14 @@ function GitHubConnectNotice({ projectId, authState }: {
   const readSettings = initiated || authState === 'pending' || authState === 'poll_failed'
   const settings = useCadoraIssueSettings(readSettings)
   const changeAuth = useCadoraGitHubAuth()
-  const auth = readSettings ? settings.data?.auth : undefined
+  const auth = settings.data?.auth
   const device = auth?.device
 
   useEffect(() => {
-    if (auth?.state === 'connected' && authState !== 'connected') {
+    if (readSettings && (auth?.state === 'connected' || auth?.state === 'poll_failed') && authState !== auth.state) {
       void qc.invalidateQueries({ queryKey: ['cadoraIssues', projectId] })
     }
-  }, [auth?.state, authState, projectId, qc])
+  }, [auth?.state, authState, projectId, qc, readSettings])
 
   const connect = () => {
     setInitiated(true)
@@ -132,7 +132,7 @@ function GitHubConnectNotice({ projectId, authState }: {
     changeAuth.mutate('connect')
   }
 
-  if (authState === 'connected' || auth?.state === 'connected') {
+  if (authState === 'connected' || (readSettings && auth?.state === 'connected')) {
     return (
       <p role="status" className="flex min-w-0 items-center gap-(--ui-space-8) font-semibold">
         <CheckCircle2 aria-hidden className="size-(--ui-icon-md) shrink-0" />
