@@ -63,6 +63,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
   const knowledge = useKnowledge(pid)
   const bots = useTeam(pid)
   const desktop = useIsFrameDesktop()
+  const headerDesktop = useIsDesktop('(min-width: 768px)')
   const wide = useIsDesktop()
   const scrollInMain = tab === 'board' || tab === 'automations' || (desktop && !wide && tab === 'knowledge')
   const Header = tab === 'board' || tab === 'automations' ? ScrollHeader : Fragment
@@ -226,7 +227,7 @@ function GroupView({ pid, tab, boardFilters, chatFilters }: {
               active: working > 0,
               counts: { board: boardTotal, knowledge: knowledge.data?.docs.length },
             }
-            return desktop
+            return headerDesktop
               ? <DesktopProjectBar {...header}
                   statusSlot={tab === 'chat' && current ? (
                     <span className="frame-filter-chip" data-thread-chip="">

@@ -13,7 +13,7 @@ export function useIsDesktop(q = '(min-width: 1024px)') {
 }
 
 /** The one phone / desktop boundary: the PC frame, page headers and overlays all switch here. */
-export const FRAME_DESKTOP = '(min-width: 768px)'
+export const FRAME_DESKTOP = '(min-width: 769px)'
 export function useIsFrameDesktop() {
   return useIsDesktop(FRAME_DESKTOP)
 }

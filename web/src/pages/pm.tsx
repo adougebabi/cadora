@@ -2,7 +2,7 @@ import { MemberAvatar } from '@/components/bot/avatar'
 import { EmptyState } from '@/components/patterns'
 import { useUi } from '@/store/ui'
 import '@/components/layout/project-header.css'
-import { useIsFrameDesktop } from '@/lib/use-desktop'
+import { useIsDesktop } from '@/lib/use-desktop'
 import { MobileTrailHeader } from '@/components/layout/mobile-trail'
 import { ViewHeader } from '@/components/layout/view-header'
 import { useCallback, useEffect } from 'react'
@@ -75,7 +75,7 @@ function PmBar({ name, pm, loading, error }: { name: string; pm?: Bot; loading: 
   const { pid } = useParams({ from: '/p/$pid/pm' })
   const openMembers = useUi(s => s.openMembers)
   const online = pm?.enabled !== false && !!pm?.status && pm.status !== 'offline'
-  const desktop = useIsFrameDesktop()
+  const desktop = useIsDesktop('(min-width: 768px)')
   const presence = pm ? (online ? '在线' : pm.status ? '离线' : '状态未知') : error ? '读取 PM 状态失败' : loading ? '正在读取…' : '暂无 PM'
   const status = <span data-testid="pm-bar-status" className="sr-only" data-idle={online ? undefined : ''}>{presence} · {name || pid}</span>
   // PC: Cadora Channels 视图标题; members and settings live in the project column.

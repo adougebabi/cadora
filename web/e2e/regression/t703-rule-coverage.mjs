@@ -108,11 +108,11 @@ export function registerInboxAndBoardRules(openPage) {
         await checkActionPriority(pane)
 
         await page.goto('/#/p/mist-tide/group?tab=board')
-        if (width < 768) {
+        if (width <= 768) {
           // Cadora Iris 看板 (phone): the filter icon sits in the lane row.
           await page.locator('[data-lane-switcher]').getByRole('button', { name: '筛选任务' }).dispatchEvent('click')
         }
-        const toolbar = page.getByTestId(width < 768 ? 'mobile-filter-toolbar' : 'board-toolbar')
+        const toolbar = page.getByTestId(width <= 768 ? 'mobile-filter-toolbar' : 'board-toolbar')
         const intervention = toolbar.locator('[data-status-filter="intervention"]')
         await expect(intervention).toBeEnabled()
         await expect(toolbar).toHaveAttribute('role', 'toolbar')
