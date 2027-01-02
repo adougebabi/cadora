@@ -8,6 +8,7 @@ import { cn } from "cn"
 import { Dialog, useOverlayTriggerMotion } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { XIcon } from "lucide-react"
+import "./sheet.css"
 
 function Sheet({ ...props }: SheetPrimitive.Root.Props) {
   return <Dialog data-slot="sheet" {...props} />

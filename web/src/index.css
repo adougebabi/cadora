@@ -3,11 +3,6 @@
 @import "shadcn/tailwind.css";
 @import "./styles/tokens.css";
 @import "./styles/iris-shell.css";
-@import "./components/ui/dialog.css";
-@import "./components/ui/sheet.css";
-@import "./components/ui/control.css";
-@import "./components/ui/sonner.css";
-@import "./components/patterns/overlay.css";
 @import "./styles/iris-chat.css";
 @import "./styles/iris-inbox.css";
 @import "./styles/iris-task.css";

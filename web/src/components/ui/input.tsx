@@ -1,6 +1,7 @@
 import * as React from "react"
 import { Input as InputPrimitive } from "@base-ui/react/input"
 import { cn } from "cn"
+import "./control.css"
 
 type InputProps = React.ComponentProps<"input"> &
   Pick<InputPrimitive.Props, "onValueChange" | "render"> & {

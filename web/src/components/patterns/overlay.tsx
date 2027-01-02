@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/sheet'
 import { useIsFrameDesktop } from '@/lib/use-desktop'
 import { cn } from '@/lib/utils'
+import './overlay.css'
 
 const modalSizes = {
   sm: 'sm:max-w-md',

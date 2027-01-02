@@ -1,4 +1,4 @@
-/* Unlayered and imported by index.css right after the tokens: it outranks the Tailwind classes in the markup, and page styles can still override it. */
+/* Unlayered: it has to outrank the Tailwind classes in the markup. */
 
 /* ---- Cadora Iris 1:1 dialogs (B 01–B 29): 22px radius, 26px padding, 20px bold title, dim overlay, no divider. ---- */
 [data-slot=dialog-overlay] { background: var(--ui-scrim-soft); backdrop-filter: none; }

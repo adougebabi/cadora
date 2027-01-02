@@ -1,6 +1,6 @@
 /* Field look shared by Input, Textarea and SelectTrigger. An input inside a search box that draws its own frame
    opts out with appearance="bare".
-   Unlayered and imported by index.css right after the tokens: it outranks the Tailwind classes in the markup, and page styles can still override it. */
+   Unlayered: it has to outrank the Tailwind classes in the markup. */
 :is([data-slot=input], [data-slot=textarea], [data-slot=select-trigger]):not([data-appearance=bare]) { border-radius: var(--ui-radius-control); border-color: var(--ui-border-card); font-size: var(--ui-text-2); }
 :is([data-slot=input], [data-slot=select-trigger]):not([data-appearance=bare]) { min-height: var(--ui-control-h-field); }
 :is([data-slot=input], [data-slot=textarea], [data-slot=select-trigger]):not([data-appearance=bare]):focus-visible { border-color: var(--ui-primary); outline: 0; box-shadow: 0 0 0 1px var(--ui-primary); }

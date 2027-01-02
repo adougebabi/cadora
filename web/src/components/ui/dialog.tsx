@@ -5,6 +5,7 @@ import { cn } from "cn"
 
 import { Button } from "@/components/ui/button"
 import { XIcon } from "lucide-react"
+import "./dialog.css"
 
 const MotionAnchor = React.createContext<React.CSSProperties | undefined>(undefined)
 

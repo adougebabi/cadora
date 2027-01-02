@@ -1,6 +1,7 @@
 import { useUi } from "@/store/ui"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 import { CheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon } from "lucide-react"
+import "./sonner.css"
 
 const Toaster = ({ ...props }: ToasterProps) => {
   const theme = useUi((s) => s.theme)

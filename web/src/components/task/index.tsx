@@ -691,13 +691,13 @@ function BoardFilterSheet({ open, onOpenChange, query, filter, label, labels, co
         </Field>
         <section className="grid gap-(--ui-space-12)">
           <h3 className="text-(length:--ui-text-2) font-bold text-(--ui-ink-1)">任务状态</h3>
-          <Chip label="任务状态" className="iris-seg" value={status} onChange={setStatus}
+          <Chip label="任务状态" appearance="segmented" value={status} onChange={setStatus}
             items={statusFilters.map(({ key, label }) => ({ value: key, label: <>{label}<span className="sr-only"> {key === 'running' ? runningLabel(runningCount) : statusFilterCount(counts, key)}</span></>, dataAttributes: { 'data-status-filter': key } }))} />
         </section>
         {choices.length > 0 && (
           <section className="grid gap-(--ui-space-12)">
             <h3 className="text-(length:--ui-text-2) font-bold text-(--ui-ink-1)">标签</h3>
-            <Chip label="标签" className="iris-seg" value={tag ? labelKey(tag) : ANY_LABEL} onChange={v => setTag(v === ANY_LABEL ? '' : v)}
+            <Chip label="标签" appearance="segmented" value={tag ? labelKey(tag) : ANY_LABEL} onChange={v => setTag(v === ANY_LABEL ? '' : v)}
               items={[{ value: ANY_LABEL, label: '不限' }, ...choices.slice(0, 3).map(c => ({ value: labelKey(c), label: c }))]} />
           </section>
         )}

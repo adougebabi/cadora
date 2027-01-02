@@ -1,4 +1,4 @@
-/* Unlayered and imported by index.css right after the tokens: it outranks the Tailwind classes in the markup, and page styles can still override it. */
+/* Unlayered: it has to outrank the Tailwind classes in the markup. */
 
 /* ---- Cadora Iris form overlays (B 01–B 29): 13px muted context line, label 12px with a 10px gap, 46px controls, full-width selects. ---- */
 [data-slot=dialog-content] > .form-popup-body { padding: 0; }

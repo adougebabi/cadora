@@ -1,4 +1,4 @@
-/* Unlayered and imported by index.css right after the tokens: it outranks the Tailwind classes in the markup, and page styles can still override it. */
+/* Unlayered: it has to outrank the Tailwind classes in the markup. */
 
 /* ---- Cadora Iris toasts (G 33–G 47) ---- */
 [data-sonner-toast].cn-toast { min-block-size: var(--ui-row-h); padding-inline: var(--ui-space-16) var(--ui-space-20); gap: var(--ui-space-14); font-size: var(--ui-text-chat); box-shadow: var(--ui-shadow-toast); }

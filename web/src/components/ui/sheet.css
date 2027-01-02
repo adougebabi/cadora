@@ -1,4 +1,4 @@
-/* Unlayered and imported by index.css right after the tokens: it outranks the Tailwind classes in the markup, and page styles can still override it. */
+/* Unlayered: it has to outrank the Tailwind classes in the markup. */
 
 /* ---- Cadora Iris phone sheets (B 01–B 29 手机): 24px top corners, a grab handle, 20px title, paired actions. ---- */
 [data-slot=sheet-content][data-side=bottom] { border: 0; border-start-start-radius: var(--ui-space-24); border-start-end-radius: var(--ui-space-24); padding-block-start: var(--ui-space-12); background: var(--ui-surface-1); }

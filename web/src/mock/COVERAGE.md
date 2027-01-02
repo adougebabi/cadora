@@ -13,6 +13,7 @@
 - 看板排序路由为 `/#/p/cadora/group?tab=board&mock-scenario=board`，方案答复路由为 `/#/p/cadora/group?mock-scenario=plan-card-reply`。录入方案答复时，输入文本用 `scenarios.ts#planCardReply`。
 - `scenarios.ts#injectScenario` 与 `inbox.ts#inboxMode` 解析 hash 查询或页面查询。引擎列表、分支和候选按其条目给出的地址打开。形如 `/?motion-order=error#/…` 的参数位于页面查询，`mock/api.ts` 的对应方法读该参数。调查、历史方案、草案结果与空间项目归属使用各 mock 模块给出的入口。T-769 回归把 mock-scenario 与 tab 等路由参数放在同一段 hash 查询中，避免路由历史拼接两个查询。验收直接走这些入口和页面交互。
 - 项目份额场景 `mock-slot-shares=shared|full|unknown` 写在 `#` 路由的查询串里，由 `slot-share-fixture.ts` 在页面加载时读取一次，站内跳转后仍有效。份额由 `slot-shares.ts` 按场景的运行和排队算出。
+- 通用组件（空态、步进器、通知、确认弹窗）的入口：空态 `/#/inbox?inbox=empty`（待处理、已处理、全部都为空）；步进器和通知 `/#/spaces?mock-scenario=spacesSingle`，点「并发设置」、改数、「保存设置」；确认弹窗同一地址，点空间行，再点「删除空间」。不带场景参数时有多个空间，「并发设置」先列出各空间，再点一次「调整」才是步进器。场景只在页面加载时读取：同一页面里只换 `#` 后的地址不会重新加载，脚本要用新页面打开，或在跳转后 reload。完整走法见 `web/e2e/regression/t1004-component-styles.mjs`。
 
 `node web/scripts/check-mock-coverage.mjs` 校验所有已覆盖项的运行时导出。`--strict` 逐项报告未覆盖的组件、状态和待补导出名，并在存在缺口时返回非零。导出校验与页面观测分别进行。
 
@@ -755,7 +756,7 @@
 | 空间槽位、项目占用明细和并发设置（SlotList、SlotsEditor、HeavyRunsEditor） | 加载 | `api.ts#api.spaces` · #/spaces，等待槽位数据。 | 已覆盖 |
 | 空间槽位、项目占用明细和并发设置（SlotList、SlotsEditor、HeavyRunsEditor） | 空 | `t697-slots-fixture.ts#withT697Slots` · #/spaces?t697-slots=merge-only，普通槽位占用为零。 | 已覆盖 |
 | 空间槽位、项目占用明细和并发设置（SlotList、SlotsEditor、HeavyRunsEditor） | 错误 | `coverage-requests.ts#coverageErrors.slotsError` · #/spaces?mock-scenario=slotsError，修改琥珀演示节点槽位，查看更新失败且输入仍保留。 | 已覆盖 |
-| 空间槽位、项目占用明细和并发设置（SlotList、SlotsEditor、HeavyRunsEditor） | 成功 | `api.ts#api.setHeavyRuns` · #/spaces，修改同时验收数。 | 已覆盖 |
+| 空间槽位、项目占用明细和并发设置（SlotList、SlotsEditor、HeavyRunsEditor） | 成功 | `scenarios.ts#spacesSingle` · #/spaces?mock-scenario=spacesSingle，点并发设置直接打开「调整并发」步进器，改数后保存并弹出通知。 | 已覆盖 |
 | 空间槽位、项目占用明细和并发设置（SlotList、SlotsEditor、HeavyRunsEditor） | 禁用 | `data.ts#spaces` · #/spaces，离线节点对应的不可用操作。 | 已覆盖 |
 | 空间槽位、项目占用明细和并发设置（SlotList、SlotsEditor、HeavyRunsEditor） | 长文本/多行内容 | `space-project-runs-fixture.ts#withSpaceProjectRuns` · /?space-project-runs=t746#/spaces，多个项目与合并运行说明。 | 已覆盖 |
 | 空间槽位、项目占用明细和并发设置（SlotList、SlotsEditor、HeavyRunsEditor） | 数值极值 | `t697-slots-fixture.ts#withT697Slots` · #/spaces?t697-slots=ordinary-only，合并占用为零，也有 1/1 已满的预设。 | 已覆盖 |

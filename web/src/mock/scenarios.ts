@@ -137,6 +137,11 @@ export function taskRunNumericLimits(runs: Run[]) {
   }
 }
 
+/** One space: 并发设置 then opens 调整并发 (the steppers) directly instead of listing the spaces first. */
+export function spacesSingle(data: Pick<ScenarioData, 'spaces'>) {
+  data.spaces = data.spaces.filter(space => space.id === 'demo-node-amber')
+}
+
 export function workflowDisabled(projects: Project[]) {
   const project = projects.find(candidate => candidate.id === projectId)
   if (project) project.settings.reworkCap = 10
@@ -184,6 +189,9 @@ export function injectScenario(data: ScenarioData & CoverageData, now: number) {
       break
     case 'taskRunNumericLimits':
       taskRunNumericLimits(data.runs)
+      break
+    case 'spacesSingle':
+      spacesSingle(data)
       break
     case 'workflowDisabled':
       workflowDisabled(data.projects)
