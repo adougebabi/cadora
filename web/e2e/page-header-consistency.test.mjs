@@ -1,4 +1,5 @@
 // cadora: T-613 C1 C2 C3 C4 C5 C6
+// owner: T-1007 (Mobile 改版后手机页头档位改为 --ui-page-header-mobile-h token 值，旧 72px 断言已过期)
 // Build with VITE_DATA=mock in web, then run node --test web/e2e/page-header-consistency.test.mjs from the repo root.
 // BASE_URL_PREVIEW optionally points to a running mock preview.
 import assert from 'node:assert/strict'
@@ -223,7 +224,7 @@ for (const width of [375, 390, 768, 1280]) {
       { path: '/#/p/cadora/pm', title: /PM 直连$/ },
       mobile ? mobileView(projectViews[0]) : projectViews[0],
       mobile ? mobileView(projectViews[3]) : projectViews[3],
-      { path: '/#/p/mist-tide/task/T-91021', title: /任务详情$/ },
+      { path: '/#/p/mist-tide/task/T-91021', title: mobile ? /T-91021$/ : /任务详情$/ },
       { path: '/#/spaces', title: /空间/ },
       { path: '/#/p/cadora/settings', title: /项目设置$/ },
     ]
@@ -231,7 +232,8 @@ for (const width of [375, 390, 768, 1280]) {
       for (const target of projectPages) {
         const header = await openPage(page, target)
         const standardDesktop = !mobile
-        await expect(header, target.path).toHaveCSS('height', standardDesktop ? '48px' : '72px')
+        const mobileHeaderHeight = standardDesktop ? undefined : await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ui-page-header-mobile-h').trim())
+        await expect(header, target.path).toHaveCSS('height', standardDesktop ? '48px' : mobileHeaderHeight)
         await expect(header).toHaveCSS('border-bottom-width', '1px')
         if (mobile) await expect(header.getByRole('button', { name: /^返回/ })).toBeVisible()
         assert.ok(await header.evaluate(el => el.scrollWidth <= el.clientWidth), `${target.path}: header actions are not clipped`)
