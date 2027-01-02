@@ -137,9 +137,34 @@ export function taskRunNumericLimits(runs: Run[]) {
   }
 }
 
-/** One space: 并发设置 then opens 调整并发 (the steppers) directly instead of listing the spaces first. */
+/** One space: 并发设置 then opens 调整并发 (the steppers) directly instead of listing the spaces first.
+    Its name wraps in the dialogs and the toast that quote it. */
 export function spacesSingle(data: Pick<ScenarioData, 'spaces'>) {
   data.spaces = data.spaces.filter(space => space.id === 'demo-node-amber')
+  for (const space of data.spaces) space.name = '琥珀演示节点 · 雾汐标本馆与砂铃巡星台共用，负责交付批次构建、预览截图归档和验收'
+}
+
+/** A word the group messages and two projects' latest messages contain, so every search on the group page has results. */
+export const groupSearchTerm = '批次索引'
+
+/** Group chat with multi-line messages to search, from the chat's own search box and from the project search (Ctrl/⌘ K). */
+export function groupSearch(messages: Message[], now: number) {
+  const group = `group:${projectId}`
+  messages.push(
+    { id: 't1004-search-plan', conversationId: group, author: 'pm', kind: 'text', at: now, text: `批次索引今天分三步交付，请按顺序接手：
+
+1. 先补齐历史交付记录的批次编号，缺编号的记录单独列出来，不要自动猜。
+2. 再切换看板和任务详情的筛选，两处要用同一份批次索引。
+3. 最后在手机和桌面各截一张图，附上预览地址和任务编号。` },
+    { id: 't1004-search-dev', conversationId: group, author: 'bot:cad-dev', kind: 'text', at: now + 1, text: `我已补齐 128 条历史记录的编号，其中 3 条找不到对应批次，已经列在任务说明里。
+接下来我会切换看板筛选，切换项目后会重新读取批次索引，避免沿用上一个项目的选择。` },
+    { id: 't1004-search-note', conversationId: group, author: 'bot:cad-ops', kind: 'text', at: now + 2, text: `预览节点的磁盘已经清理完，可以开始截图。
+截图会保留七天，过期前我会再提醒一次。` },
+    { id: 't1004-search-qa', conversationId: group, author: 'bot:cad-qa', kind: 'text', at: now + 3, text: `批次索引的手机端检查已经开始，我会先看筛选，再看返回后的滚动位置。
+桌面端等看板筛选合入后再查，结果会一起写进验收报告。` },
+    { id: 't1004-search-mist', conversationId: 'group:mist-tide', author: 'pm', kind: 'text', at: now + 3, text: `展签导出也要用到批次索引，等 cadora 那边合入后再开工。
+在那之前先核对展区名称，避免导出后再改一遍。` },
+  )
 }
 
 export function workflowDisabled(projects: Project[]) {
@@ -189,6 +214,9 @@ export function injectScenario(data: ScenarioData & CoverageData, now: number) {
       break
     case 'taskRunNumericLimits':
       taskRunNumericLimits(data.runs)
+      break
+    case 'groupSearch':
+      groupSearch(data.messages, now)
       break
     case 'spacesSingle':
       spacesSingle(data)

@@ -1,5 +1,6 @@
 // cadora: T-1004 C1, C3
-// 守护型：组件样式从全局样式表移回各自组件后，空态、步进器、通知和确认弹窗仍能在预览里走到，外观不变。
+// 守护型：组件样式从全局样式表移回各自组件后，空态、步进器、通知、确认弹窗和群聊页的
+// 紧凑搜索仍能在预览里走到，外观不变。
 // 改动前的构建没有 spacesSingle 场景（参数被忽略，空间有多个），「并发设置」要多点一次「调整」，脚本两种都走得通。
 import assert from 'node:assert/strict'
 import { expect as baseExpect } from '@playwright/test'
@@ -35,6 +36,7 @@ async function emptyInbox(page, width) {
   assert.deepEqual(await style(empty.locator('[data-pattern-empty-title]'), 'fontWeight', 'fontSize'),
     { fontWeight: '700', fontSize: '20px' }, `C3 ${width}px 空态标题`)
   await expect(empty.locator('[data-pattern-empty-icon]'), `C3 ${width}px 空态只有文字`).toBeHidden()
+  if (shots) await page.screenshot({ path: `${shots}/t1004-empty-${width}.png` })
 }
 
 async function concurrency(page, width) {
@@ -77,12 +79,42 @@ async function confirm(page, width) {
   await expect(panel).toHaveCount(0)
 }
 
+/** The project search (Ctrl K) and the other searches of the group page: compact ones keep their own frame. */
+async function groupSearch(page, width) {
+  const messages = page.locator('[data-message-id]')
+  await page.goto(`${base}/#/p/cadora/group?mock-scenario=groupSearch`)
+  await expect(messages.filter({ hasText: '批次索引的手机端检查已经开始' })).toBeVisible()
+  const phone = width <= 768
+
+  if (!phone) {
+    const inChat = page.getByRole('searchbox', { name: '搜索消息' })
+    assert.deepEqual(await style(inChat, 'minHeight', 'fontSize', 'borderTopWidth'),
+      { minHeight: '0px', fontSize: '12px', borderTopWidth: '0px' }, `C1 ${width}px 群聊搜索保持紧凑`)
+    await inChat.fill('批次索引')
+    await expect(messages.filter({ hasText: '预览节点的磁盘已经清理完' }), `C1 ${width}px 不匹配的消息被筛掉`).toHaveCount(0)
+    await expect(messages.filter({ hasText: '批次索引今天分三步交付' })).toBeVisible()
+    await inChat.fill('')
+  }
+
+  await page.keyboard.press('Control+k')
+  const panel = page.getByRole('dialog', { name: phone ? '项目导航' : '搜索' })
+  const search = panel.locator('#project-search')
+  await expect(search, `C1 ${width}px 项目搜索`).toBeFocused()
+  assert.deepEqual(await style(search, 'minHeight', 'height', 'fontSize', 'borderTopWidth', 'borderTopLeftRadius'), phone
+    ? { minHeight: '44px', height: '44px', fontSize: '13px', borderTopWidth: '0px', borderTopLeftRadius: '12px' }
+    : { minHeight: '46px', height: '46px', fontSize: '14px', borderTopWidth: '1px', borderTopLeftRadius: '10px' }, `C1 ${width}px 项目搜索样式`)
+  await search.fill('批次索引')
+  await expect(panel.getByText('雾汐标本馆').first(), `C1 ${width}px 搜到另一个项目`).toBeVisible()
+  await expect(panel.getByText('砂铃巡星台'), `C1 ${width}px 不匹配的项目被筛掉`).toHaveCount(0)
+  if (shots) await page.screenshot({ path: `${shots}/t1004-search-${width}.png` })
+}
+
 const browser = await launchBrowser()
 const failures = []
 try {
   for (const width of WIDTHS) {
     // A scenario is read when the page loads, so every scene gets its own page.
-    await Promise.all([emptyInbox, concurrency, confirm].map(async scene => {
+    await Promise.all([emptyInbox, concurrency, confirm, groupSearch].map(async scene => {
       const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' })
       try {
         await scene(await context.newPage(), width)
@@ -100,4 +132,4 @@ if (failures.length) {
   console.error(failures.join('\n'))
   process.exit(1)
 }
-console.log(`通过 C1 C3：空态、步进器、通知和确认弹窗，${WIDTHS.join('/')} px`)
+console.log(`通过 C1 C3：空态、步进器、通知、确认弹窗和群聊搜索，${WIDTHS.join('/')} px`)
