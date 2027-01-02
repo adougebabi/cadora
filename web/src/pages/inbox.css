@@ -341,6 +341,13 @@
       gap: var(--ui-space-8);
     }
 
+    /* Cadora Iris F 16: phone rows sit flat on the page. */
+    .inbox-history {
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+    }
+
     .inbox-filter-rail {
       padding-inline: var(--ui-space-16);
     }

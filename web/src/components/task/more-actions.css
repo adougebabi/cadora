@@ -1,0 +1,10 @@
+/* Cadora Iris B 08: a sheet of action rows — icon tile, label, hairline between rows, destructive row in red. */
+.iris-sheet-row { display: flex; align-items: center; gap: var(--ui-space-12); min-block-size: var(--ui-row-h-lg); border-block-end: 1px solid var(--ui-border-card); text-align: start; font-size: var(--ui-text-2); color: var(--ui-ink-1); border-radius: var(--ui-radius-control); }
+@media (hover: hover) and (pointer: fine) { .iris-sheet-row:not(:disabled):hover { background: var(--press-bg-subtle); } }
+.iris-sheet-row:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.iris-sheet-row:last-child { border-block-end: 0; }
+.iris-sheet-row:disabled { opacity: .5; }
+.iris-sheet-row-icon { display: grid; place-items: center; inline-size: var(--ui-control-h-icon); block-size: var(--ui-control-h-icon); border-radius: var(--ui-radius-control); background: var(--ui-surface-3); color: var(--ui-ink-2); flex: none; }
+.iris-sheet-row-icon svg { inline-size: var(--ui-icon-sm); block-size: var(--ui-icon-sm); }
+.iris-sheet-row[data-danger] { color: var(--ui-danger-text); }
+.iris-sheet-row[data-danger] .iris-sheet-row-icon { background: var(--ui-danger-soft); color: var(--ui-danger-text); }

@@ -1,0 +1,29 @@
+/* Unlayered and imported by index.css right after the tokens: it outranks the Tailwind classes in the markup, and page styles can still override it. */
+
+/* ---- Cadora Iris 1:1 dialogs (B 01–B 29): 22px radius, 26px padding, 20px bold title, dim overlay, no divider. ---- */
+[data-slot=dialog-overlay] { background: var(--ui-scrim-soft); backdrop-filter: none; }
+[data-slot=dialog-content] { border-radius: var(--ui-radius-dialog); padding: var(--ui-space-24); gap: var(--ui-space-20); border: 0; box-shadow: var(--ui-shadow-dialog); }
+[data-slot=dialog-header] { border: 0; padding: 0; margin: 0; }
+[data-slot=dialog-title] { font-size: var(--ui-text-1); line-height: 30px; font-weight: 700; color: var(--ui-ink-1); }
+[data-slot=dialog-description] { margin-block-start: var(--ui-space-4); font-size: var(--ui-text-detail); color: var(--iris-muted); }
+[data-slot=dialog-content] > [data-slot=dialog-close] { inset-block-start: var(--ui-space-24); inset-inline-end: var(--ui-space-24); color: var(--ui-ink-2); }
+[data-slot=dialog-content] > [data-slot=dialog-close] svg { width: var(--ui-icon-lg); height: var(--ui-icon-lg); }
+[data-slot=dialog-content] label { font-size: var(--ui-text-detail); color: var(--ui-ink-2); }
+[data-slot=dialog-footer] { border: 0; background: transparent; padding: 0; margin: 0; }
+[data-slot=dialog-footer] [data-slot=button] { height: var(--ui-control-h-touch); border-radius: var(--ui-radius-control); min-width: calc(var(--ui-control-h) * 3); font-size: var(--ui-text-2); font-weight: 500; }
+[data-slot=dialog-footer] [data-button-variant=secondary] { background: none; box-shadow: none; border: 0; color: var(--ui-ink-2); }
+[data-slot=dialog-footer] [data-button-variant=primary] { background: var(--ui-preview-accent); min-width: calc(var(--ui-control-h) * 4.8); }
+
+/* Phone confirm dialogs (G 01 / G 24): centred card, paired outline + filled actions. */
+@media (max-width: 768px) {
+  [data-slot=dialog-content] { inline-size: calc(100% - var(--ui-space-40)); }
+  [data-slot=dialog-footer] { flex-direction: row; gap: var(--ui-space-12); }
+  [data-slot=dialog-footer] [data-slot=button] { flex: 1 1 0; min-inline-size: 0; }
+  [data-slot=dialog-footer] [data-button-variant=primary] { flex-grow: 1.6; }
+  [data-slot=dialog-footer] [data-button-variant=secondary] { background: var(--ui-surface-2); box-shadow: inset 0 0 0 1px var(--ui-border-card); color: var(--ui-ink-1); }
+}
+/* Confirmations (G 01): the keep / cancel action is an outlined button beside the filled one. */
+[data-slot=dialog-content][role=alertdialog] [data-slot=dialog-footer] [data-button-variant=secondary] { background: var(--ui-surface-2); box-shadow: inset 0 0 0 1px var(--ui-border-card); color: var(--ui-ink-1); }
+[data-slot=dialog-content] [data-pattern-action-group] [data-slot=button] { min-block-size: var(--ui-control-h-touch); border-radius: var(--ui-radius-control); padding-inline: var(--ui-space-24); font-size: var(--ui-text-2); font-weight: 500; }
+[data-slot=dialog-content] [data-pattern-action-group] [data-button-variant=primary] { background: var(--ui-preview-accent); }
+[data-slot=dialog-content] [data-pattern-action-group] [data-button-variant=secondary] { background: var(--ui-surface-2); box-shadow: inset 0 0 0 1px var(--ui-border-card); color: var(--ui-ink-1); }

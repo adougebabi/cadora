@@ -1,0 +1,24 @@
+/* Unlayered and imported by index.css right after the tokens: it outranks the Tailwind classes in the markup, and page styles can still override it. */
+
+/* ---- Cadora Iris phone sheets (B 01–B 29 手机): 24px top corners, a grab handle, 20px title, paired actions. ---- */
+[data-slot=sheet-content][data-side=bottom] { border: 0; border-start-start-radius: var(--ui-space-24); border-start-end-radius: var(--ui-space-24); padding-block-start: var(--ui-space-12); background: var(--ui-surface-1); }
+[data-slot=sheet-content][data-side=bottom]::before { content: ""; align-self: center; inline-size: var(--ui-space-40); block-size: var(--ui-space-4); border-radius: var(--ui-radius-pill); background: var(--ui-border-card); flex: none; }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-header] { border: 0; padding-block: var(--ui-space-12) 0; }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-title] { font-size: var(--ui-text-1); line-height: 1.5; font-weight: 700; color: var(--ui-ink-1); }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-close] { inset-block-start: var(--ui-space-24); inset-inline-end: var(--ui-space-12); color: var(--ui-ink-2); }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] { flex-direction: row; gap: var(--ui-space-12); border: 0; background: transparent; }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] > [data-slot=button] { flex: 1 1 0; block-size: var(--ui-control-h-touch); border-radius: var(--ui-radius-control); font-size: var(--ui-text-chat); font-weight: 500; }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] > [data-button-variant=primary] { flex-grow: 1.6; background: var(--ui-preview-accent); }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] > :is([data-button-variant=secondary], [data-button-variant=ghost]) { background: var(--ui-surface-2); box-shadow: inset 0 0 0 1px var(--ui-border-card); color: var(--ui-ink-1); }
+[data-slot=sheet-overlay] { backdrop-filter: none; background: var(--ui-scrim-soft); }
+/* An ActionRow passed as a sheet footer pairs up like the plain footer buttons. */
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] > div { flex: 1 1 auto; min-inline-size: 0; }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] [data-pattern-action-layout],
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] [data-pattern-action-group] { display: flex; flex: 1 1 auto; gap: var(--ui-space-12); }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] [data-pattern-action-group] > [data-slot=button] { flex: 1 1 0; block-size: var(--ui-control-h-touch); border-radius: var(--ui-radius-control); font-size: var(--ui-text-chat); font-weight: 500; }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] [data-pattern-action-group] > [data-button-variant=primary] { flex-grow: 1.6; background: var(--ui-preview-accent); }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] [data-pattern-action-group] > [data-button-variant=secondary] { background: var(--ui-surface-2); box-shadow: inset 0 0 0 1px var(--ui-border-card); color: var(--ui-ink-1); }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] [data-pattern-action-layout] { flex-direction: row; align-items: stretch; }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] [data-pattern-action-group] { flex-wrap: nowrap; align-self: stretch; max-inline-size: none; }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-footer] [data-pattern-action-group] > [data-pattern-action=primary] { order: 1; }
+[data-slot=sheet-content][data-side=bottom] [data-slot=sheet-description] { margin-block-start: var(--ui-space-8); font-size: var(--ui-text-3); color: var(--iris-muted); }

@@ -268,7 +268,7 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
           </div>
           <label className="rail-search">
             <Search aria-hidden />
-            <Control kind="input" id="project-search" type="search" aria-label="搜索项目、消息或成员" placeholder="搜索项目、消息或成员" value={query} onChange={event => setQuery(event.target.value)} />
+            <Control kind="input" appearance="bare" id="project-search" type="search" aria-label="搜索项目、消息或成员" placeholder="搜索项目、消息或成员" value={query} onChange={event => setQuery(event.target.value)} />
             {!mobile && !query && <kbd>⌘ K</kbd>}
           </label>
         </>}

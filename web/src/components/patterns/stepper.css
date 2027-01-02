@@ -1,0 +1,34 @@
+/* Cadora Iris 步进器 (G 14) */
+.iris-stepper {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-12);
+  min-block-size: var(--ui-row-h);
+}
+.iris-stepper-label {
+  flex: 1;
+  min-inline-size: 0;
+  font-size: var(--ui-text-chat);
+  color: var(--ui-ink-1);
+}
+.iris-stepper button {
+  display: grid;
+  place-items: center;
+  inline-size: var(--ui-space-40);
+  block-size: var(--ui-space-40);
+  border: 1px solid var(--ui-border-card);
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-surface-1);
+  color: var(--ui-ink-2);
+}
+.iris-stepper button svg { inline-size: var(--ui-icon-sm); block-size: var(--ui-icon-sm); }
+.iris-stepper button:disabled { opacity: 0.4; }
+@media (hover: hover) and (pointer: fine) { .iris-stepper button:not(:disabled):hover { background: var(--press-bg-subtle); } }
+.iris-stepper button:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.iris-stepper output {
+  min-inline-size: var(--ui-space-32);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--ui-text-2);
+  color: var(--ui-ink-1);
+}

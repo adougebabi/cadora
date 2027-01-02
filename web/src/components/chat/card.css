@@ -1,0 +1,2 @@
+/* A report laid out in the chat flow: full lane width, no frame (the frame reset is [data-surface=open]). */
+[data-chat-layout] [data-pattern-card][data-surface=open] { inline-size: 100%; max-inline-size: var(--ui-layout-chat-card); gap: var(--ui-space-6); }

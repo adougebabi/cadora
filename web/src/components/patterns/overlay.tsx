@@ -14,6 +14,7 @@ import {
   Sheet,
   SheetContent,
   SheetDescription,
+  SheetFooter,
   SheetHeader,
   SheetTitle,
   SheetTrigger,
@@ -242,13 +243,12 @@ export function FormOverlay({
           {children}
         </div>
         {footer && (
-          <div
-            data-slot="sheet-footer"
-            className="flex shrink-0 flex-row gap-(--ui-space-12) px-5 pt-3"
+          <SheetFooter
+            className="mt-0 shrink-0 flex-row gap-(--ui-space-12) px-5 pt-3"
             style={{ paddingBottom: 'max(var(--ui-space-12), env(safe-area-inset-bottom))' }}
           >
             {footer}
-          </div>
+          </SheetFooter>
         )}
       </SheetContent>
     </Sheet>
@@ -311,10 +311,10 @@ export function SideSheet({
           {children}
         </div>
         {footer && (
-          <div data-slot="sheet-footer" className="flex shrink-0 justify-end gap-(--ui-space-12) px-5 pt-(--ui-space-12)"
+          <SheetFooter className="mt-0 shrink-0 flex-row justify-end gap-(--ui-space-12) px-5 pt-(--ui-space-12)"
             style={{ paddingBottom: 'max(var(--ui-space-16), env(safe-area-inset-bottom))' }}>
             {footer}
-          </div>
+          </SheetFooter>
         )}
       </SheetContent>
     </Sheet>

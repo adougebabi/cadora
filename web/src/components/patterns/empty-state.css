@@ -20,19 +20,9 @@
     background: var(--ui-surface-2);
   }
 
+  /* Cadora Iris empty states are text only. */
   [data-pattern-empty-icon] {
-    display: grid;
-    place-items: center;
-    inline-size: var(--ui-empty-icon);
-    block-size: var(--ui-empty-icon);
-    border-radius: var(--ui-radius-pill);
-    background: var(--ui-surface-3);
-    color: var(--ui-ink-3);
-  }
-
-  [data-pattern-empty-icon] > svg {
-    inline-size: var(--ui-space-20);
-    block-size: var(--ui-space-20);
+    display: none;
   }
 
   [data-pattern-empty-copy] {
@@ -44,20 +34,20 @@
 
   [data-pattern-empty-title] {
     color: var(--ui-ink-1);
-    font-size: var(--ui-text-2);
-    font-weight: 600;
+    font-size: var(--ui-text-1);
+    font-weight: 700;
     line-height: 1.5;
   }
 
   [data-pattern-empty-state="page"] [data-pattern-empty-title] {
-    font-size: var(--ui-text-1);
     letter-spacing: -0.025em;
   }
 
   [data-pattern-empty-detail] {
-    color: var(--ui-ink-3);
-    font-size: var(--ui-text-3);
-    line-height: 1.5;
+    margin-block-start: var(--ui-space-12);
+    color: var(--ui-ink-2);
+    font-size: var(--ui-text-detail);
+    line-height: 1.6;
   }
 
   [data-pattern-empty-state="rail"] {
@@ -87,4 +77,10 @@
   [data-pattern-empty-state="rail"] > [data-pattern-action] {
     flex-shrink: 1;
   }
+}
+
+/* Soft action. Unlayered so the button's own hover background does not replace it. */
+[data-pattern-empty-state] [data-slot=button][data-button-variant=secondary], [data-pattern-empty-state] [data-slot=button][data-button-variant=ghost] {
+  min-block-size: var(--ui-control-h-touch); border-radius: var(--ui-radius-control); padding-inline: var(--ui-space-24);
+  background: var(--ui-user-bubble); box-shadow: none; border-color: transparent; color: var(--ui-primary-ink); font-weight: 500;
 }

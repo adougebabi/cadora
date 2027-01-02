@@ -20,6 +20,7 @@ import { isRunningTask, type parentSummary } from '@/lib/queue'
 import { hasValue } from '@/lib/task-detail'
 import { displayState } from '@/lib/queue'
 import { instanceStatus, unavailable } from '@/lib/types'
+import './more-actions.css'
 
 export function TaskToolbar({ task, pid, latest, reassignOpen, onReassignOpenChange }: { projectName?: string; task: Task; pid: string; latest?: Run; reassignOpen?: boolean; onReassignOpenChange?: (open: boolean) => void }) {
   const { t } = useTranslation()

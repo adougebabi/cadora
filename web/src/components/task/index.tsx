@@ -752,7 +752,7 @@ function BoardHeader({
         </div>
         <label className="board-iris-search">
           <Search aria-hidden />
-          <Control kind="input" id="board-search" aria-label="筛选任务、负责人或标签" type="search" placeholder={slot ? "任务、负责人或标签" : "搜索任务"} value={query} disabled={!onQuery} onChange={e => onQuery?.(e.target.value)} />
+          <Control kind="input" appearance="bare" id="board-search" aria-label="筛选任务、负责人或标签" type="search" placeholder={slot ? "任务、负责人或标签" : "搜索任务"} value={query} disabled={!onQuery} onChange={e => onQuery?.(e.target.value)} />
         </label>
         <span className="board-iris-filter">{labelFilter ?? <span className="inline-flex items-center gap-2.5"><ListFilter aria-hidden />筛选</span>}</span>
         {headerAction && <div className="board-iris-action">{headerAction}</div>}

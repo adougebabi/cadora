@@ -6,6 +6,7 @@ import { Chip } from '@/components/ui/chip'
 import { ApiError } from '@/lib/http'
 import { useCreateAutomation, useUpdateAutomation } from '@/lib/queries'
 import type { AutomationInput, AutomationItem, AutomationSchedule } from '@/lib/types'
+import './automation-form.css'
 
 const days = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'] as const
 const requiredTime = /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/

@@ -9,6 +9,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { displayState } from '@/lib/queue'
 import type { Task } from '@/lib/types'
 import { useFreshReferences } from './references'
+import './card.css'
 
 export const chatCardMaxWidth = 'max-w-[68rem]'
 

@@ -1,4 +1,5 @@
 import { Minus, Plus } from 'lucide-react'
+import './stepper.css'
 
 /**
  * Cadora Iris 步进器 (G 14): label on the start, − value + as separate square buttons on the end.
