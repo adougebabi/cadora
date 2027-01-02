@@ -138,12 +138,12 @@ export function AutomationForm({ projectId, item, trigger }: { projectId: string
         </div>
         <div className="grid min-w-0 gap-(--ui-space-8)">
         <span aria-hidden className="automation-label">发送到</span>
-        <Chip<Draft['target']> label="发送到" className="iris-seg" value={draft.target} onChange={value => change('target', value)}
+        <Chip<Draft['target']> label="发送到" appearance="segmented" value={draft.target} onChange={value => change('target', value)}
           items={Object.entries(targets).map(([value, label]) => ({ value: value as Draft['target'], label }))} />
         </div>
         <div className="grid min-w-0 gap-(--ui-space-8)">
           <span aria-hidden className="automation-label flex justify-between">重复周期<span className="text-(length:--ui-text-3) font-normal text-(--ui-ink-3)">北京时间</span></span>
-          <Chip<Draft['kind']> label="重复周期" className="iris-seg" value={draft.kind} onChange={value => change('kind', value)}
+          <Chip<Draft['kind']> label="重复周期" appearance="segmented" value={draft.kind} onChange={value => change('kind', value)}
             items={Object.entries(periods).map(([value, label]) => ({ value: value as Draft['kind'], label }))} />
           {draft.kind === 'weekly' && <fieldset className="min-w-0">
             <legend className="sr-only">星期</legend>
