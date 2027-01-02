@@ -93,6 +93,22 @@ export function DevicePrompt({ device, error, busy, onCancel }: {
   )
 }
 
+export function DevicePollFailure({ reason, busy, onRetry }: {
+  reason?: string | null
+  busy: boolean
+  onRetry: () => void
+}) {
+  return (
+    <>
+      <p className={stateClass}><CircleAlert aria-hidden className={iconClass} />GitHub 授权未完成，已停止自动重试</p>
+      <FeedbackMessage message={reason || '具体原因未知，请重新授权'} />
+      <div className={actionsClass}>
+        <Action variant="primary" size="responsive" busy={busy} onClick={onRetry}>重新授权</Action>
+      </div>
+    </>
+  )
+}
+
 export function CadoraIssuesSettings() {
   const settings = useCadoraIssueSettings()
   const changeAuth = useCadoraGitHubAuth()
@@ -150,6 +166,8 @@ export function CadoraIssuesSettings() {
                 </div>
               </>
             )
+        ) : auth.state === 'poll_failed' ? (
+          <DevicePollFailure reason={auth.error} busy={changeAuth.isPending} onRetry={connect} />
         ) : auth.state === 'connected' ? (
           <>
             <p className={stateClass}><CircleCheck aria-hidden className={iconClass} />已连接 GitHub</p>

@@ -1428,7 +1428,7 @@ export interface PlanAnswer {
 export type CadoraIssueKind = 'bug' | 'improvement'
 /** manual: reviewed and saved, waiting for a person to submit it on GitHub. */
 export type CadoraIssueState = 'submitting' | 'submitted' | 'failed' | 'manual'
-export type CadoraIssueAuthState = 'none' | 'pending' | 'connected' | 'reauth'
+export type CadoraIssueAuthState = 'none' | 'pending' | 'poll_failed' | 'connected' | 'reauth'
 export interface CadoraIssue {
   id: string
   kind: CadoraIssueKind
@@ -1476,7 +1476,7 @@ export interface CadoraIssueAuth {
   connectedAt?: number | null
   accessExpiresAt?: number | null
   refreshExpiresAt?: number | null
-  /** While pending: why the latest polls got no usable response. The server keeps retrying. */
+  /** The reason for a poll or authorization failure. */
   error?: string | null
   device?: CadoraIssueDevicePrompt
 }

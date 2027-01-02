@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -203,7 +204,7 @@ func (c *DeviceClient) postDeviceForm(ctx context.Context, path string, form url
 	resp, err := client.Do(req)
 	response := deviceResponse{
 		endpoint: path, path: req.URL.EscapedPath(), http: received.response,
-		deviceCode: form.Get("device_code"), refreshToken: form.Get("refresh_token"),
+		deviceCode: form.Get("device_code"), refreshToken: form.Get("refresh_token"), clientID: c.ClientID,
 	}
 	if err != nil {
 		if received.response != nil {
@@ -282,6 +283,7 @@ type deviceResponse struct {
 	body         []byte
 	deviceCode   string
 	refreshToken string
+	clientID     string
 }
 
 func (r deviceResponse) invalid(reason string) *DeviceError {
@@ -301,7 +303,7 @@ func (r deviceResponse) invalid(reason string) *DeviceError {
 
 	var object map[string]json.RawMessage
 	var fields []string
-	secrets := []string{r.deviceCode, r.refreshToken}
+	secrets := []string{r.deviceCode, r.refreshToken, r.clientID}
 	if json.Unmarshal(r.body, &object) == nil && object != nil {
 		for _, name := range []string{
 			"access_token", "device_code", "error", "error_description", "error_uri",
@@ -315,7 +317,7 @@ func (r deviceResponse) invalid(reason string) *DeviceError {
 		// A server can reflect credentials into headers as well as into the body.
 		for name, field := range object {
 			switch strings.ToLower(name) {
-			case "access_token", "device_code", "refresh_token", "user_code":
+			case "access_token", "client_secret", "device_code", "refresh_token", "user_code":
 				var value string
 				if json.Unmarshal(field, &value) == nil && value != "" {
 					secrets = append(secrets, value)
@@ -333,10 +335,61 @@ func (r deviceResponse) invalid(reason string) *DeviceError {
 	if object != nil && len(fields) != 0 {
 		raw += " fields=" + strings.Join(fields, ",")
 	}
-	return &DeviceError{
+	de := &DeviceError{
 		Code: DeviceUnreachable, Message: "未收到有效的 GitHub 授权响应，请稍后重试",
 		Raw: raw, InvalidResponse: true,
 	}
+	partialBody := reason == "body_too_large" || reason == "read_failed"
+	prefix := string(r.body[:min(maxDeviceBodyPreview, len(r.body))])
+	bodyStart := strings.TrimSpace(prefix)
+	nonJSONMedia := mediaType != "" && mediaType != "application/json" && !strings.HasSuffix(mediaType, "+json")
+	nonJSONStart := bodyStart != "" && !strings.ContainsRune(`{["-0123456789tfn`, rune(bodyStart[0]))
+	if r.deviceCode != "" && (reason == "not_json" ||
+		(partialBody && object == nil && (nonJSONMedia || nonJSONStart))) {
+		r.describeNonJSON(de, prefix, requestID, secrets)
+	}
+	return de
+}
+
+const maxDeviceBodyPreview = 200
+
+// Only fixed markup and error phrases may survive in the first 200 bytes. An
+// intermediary can embed credentials in arbitrary HTML, including free text.
+var devicePageMarker = regexp.MustCompile(`(?i)<!doctype html>|<html[ >]|<head>|<title>|</title>|internal server error|server error|something went wrong|bad gateway|gateway timeout|service unavailable|proxy error|proxy authentication required|request blocked|access denied|blocked by|squid error|github`)
+var deviceProxyMarker = regexp.MustCompile(`(?i)proxy error|proxy authentication required|request blocked|access denied|blocked by|squid error`)
+
+func (r deviceResponse) describeNonJSON(de *DeviceError, prefix, requestID string, secrets []string) {
+	source := "unknown"
+	switch {
+	case r.http.StatusCode == http.StatusProxyAuthRequired || deviceProxyMarker.MatchString(prefix):
+		source = "egress"
+		de.Message = "服务器访问 GitHub 时疑似被出网代理或网关拦截，请联系管理员检查出网配置"
+	case r.http.StatusCode >= 500 && safeDeviceDiagnosticValue(requestID, secrets) != "-" &&
+		strings.EqualFold(r.http.Header.Get("Server"), "GitHub.com"):
+		source = "github"
+		de.Message = "GitHub 授权服务返回了服务器错误，请稍后重新授权"
+	default:
+		de.Message = "服务器收到了来源不明的非 JSON 页面，未收到有效的 GitHub 授权响应，请联系管理员检查出网链路"
+	}
+
+	var preview strings.Builder
+	end := 0
+	for _, marker := range devicePageMarker.FindAllStringIndex(prefix, -1) {
+		if marker[0] > end {
+			preview.WriteString("[redacted]")
+		}
+		value := prefix[marker[0]:marker[1]]
+		if safeDeviceDiagnosticValue(value, secrets) == "-" {
+			value = "[redacted]"
+		}
+		preview.WriteString(value)
+		end = marker[1]
+	}
+	if end < len(prefix) {
+		preview.WriteString("[redacted]")
+	}
+	quoted, _ := json.Marshal(preview.String())
+	de.Raw += fmt.Sprintf(" response_kind=non_json source_hint=%s body_prefix=%s", source, quoted)
 }
 
 const maxDeviceDiagnosticValue = 64

@@ -22,6 +22,8 @@ const (
 	refreshTimeout = 15 * time.Second
 	// pollFailuresShown is how many polls in a row must fail before the page is told about it.
 	pollFailuresShown = 2
+	pollFailureLimit  = 4
+	pollRetryBudget   = 45 * time.Second
 
 	notConfiguredMessage = "还没有连接 GitHub"
 	reauthMessage        = "GitHub 授权已失效，请到设置里重新连接"
@@ -48,8 +50,9 @@ type Auth struct {
 	mu      sync.Mutex
 	session *deviceSession
 	// voided counts Cancel and Disconnect calls; a Connect they overtook must not open its session.
-	voided  int
-	lastErr string
+	voided      int
+	lastErr     string
+	pollStopped bool
 
 	// refreshMu lets one request at a time spend the single-use refresh token.
 	refreshMu sync.Mutex
@@ -89,12 +92,12 @@ type deviceSession struct {
 // Times are Unix milliseconds; zero means unknown or no expiration.
 type AuthStatus struct {
 	Available        bool          `json:"available"`
-	State            string        `json:"state"` // none, pending, connected, reauth
+	State            string        `json:"state"` // none, pending, poll_failed, connected, reauth
 	Login            string        `json:"login"`
 	ConnectedAt      int64         `json:"connectedAt"`
 	AccessExpiresAt  int64         `json:"accessExpiresAt"`
 	RefreshExpiresAt int64         `json:"refreshExpiresAt"`
-	Error            string        `json:"error"`            // while pending: why the latest polls failed; polling goes on
+	Error            string        `json:"error"`            // reason for recent poll or authorization failures
 	Device           *DevicePrompt `json:"device,omitempty"` // only while pending
 	CanSubmit        bool          `json:"-"`
 }
@@ -149,7 +152,7 @@ func (a *Auth) Connect(ctx context.Context) (AuthStatus, error) {
 	if a.session != nil { // expired, but its goroutine has not noticed yet
 		a.session.cancel()
 	}
-	a.session, a.lastErr = sess, ""
+	a.session, a.lastErr, a.pollStopped = sess, "", false
 	a.mu.Unlock()
 	go a.poll(pollCtx, sess)
 	return a.Status()
@@ -172,23 +175,43 @@ func (a *Auth) poll(ctx context.Context, sess *deviceSession) {
 	interval := sess.code.Interval
 	waitCount := 0
 	waitLogged := false
+	var retryUntil time.Time
+	var retryReason string
 	defer func() {
 		if waitCount > 0 && !waitLogged {
 			deviceFlowLog("device_flow_wait", sess.code.DeviceCode, fmt.Sprintf("count=%d", waitCount))
 		}
 	}()
 	for {
-		if wait(ctx, min(interval, sess.expires.Sub(a.now()))) != nil {
+		deadline := sess.expires
+		if !retryUntil.IsZero() && retryUntil.Before(deadline) {
+			deadline = retryUntil
+		}
+		if wait(ctx, min(interval, deadline.Sub(a.now()))) != nil {
 			return
 		}
-		if !a.now().Before(sess.expires) {
+		attemptAt := a.now()
+		if !attemptAt.Before(sess.expires) {
 			deviceFlowLog("device_flow_wait", sess.code.DeviceCode, fmt.Sprintf("count=%d", waitCount))
 			waitLogged = true
 			deviceFlowLog("device_flow_timeout", sess.code.DeviceCode, "reason=expired")
-			a.endSession(sess, expiredMessage)
+			a.endSession(sess, expiredMessage, false)
 			return
 		}
-		tokens, err := a.Device.Poll(ctx, sess.code.DeviceCode, a.RepoID)
+		pollCtx, cancel := ctx, func() {}
+		if !retryUntil.IsZero() {
+			remaining := retryUntil.Sub(attemptAt)
+			if remaining <= 0 {
+				a.endSession(sess, retryReason, true)
+				return
+			}
+			pollCtx, cancel = context.WithTimeout(ctx, remaining)
+		}
+		tokens, err := a.Device.Poll(pollCtx, sess.code.DeviceCode, a.RepoID)
+		cancel()
+		if ctx.Err() != nil {
+			return
+		}
 		if err == nil {
 			if waitCount > 0 {
 				deviceFlowLog("device_flow_wait", sess.code.DeviceCode, fmt.Sprintf("count=%d", waitCount))
@@ -202,38 +225,48 @@ func (a *Auth) poll(ctx context.Context, sess *deviceSession) {
 		var de *ghissue.DeviceError
 		if !errors.As(err, &de) {
 			deviceFlowLog("device_flow_token_exchanged", sess.code.DeviceCode, "status=failed", "error="+deviceFlowSummary(err, sess.code.DeviceCode))
-			a.endSession(sess, "GitHub 授权失败，请重新连接")
+			a.endSession(sess, "GitHub 授权失败，请重新连接", false)
 			return
 		}
 		switch de.Code {
 		case ghissue.DevicePending:
 			a.pollAnswered(sess)
+			retryUntil = time.Time{}
 		case ghissue.DeviceUnreachable:
-			a.pollFailed(sess, de.Message)
 			if de.InvalidResponse {
-				// Raw is built from bounded metadata and fixed field names in ghissue.
+				// ghissue redacts the bounded response diagnostic before returning it.
 				deviceFlowLog("device_flow_invalid_response", sess.code.DeviceCode, "error="+de.Raw)
 			} else {
 				deviceFlowLog("device_flow_network_error", sess.code.DeviceCode, "error="+deviceFlowSummary(de.Raw, sess.code.DeviceCode))
 			}
+			if retryUntil.IsZero() {
+				retryUntil = attemptAt.Add(pollRetryBudget)
+			}
+			retryReason = de.Message
+			if a.pollFailed(sess, retryReason) >= pollFailureLimit || !a.now().Before(retryUntil) {
+				a.endSession(sess, retryReason, true)
+				return
+			}
 		case ghissue.DeviceSlowDown:
 			a.pollAnswered(sess)
+			retryUntil = time.Time{}
 			deviceFlowLog("device_flow_rate_limited", sess.code.DeviceCode, "error="+deviceFlowSummary(de.Raw, sess.code.DeviceCode))
 			interval = max(interval+5*time.Second, de.Interval)
 		default:
 			deviceFlowLog("device_flow_token_exchanged", sess.code.DeviceCode, "status=failed", "error="+deviceFlowSummary(de.Message, sess.code.DeviceCode))
-			a.endSession(sess, de.Message)
+			a.endSession(sess, de.Message, false)
 			return
 		}
 	}
 }
 
 // pollFailed records a poll that got no usable response. The page reads it with its next status request.
-func (a *Auth) pollFailed(sess *deviceSession, message string) {
+func (a *Auth) pollFailed(sess *deviceSession, message string) int {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	sess.failures++
 	sess.pollErr = message
+	return sess.failures
 }
 
 // pollAnswered records that GitHub answered and is still waiting for the person.
@@ -255,11 +288,11 @@ func sleep(ctx context.Context, d time.Duration) error {
 }
 
 // endSession closes a session that did not lead to an authorization and keeps the reason for the page.
-func (a *Auth) endSession(sess *deviceSession, reason string) {
+func (a *Auth) endSession(sess *deviceSession, reason string, pollStopped bool) {
 	a.mu.Lock()
 	current := a.session == sess
 	if current {
-		a.session, a.lastErr = nil, reason
+		a.session, a.lastErr, a.pollStopped = nil, reason, pollStopped
 	}
 	a.mu.Unlock()
 	if current && a.Store.OnChange != nil {
@@ -276,23 +309,19 @@ func (a *Auth) finishSession(ctx context.Context, sess *deviceSession, tokens *g
 	client := &ghissue.Client{BaseURL: a.APIBaseURL, Token: tokens.AccessToken}
 	login, loginErr := client.Login(ctx)
 	if loginErr != nil {
-		deviceFlowLog("device_flow_account_fetch_failed", sess.code.DeviceCode, "error="+deviceFlowSummary(loginErr, sess.code.DeviceCode))
+		deviceFlowLog("device_flow_account_fetch_failed", sess.code.DeviceCode, "status=failed")
 	}
 	saved, err := a.storeSession(sess, tokens, login)
 	if err != nil {
-		deviceFlowLog("device_flow_save_failed", sess.code.DeviceCode, "reason="+saveFailureReason(err), "error="+deviceFlowSummary(err, sess.code.DeviceCode))
-		a.endSession(sess, "GitHub 已授权，但保存到本机失败，请重新连接")
+		deviceFlowLog("device_flow_save_failed", sess.code.DeviceCode, "reason="+saveFailureReason(err))
+		a.endSession(sess, "GitHub 已授权，但保存到本机失败，请重新连接", false)
 		return
 	}
 	if !saved {
 		return
 	}
 	deviceFlowLog("device_flow_save_ok", sess.code.DeviceCode, "status=ok")
-	if login == "" {
-		log.Print("Cadora feedback: GitHub account connected")
-	} else {
-		log.Printf("Cadora feedback: GitHub account connected for %q", login)
-	}
+	log.Print("Cadora feedback: GitHub account connected")
 }
 
 func deviceFlowLog(stage, deviceCode string, fields ...string) {
@@ -351,7 +380,7 @@ func (a *Auth) storeSession(sess *deviceSession, tokens *ghissue.DeviceTokens, l
 	}); err != nil {
 		return false, err
 	}
-	a.session, a.lastErr = nil, ""
+	a.session, a.lastErr, a.pollStopped = nil, "", false
 	return true, nil
 }
 
@@ -374,7 +403,7 @@ func (a *Auth) cancelPending() {
 	if a.session != nil {
 		a.session.cancel()
 	}
-	a.session, a.lastErr = nil, ""
+	a.session, a.lastErr, a.pollStopped = nil, "", false
 	a.voided++
 }
 
@@ -421,6 +450,8 @@ func (a *Auth) Status() (AuthStatus, error) {
 		st.Device = &DevicePrompt{UserCode: sess.code.UserCode, VerificationURI: sess.code.VerificationURI, ExpiresAt: sess.expires.UnixMilli()}
 	} else if a.session != nil {
 		st.Error = expiredMessage
+	} else if a.pollStopped && st.State != "connected" {
+		st.State = "poll_failed"
 	}
 	return st, nil
 }

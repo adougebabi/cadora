@@ -6,7 +6,7 @@ import { Ban, Bug, CheckCircle2, ChevronDown, CircleDot, CircleHelp, Copy, Exter
 import { Action, Card, ConfirmDialog, EmptyState, PanelSection } from '@/components/patterns'
 import { ErrorState, ListSkeleton, Pill, QueryView, TimeAgo } from '@/components/common'
 import { MotionFold } from '@/components/common/motion-fold'
-import { DevicePrompt, GitHubAppSetupGuide } from '@/components/settings/cadora-issues'
+import { DevicePollFailure, DevicePrompt, GitHubAppSetupGuide } from '@/components/settings/cadora-issues'
 import { writeClipboard } from '@/lib/clipboard'
 import { ApiError } from '@/lib/http'
 import { useCadoraGitHubAuth, useCadoraIssues, useCadoraIssueSettings, useDeleteCadoraIssue, useRetryCadoraIssue, useSyncCadoraIssues } from '@/lib/queries'
@@ -78,7 +78,7 @@ export function CadoraIssues({ projectId }: { projectId: string }) {
             {!isCadora && (
               <p className="text-(length:--ui-text-detail) leading-5 text-(--iris-muted)">PM bot 提给 Cadora 的缺陷和优化。目标仓库是公开的，展开可以看到公开的全文。</p>
             )}
-            {!isCadora && !connected && (
+            {!isCadora && (!connected || authState === 'connected') && (
               <GitHubConnectNotice projectId={projectId} authState={authState} />
             )}
             {sync.isError && (
@@ -114,21 +114,31 @@ function GitHubConnectNotice({ projectId, authState }: {
 }) {
   const qc = useQueryClient()
   const [initiated, setInitiated] = useState(false)
-  const settings = useCadoraIssueSettings(initiated || authState === 'pending')
+  const readSettings = initiated || authState === 'pending' || authState === 'poll_failed'
+  const settings = useCadoraIssueSettings(readSettings)
   const changeAuth = useCadoraGitHubAuth()
-  const auth = settings.data?.auth
+  const auth = readSettings ? settings.data?.auth : undefined
   const device = auth?.device
 
   useEffect(() => {
-    if (auth?.state === 'connected') {
+    if (auth?.state === 'connected' && authState !== 'connected') {
       void qc.invalidateQueries({ queryKey: ['cadoraIssues', projectId] })
     }
-  }, [auth?.state, projectId, qc])
+  }, [auth?.state, authState, projectId, qc])
 
   const connect = () => {
     setInitiated(true)
     changeAuth.reset()
     changeAuth.mutate('connect')
+  }
+
+  if (authState === 'connected' || auth?.state === 'connected') {
+    return (
+      <p role="status" className="flex min-w-0 items-center gap-(--ui-space-8) font-semibold">
+        <CheckCircle2 aria-hidden className="size-(--ui-icon-md) shrink-0" />
+        已连接 GitHub
+      </p>
+    )
   }
 
   const manualUrl = cadoraManualIssueUrl
@@ -199,9 +209,20 @@ function GitHubConnectNotice({ projectId, authState }: {
     )
   }
 
-  const failureReason = changeAuth.isError && changeAuth.variables !== 'cancel'
+  const connectError = changeAuth.isError && changeAuth.variables === 'connect'
     ? (changeAuth.error instanceof ApiError ? changeAuth.error.message : '发起 GitHub 连接失败，请重试')
-    : (initiated && auth?.error ? auth.error : '')
+    : ''
+
+  if ((auth?.state ?? authState) === 'poll_failed') {
+    return (
+      <Card width="full" className="gap-(--ui-space-12) p-(--ui-space-16)">
+        <DevicePollFailure reason={auth?.error} busy={changeAuth.isPending} onRetry={connect} />
+        {connectError && <p role="status" className="wrap-anywhere text-(--ui-danger-ink)">{connectError}</p>}
+      </Card>
+    )
+  }
+
+  const failureReason = connectError || (initiated && auth?.error ? auth.error : '')
 
   if (failureReason) {
     return (
