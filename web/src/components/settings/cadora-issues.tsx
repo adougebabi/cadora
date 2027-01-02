@@ -166,7 +166,7 @@ export function CadoraIssuesSettings() {
                 </div>
               </>
             )
-        ) : auth.state === 'poll_failed' ? (
+        ) : auth.pollStopped ? (
           <DevicePollFailure reason={auth.error} busy={changeAuth.isPending} onRetry={connect} />
         ) : auth.state === 'connected' ? (
           <>

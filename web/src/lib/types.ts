@@ -1428,7 +1428,7 @@ export interface PlanAnswer {
 export type CadoraIssueKind = 'bug' | 'improvement'
 /** manual: reviewed and saved, waiting for a person to submit it on GitHub. */
 export type CadoraIssueState = 'submitting' | 'submitted' | 'failed' | 'manual'
-export type CadoraIssueAuthState = 'none' | 'pending' | 'poll_failed' | 'connected' | 'reauth'
+export type CadoraIssueAuthState = 'none' | 'pending' | 'connected' | 'reauth'
 export interface CadoraIssue {
   id: string
   kind: CadoraIssueKind
@@ -1462,6 +1462,7 @@ export interface CadoraIssuesResponse {
   mode?: 'github' | 'manual'
   /** Missing on older servers: configured then tells whether GitHub is connected. */
   authState?: CadoraIssueAuthState
+  authPollStopped?: boolean
 }
 export interface CadoraIssueRetryResponse { result: 'created' | 'linked' | 'submitted' | 'failed' | 'pending' | 'manual'; issue: CadoraIssue }
 export interface CadoraIssueDevicePrompt {
@@ -1479,6 +1480,7 @@ export interface CadoraIssueAuth {
   /** The reason for a poll or authorization failure. */
   error?: string | null
   device?: CadoraIssueDevicePrompt
+  pollStopped?: boolean
 }
 export interface CadoraIssueSettings {
   repo: string

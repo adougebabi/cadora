@@ -92,13 +92,14 @@ type deviceSession struct {
 // Times are Unix milliseconds; zero means unknown or no expiration.
 type AuthStatus struct {
 	Available        bool          `json:"available"`
-	State            string        `json:"state"` // none, pending, poll_failed, connected, reauth
+	State            string        `json:"state"` // none, pending, connected, reauth
 	Login            string        `json:"login"`
 	ConnectedAt      int64         `json:"connectedAt"`
 	AccessExpiresAt  int64         `json:"accessExpiresAt"`
 	RefreshExpiresAt int64         `json:"refreshExpiresAt"`
-	Error            string        `json:"error"`            // reason for recent poll or authorization failures
-	Device           *DevicePrompt `json:"device,omitempty"` // only while pending
+	Error            string        `json:"error"`                 // reason for recent poll or authorization failures
+	Device           *DevicePrompt `json:"device,omitempty"`      // only while pending
+	PollStopped      bool          `json:"pollStopped,omitempty"` // the retry limit ended the local session
 	CanSubmit        bool          `json:"-"`
 }
 
@@ -292,6 +293,10 @@ func (a *Auth) endSession(sess *deviceSession, reason string, pollStopped bool) 
 	a.mu.Lock()
 	current := a.session == sess
 	if current {
+		if pollStopped {
+			// The retry limit expires the local session even while GitHub's code may still be valid.
+			reason += "。本次 Cadora 授权会话已过期"
+		}
 		a.session, a.lastErr, a.pollStopped = nil, reason, pollStopped
 	}
 	a.mu.Unlock()
@@ -450,8 +455,8 @@ func (a *Auth) Status() (AuthStatus, error) {
 		st.Device = &DevicePrompt{UserCode: sess.code.UserCode, VerificationURI: sess.code.VerificationURI, ExpiresAt: sess.expires.UnixMilli()}
 	} else if a.session != nil {
 		st.Error = expiredMessage
-	} else if a.pollStopped && st.State != "connected" {
-		st.State = "poll_failed"
+	} else if st.State != "connected" {
+		st.PollStopped = a.pollStopped
 	}
 	return st, nil
 }

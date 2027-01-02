@@ -73,13 +73,13 @@ export function CadoraIssues({ projectId }: { projectId: string }) {
         error={retry => <ErrorState onRetry={retry} title="暂时读不到问题反馈" detail={issues.error?.message} />}
         empty={null}
       >
-        {({ items, authState, isCadora }) => (
+        {({ items, authState, authPollStopped, isCadora }) => (
           <div className="grid min-w-0 gap-(--ui-space-16)">
             {!isCadora && (
               <p className="text-(length:--ui-text-detail) leading-5 text-(--iris-muted)">PM bot 提给 Cadora 的缺陷和优化。目标仓库是公开的，展开可以看到公开的全文。</p>
             )}
             {!isCadora && (!connected || authState === 'connected') && (
-              <GitHubConnectNotice projectId={projectId} authState={authState} />
+              <GitHubConnectNotice projectId={projectId} authState={authState} authPollStopped={authPollStopped} />
             )}
             {sync.isError && (
               <Notice icon={TriangleAlert} title="状态没有刷新成功" role="status">
@@ -108,23 +108,25 @@ function Empty({ projectId, isCadora }: { projectId: string; isCadora: boolean }
   )
 }
 
-function GitHubConnectNotice({ projectId, authState }: {
+function GitHubConnectNotice({ projectId, authState, authPollStopped }: {
   projectId: string
   authState?: CadoraIssueAuthState
+  authPollStopped?: boolean
 }) {
   const qc = useQueryClient()
   const [initiated, setInitiated] = useState(false)
-  const readSettings = initiated || authState === 'pending' || authState === 'poll_failed'
+  const readSettings = initiated || authState === 'pending' || authPollStopped === true
   const settings = useCadoraIssueSettings(readSettings)
   const changeAuth = useCadoraGitHubAuth()
   const auth = settings.data?.auth
   const device = auth?.device
 
   useEffect(() => {
-    if (readSettings && (auth?.state === 'connected' || auth?.state === 'poll_failed') && authState !== auth.state) {
+    if ((auth?.state === 'connected' && readSettings && authState !== 'connected') ||
+      (auth?.pollStopped && !authPollStopped)) {
       void qc.invalidateQueries({ queryKey: ['cadoraIssues', projectId] })
     }
-  }, [auth?.state, authState, projectId, qc, readSettings])
+  }, [auth?.state, auth?.pollStopped, authState, authPollStopped, projectId, qc, readSettings])
 
   const connect = () => {
     setInitiated(true)
@@ -213,7 +215,7 @@ function GitHubConnectNotice({ projectId, authState }: {
     ? (changeAuth.error instanceof ApiError ? changeAuth.error.message : '发起 GitHub 连接失败，请重试')
     : ''
 
-  if ((auth?.state ?? authState) === 'poll_failed') {
+  if (auth ? auth.pollStopped : authPollStopped) {
     return (
       <Card width="full" className="gap-(--ui-space-12) p-(--ui-space-16)">
         <DevicePollFailure reason={auth?.error} busy={changeAuth.isPending} onRetry={connect} />

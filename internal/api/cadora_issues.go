@@ -105,7 +105,7 @@ func (s *Server) cadoraIssueList(projectID string, xs []model.CadoraIssue) (any,
 	}
 	return map[string]any{
 		"repo": cadoraissue.TargetRepo, "isCadora": store.IsCadoraProject(p, cadoraissue.TargetRepo), "items": out,
-		"configured": auth.CanSubmit, "mode": cadoraIssueMode(auth), "authState": auth.State,
+		"configured": auth.CanSubmit, "mode": cadoraIssueMode(auth), "authState": auth.State, "authPollStopped": auth.PollStopped,
 	}, nil
 }
 func (s *Server) retryCadoraIssue(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {

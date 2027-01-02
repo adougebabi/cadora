@@ -193,11 +193,11 @@ func TestDeviceConnectWithoutLogin(t *testing.T) {
 }
 
 func TestDeviceConnectEnds(t *testing.T) {
-	for _, c := range []struct{ answer, state, want string }{
-		{`{"error":"access_denied"}`, "none", "已被拒绝"},
-		{`{"error":"expired_token"}`, "none", "已过期"},
-		{`{"error":"device_flow_disabled"}`, "none", "未启用设备流"},
-		{`not json`, "poll_failed", "非 JSON 页面"},
+	for _, c := range []struct{ answer, want string }{
+		{`{"error":"access_denied"}`, "已被拒绝"},
+		{`{"error":"expired_token"}`, "已过期"},
+		{`{"error":"device_flow_disabled"}`, "未启用设备流"},
+		{`not json`, "已过期"}, // unreachable until the code expires
 	} {
 		s, g := t806Store(t), t839Server(t)
 		changed := make(chan string, 9)
@@ -216,7 +216,7 @@ func TestDeviceConnectEnds(t *testing.T) {
 		case <-time.After(10 * time.Second):
 			t.Fatal("no notification: " + c.answer)
 		}
-		if st := t839Status(t, a); st.State != c.state || !strings.Contains(st.Error, c.want) {
+		if st := t839Status(t, a); st.State != "none" || !strings.Contains(st.Error, c.want) {
 			t.Fatalf("%s: %+v", c.answer, st)
 		}
 	}

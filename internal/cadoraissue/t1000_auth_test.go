@@ -29,8 +29,9 @@ func TestT1000PollStopsAndReauthorizationCanConnect(t *testing.T) {
 	if _, err := a.Connect(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	t839Until(t, "polling stopped", func() bool { return t839Status(t, a).State == "poll_failed" })
-	if st := t839Status(t, a); st.Device != nil || !strings.Contains(st.Error, "出网代理或网关拦截") {
+	t839Until(t, "polling stopped", func() bool { return t839Status(t, a).PollStopped })
+	if st := t839Status(t, a); st.State != "none" || st.Device != nil ||
+		!strings.Contains(st.Error, "出网代理或网关拦截") || !strings.Contains(st.Error, "Cadora 授权会话已过期") {
 		t.Fatalf("failed status: %+v", st)
 	}
 	if n := g.count(t839Refresh); n != 4 {
@@ -42,10 +43,13 @@ func TestT1000PollStopsAndReauthorizationCanConnect(t *testing.T) {
 	}
 	t839Until(t, "connected after reauthorization", func() bool {
 		st := t839Status(t, a)
-		return st.State == "connected" && st.Error == "" && st.Login == "octocat" && st.CanSubmit
+		return st.State == "connected" && !st.PollStopped && st.Error == "" && st.Login == "octocat" && st.CanSubmit
 	})
 	if n := g.count("POST /login/device/code"); n != 2 {
 		t.Fatalf("issued %d device codes, want 2", n)
+	}
+	if n := g.count(t839Refresh); n != 5 {
+		t.Fatalf("made %d token requests across both sessions, want 5", n)
 	}
 }
 
@@ -65,7 +69,7 @@ func TestT1000PollRetryBudgetCapsLongIntervals(t *testing.T) {
 	if _, err := a.Connect(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	t839Until(t, "retry budget exhausted", func() bool { return t839Status(t, a).State == "poll_failed" })
+	t839Until(t, "retry budget exhausted", func() bool { return t839Status(t, a).PollStopped })
 	if n := g.count(t839Refresh); n != 2 {
 		t.Fatalf("made %d token requests, want 2", n)
 	}
