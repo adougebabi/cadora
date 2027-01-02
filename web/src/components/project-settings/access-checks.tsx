@@ -1,16 +1,18 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
-import { AlertTriangle, Check, CheckCircle2, ChevronDown, ChevronRight, Circle, CircleDashed, Server, XCircle } from 'lucide-react'
+import { AlertTriangle, Check, CheckCircle2, ChevronDown, ChevronRight, Circle, CircleDashed, Loader2, Server, XCircle } from 'lucide-react'
 import { Action, Card, DirectoryRow, ModalDialog } from '@/components/patterns'
 import { CopyCommand, Pill, StatusDot, TimeAgo } from '@/components/common'
 import { failedChecks, fixCommands } from '@/components/setup/check-repair'
+import { RecheckSpace, useSettledCheck } from '@/components/setup/space-check'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { useProjectChecks } from '@/lib/queries'
 import type { Project, ProjectCheck } from '@/lib/types'
 
 export function AccessChecks({ project, checks, recheckButton }: { project: Project; checks: ReturnType<typeof useProjectChecks>; recheckButton?: ReactNode }) {
   const { t } = useTranslation()
+  const [openSpace, setOpenSpace] = useState<string>()
   const setupLink = (
     <Action variant="ghost" nativeButton={false} render={<Link to="/p/$pid/setup" params={{ pid: project.id }} />}>
       完整接入设置
@@ -33,6 +35,7 @@ export function AccessChecks({ project, checks, recheckButton }: { project: Proj
     || Number(b.pending || !b.items.length) - Number(a.pending || !a.items.length))
   const broken = sorted.filter(check => failedChecks(check).length > 0)
   const rest = sorted.filter(check => failedChecks(check).length === 0)
+  const opened = sorted.find(check => check.spaceId === openSpace)
   return (
     <section aria-label={t('onboard.setupTitle')} className="mt-(--ui-space-48) grid">
       <div className="flex items-center justify-between gap-3">
@@ -40,7 +43,7 @@ export function AccessChecks({ project, checks, recheckButton }: { project: Proj
         <span className="iris-recheck">{recheckButton}</span>
       </div>
       <p className="sr-only" aria-live="polite">
-        共检查 {sorted.length} 台空间{sorted.map(check => ` · ${check.spaceName} ${failedChecks(check).length ? `${failedChecks(check).length} 项异常` : '全部通过'}`)}
+        共检查 {sorted.length} 台空间{sorted.map(check => ` · ${check.spaceName} ${failedChecks(check).length ? `${failedChecks(check).length} 项异常` : check.failure ? t('onboard.checkFailed') : check.pending ? '检查中' : check.items.length ? '全部通过' : '等待检查'}`)}
       </p>
       {broken.map(check => {
         const failed = failedChecks(check)
@@ -67,10 +70,14 @@ export function AccessChecks({ project, checks, recheckButton }: { project: Proj
       <ul className="mt-6">
         {rest.map(check => (
           <li key={check.spaceId}>
-            <SpaceRow check={check} repo={project.repo} />
+            <SpaceRow check={check} receivedAt={checks.dataUpdatedAt} onOpen={() => setOpenSpace(check.spaceId)} />
           </li>
         ))}
       </ul>
+      {/* One dialog for the section, so it stays open when a check's result moves the space to another list. */}
+      <ModalDialog open={!!opened} onOpenChange={open => { if (!open) setOpenSpace(undefined) }} title={opened?.spaceName}>
+        {opened && <SpaceCheckDialog check={opened} receivedAt={checks.dataUpdatedAt} project={project} />}
+      </ModalDialog>
     </section>
   )
 }
@@ -94,24 +101,33 @@ function CheckRow({ label, ok, fix }: { label: string; ok: boolean; fix?: ReactN
   </>
 }
 
-function SpaceRow({ check, repo }: { check: ProjectCheck; repo: string }) {
-  const [open, setOpen] = useState(false)
+function SpaceRow({ check: latest, receivedAt, onOpen }: { check: ProjectCheck; receivedAt: number; onOpen: () => void }) {
+  const { t } = useTranslation()
+  const { check, waited } = useSettledCheck(latest, receivedAt)
   const passed = check.items.filter(item => item.ok || item.advisory).length
-  const detail = check.pending ? '检查中' : check.items.length ? `${passed} 项检查全部通过` : '等待检查'
-  return <>
-    <DirectoryRow icon={<Server />} title={check.spaceName} detail={detail} aria-haspopup="dialog" onClick={() => setOpen(true)} />
-    <ModalDialog open={open} onOpenChange={setOpen} title={check.spaceName}><SpaceCheckCard check={check} repo={repo} /></ModalDialog>
-  </>
+  const detail = check.failure ? `${t('onboard.checkFailed')} · ${t(`onboard.checkFailure.${check.failure.code}`)}`
+    : check.pending ? `检查中 · 已等待 ${waited} 秒` : check.items.length ? `${passed} 项检查全部通过` : '等待检查'
+  return <DirectoryRow icon={<Server />} title={check.spaceName} detail={detail} aria-haspopup="dialog" onClick={onOpen} />
 }
 
-function SpaceCheckCard({ check, repo }: { check: ProjectCheck; repo: string }) {
+function SpaceCheckDialog({ check: latest, receivedAt, project }: { check: ProjectCheck; receivedAt: number; project: Project }) {
+  const { check, waited } = useSettledCheck(latest, receivedAt)
+  return (
+    <div className="grid gap-3">
+      <SpaceCheckCard check={check} waited={waited} repo={project.repo} />
+      {!check.pending && <div className="flex justify-end"><RecheckSpace projectId={project.id} check={check} /></div>}
+    </div>
+  )
+}
+
+function SpaceCheckCard({ check, waited = 0, repo }: { check: ProjectCheck; waited?: number; repo: string }) {
   const { t } = useTranslation()
   const failed = failedChecks(check)
   const passed = check.pending ? [] : check.items.filter(item => item.ok || item.advisory)
   const time = check.at > 0 && (
     <span className="ml-auto shrink-0 text-xs text-muted-foreground"><TimeAgo at={check.at} />检查</span>
   )
-  const offline = check.spaceState !== 'online' && <p className="text-xs text-muted-foreground">{t('onboard.spaceOffline')}</p>
+  const offline = check.spaceState !== 'online' && !check.failure && <p className="text-xs text-muted-foreground">{t('onboard.spaceOffline')}</p>
 
   if (failed.length === 0 && passed.length > 0) {
     return (
@@ -138,9 +154,13 @@ function SpaceCheckCard({ check, repo }: { check: ProjectCheck; repo: string }) 
         <h3 className="min-w-0 wrap-anywhere font-semibold text-foreground">{check.spaceName}</h3>
         {failed.length > 0 ? (
           <Pill tone="destructive">{failed.length} 项异常</Pill>
-        ) : <Pill tone="neutral"><CircleDashed className="size-4" aria-hidden />{check.pending ? t('onboard.checking') : '等待检查'}</Pill>}
-        {!check.pending && time}
+        ) : check.failure ? <Pill tone="destructive">{t('onboard.checkFailed')}</Pill>
+          : check.pending ? <Pill tone="neutral"><Loader2 className="size-4 animate-spin" aria-hidden />{t('onboard.checking')}</Pill>
+          : <Pill tone="neutral"><CircleDashed className="size-4" aria-hidden />等待检查</Pill>}
+        {!check.pending && !check.failure && time}
       </header>
+      {check.pending && <p className="text-sm text-muted-foreground tabular-nums">{t('onboard.checkWaited', { waited, limit: Math.round(check.timeoutMs / 1000) })}</p>}
+      {check.failure && <p role="status" className="text-sm wrap-anywhere text-foreground">{check.failure.message}</p>}
       {offline}
       {failed.length > 0 && (
         <ul className="space-y-3">

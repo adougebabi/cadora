@@ -415,7 +415,9 @@ func (s *Store) SaveSettings(projectID string, patch json.RawMessage) (*model.Pr
 		}
 		// Which spaces work on it, or how it merges, may have changed: check access again.
 		if recheck {
-			markChecksStale(tx, projectID)
+			if err := requestChecks(tx, projectID, "", s.now()); err != nil {
+				return err
+			}
 		}
 		return nil
 	})

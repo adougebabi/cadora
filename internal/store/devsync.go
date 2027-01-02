@@ -73,7 +73,7 @@ func targetWatches(tx *sql.Tx, spaceID string) []TargetWatch {
 }
 
 // rememberHead adds sha to the project's known target heads.
-func rememberHead(tx *sql.Tx, projectID, sha string) {
+func rememberHead(tx *sql.Tx, projectID, sha string, now int64) {
 	if sha == "" {
 		return
 	}
@@ -88,9 +88,9 @@ func rememberHead(tx *sql.Tx, projectID, sha string) {
 		}
 	}
 	tx.Exec("UPDATE projects SET target_heads=? WHERE id=?", encodeJSON(out), projectID)
-	// Refresh file inventories whose target branch has moved.
-	tx.Exec(`UPDATE project_checks SET stale=1, asked=0 WHERE project_id=? AND facts<>''
-		AND json_extract(facts,'$.targetHead')<>?`, projectID, sha)
+	// Refresh file inventories whose target branch has moved. A check already waiting keeps its deadline.
+	tx.Exec(`UPDATE project_checks SET requested=CASE WHEN stale=1 THEN requested ELSE ? END, stale=1, asked=0
+		WHERE project_id=? AND facts<>'' AND json_extract(facts,'$.targetHead')<>?`, now, projectID, sha)
 }
 
 // ReportTargetHeads takes what a space saw: project → the head of its target branch. A head the flow
@@ -128,7 +128,7 @@ func (s *Store) ReportTargetHeads(spaceID string, heads map[string]string) error
 				// It may be the flow's own merge, not reported yet: the next report decides.
 				continue
 			}
-			rememberHead(tx, projectID, sha)
+			rememberHead(tx, projectID, sha, s.now())
 			if len(known) == 0 {
 				continue // the first head seen for the project: nothing to compare it with
 			}

@@ -493,7 +493,7 @@ export function useSavePlanAnswers() {
 }
 export const useEngines = () => useQuery({ queryKey: ['engines'], queryFn: api.engines })
 export const useProjectChecks = (projectId: string) =>
-  useQuery({ queryKey: ['checks', projectId], queryFn: () => api.projectChecks(projectId), refetchInterval: (q) => (q.state.data?.some((c) => c.pending) ? 3000 : false) })
+  useQuery({ queryKey: ['checks', projectId], queryFn: () => api.projectChecks(projectId), refetchInterval: (q) => (q.state.data?.some((c) => c.pending || c.failure) ? 3000 : false) })
 export function useCreateProject() {
   const done = useInvalidateAll()
   return useMutation({ mutationFn: (v: NewProject) => api.createProject(v), onSuccess: done })
@@ -506,7 +506,7 @@ export function useDraftDoc(projectId: string) {
 }
 export function useRecheck(projectId: string) {
   const done = useInvalidateAll()
-  return useMutation({ mutationFn: () => api.recheck(projectId), onSuccess: done })
+  return useMutation({ mutationFn: (spaceId?: string) => api.recheck(projectId, spaceId), onSuccess: done })
 }
 export function useToggleSpace(projectId: string) {
   const done = useInvalidateAll()

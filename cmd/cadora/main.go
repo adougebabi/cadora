@@ -201,6 +201,14 @@ func serve(args []string) error {
 	if srv.StallRequest, err = envDuration(brand.EnvPrefix + "STALL_REQUEST"); err != nil {
 		return err
 	}
+	// How long a space may take to answer an access check before it is reported as failed (T-928).
+	checkTimeout, err := envDuration(brand.EnvPrefix + "SPACE_CHECK_TIMEOUT")
+	if err != nil {
+		return err
+	}
+	if used := st.SetCheckTimeout(checkTimeout); checkTimeout != 0 && used != checkTimeout {
+		log.Printf("%sSPACE_CHECK_TIMEOUT=%v is outside %v–%v, using %v", brand.EnvPrefix, checkTimeout, store.MinCheckTimeout, store.MaxCheckTimeout, used)
+	}
 	ui := webui.FS()
 	if ui == nil {
 		log.Printf("this binary has no web app built in; serving the API only")

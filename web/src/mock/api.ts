@@ -33,6 +33,7 @@ import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, EffortChoices, Pro
 import { unavailable } from '@/lib/types'
 import type { Bot, BotPatch, ChatImage, CheckKey, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Memory, MentionCandidate, Message, NewProject, Overview, ProgressMessage, Project, ProjectCheck, ProjectSettings, ProviderSettings, QueueEntry, QuotaWindowKey, Role, SlotOverride, SlotOverrideInput, SlotPolicy, Space, Task, TaskUsage, TextMessage } from '@/lib/types'
 import { injectSkeletonFailure, skeletonScenario } from './skeleton'
+import { injectSpaceCheck, requestSpaceCheck, spaceCheckScenario } from './space-check.ts'
 import { cadoraIssuesMock } from './cadora-issues'
 
 // Project memory in the demo (design §7.7).
@@ -1724,14 +1725,14 @@ export const api = {
     return p
   },
   projectChecks: (projectId: string) =>
-    respond<ProjectCheck[]>(injectSkeletonFailure(
+    respond<ProjectCheck[]>(injectSpaceCheck(projectId, injectSkeletonFailure(
       db.spaces
         .filter((sp) => sp.projects.includes(projectId))
         .map((sp) => {
           const cadora = projectId === 'cadora'
           const keys = cadora ? checkKeys : checkKeys.slice(0, 4)
           return {
-            spaceId: sp.id, spaceName: sp.name, spaceState: sp.state, pending: false,
+            spaceId: sp.id, spaceName: sp.name, spaceState: sp.state, pending: false, waitedMs: 0, timeoutMs: 50_000,
             at: checkedAt.get(projectId) ?? firstCheckAt,
             items: keys.map(key => {
               const detail = cadora
@@ -1740,7 +1741,7 @@ export const api = {
               return { key, ok: !detail, detail }
             }),
           }
-        }), skeletonScenario()),
+        }), skeletonScenario()), spaceCheckScenario()),
     ),
   async docsCheck(projectId: string) {
     if (projectId === 'cadora') checkCoverageError('setupDocsError')
@@ -1768,8 +1769,9 @@ export const api = {
     notify()
     return structuredClone(p)
   },
-  async recheck(projectId: string) {
+  async recheck(projectId: string, spaceId?: string) {
     await wait(250)
+    requestSpaceCheck(projectId, db.spaces.filter(sp => sp.projects.includes(projectId) && (!spaceId || sp.id === spaceId)).map(sp => sp.id))
     // This preview scenario simulates a first push discovered by the next workspace check.
     if (projectId === emptyRepository.id && new URLSearchParams(globalThis.location?.search).get('branch-picker') === 'first-push') {
       repositoryBranches.set(projectId, ['workbench/stable', 'workbench/preview', 'docs/initial'])

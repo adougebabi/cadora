@@ -698,9 +698,9 @@
 | 新建项目、空间选择和连接（NewProjectPage） | 数值极值 | `scenarios.ts#newProjectNumericLimits` · #/projects/new?mock-scenario=newProjectNumericLimits，输入 1 或 40 字符的合法项目 ID 后显示可创建。 | 已覆盖 |
 | 新建项目、空间选择和连接（NewProjectPage） | 无数据（未知） | — · NewProjectPage 在仓库、项目 ID 或空间缺失时显示表单提示，不使用未知状态。 | 不适用 |
 | 仓库、目标分支和接入检查（RepositorySettings、AccessChecks、SetupPage） | 默认 | `api.ts#api.projectChecks` · #/p/cadora/settings?tab=repository，查看各空间检查。 | 已覆盖 |
-| 仓库、目标分支和接入检查（RepositorySettings、AccessChecks、SetupPage） | 加载 | `api.ts#api.branches` · #/p/cadora/settings?tab=repository，等待分支列表；点击重新检查也有处理中。 | 已覆盖 |
+| 仓库、目标分支和接入检查（RepositorySettings、AccessChecks、SetupPage） | 加载 | `api.ts#api.branches` · #/p/cadora/settings?tab=repository，等待分支列表；点击重新检查也有处理中，加 &space-check=pass 可看等待秒数（`space-check.ts`）。 | 已覆盖 |
 | 仓库、目标分支和接入检查（RepositorySettings、AccessChecks、SetupPage） | 空 | `api.ts#api.branches` · #/p/empty-repository/settings?tab=repository，仓库尚无分支。 | 已覆盖 |
-| 仓库、目标分支和接入检查（RepositorySettings、AccessChecks、SetupPage） | 错误 | `skeleton.ts#injectSkeletonFailure` · #/p/cadora/settings?tab=repository&skeleton=target-readonly，接入的 skeleton 附加检查报告拒绝。 | 已覆盖 |
+| 仓库、目标分支和接入检查（RepositorySettings、AccessChecks、SetupPage） | 错误 | `skeleton.ts#injectSkeletonFailure` · #/p/cadora/settings?tab=repository&skeleton=target-readonly，接入的 skeleton 附加检查报告拒绝；检查超时用 &space-check=timeout（`space-check.ts`）。 | 已覆盖 |
 | 仓库、目标分支和接入检查（RepositorySettings、AccessChecks、SetupPage） | 成功 | `api.ts#api.recheck` · /?branch-picker=first-push#/p/empty-repository/settings?tab=repository，执行检查后发现首次推送分支。 | 已覆盖 |
 | 仓库、目标分支和接入检查（RepositorySettings、AccessChecks、SetupPage） | 禁用 | `api.ts#api.branches` · #/p/empty-repository/settings?tab=repository，无分支时目标分支无法保存。 | 已覆盖 |
 | 仓库、目标分支和接入检查（RepositorySettings、AccessChecks、SetupPage） | 长文本/多行内容 | `api.ts#api.projectChecks` · #/p/cadora/settings?tab=repository，展开多条通过/失败原因。 | 已覆盖 |

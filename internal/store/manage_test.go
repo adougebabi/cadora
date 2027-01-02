@@ -183,7 +183,7 @@ func TestTargetBranchAfterFirstPush(t *testing.T) {
 		t.Fatal(err)
 	}
 	clock.add(time.Minute)
-	if err := s.RecheckProject("demo"); err != nil {
+	if err := s.RecheckProject("demo", ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SaveCheck(sp, "demo", read, []string{"dev", "docs"}, nil); err != nil {

@@ -164,8 +164,10 @@ export const httpApi = {
   modelTiers: () => call<GlobalTiers>('GET', '/model-tiers'),
   saveModelTiers: (tiers: GlobalTiers) => call<GlobalTiers>('PUT', '/model-tiers', tiers),
   createProject: (v: NewProject) => call<Project>('POST', '/projects', v),
-  projectChecks: (projectId: string) => call<ProjectCheck[]>('GET', `/projects/${enc(projectId)}/checks`),
-  recheck: (projectId: string) => call('POST', `/projects/${enc(projectId)}/checks`),
+  projectChecks: (projectId: string) => call<ProjectCheck[]>('GET', `/projects/${enc(projectId)}/checks`, undefined, AbortSignal.timeout(10_000)),
+  /** Every space of the project, or only spaceId. */
+  recheck: (projectId: string, spaceId?: string) =>
+    call('POST', `/projects/${enc(projectId)}/checks${spaceId ? `?space=${enc(spaceId)}` : ''}`, undefined, AbortSignal.timeout(10_000)),
   docsCheck: (projectId: string) => call<DocsCheck>('GET', `/projects/${enc(projectId)}/docs`),
   draftDoc: (projectId: string) => call<Proposal>('POST', `/projects/${enc(projectId)}/docs/draft`),
   assignSpace: (projectId: string, spaceId: string) => call('PUT', `/projects/${enc(projectId)}/spaces/${enc(spaceId)}`),
