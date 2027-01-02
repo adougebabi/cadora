@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { argv, exit } from 'node:process'
+import { findNewGlobalSelectors } from './css-boundaries.mjs'
 
 const args = argv.slice(2)
 let ruleFilter = 'all'
@@ -205,9 +206,22 @@ for (const { file, line, text } of added) {
     if (text.includes('!important')) {
       errors.push(`${file}:${line} [css-boundaries] Avoid adding !important in CSS; fix cascade layers or component constraints instead.`)
     }
-    if (file.endsWith('/src/index.css') && /^\s*(?:\.|\[data-|#)/.test(text)) {
-      errors.push(`${file}:${line} [css-boundaries] Do not add new component/page selectors to index.css; colocate styles in component CSS or Tailwind utilities.`)
-    }
+  }
+}
+
+if (checkBoundaries) {
+  const git = (...gitArgs) => execFileSync('git', gitArgs, { encoding: 'utf8', maxBuffer: 20 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })
+  const repoRoot = git('rev-parse', '--show-toplevel').trim()
+  const orNull = (read) => { try { return read() } catch { return null } }
+  const readAt = (ref) => (file) => orNull(() => git('show', `${ref}:${file}`))
+  // Same two sides as loadDiff(): merge base and HEAD, or HEAD and the working tree.
+  const readBase = readAt(target ? git('merge-base', target, 'HEAD').trim() : 'HEAD')
+  const readHead = target ? readAt('HEAD') : (file) => orNull(() => readFileSync(join(repoRoot, file), 'utf8'))
+  const addedLines = new Set(added.map(({ file, line }) => `${file}:${line}`))
+
+  for (const { file, line, selector, hooks } of findNewGlobalSelectors({ readBase, readHead, isAdded: (file, line) => addedLines.has(`${file}:${line}`) })) {
+    if (!inScope(file, prefixes)) continue
+    errors.push(`${file}:${line} [css-boundaries] Do not add component/page selector "${selector}" to a global stylesheet (${hooks.join(', ')}); put it in a CSS file the component imports, or use Tailwind utilities. Hooks shared across components are listed in web/scripts/css-boundaries.mjs.`)
   }
 }
 
