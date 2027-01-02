@@ -28,6 +28,6 @@ origin: [T-1001, T-1005]
 
 ## CI 实际行为
 
-- CI 的 Web 任务在每个 PR 上以目标分支为 `{target}` 跑全部 Web 静态规则，其中包含本检查，命中即失败；推送到 main 时不跑这一步。
+- CI 的 Web 任务在每个 PR 上以目标分支为 `{target}` 跑全部 Web 静态规则，其中包含本检查，命中即失败；合并后的推送不再跑，发版标签触发的 CI 也跳过这一步。
 - 每次 CI 都跑 `pnpm test:rules`，用最小差异样例验证本检查的拦截与放行。
 - PM 派工时在 brief 里写明「推送前在本地跑通 Web 静态规则、type-check、build、demo build」，不要等 CI 报错再回来改一轮。
