@@ -1,5 +1,5 @@
 // cadora: T-1004 C1
-// 任务表单、看板紧凑搜索和敞开式聊天卡：输入框边框对比度 ≥ 3:1，弹窗关闭按钮的热区够大而图标不变，
+// 任务表单、看板紧凑搜索和敞开式聊天卡：输入框边框对比度 ≥ 3:1（失焦和聚焦都测），弹窗关闭按钮的热区够大而图标不变，
 // 搜索能匹配、能显示无结果、能清空，敞开式卡片的最大宽度和间距不变。
 import assert from 'node:assert/strict'
 import { expect as baseExpect } from '@playwright/test'
@@ -10,6 +10,8 @@ const base = previewUrl()
 const shots = process.env.CADORA_EVIDENCE_DIR
 const group = '/#/p/cadora/group?mock-scenario=groupSearch'
 const board = `${group}&tab=board`
+
+const focused = { light: [], dark: [] }
 
 const style = (locator, ...names) => locator.evaluate((el, keys) => {
   const s = getComputedStyle(el)
@@ -43,6 +45,36 @@ async function checkBorder(control, label) {
   assert.ok(ratio >= 3, `${label} 边框对比度只有 ${ratio.toFixed(2)}:1`)
 }
 
+/** A focused field, as drawn on the page: its border against its own fill, its focus ring against the surface around it. */
+async function checkFocus(control, label) {
+  await control.focus()
+  await expect(control, `${label} 已聚焦`).toBeFocused()
+  await expect.poll(() => control.evaluate(el => el.getAnimations().length)).toBe(0)
+  const { ring, outline, width, borderRatio, ringRatio } = await control.evaluate(el => {
+    const ctx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })
+    const luminance = colors => {
+      for (const color of ['white', ...colors]) { ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1) }
+      const [r, g, b] = [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3).map(v => v / 255)
+        .map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    const contrast = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+    const around = []
+    for (let node = el.parentElement; node; node = node.parentElement) around.unshift(getComputedStyle(node).backgroundColor)
+    const s = getComputedStyle(el), fill = [...around, s.backgroundColor]
+    const [, color, ring] = s.boxShadow.match(/^(.+\)) (0px 0px 0px [\d.]+px)$/) ?? []
+    return {
+      ring, outline: s.outlineWidth, width: s.borderTopWidth,
+      borderRatio: contrast(luminance([...fill, s.borderTopColor]), luminance(fill)),
+      ringRatio: color ? contrast(luminance([...around, color]), luminance(around)) : 0,
+    }
+  })
+  assert.deepEqual({ ring, outline, width }, { ring: '0px 0px 0px 1px', outline: '0px', width: '1px' }, `${label} 焦点环和边框粗细`)
+  assert.ok(borderRatio >= 3, `${label} 聚焦边框对输入框底色只有 ${borderRatio.toFixed(2)}:1`)
+  assert.ok(ringRatio >= 3, `${label} 焦点环对周围底色只有 ${ringRatio.toFixed(2)}:1`)
+  focused[label.includes('暗色') ? 'dark' : 'light'].push(borderRatio, ringRatio)
+}
+
 /** Points just inside the required square all reach the button, and its own box and glyph keep their size. */
 async function checkClose(dialog, size, label) {
   const close = dialog.locator('> [data-slot=dialog-close]')
@@ -62,6 +94,7 @@ async function checkClose(dialog, size, label) {
 async function projectForm(page, label) {
   await page.goto(`${base}/#/projects/new`)
   await checkBorder(page.getByLabel('仓库地址').first(), `${label} 仓库地址`)
+  await checkFocus(page.getByLabel('仓库地址').first(), `${label} 仓库地址`)
 }
 
 async function taskForm(page, label, { width, touch }) {
@@ -73,17 +106,9 @@ async function taskForm(page, label, { width, touch }) {
   await expect(title).toBeVisible()
   await expect(submit, `${label} 没有标题不能派工`).toBeDisabled()
 
-  await title.focus()
-  await expect.poll(() => title.evaluate(el => el.getAnimations().length)).toBe(0)
-  const focus = await title.evaluate(el => {
-    const probe = el.parentElement.appendChild(document.createElement('i'))
-    probe.style.color = 'var(--ui-primary)'
-    const primary = getComputedStyle(probe).color
-    probe.remove()
-    const s = getComputedStyle(el)
-    return { border: s.borderTopColor === primary, ring: s.boxShadow.includes(`${primary} 0px 0px 0px 1px`), outline: s.outlineWidth }
-  })
-  assert.deepEqual(focus, { border: true, ring: true, outline: '0px' }, `${label} 焦点表现`)
+  await checkFocus(title, `${label} 任务标题`)
+  if (shots) await page.screenshot({ path: `${shots}/t1004-focus-${label.replaceAll(' ', '-')}.png` })
+  await checkFocus(brief, `${label} 任务说明`)
   await brief.focus()
   await checkBorder(title, `${label} 任务标题`)
   await title.focus()
@@ -198,4 +223,4 @@ if (failures.length) {
   console.error(failures.join('\n'))
   process.exit(1)
 }
-console.log(`通过 C1：任务表单、看板搜索和敞开式卡片，共 ${total} 个场景`)
+console.log(`通过 C1：任务表单、看板搜索和敞开式卡片，共 ${total} 个场景；聚焦态最低对比度亮色 ${Math.min(...focused.light).toFixed(2)}、暗色 ${Math.min(...focused.dark).toFixed(2)}`)

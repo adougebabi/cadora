@@ -3,5 +3,5 @@
    Unlayered: it has to outrank the Tailwind classes in the markup. */
 :is([data-slot=input], [data-slot=textarea], [data-slot=select-trigger]):not([data-appearance=bare]) { border-radius: var(--ui-radius-control); border-color: var(--ui-border-control); font-size: var(--ui-text-2); }
 :is([data-slot=input], [data-slot=select-trigger]):not([data-appearance=bare]) { min-height: var(--ui-control-h-field); }
-:is([data-slot=input], [data-slot=textarea], [data-slot=select-trigger]):not([data-appearance=bare]):focus-visible { border-color: var(--ui-primary); outline: 0; box-shadow: 0 0 0 1px var(--ui-primary); }
+:is([data-slot=input], [data-slot=textarea], [data-slot=select-trigger]):not([data-appearance=bare]):focus-visible { border-color: var(--ui-focus); outline: 0; box-shadow: 0 0 0 1px var(--ui-focus); }
 :is([data-slot=input], [data-slot=textarea], [data-slot=select-trigger]):not([data-appearance=bare])[aria-invalid=true] { border-color: var(--ui-danger-ink); }

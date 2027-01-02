@@ -1,5 +1,6 @@
 // cadora: T-1004 C1, C3
 // 自动化「每周」的星期选项和步进器按钮：点击区在所有宽度都够 44×44px 且互不重叠，按钮看得见的尺寸不变。
+// 步进器到上下限时停住，没保存就关掉或刷新都不会留下改动。
 // 步进器已启用按钮的边框对按钮底色和面板底色都 ≥ 3:1，亮暗两套主题都测。
 import assert from 'node:assert/strict'
 import { expect as baseExpect } from '@playwright/test'
@@ -119,6 +120,50 @@ async function stepper(page, label) {
   if (shots) await page.screenshot({ path: `${shots}/t1004-slots-${label}.png` })
 }
 
+async function openStepper(page) {
+  await page.getByRole('button', { name: /^并发设置/ }).click()
+  const panel = page.getByRole('dialog', { name: '调整并发' })
+  const slots = panel.getByRole('group', { name: 'Bot 槽位' })
+  await expect(slots).toBeVisible()
+  return { panel, value: slots.locator('output'), less: slots.getByRole('button', { name: /^减少/ }), more: slots.getByRole('button', { name: /^增加/ }) }
+}
+
+/** Limits, closing without saving, and reloading. The dialog has no 取消: its close button and Escape are the ways to cancel. */
+async function stepperStates(page, label) {
+  await page.goto(`${base}/#/spaces?mock-scenario=spacesSingle`)
+  let { panel, value, less, more } = await openStepper(page)
+  const saved = await value.textContent()
+  const max = (await panel.getByText(/^节点上限为/).textContent()).match(/上限为 (\d+)/)[1]
+  assert.ok(Number(saved) > 1 && Number(saved) < Number(max), `${label} 起始值 ${saved} 不在 1 和 ${max} 之间`)
+
+  for (const [button, other, limit, name] of [[more, less, max, '上限'], [less, more, '1', '下限']]) {
+    for (let clicks = 0; clicks < 64 && await button.isEnabled(); clicks++) await button.click()
+    await expect(value, `${label} 停在${name}`).toHaveText(limit)
+    await expect(button, `${label} 到${name}后按钮禁用`).toBeDisabled()
+    await expect(other, `${label} 到${name}后另一个按钮可用`).toBeEnabled()
+    assert.equal(await button.evaluate(el => getComputedStyle(el).opacity), '0.4', `${label} 到${name}的禁用样式`)
+    await button.click({ force: true })
+    await expect(value, `${label} 到${name}后再点不变`).toHaveText(limit)
+    await other.click()
+    await expect(button, `${label} 离开${name}后按钮恢复`).toBeEnabled()
+  }
+
+  for (const cancel of [() => panel.getByRole('button', { name: '关闭' }).click(), () => page.keyboard.press('Escape')]) {
+    await expect(value).not.toHaveText(saved)
+    await cancel()
+    await expect(panel, `${label} 已关闭`).toHaveCount(0);
+    ({ panel, value, less, more } = await openStepper(page))
+    await expect(value, `${label} 取消后再打开是原来的值`).toHaveText(saved)
+    await more.click()
+  }
+
+  await page.reload();
+  ({ value, more } = await openStepper(page))
+  await expect(value, `${label} 刷新后重开是原来的值`).toHaveText(saved)
+  await more.click()
+  await expect(value, `${label} 刷新后还能调整`).toHaveText(String(Number(saved) + 1))
+}
+
 const measured = { light: [], dark: [] }
 const stepperBorder = colorScheme => async function stepperBorder(page, label) {
   await page.goto(`${base}/#/spaces?mock-scenario=spacesSingle`)
@@ -129,7 +174,7 @@ const stepperBorder = colorScheme => async function stepperBorder(page, label) {
   measured[colorScheme].push(...await checkBorders(panel.locator('.iris-stepper button:enabled'), `${label} ${colorScheme === 'dark' ? '暗色' : '亮色'}`))
 }
 
-const jobs = WIDTHS.flatMap(width => [[weekdays, width], [stepper, width]])
+const jobs = WIDTHS.flatMap(width => [[weekdays, width], [stepper, width], [stepperStates, width]])
 for (const colorScheme of ['light', 'dark']) {
   for (const width of [375, 768, 1024, 1280, 1440]) jobs.push([stepperBorder(colorScheme), width, colorScheme])
 }
@@ -157,4 +202,4 @@ if (failures.length) {
   console.error(failures.join('\n'))
   process.exit(1)
 }
-console.log(`通过 C1 C3：星期选项和步进器按钮的点击区、步进器边框对比度（最低亮色 ${Math.min(...measured.light).toFixed(2)}、暗色 ${Math.min(...measured.dark).toFixed(2)}），共 ${total} 个场景`)
+console.log(`通过 C1 C3：星期选项和步进器按钮的点击区、步进器上下限和取消重开、步进器边框对比度（最低亮色 ${Math.min(...measured.light).toFixed(2)}、暗色 ${Math.min(...measured.dark).toFixed(2)}），共 ${total} 个场景`)
