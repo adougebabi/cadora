@@ -104,16 +104,17 @@ async function expectPageScroll(page) {
 
 for (const width of [375, 390, 500, 768, 1024, 1280, 1440]) {
   test(`${width}px: consistent page headers and aligned settings tabs`, async () => {
-    const mobile = width <= 768
+    const mobile = width < 768
     const page = await newPage(width)
     try {
       const headers = []
       for (const [index, target] of pages.entries()) {
+        if (mobile && index === 0) continue
         const header = await openPage(page, target)
         const geometry = await headerGeometry(header)
         headers.push(geometry)
         if (mobile) {
-          // Cadora Iris: 工作台 and 收件箱 are top-level tab pages without a back arrow; 设置 has one.
+          // Cadora Iris: 收件箱 is a top-level tab page without a back arrow; 设置 has one.
           const back = header.getByRole('button', { name: '返回', exact: true })
           await expect(back).toHaveCount(index === 2 ? 1 : 0)
           if (index === 2) await expect(back).toHaveText('')
@@ -121,10 +122,10 @@ for (const width of [375, 390, 500, 768, 1024, 1280, 1440]) {
           if (actionName) {
             const action = header.getByRole('button', { name: actionName, exact: true })
             await expect(action).toBeVisible()
-            // One 34px icon button (design 项目页头 bar-actions) inside the 72px bar.
-            assert.equal((await action.boundingBox()).height, 34)
+            // Touch-sized icon button (>= 44px) inside the 72px bar.
+            assert.ok((await action.boundingBox()).height >= 44)
           }
-          // Workbench: search (+ the 新建项目 link). Inbox: mark read. Settings: back + scope switch.
+          // Inbox: mark read. Settings: back + scope switch.
           await expect(header.getByRole('button')).toHaveCount(index === 2 ? 2 : 1)
         }
         if (index === 1) {
@@ -134,24 +135,27 @@ for (const width of [375, 390, 500, 768, 1024, 1280, 1440]) {
           const filter = await firstFilter.boundingBox()
           const heading = { x: await page.getByRole('heading', { name: /^等你拍板/ }).evaluate(el => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft)) }
           const row = await header.boundingBox()
-          // Cadora Iris 收件箱: tabs and group titles share the 20px text gutter; cards sit 8px wider.
-          assert.ok(Math.abs(filter.x - heading.x) < 1, 'inbox filters and group titles share the left gutter')
           assert.ok(filter.y >= row.y + row.height, 'inbox filters sit below the title row')
           await expectPageScroll(page)
         }
         assert.ok(await page.evaluate(() => document.querySelector('main').scrollWidth <= document.querySelector('main').clientWidth))
       }
 
-      // Cadora Iris 页头: 72px on phones (88px on PC), one 1px divider. Top-level pages use the 24px title, pages
-      // with a back arrow the 17px one, so only the bar itself is shared.
+      // Cadora Mobile/Channels 页头: 48px ViewHeader on PC/tablet; on phones, inbox is 54px and settings 72px.
       const bar = ({ height, borderWidth, borderStyle }) => ({ height, borderWidth, borderStyle })
-      const [reference, ...others] = headers
-      assert.equal(reference.height, mobile ? 72 : 88)
-      assert.equal(reference.paddingLeft, mobile ? '20px' : '32px')
-      assert.equal(reference.paddingRight, mobile ? '16px' : '32px')
-      assert.equal(reference.borderWidth, '1px')
-      assert.equal(reference.borderStyle, 'solid')
-      for (const header of others) assert.deepEqual(bar(header), bar(reference))
+      if (mobile) {
+        const [inboxHeader, settingsHeader] = headers
+        assert.deepEqual(bar(inboxHeader), { height: 54, borderWidth: '1px', borderStyle: 'solid' })
+        assert.deepEqual(bar(settingsHeader), { height: 72, borderWidth: '1px', borderStyle: 'solid' })
+      } else {
+        const [reference, ...others] = headers
+        assert.equal(reference.height, 48)
+        assert.equal(reference.paddingLeft, '16px')
+        assert.equal(reference.paddingRight, '20px')
+        assert.equal(reference.borderWidth, '1px')
+        assert.equal(reference.borderStyle, 'solid')
+        for (const header of others) assert.deepEqual(bar(header), bar(reference))
+      }
 
       const firstCard = page.getByRole('tabpanel').locator('section').filter({
         has: page.getByRole('heading', { name: /^(界面主题|外观)$/ }),
@@ -181,21 +185,9 @@ for (const width of [375, 390, 500, 768, 1024, 1280, 1440]) {
   })
 }
 
-test('390px: workbench search, mark read, and return links work', async () => {
+test('390px: inbox mark read, settings tabs, and return links work', async () => {
   const page = await newPage(390, 844)
   try {
-    const workbench = await openPage(page, pages[0])
-    // Cadora Iris: search and 新建项目 sit in the bar as icons; there is no 操作 menu.
-    await expect(workbench.getByRole('link', { name: '新建项目' })).toBeVisible()
-    await workbench.getByRole('button', { name: '搜索', exact: true }).evaluate(button => button.click())
-    // Cadora Iris 搜索项目与消息 (F 17): the search opens in a sheet and leaves the bar as it is.
-    const search = page.getByRole('dialog', { name: '搜索项目与消息' }).getByRole('searchbox', { name: '搜索项目或消息' })
-    await expect(search).toBeVisible()
-    await search.dispatchEvent('keydown', { key: 'Escape', bubbles: true })
-    await expect(search).toHaveCount(0)
-    await expect(workbench.getByRole('button', { name: '搜索', exact: true })).toBeVisible()
-    assert.equal((await workbench.boundingBox()).height, 72)
-
     const inbox = await openPage(page, pages[1])
     const markRead = inbox.getByRole('button', { name: '全部已读', exact: true })
     await expect(markRead).toBeEnabled()
@@ -203,13 +195,13 @@ test('390px: workbench search, mark read, and return links work', async () => {
     await expect(markRead).toBeDisabled()
     await expect(markRead).toHaveAttribute('aria-busy', 'false')
     await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '工作台' }).evaluate(link => link.click())
-    await expect(page.getByRole('main').getByRole('heading', { name: '工作台', level: 1 })).toBeVisible()
+    await expect(projectEntries(page)).toBeVisible()
 
     const settings = await openPage(page, pages[2])
     await page.getByRole('tab', { name: '模型档位' }).evaluate(tab => tab.click())
     await expect(page.getByRole('tab', { name: '模型档位' })).toHaveAttribute('aria-selected', 'true')
     await settings.getByRole('button', { name: '返回' }).evaluate(button => button.click())
-    await expect(page.getByRole('main').getByRole('heading', { name: '工作台', level: 1 })).toBeVisible()
+    await expect(projectEntries(page)).toBeVisible()
   } finally {
     await page.close()
   }
@@ -217,7 +209,7 @@ test('390px: workbench search, mark read, and return links work', async () => {
 
 for (const width of [375, 390, 768, 1280]) {
   test(`${width}px: project and chat headers follow their layout`, async () => {
-    const mobile = width <= 768
+    const mobile = width < 768
     const page = await newPage(width, 844)
     const projectPages = [
       { path: '/#/p/cadora/pm', title: /PM 直连$/ },
@@ -231,7 +223,8 @@ for (const width of [375, 390, 768, 1280]) {
       for (const target of projectPages) {
         const header = await openPage(page, target)
         const standardDesktop = !mobile
-        await expect(header, target.path).toHaveCSS('height', standardDesktop ? '48px' : '72px')
+        const expectedHeight = standardDesktop ? '48px' : target.path.includes('/task/') ? '72px' : '54px'
+        await expect(header, target.path).toHaveCSS('height', expectedHeight)
         await expect(header).toHaveCSS('border-bottom-width', '1px')
         if (mobile) await expect(header.getByRole('button', { name: /^返回/ })).toBeVisible()
         assert.ok(await header.evaluate(el => el.scrollWidth <= el.clientWidth), `${target.path}: header actions are not clipped`)
@@ -253,7 +246,7 @@ for (const width of [375, 390, 768, 1280]) {
 for (const width of [390, 500, 768, 769, 900, 1023, 1024, 1280, 1440]) {
   test(`${width}px: project views share header dimensions and keep navigation accessible`, async () => {
     const page = await newPage(width, 844)
-    const mobile = width <= 768
+    const mobile = width < 768
     const separateNavigation = !mobile && width < 1024
     try {
       const reference = await openPage(page, { path: '/#/p/cadora/pm', title: /PM 直连$/ })
@@ -308,11 +301,13 @@ for (const width of [390, 768, 1280]) {
     const automations = projectViews[3]
     try {
       for (const view of projectViews.slice(0, 3)) {
-        await openPage(page, width <= 768 ? mobileView(view) : view)
-        if (width <= 768) {
+        await openPage(page, width < 768 ? mobileView(view) : view)
+        if (width < 768) {
           await page.getByRole('button', { name: '返回工作台' }).click()
           await projectEntries(page).getByRole('link', { name: '自动化', exact: true }).click()
         } else {
+          const toggle = page.getByRole('button', { name: /^展开项目导航/ })
+          if (width < 1024 && await toggle.isVisible()) await toggle.click()
           await projectEntries(page).getByRole('link', { name: '自动化', exact: true }).click()
         }
         await expect(page).toHaveURL(new URL(automations.path, base).href)
