@@ -12,6 +12,7 @@
   color: var(--ui-ink-1);
 }
 .iris-stepper button {
+  position: relative;
   display: grid;
   place-items: center;
   inline-size: var(--ui-space-40);
@@ -21,6 +22,10 @@
   background: var(--ui-surface-1);
   color: var(--ui-ink-2);
 }
+/* Transparent 44px hit area at every width; the square itself stays 40px. */
+.iris-stepper button::after { content: ""; position: absolute; inset: min(0px, calc((100% - var(--ui-control-h-touch)) / 2)); }
+/* The last button sits on the edge of a scrolling panel: it grows inwards only, so the panel neither clips it nor scrolls sideways. */
+.iris-stepper button:last-child::after { inset-inline: min(0px, calc(100% - var(--ui-control-h-touch))) 0; }
 .iris-stepper button svg { inline-size: var(--ui-icon-sm); block-size: var(--ui-icon-sm); }
 .iris-stepper button:disabled { opacity: 0.4; }
 @media (hover: hover) and (pointer: fine) { .iris-stepper button:not(:disabled):hover { background: var(--press-bg-subtle); } }

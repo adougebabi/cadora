@@ -148,7 +148,7 @@ export function AutomationForm({ projectId, item, trigger }: { projectId: string
             items={Object.entries(periods).map(([value, label]) => ({ value: value as Draft['kind'], label }))} />
           {draft.kind === 'weekly' && <fieldset className="min-w-0">
             <legend className="sr-only">星期</legend>
-            <div data-weekday-picker className="flex flex-wrap gap-(--ui-space-4)">
+            <div data-weekday-picker className="flex flex-wrap gap-x-(--ui-space-4) gap-y-(--ui-space-12)">
               {days.map((day, index) => {
                 const weekday = index + 1
                 const selected = draft.weekdays.includes(weekday)
